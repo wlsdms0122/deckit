@@ -660,9 +660,11 @@ async function main() {
         desk.page().dock
     );
     desk.chord('b');
+    desk.key(two.surface, 'ControlLeft');
     desk.desktop.orderFront(three);
     check(
-        'a chord that reaches a mod lets it activate: its window comes in front and key, the host window coming up',
+        'a chord that reaches a mod lets it activate, a modifier pressed after it in another ending nothing: its ' +
+            'window comes in front and key, the host window coming up',
         names().at(-2) === 'buttons-3' &&
             desk.desktop.isKey(three) &&
             desk.hostShown() === hostBefore + 1 &&
@@ -4705,9 +4707,9 @@ async function numberingChecks({ LAYOUT, createDesktop }, check) {
 // `pagePress(id)` a press on its frame let go there, and `pageFrames(id, frame)` the drags of its corners that leave
 // it at `frame`. `page()` is what it was told last, and `press(id, page)` presses the shell's key `id` in `page`,
 // which the page did not handle. `request(from, to)` is a request of one mod of another as deckit tells it,
-// `key(page)` a key pressed in a page and `chord(mod)` a chord told to a mod. `read` is what reads a page, and
-// `pictures` each picture the stage was asked for. `web` stands in for members of what the web engine answered, and
-// `dialogs` is what the desktop served of the dialogs and the asks it refused.
+// `key(page, code)` a key pressed in a page, `KeyA` unless named, and `chord(mod)` a chord told to a mod. `read` is
+// what reads a page, and `pictures` each picture the stage was asked for. `web` stands in for members of what the web
+// engine answered, and `dialogs` is what the desktop served of the dialogs and the asks it refused.
 function desktopOver(
     createDesktop,
     { state = {}, clock, read = { listen() {} }, overlays = () => [], ownerOf = (page) => page, web = {} }
@@ -4979,7 +4981,7 @@ function desktopOver(
         pictures,
         dock,
         request: (from, to) => heard.requests({ from, to }),
-        key: (page) => heard.monitor(page, { code: 'KeyA' }),
+        key: (page, code = 'KeyA') => heard.monitor(page, { code }),
         chord: (mod) => heard.chords(mod),
         keyed,
         // A key `page` left unhandled, pressed by the seat `source` is of: answers whether the desktop took it.

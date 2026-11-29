@@ -12,6 +12,7 @@ import * as ACTIVATION_MODEL from './model/activation.js';
 import * as SHOWING_MODEL from './model/showing.js';
 import * as DIALOG_MODEL from './model/dialog.js';
 import * as DOCK_MODEL from '../dock/model/dock.js';
+import * as KEY_MODEL from '../key/model/key.js';
 import * as MODS from '../mods/index.js';
 import * as COLOURS_MODEL from './model/colours.js';
 import { SEAT_COLOURS } from '../../../deckit-sdk/shell/ui/token/index.js';
@@ -233,7 +234,10 @@ export function createDesktop({
         web.onPlaced(dialogMoved);
         INPUT.listen(carried);
         deckit.mods.onRequest(({ from, to }) => ACTIVATION.request(from, to));
-        KEY.monitor((page, _keystroke, source) => ACTIVATION.input(seatOf(source), modAt(page)));
+        // A modifier's own key reaches no mod: alone it presses nothing, and a chord's release is no input.
+        KEY.monitor(
+            (page, { code }, source) => KEY_MODEL.isModifier(code) || ACTIVATION.input(seatOf(source), modAt(page))
+        );
         KEY.onChord((mod, source) => ACTIVATION.input(seatOf(source), mod));
         KEY.onUnhandled(escaped);
         KEY.start(pressKey);
@@ -1075,7 +1079,7 @@ export function createDesktop({
         const key = keyboardOf(seat);
         if (!key?.surface) return { to: null };
         if (dialogKeyed(seat, event, keysPageOf(seat))) return { to: key.id };
-        ACTIVATION.input(seat, key.mod);
+        if (!(event.event === 'key' && KEY_MODEL.isModifier(event.code))) ACTIVATION.input(seat, key.mod);
         INPUT.put(keysPageOf(seat), event);
         reread(seat);
         return { to: key.id };

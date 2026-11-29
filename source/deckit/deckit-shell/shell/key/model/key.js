@@ -92,6 +92,11 @@ function letGo(keystroke, { type, code, modifiers }) {
     return MODIFIERS.every(([name]) => !keystroke[name] || !held.has(name));
 }
 
+// Whether the key at `code` is a modifier's own.
+function isModifier(code) {
+    return Object.hasOwn(MODIFIER_KEYS, code);
+}
+
 // Whether a chord holds a modifier.
 function modified(keystroke) {
     return MODIFIERS.some(([name]) => keystroke[name]);
@@ -119,4 +124,4 @@ function tiling(code) {
     return { code, control: true, alt: true };
 }
 
-export { KEYS, keystrokeOf, same, written, letGo, modified, keptOf };
+export { KEYS, keystrokeOf, same, written, letGo, isModifier, modified, keptOf };
