@@ -30,6 +30,9 @@ const EVERYWHERE = 'M0 0H16384V16384H0Z';
 const FOLLOWING = 22;
 const STYLE = `
     .deckit-page-dialog-dim { position: fixed; background: var(--deckit-scrim); }
+    .deckit-page-dialog-card, .deckit-page-dialog-from, .deckit-page-dialog-message, .deckit-page-dialog-part {
+        z-index: 1;
+    }
     .deckit-page-dialog-card {
         position: fixed;
         box-sizing: border-box;
@@ -448,7 +451,8 @@ function boot(theme, channels) {
     }
 
     // The dialogs the pages of window `id` ask, in its dialog's surface, from the window's top left: a dim over each
-    // one's rect and its card with who asks, the message, a prompt's field, and the buttons, as the state lays them.
+    // one's rect and its card with who asks, the message, a prompt's field, and the buttons, as the state lays them,
+    // every dim under every card.
     // The field's text is the state's, and what the person types in it is told to main as it is typed.
     function drawDialogs(id, { asks, cards }, dialogs, key) {
         const up = new Set(dialogs.map(({ ask }) => ask));
