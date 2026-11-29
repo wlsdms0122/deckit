@@ -636,6 +636,88 @@ async function walk({
             await until(async () => (await switcher.evaluate(rows)) === 0, 3000);
         }
 
+        // Control-Tab, the Switcher's, goes through the apps by when they were last in front. Each key is the app's
+        // own, sent to the page that has the keyboard: Tab with Control held, then Control let go, its own key.
+        {
+            const tab = (shift) => ({ code: 'Tab', key: 'Tab', ctrl: true, shift: !!shift });
+            const letGo = { code: 'ControlLeft', key: '' };
+            const sent = (id, keys) =>
+                main(keys.map((each) => `webkit.sendKey(${Number(id)}, ${JSON.stringify(each)});`).join(' '));
+            const keyPage = async () => (await windowOf(await until(keyMod, 3000)))?.id;
+            const tapped = async () => {
+                const was = await keyMod();
+                await sent(await keyPage(), [tab(), letGo]);
+                await until(async () => ![was, null].includes(await keyMod()), 3000);
+                return keyMod();
+            };
+            const front = await keyMod();
+            const before = await tapped();
+            check('a tap of Control-Tab goes to the app before', before && before !== front, `${front} -> ${before}`);
+            const again = await tapped();
+            check('a second tap of Control-Tab comes back', again === front, `${before} -> ${again}`);
+
+            const row = async () => overlayOf(await page('deckit://switcher.mod'));
+            const pick = `(() => { const cells = [...document.querySelectorAll('.switcher-app')]; return cells.length > 1 ? cells.findIndex((cell) => cell.hasAttribute('data-active')) + ' ' + cells.map((cell) => cell.dataset.modId).join() : null; })()`;
+            const picked = async (session) => {
+                const [at, ids] = ((await session?.evaluate(pick)) || ' ').split(' ');
+                return ids ? ids.split(',')[Number(at)] : null;
+            };
+            await sent(await keyPage(), [tab()]);
+            const held = await until(async () => (await row())?.evaluate(pick), 3000);
+            const overlay = await row();
+            const first = await picked(overlay);
+            await overlay?.shot('switcher-apps');
+            check(
+                'Control-Tab held brings the row of apps, the app before marked',
+                held && first === before,
+                `${held} ${first}`
+            );
+            await sent(overlay?.id, [tab()]);
+            const second = await until(async () => {
+                const now = await picked(overlay);
+                return now !== first && now;
+            }, 3000);
+            await sent(overlay?.id, [tab(true)]);
+            const third = await until(async () => {
+                const now = await picked(overlay);
+                return now === first && now;
+            }, 3000);
+            check(
+                'a further press moves the pick, and with Shift back',
+                second && second !== front && third === first,
+                `${first} -> ${second} -> ${third}`
+            );
+            await sent(overlay?.id, [letGo]);
+            const opened = await until(async () => (await keyMod()) === first, 3000);
+            const gone = await until(async () => !(await overlay?.evaluate(pick)), 3000);
+            check('Control let go opens the pick and the row goes', opened && gone, `${await keyMod()} ${first}`);
+
+            await sent(await keyPage(), [tab()]);
+            const shown = await until(async () => (await row())?.evaluate(pick), 3000);
+            await sent((await row())?.id, [{ code: 'Escape', key: 'Escape', ctrl: true }]);
+            const away = await until(async () => !(await (await row())?.evaluate(pick)), 3000);
+            await sent(await keyPage(), [letGo]);
+            await sleep(300);
+            check(
+                'Escape puts the row away and opens none',
+                shown && away && (await keyMod()) === first,
+                `${shown} ${away} ${await keyMod()}`
+            );
+            // The row's window goes with it, and no stage of it is left over a window.
+            const laid = async () =>
+                (await laidNow()).flatMap(({ id, stages }) =>
+                    stages
+                        .filter(
+                            ({ shown, pages: each }) =>
+                                each.some(({ opener }) => opener.startsWith('deckit://switcher.mod')) ||
+                                (shown && !each.length)
+                        )
+                        .map(({ shown }) => ({ id, shown }))
+                );
+            const left = await until(async () => !(await laid()).length, 3000);
+            check("the row put away leaves no window of the Switcher's", left, JSON.stringify(await laid()));
+        }
+
         await show('note');
         const notePage = await page('deckit://note.mod');
         const note = await windowOf('note');
