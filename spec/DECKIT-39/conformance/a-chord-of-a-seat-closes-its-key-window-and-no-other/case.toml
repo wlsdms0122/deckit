@@ -58,11 +58,11 @@ params = { event = "key", type = "up", code = "KeyW", key = "w", modifiers = ["m
 look = "windows"
 
 [step.expect]
-answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 283, y = 107, width = 720, height = 480 }, key = true, minimized = false }]
+answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 280, y = 107, width = 720, height = 480 }, key = true, minimized = false }]
 
 [[step]]
 look = "windows"
 seat = "s1"
 
 [step.expect]
-answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 283, y = 107, width = 720, height = 480 }, key = true, minimized = false }]
+answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 280, y = 107, width = 720, height = 480 }, key = true, minimized = false }]

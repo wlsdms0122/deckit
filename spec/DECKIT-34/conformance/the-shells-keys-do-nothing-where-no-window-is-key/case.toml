@@ -22,4 +22,4 @@ keystroke = { code = "KeyM", meta = true }
 look = "windows"
 
 [step.expect]
-answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 283, y = 107, width = 720, height = 480 }, key = false, minimized = false }, { mod = "mod-a", name = "x", level = "normal", frame = { x = 307, y = 131, width = 720, height = 480 }, key = false, minimized = false }]
+answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 280, y = 107, width = 720, height = 480 }, key = false, minimized = false }, { mod = "mod-a", name = "x", level = "normal", frame = { x = 304, y = 131, width = 720, height = 480 }, key = false, minimized = false }]

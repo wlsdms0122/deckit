@@ -20,4 +20,4 @@ args = ["go", { region = 1, interface = "case/view", box = { x = 100, y = 100, w
 look = "regions"
 
 [step.expect]
-answers = [{ mod = "mod-b", parent = "mod-a", window = "main", frame = { x = 383, y = 207, width = 200, height = 150 } }]
+answers = [{ mod = "mod-b", parent = "mod-a", window = "main", frame = { x = 380, y = 207, width = 200, height = 150 } }]

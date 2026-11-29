@@ -1,6 +1,6 @@
 case = 26
 name = "a-pointer-event-with-a-button-or-a-count-below-0-is-refused"
-note = "mod-a opens main, the window 1 at 283, 107, 720 by 480, filled by a text field. ada sits at s1 and sends a pointer down on main with the button -1, then one with the count -1: each is refused at call with kind INVALID_ARGUMENT, as a button and a count are counts."
+note = "mod-a opens main, the window 1 at 280, 107, 720 by 480, filled by a text field. ada sits at s1 and sends a pointer down on main with the button -1, then one with the count -1: each is refused at call with kind INVALID_ARGUMENT, as a button and a count are counts."
 
 [host]
 base = "shell"

@@ -1,6 +1,6 @@
 case = 26
 name = "changes-with-no-mark-answer-the-mark-now-and-nothing"
-note = "Each mod-a opens the windows the case says, each filled by a text field: main, the window 1 at 283, 107, 720 by 480. The desktop is the base shell, 1280 by 800, and ada sits at s1. It reads changes with no since: the answer is the one line from the mark now to the mark now."
+note = "Each mod-a opens the windows the case says, each filled by a text field: main, the window 1 at 280, 107, 720 by 480. The desktop is the base shell, 1280 by 800, and ada sits at s1. It reads changes with no since: the answer is the one line from the mark now to the mark now."
 
 [host]
 base = "shell"

@@ -26,4 +26,4 @@ args = ["go", { place = 2, id = "mod-b" }]
 look = "regions"
 
 [step.expect]
-answers = [{ mod = "mod-b", parent = "mod-a", window = "main", frame = { x = 683, y = 207, width = 100, height = 100 } }]
+answers = [{ mod = "mod-b", parent = "mod-a", window = "main", frame = { x = 680, y = 207, width = 100, height = 100 } }]

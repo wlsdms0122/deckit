@@ -1,6 +1,6 @@
 case = 26
 name = "a-seat-that-takes-a-window-leaves-another-s-window-focused"
-note = "mod-a opens main, the window 1 at 283, 107, and then second, the window 2 at 307, 131, each 720 by 480, neither key as it opens, and filled by a text field it focuses as the window becomes key, and opens https://said.test/<name>/<event> outside the app as a field hears focus or blur. The person presses main, so it is the local seat's key window. ada sits at s1 and presses at 600, 300, where second is in front in its order: the press answers the window 2 and key true, main's field hears focus and then second's, and main's hears no blur."
+note = "mod-a opens main, the window 1 at 280, 107, and then second, the window 2 at 304, 131, each 720 by 480, neither key as it opens, and filled by a text field it focuses as the window becomes key, and opens https://said.test/<name>/<event> outside the app as a field hears focus or blur. The person presses main, so it is the local seat's key window. ada sits at s1 and presses at 600, 300, where second is in front in its order: the press answers the window 2 and key true, main's field hears focus and then second's, and main's hears no blur."
 
 [host]
 base = "shell"
