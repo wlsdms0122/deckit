@@ -396,12 +396,12 @@ async function walk({
         const laid = (await desktopLaid())?.pages.find(({ url }) => url.startsWith('deckit://desktop'));
         return (laid?.input || []).filter(({ x, y, height }) => x !== 0 || y !== 0 || height !== bar);
     };
-    const atRest = async () => {
+    const dockAtRest = async () => {
         const now = await dockDrawn();
         const input = await dockInput(now.bar);
         return !now.out && near(now.card, now.button) && input.length === 1 && { ...now, input };
     };
-    const rest = (await until(atRest, 3000)) || { ...(await dockDrawn()), input: [] };
+    const rest = (await until(dockAtRest, 3000)) || { ...(await dockDrawn()), input: [] };
     const buttonMiddle = {
         x: Math.round(rest.button.x + rest.button.width / 2),
         y: Math.round(rest.button.y + rest.button.height / 2),
@@ -454,7 +454,7 @@ async function walk({
     await desktop.evaluate(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('pointerleave'))`);
     const stays = (await dockDrawn()).out;
     await sleep(400);
-    const back = await until(atRest, 2000);
+    const back = await until(dockAtRest, 2000);
     check(
         "the pointer gone from the Dock, it stays out a moment, then goes back to its button, the desktop's page " +
             'taking the pointer there alone again',
