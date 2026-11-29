@@ -121,11 +121,13 @@ export function createDesktop({
         tileBottomRight: (seat) => tileKey(seat, 'bottom-right'),
         restoreWindow: (seat) => keyWindow(seat) && restore(seat, keyWindow(seat)),
     });
-    // Which mods may activate for a seat, as its input and the requests mods make of one another hand it on.
+    // Which mods may activate for a seat, as its input and the requests mods make of one another hand it on, and the
+    // order the mods were last in front for it.
     const activation = Object.freeze({
         input: ACTIVATION.input,
         request: ACTIVATION.request,
         mayActivate: ACTIVATION.mayActivate,
+        frontsOf: ACTIVATION.frontsOf,
     });
     const windows = new Map(); // id -> a normal window, as WINDOWS made it, while it is open
     const panels = new Map(); // id -> a panel window, as WINDOWS made it, while it is open, in the order they opened
