@@ -374,12 +374,13 @@ async function walk({
         JSON.stringify({ ...capsule, screenWidth })
     );
     // The Dock at rest is its button in the host's bar, past the host's controls (CONTROLS wide) and centred on the
-    // bar, its surface drawn at the button's rect, and the only part of the desktop's page under the bar that takes the
-    // pointer; the pointer there brings it out below the bar, where the page takes the pointer at the room under the
-    // button and at its card too, and its item is pressed as a person presses it; the pointer gone, it goes back.
+    // bar, its surface drawn at the button's rect, and the only part of the Dock's surface that takes the pointer; the
+    // pointer there brings it out below the bar, where the surface takes the pointer at the room under the button and
+    // at its card too, and its item is pressed as a person presses it; the pointer gone, it goes back.
     const CONTROLS = 92;
-    const dockDrawn = () =>
-        desktop.evaluate(`(() => {
+    const dock = await until(local.dockPage, 4000);
+    const dockDrawn = async () => ({
+        ...(await dock?.evaluate(`(() => {
             const rectOf = (selector) => {
                 const r = document.querySelector(selector).getBoundingClientRect();
                 return { x: r.x, y: r.y, width: r.width, height: r.height };
@@ -388,17 +389,15 @@ async function walk({
                 out: document.querySelector('.deckit-dock').hasAttribute('data-out'),
                 button: rectOf('.deckit-dock-glyph'),
                 card: rectOf('.deckit-dock-card'),
-                bar: document.querySelector('.deckit-desktop-strip').offsetHeight,
             };
-        })()`);
-    // The rects the desktop's page takes the pointer at, but the host's bar.
-    const dockInput = async (bar) => {
-        const laid = (await desktopLaid())?.pages.find(({ url }) => url.startsWith('deckit://desktop'));
-        return (laid?.input || []).filter(({ x, y, height }) => x !== 0 || y !== 0 || height !== bar);
-    };
+        })()`)),
+        bar: await desktop.evaluate(`document.querySelector('.deckit-desktop-strip').offsetHeight`),
+    });
+    // The rects the Dock's surface takes the pointer at.
+    const dockInput = async () => ((await desktopLaid())?.pages || []).find(({ name }) => name === 'dock')?.input || [];
     const dockAtRest = async () => {
         const now = await dockDrawn();
-        const input = await dockInput(now.bar);
+        const input = await dockInput();
         return !now.out && near(now.card, now.button) && input.length === 1 && { ...now, input };
     };
     const rest = (await until(dockAtRest, 3000)) || { ...(await dockDrawn()), input: [] };
@@ -408,34 +407,33 @@ async function walk({
     };
     const restHit = [
         await pageAt(buttonMiddle),
-        await desktop.evaluate(
+        await dock?.evaluate(
             `!!document.elementFromPoint(${buttonMiddle.x}, ${buttonMiddle.y})?.closest('.deckit-dock')`
         ),
     ];
     check(
         "at rest the Dock is its button in the host's bar, past the host's controls and centred on the bar, its " +
-            "surface drawn at the button's rect, and the desktop's page takes the pointer there and nowhere else " +
-            'under the bar',
+            "surface drawn at the button's rect, and the Dock's surface takes the pointer there and nowhere else",
         !rest.out &&
             near(rest.card, rest.button) &&
             Math.abs(rest.button.x - (CONTROLS + 8)) <= 1 &&
             Math.abs(rest.button.y + rest.button.height / 2 - rest.bar / 2) <= 1 &&
             rest.input.length === 1 &&
             near(rest.input[0], rest.button) &&
-            restHit[0] === desktop.id &&
+            restHit[0] === dock?.id &&
             restHit[1],
         JSON.stringify({ rest, restHit })
     );
-    await desktop.evaluate(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('pointerenter'))`);
+    await dock?.evaluate(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('pointerenter'))`);
     const out = await until(async () => {
         const now = await dockDrawn();
-        const input = await dockInput(now.bar);
+        const input = await dockInput();
         return now.out && input.length === 3 && near(now.card, input[2]) && { ...now, input };
     }, 3000);
     const [, under, cardTaken] = out?.input ?? [];
     check(
         "the pointer on the Dock's button brings it out below the bar, its card's left edge the button's, and the " +
-            "desktop's page takes the pointer at the button, the room under it down to the card, and the card",
+            "Dock's surface takes the pointer at the button, the room under it down to the card, and the card",
         !!out &&
             out.card.y >= out.bar &&
             Math.abs(out.card.x - out.button.x) <= 1 &&
@@ -444,19 +442,19 @@ async function walk({
         JSON.stringify(out || (await dockDrawn()))
     );
     await sleep(400);
-    await desktop.press(`.deckit-dock-item[data-mod-id="finder"]`);
+    await dock?.press(`.deckit-dock-item[data-mod-id="finder"]`);
     const launched = await until(async () => (await keyMod()) === 'finder', 6000);
     check(
         "a press on an app's Dock item launches it, its window in front as the key window",
         launched,
         JSON.stringify(await windowsNow())
     );
-    await desktop.evaluate(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('pointerleave'))`);
+    await dock?.evaluate(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('pointerleave'))`);
     const stays = (await dockDrawn()).out;
     await sleep(400);
     const back = await until(dockAtRest, 2000);
     check(
-        "the pointer gone from the Dock, it stays out a moment, then goes back to its button, the desktop's page " +
+        "the pointer gone from the Dock, it stays out a moment, then goes back to its button, the Dock's surface " +
             'taking the pointer there alone again',
         stays && !!back,
         JSON.stringify({ stays, now: await dockDrawn() })
@@ -559,10 +557,10 @@ async function walk({
             JSON.stringify(dock)
         );
         // The test's region parent has no icon.
-        const sizes = await desktop.evaluate(
+        const sizes = await local.inDock(
             `[...new Set([...document.querySelectorAll('.deckit-dock-item')].map((item) => item.offsetWidth + 'x' + item.offsetHeight))].join()`
         );
-        const fallback = await desktop.evaluate(`(() => {
+        const fallback = await local.inDock(`(() => {
             const src = (id) => document.querySelector('.deckit-dock-item[data-mod-id="' + id + '"] img')?.src;
             return !!src('region-parent') && src('region-parent') !== src('finder');
         })()`);
@@ -1205,12 +1203,12 @@ async function walk({
         check("a mod's configuration set is kept in Configuration's records", configurationKept, configurationFolder);
         await settings?.evaluate(`${firstSelect}.click()`);
         await until(() => settingsOverlay.evaluate(menus), 2000);
-        // A mod's menu is in its page's overlay, over everything on the desktop, at its window; the mod's page, which
-        // draws nothing there, is under the backdrop.
+        // A mod's menu is in its page's overlay, over everything on the desktop but the Dock, at its window; the mod's
+        // page, which draws nothing there, is under the backdrop.
         const settingsFrame = async () => (await windowsNow()).find(({ mod }) => mod === 'settings')?.rect;
         const menuLaid = async () => {
             const stack = await stackNow();
-            const top = stack.at(-1);
+            const top = stack.filter(({ name }) => name !== 'dock').at(-1);
             return {
                 over: top?.name === 'deckit-overlay' && top.opener.startsWith('deckit://settings.mod'),
                 at: near(top?.rect, await settingsFrame()),
@@ -2053,7 +2051,7 @@ async function walk({
             () => browserOverlay?.evaluate(`!!document.querySelector('.deckit-menu[data-state="open"]')`),
             3000
         );
-        const overPage = await stackNow();
+        const overPage = (await stackNow()).filter(({ name }) => name !== 'dock');
         const underMenu = await tabLaidOut();
         check(
             "a menu over a web page is in the mod's overlay, and the web page stays shown under it",
@@ -2106,7 +2104,7 @@ async function walk({
         await browserOverlay?.key('Escape', 'Escape', 0, 27);
         await until(async () => !(await browserOverlay?.evaluate('document.body.childElementCount')), 2000);
         await show(onScreen);
-        const drawn = await desktop.evaluate(
+        const drawn = await local.inDock(
             `[...document.querySelectorAll('.deckit-dock-item img')].filter((img) => img.naturalWidth > 0).length`
         );
         check('every item in the Dock draws an app icon, its own or the default', drawn === APPS + TEST_APPS, drawn);
@@ -2776,7 +2774,7 @@ async function walk({
             // page takes it at the card alone, each item's middle there; the window takes every point beside the card,
             // and, the Dock in, every point under where the card stood, its close button too.
             {
-                const desktopId = desktop.id;
+                const dockId = (await local.dockPage())?.id;
                 const browser = (await windowsNow()).find(({ mod }) => mod === 'browser');
                 const stack = await stackNow();
                 const from = stack.findIndex(({ id }) => id === browser?.content);
@@ -2790,22 +2788,22 @@ async function walk({
                 const closeAt = close && { x: buttonsLaid.rect.x + close.x, y: buttonsLaid.rect.y + close.y };
                 const content = browser?.rect ?? { x: 0, y: 0, width: 0, height: 0 };
                 const dockLaid = async () =>
-                    (
-                        (await desktopLaid())?.pages.find(({ url }) => url.startsWith('deckit://desktop'))?.input || []
-                    ).some(({ y }) => y >= top);
+                    (((await desktopLaid())?.pages || []).find(({ name }) => name === 'dock')?.input || []).some(
+                        ({ y }) => y >= top
+                    );
                 const slide = async (out) => {
                     const type = out ? 'pointerenter' : 'pointerleave';
-                    await desktop.evaluate(
+                    await local.inDock(
                         `document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('${type}'))`
                     );
                     return until(async () => (await dockLaid()) === out, 3000);
                 };
                 const slidOut = await slide(true);
                 await sleep(400);
-                const card = await desktop.evaluate(
+                const card = await local.inDock(
                     `(() => { const r = document.querySelector('.deckit-dock-card').getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom, right: r.right }; })()`
                 );
-                const middles = await desktop.evaluate(
+                const middles = await local.inDock(
                     `[...document.querySelectorAll('.deckit-dock-item')].map((item) => { const r = item.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })`
                 );
                 const row = Math.round(((card?.top ?? 0) + (card?.bottom ?? 0)) / 2);
@@ -2834,10 +2832,10 @@ async function walk({
                 const slidIn = await slide(false);
                 const inBeside = await reached([...beside, { x: Math.round(card.left + 24), y: row }]);
                 const inClose = closeAt ? await pageAt(closeAt) : null;
-                const detail = JSON.stringify({ desktopId, own: [...own], card, content, beside, closeAt });
+                const detail = JSON.stringify({ dockId, own: [...own], card, content, beside, closeAt });
                 check(
-                    "with the Dock out, the desktop's page takes a press at the middle of each of its items",
-                    slidOut && onItems.length > 0 && onItems.every((id) => id === desktopId),
+                    "with the Dock out, the Dock's surface takes a press at the middle of each of its items",
+                    slidOut && onItems.length > 0 && onItems.every((id) => id === dockId),
                     `${JSON.stringify(onItems)} ${detail}`
                 );
                 check(
@@ -3582,11 +3580,15 @@ async function walk({
 
         // The desktop's page is loaded again once its renderer crashes, and what its console says as an error is
         // logged under its name.
-        const desktopNow = `performance.timeOrigin + ':' + document.querySelectorAll('.deckit-dock-item').length`;
-        const crashed = await desktop.evaluate(desktopNow);
+        // The desktop's document, and how many items the Dock draws.
+        const desktopNow = async () => {
+            const origin = await (await page('deckit://desktop'))?.evaluate('String(performance.timeOrigin)');
+            return typeof origin === 'string' ? origin + ':' + (await local.dockNow()).length : null;
+        };
+        const crashed = await desktopNow();
         await desktop.crash();
         const reloaded = await until(async () => {
-            const now = await (await page('deckit://desktop'))?.evaluate(desktopNow);
+            const now = await desktopNow();
             return typeof now === 'string' && now !== crashed && now.endsWith(':' + (APPS + TEST_APPS));
         }, 8000);
         check("a crashed desktop's page is loaded again with the Dock", reloaded, crashed);
@@ -3634,10 +3636,10 @@ async function walk({
                     return surface.evaluate('document.head.children.length + ":" + document.body.innerHTML.length');
         };
         const drawnBefore = await backdropDrawn();
-        const beforeReload = await (await page('deckit://desktop'))?.evaluate(desktopNow);
+        const beforeReload = await desktopNow();
         await (await page('deckit://desktop'))?.reload();
         const reloadedAgain = await until(async () => {
-            const now = await (await page('deckit://desktop'))?.evaluate(desktopNow);
+            const now = await desktopNow();
             return typeof now === 'string' && now !== beforeReload && now.endsWith(':' + (APPS + TEST_APPS));
         }, 8000);
         check("a desktop's page loaded again draws the Dock", reloadedAgain, beforeReload);
@@ -3756,8 +3758,8 @@ async function run(app, named = []) {
                 anchors,
                 dock: {
                     now: local.dockNow,
-                    inDesktop: local.inDesktop,
-                    mouseAt: local.mouseAt,
+                    inDock: local.inDock,
+                    mouseAt: local.dockMouseAt,
                     opens: async (id) => {
                         await open('mods');
                         await local.openFromMods(id);

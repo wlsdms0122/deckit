@@ -171,17 +171,28 @@ function seat({ main, pageById, compose, desktop }) {
         const front = (await windowsNow()).filter(({ mod }) => mod === id).at(-1);
         return front ? pageById(front.content) : null;
     };
+    // The session of the Dock's surface, the document the desktop's page draws the Dock in, or null.
+    const dockPage = async () => {
+        const laid = ((await desktopLaid())?.pages || []).find(({ name }) => name === 'dock');
+        return laid ? pageById(laid.id) : null;
+    };
+    // What `script` answers in the Dock's surface.
+    const inDock = async (script) => (await dockPage())?.evaluate(script);
+    // What the machine's pointer does at a point of the Dock's surface, as mouseAt has it.
+    const dockMouseAt = async (type, at) => {
+        const id = (await dockPage())?.id;
+        return main(`return webkit.sendMouse(${id}, ${JSON.stringify({ type, ...at })})`);
+    };
     // The Dock's items as the desktop's page draws them: `{ id, running, active, attention }` each, in order.
     const dockNow = async () =>
-        (await desktop()?.evaluate(`[...document.querySelectorAll('.deckit-dock-item')].map((item) => ({
+        (await inDock(`[...document.querySelectorAll('.deckit-dock-item')].map((item) => ({
             id: item.dataset.modId,
             running: item.hasAttribute('data-running'),
             active: item.hasAttribute('data-active'),
             attention: item.hasAttribute('data-attention'),
         }))`)) || [];
     // A click on mod `id`'s Dock item.
-    const dockClick = (id) =>
-        desktop().evaluate(`document.querySelector('.deckit-dock-item[data-mod-id="${id}"]')?.click()`);
+    const dockClick = (id) => inDock(`document.querySelector('.deckit-dock-item[data-mod-id="${id}"]')?.click()`);
     // The mod `id` brought front from its Dock item, its window the key window.
     const show = async (id) => {
         await dockClick(id);
@@ -353,6 +364,9 @@ function seat({ main, pageById, compose, desktop }) {
         windowsNow,
         keyMod,
         windowOf,
+        dockPage,
+        inDock,
+        dockMouseAt,
         dockNow,
         dockClick,
         show,

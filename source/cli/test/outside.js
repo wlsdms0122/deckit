@@ -761,9 +761,9 @@ async function run({
     // each, and the seat reads the same order. The two items are the region parent's and the window user's, which is
     // opened from the Mods mod first where it does not run.
     async function dockChecks({ seatA }) {
-        const { now, inDesktop, mouseAt, opens } = dock;
+        const { now, inDock, mouseAt, opens } = dock;
         const drawn = () =>
-            inDesktop(`(() => {
+            inDock(`(() => {
                 const at = (node) => {
                     const { x, y, width, height } = node.getBoundingClientRect();
                     return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
@@ -795,7 +795,7 @@ async function run({
         const read = () => seatA.as('read', 'desktop');
         const readIds = (text) => [...text.matchAll(/^ {2}item .* dock\.(\S+)$/gm)].map(([, id]) => id);
         const pointer = (type) =>
-            inDesktop(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('${type}'))`);
+            inDock(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('${type}'))`);
         // The local seat's Dock out and done growing to its card, as its pointer over it brings it: its items stand
         // where the machine's pointer reaches them.
         const comesOut = async () => {
@@ -807,7 +807,7 @@ async function run({
         const [mine, theirs] = ids(start.running);
 
         // The context press comes with the pointer, the Dock growing yet: it is on the item drawn under it.
-        await inDesktop(`(() => {
+        await inDock(`(() => {
             document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('pointerenter'));
             const item = document.querySelector('.deckit-dock-item[data-mod-id="${mine}"]');
             const { x, y, width, height } = item.getBoundingClientRect();

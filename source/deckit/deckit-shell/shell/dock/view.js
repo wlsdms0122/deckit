@@ -196,22 +196,22 @@ const STYLE = `
 
 // MARK: - Initializer
 // MARK: - Public
-// The Dock, drawn in the desktop's page where main tells: at rest its button in the host's bar, a capsule with the
-// kit's grid glyph, marked while any app asks for attention; out, the same surface grown from the button's rect to
-// its card's, under the bar, the items fading in as it nears its size, or with reduced motion asked, the card fading
-// in. The card holds the items kept there, then those running only, in a row, each its mod's app icon, in the order
-// main tells, the one a seat drags lifted. A running item has a dot in the card's padding under its icon, in the
-// text's ink for the active mod's item, larger and in the accent where its mod asks for attention; the item under the
-// pointer has a step of fill and its name under the card, and a pressed one the next step. It comes out as the pointer
-// comes on the button, and stays out while the pointer is on the button, the room between it and the card or the
-// card, a press holds it or its menu is open; it goes back faster than it came out; `onOut(out)` hears it come out
-// and go back. Still, the surface is glass, its colour a tint over a material laid under it, where the system does
-// not ask for less transparency, and so are the menu and the name label, a capsule: `onGlass(materials)` hears
-// `[{ material, x, y, width, height, cornerRadius }]`, the surface's at its rect, none as it moves. The page
-// recognizes nothing: `onPointer(event)` hears what the pointer does on the card and on the menu, `{ part: 'dock',
-// type, x, y, button, count }` in the page, a context press as a press of button 2, and what the keyboard presses with
-// `item` (desktop/protocol.js pointer); the menu of an item is drawn where main tells it, its entries at the rects the
-// Dock's model gave them. `ui` is the page's kit.
+// The Dock, drawn where main tells in the document its element is put in: at rest its button in the host's bar, a
+// capsule with the kit's grid glyph, marked while any app asks for attention; out, the same surface grown from the
+// button's rect to its card's, under the bar, the items fading in as it nears its size, or with reduced motion asked,
+// the card fading in. The card holds the items kept there, then those running only, in a row, each its mod's app icon,
+// in the order main tells, the one a seat drags lifted. A running item has a dot in the card's padding under its icon,
+// in the text's ink for the active mod's item, larger and in the accent where its mod asks for attention; the item
+// under the pointer has a step of fill and its name under the card, and a pressed one the next step. It comes out as
+// the pointer comes on the button, and stays out while the pointer is on the button, the room between it and the card
+// or the card, a press holds it or its menu is open; it goes back faster than it came out; `onOut(out)` hears it come
+// out and go back. Still, the surface is glass, its colour a tint over a material laid under it, where the system does
+// not ask for less transparency, and so are the menu and the name label, a capsule: `onGlass(materials)` hears `[{
+// material, x, y, width, height, cornerRadius }]`, the surface's at its rect, none as it moves. The page recognizes
+// nothing: `onPointer(event)` hears what the pointer does on the card and on the menu, `{ part: 'dock', type, x, y,
+// button, count }` in the page, a context press as a press of button 2, and what the keyboard presses with `item`
+// (desktop/protocol.js pointer); the menu of an item is drawn where main tells it, its entries at the rects the Dock's
+// model gave them. `ui` is the page's kit.
 function make({ ui, onPointer, onOut, onGlass }) {
     ui.addStyle(STYLE);
     let items = [];
@@ -225,7 +225,7 @@ function make({ ui, onPointer, onOut, onGlass }) {
     let pointed = false; // whether the pointer is over the Dock
     let holds = 0; // the presses and menus that keep it out
     let hiding = null;
-    let named = null; // the name label's layer while it shows
+    let named = null; // the name label while it shows
     let moves = 0; // the moves begun, so one that ends late is told apart
     let still = true; // whether it is done moving
 
@@ -283,19 +283,21 @@ function make({ ui, onPointer, onOut, onGlass }) {
     element.addEventListener('pointerdown', () => {
         unname();
         const release = hold();
+        const view = element.ownerDocument.defaultView;
         const up = () => {
-            window.removeEventListener('pointerup', up, true);
-            window.removeEventListener('pointercancel', up, true);
+            view.removeEventListener('pointerup', up, true);
+            view.removeEventListener('pointercancel', up, true);
             release();
         };
-        window.addEventListener('pointerup', up, true);
-        window.addEventListener('pointercancel', up, true);
+        view.addEventListener('pointerup', up, true);
+        view.addEventListener('pointercancel', up, true);
     });
     // What the keyboard does in the menu: the arrows go from entry to entry, and Escape puts it away.
     menuBox.addEventListener('keydown', (event) => {
         const entries = [...menuBox.querySelectorAll('.deckit-dock-menu-entry')];
         const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-        if (step) entries.at((entries.indexOf(document.activeElement) + step) % entries.length)?.focus();
+        const focused = menuBox.ownerDocument.activeElement;
+        if (step) entries.at((entries.indexOf(focused) + step) % entries.length)?.focus();
         else if (event.key === 'Escape') pressed('dock', '');
         else return;
         event.preventDefault();
@@ -380,7 +382,7 @@ function make({ ui, onPointer, onOut, onGlass }) {
     // closed with the focus in it, the item takes it back.
     function drawMenu(next) {
         if (JSON.stringify(next) === JSON.stringify(menu)) return;
-        const from = document.activeElement?.closest?.('.deckit-dock-item, .deckit-dock-menu') ?? null;
+        const from = menuBox.ownerDocument.activeElement?.closest?.('.deckit-dock-item, .deckit-dock-menu') ?? null;
         for (const row of card.querySelectorAll('[data-deckit-target]')) row.removeAttribute('data-deckit-target');
         menu = next;
         menuBox.hidden = !menu;
@@ -448,7 +450,7 @@ function make({ ui, onPointer, onOut, onGlass }) {
 
     // An item that asks for attention lights once in the selection's tint, its dot easing to the accent: no bounce.
     function ask(row) {
-        const style = getComputedStyle(row);
+        const style = row.ownerDocument.defaultView.getComputedStyle(row);
         const lit = style.getPropertyValue('--deckit-selected').trim();
         if (lit) MOTION.swell(row, { backgroundColor: style.backgroundColor }, { backgroundColor: lit });
     }
@@ -458,14 +460,15 @@ function make({ ui, onPointer, onOut, onGlass }) {
     function name(row) {
         if (!out || !laid) return;
         if (!named) {
-            named = ui.layer(tag('div', 'deckit-dock-label'));
-            named.element.setAttribute('aria-hidden', 'true');
-            named.element.dataset.deckitGlass = '';
+            named = tag('div', 'deckit-dock-label');
+            named.setAttribute('aria-hidden', 'true');
+            named.dataset.deckitGlass = '';
+            root.append(named);
         }
         const at = row.getBoundingClientRect();
-        named.element.textContent = row.dataset.name;
-        named.element.style.left = at.left + at.width / 2 + 'px';
-        named.element.style.top = laid.card.y + laid.card.height + BESIDE + 'px';
+        named.textContent = row.dataset.name;
+        named.style.left = at.left + at.width / 2 + 'px';
+        named.style.top = laid.card.y + laid.card.height + BESIDE + 'px';
         glaze();
     }
 
@@ -516,10 +519,10 @@ function make({ ui, onPointer, onOut, onGlass }) {
         const glass = still && !!laid && !TOKEN.opaque();
         card.toggleAttribute('data-material', glass);
         menuBox.toggleAttribute('data-material', glass && !!menu);
-        named?.element.toggleAttribute('data-material', glass);
+        named?.toggleAttribute('data-material', glass);
         if (!glass) return onGlass([]);
         const surface = out ? laid.card : laid.button;
-        const label = named?.element.getBoundingClientRect();
+        const label = named?.getBoundingClientRect();
         onGlass([
             { material: 'popover', ...surface, cornerRadius: out ? RADIUS : surface.height / 2 },
             ...(menu ? [{ material: 'menu', ...menu.frame, cornerRadius: menu.radius }] : []),

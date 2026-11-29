@@ -573,7 +573,12 @@ async function main() {
 async function viewChecks({ DOCK, bar, four, check }) {
     const VIEW = await import(url('deckit-shell', 'shell', 'dock', 'view.js'));
     const made = [];
-    global.document = { createElement: (name) => made[made.push(element(name)) - 1] };
+    global.document = {
+        createElement: (name) => made[made.push(element(name)) - 1],
+        get defaultView() {
+            return global.window;
+        },
+    };
     global.window = { matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {} };
     global.CSS = { escape: (text) => text };
     const told = [];
@@ -727,6 +732,9 @@ function element(name) {
         getBoundingClientRect: () => node.rect,
         getAnimations: () => [],
         setPointerCapture() {},
+        get ownerDocument() {
+            return global.document;
+        },
     };
     return node;
 }

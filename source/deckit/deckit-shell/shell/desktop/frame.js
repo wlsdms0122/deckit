@@ -318,15 +318,16 @@ const SVG = 'http://www.w3.org/2000/svg';
 // MARK: - Initializer
 // MARK: - Public
 // The desktop, in the desktop's own page: the backdrop under every window, each window's frame under its content and
-// its buttons over it, and the seats' cursors over everything on the stage, each a document this page opens beside
-// itself and main lays where it belongs. The page itself is laid over the whole desktop, with the host window's bar at
-// its top, an empty strip that drags the host window, its controls and the Dock's button in it, the backdrop showing
-// through. Under each panel window in that strip it draws the panel's material: the backdrop is cut away there,
-// so the host window's own material shows through the panel's tint, opaque where the person asks for less transparency.
-// Main lays a material under the page where it draws glass: the Dock's button or card while it is still, and each
-// panel's material at its frame, so what lies under them in the host window is blurred too, none where
-// the person asks for less transparency. It takes the pointer only in the strip, or over all of it once deckit's core
-// is down, with a note that asks for a restart. `channels` binds the desktop's channels in the page.
+// its buttons over it, the Dock over every window, and the seats' cursors over everything on the stage, each a document
+// this page opens beside itself and main lays where it belongs. The page itself is laid over the whole desktop, with
+// the host window's bar at its top, an empty strip that drags the host window, its controls and the Dock's button over
+// it, the backdrop showing through. Under each panel window in that strip it draws the panel's material: the backdrop
+// is cut away there, so the host window's own material shows through the panel's tint, opaque where the person asks for
+// less transparency. Main lays a material where the page draws glass: under the page at each panel's material at its
+// frame, and under the Dock's surface at the Dock's button or card while it is still, so what lies under them in the
+// host window is blurred too, none where the person asks for less transparency. It takes the pointer only in the strip,
+// or over all of it once deckit's core is down, with a note that asks for a restart. `channels` binds the desktop's
+// channels in the page.
 function boot(theme, channels) {
     const PROTOCOL = CHANNEL.bindAll(channels, DECLARED);
     const ui = KIT.make(theme, { fonts: FONTS.installed({ channels }) });
@@ -334,8 +335,8 @@ function boot(theme, channels) {
     let { state } = PROTOCOL.setup.invoke();
     const drawn = new Map(); // a window's id -> { material, buttons, off }, its frame's parts as drawn
     const materials = new Map(); // a panel window's id -> { element }, the material drawn under it
-    const glass = { dock: [], panels: [] }; // where the page draws glass: the Dock's card and menu, the panels
-    let toldGlass = '[]';
+    const glass = { dock: [], panels: [] }; // where the page draws glass: the Dock's, the panels'
+    let toldGlass = '';
 
     const backdrop = surface(PAGE.BACKDROP);
     const backdropRoot = element(backdrop.document, 'div', 'deckit-desktop-backdrop');
@@ -351,6 +352,8 @@ function boot(theme, channels) {
             tellGlass();
         },
     });
+    // The Dock is drawn in a document of its own, laid over every window and what a page presents over itself.
+    surface(PAGE.DOCK).document.body.append(dock.element);
     const strip = element(document, 'div', 'deckit-desktop-strip');
     const down = element(document, 'div', 'deckit-desktop-down');
     const downNote = ui.emptyState({
@@ -386,7 +389,7 @@ function boot(theme, channels) {
     followingHint.textContent = 'Press or type to return';
     followingBar.append(followingName, followingHint);
     following.append(followingBar);
-    document.body.append(drop, seats, strip, dock.element, following, down);
+    document.body.append(drop, seats, strip, following, down);
     let dropped = null; // the tile the drop shows, or null
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     const tellMotion = () => PROTOCOL.motion.send({ reduced: reduced.matches });
@@ -780,11 +783,11 @@ function boot(theme, channels) {
 
     // Main hears where the page draws glass as it changes, none where the person asks for less transparency.
     function tellGlass() {
-        const materials = TOKEN.opaque() ? [] : [...glass.dock, ...glass.panels];
-        const written = JSON.stringify(materials);
+        const told = TOKEN.opaque() ? { materials: [], dock: [] } : { materials: glass.panels, dock: glass.dock };
+        const written = JSON.stringify(told);
         if (written === toldGlass) return;
         toldGlass = written;
-        PROTOCOL.glass.send({ materials });
+        PROTOCOL.glass.send(told);
     }
 
     // The ring round a window's title bar, `height` high, in the colour of each seat whose key window it is: `rings`,
