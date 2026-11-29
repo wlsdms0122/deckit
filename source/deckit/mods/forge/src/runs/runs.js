@@ -22,14 +22,14 @@ function runs(forge) {
 
     return { dispatch, runSchedule, run, forget };
 
-    async function dispatch(connection, session, path, inputs, onRun) {
-        const accepted = await forge.call(session, 'workflow.dispatch', { path, inputs }, connection.credential.mod);
+    async function dispatch(connection, instance, path, inputs, onRun) {
+        const accepted = await forge.call(instance, 'workflow.dispatch', { path, inputs }, connection.credential.mod);
         claim(connection, accepted.run_id, onRun);
         return { id: MARK + accepted.run_id, ...accepted };
     }
 
-    async function runSchedule(connection, session, id, onRun) {
-        const accepted = await forge.runSchedule(session, id, connection.credential.mod);
+    async function runSchedule(connection, instance, id, onRun) {
+        const accepted = await forge.runSchedule(instance, id, connection.credential.mod);
         claim(connection, accepted.run_id, onRun);
         return { id: MARK + accepted.run_id, ...accepted };
     }

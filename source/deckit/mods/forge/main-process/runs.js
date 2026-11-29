@@ -1,5 +1,5 @@
 // The runs dispatched from here, each followed to its end over forge's stream, whatever configuration comes after. A
-// run is `{ id, path, session, status, step, startedAt, endedAt, output, error }`: `id` is forge's run id, `path` the
+// run is `{ id, path, instance, status, step, startedAt, endedAt, output, error }`: `id` is forge's run id, `path` the
 // workflow's, `status` forge's, `running` and then `ok` or `failed`, `step` the step of the run itself it last started,
 // `output` what the workflow returned, and `error` forge's `{ type, message }`.
 // `changed(run)` hears each change until `stop()`, which ends the following.
@@ -13,7 +13,7 @@ module.exports = ({ changed, acceptWithin = 15000 }) => {
     // `child` is `forge workflow dispatch --stream`. Answers forge's acceptance, `{ run_id, path, status }`, or
     // rejects with what forge said when it took no run, or when it took none in `acceptWithin` ms; a run taken goes on
     // as long as it runs.
-    const follow = (session, child) =>
+    const follow = (instance, child) =>
         new Promise((resolve, reject) => {
             let run = null;
             let pending = '';
@@ -66,7 +66,7 @@ module.exports = ({ changed, acceptWithin = 15000 }) => {
                     run = {
                         id,
                         path,
-                        session,
+                        instance,
                         status: 'running',
                         step: null,
                         startedAt: Date.now(),

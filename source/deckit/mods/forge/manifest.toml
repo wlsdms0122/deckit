@@ -12,7 +12,7 @@ keywords = ["forge", "daemon", "workflow", "service", "schedule"]
 "system.main-process" = "Starts and stops the forge daemons and runs forge's operations on them, by running the forge command."
 
 [interfaces]
-provides = { "forge/sessions" = [1] }
+provides = { "forge/instances" = [1] }
 uses = { "deckit/configuration" = 1 }
 
 [[contributes."deckit/configuration"]]
@@ -27,21 +27,21 @@ placeholder = "forge"
 key = "forgeConfig"
 type = "string"
 title = "Forge configuration"
-description = "The config.toml the default session is served with. Empty: forge's own, in the session's folder."
+description = "The config.toml the default instance is served with. Empty: forge's own, in the instance's folder."
 default = ""
 placeholder = "~/.config/forge/default/config.toml"
 
 [[contributes."deckit/commands"]]
 id = "start"
 title = "Start Forge"
-params = { type = "object", properties = { session = { type = "string", title = "Session", description = "A forge session. Absent: default." } } }
+params = { type = "object", properties = { instance = { type = "string", title = "Instance", description = "A forge instance. Absent: default." } } }
 
 [[contributes."deckit/commands"]]
 id = "stop"
 title = "Stop Forge"
-params = { type = "object", properties = { session = { type = "string", title = "Session", description = "A forge session. Absent: default." } } }
+params = { type = "object", properties = { instance = { type = "string", title = "Instance", description = "A forge instance. Absent: default." } } }
 
 [[contributes."deckit/commands"]]
 id = "restart"
 title = "Restart Forge"
-params = { type = "object", properties = { session = { type = "string", title = "Session", description = "A forge session. Absent: default." } } }
+params = { type = "object", properties = { instance = { type = "string", title = "Instance", description = "A forge instance. Absent: default." } } }

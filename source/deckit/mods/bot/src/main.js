@@ -1,15 +1,15 @@
 const { supervisorView } = require('./forge/services/supervisor.js');
 const { workflowsView } = require('./forge/workflows/workflows.js');
 const { schedulesView } = require('./forge/schedules/schedules.js');
-const { sessionPicker } = require('./forge/sessions/session-picker.js');
+const { instancePicker } = require('./forge/instances/instance-picker.js');
 const { brainView } = require('./llmemory/brain.js');
 const { switcher, inFront } = require('./switcher/switcher.js');
 
 // The settings that say where llmemory and the brain are, handed to the main process together.
 const PLACES = ['llmemory', 'brain'];
 
-// What Bot calls on `forge/sessions`.
-const FORGE = ['sessions', 'session', 'start', 'stop', 'restart', 'log', 'call', 'dispatch', 'runSchedule', 'run'];
+// What Bot calls on `forge/instances`.
+const FORGE = ['instances', 'instance', 'start', 'stop', 'restart', 'log', 'call', 'dispatch', 'runSchedule', 'run'];
 
 class Bot {
     // What attach has put on screen for the commands and reopen() to reach, while it is attached: `openWindow()` opens
@@ -25,7 +25,7 @@ class Bot {
         };
         const commands = {
             show: (args) => onScreen().show(args),
-            'choose-session': (args) => onScreen().chooseSession(args),
+            'choose-instance': (args) => onScreen().chooseInstance(args),
             'search-brain': (args) => onScreen().searchBrain(args),
             'read-note': (args) => onScreen().readNote(args),
         };
@@ -65,12 +65,12 @@ class Bot {
             overflow: 'hidden',
         });
 
-        const picker = sessionPicker({
+        const picker = instancePicker({
             shell,
             deckit,
             forge,
             onChange: (name) => {
-                for (const entry of MODES) if (entry.system === 'Forge') entry.view.setSession(name);
+                for (const entry of MODES) if (entry.system === 'Forge') entry.view.setInstance(name);
             },
         });
         const SYSTEMS = [
@@ -153,7 +153,7 @@ class Bot {
             for (const [key, row] of navRows) row.setActive(key === mode.key);
         };
 
-        // The view's name is the title; the session picker and each view's own bar trail it, at the bar's end.
+        // The view's name is the title; the instance picker and each view's own bar trail it, at the bar's end.
         const head = ui.titleBar({ trailing: [picker.element, ...MODES.map((entry) => entry.view.bar)] });
         content.append(head.element, ...MODES.map((entry) => entry.view.pane));
 
@@ -248,15 +248,15 @@ class Bot {
                     'read-note': readNote,
                     'brain-back': brainBack,
                 }),
-                'choose-session': async ({ session }, { ready }) => {
-                    await chooseSession({ session });
+                'choose-instance': async ({ instance }, { ready }) => {
+                    await chooseInstance({ instance });
                     ready();
                     if (mode.system !== 'Forge') setMode('supervisor');
                 },
             },
         });
         deckit.dependencies.onConnect('switcher/actions', (quickSwitcher) => quickSwitcher.setActions(actions));
-        deckit.dependencies.onConnect('forge/sessions', (sessions) => forge.connect(sessions));
+        deckit.dependencies.onConnect('forge/instances', (instances) => forge.connect(instances));
         deckit.dependencies.onConnect('deckit/urls', (connected) => {
             urls = connected;
             return () => {
@@ -276,20 +276,20 @@ class Bot {
                 showView(args);
                 openWindow();
             },
-            chooseSession,
+            chooseInstance,
             searchBrain,
             readNote,
         };
 
-        function showView({ view, session }) {
+        function showView({ view, instance }) {
             if (!MODES.some((entry) => entry.key === view)) throw new Error(`Bot has no view ${view}`);
-            if (session) picker.choose(session);
+            if (instance) picker.choose(instance);
             setMode(view);
         }
 
-        async function chooseSession({ session }) {
-            if (!(await picker.exists(session))) throw new Error(`There is no forge session ${session}`);
-            picker.choose(session);
+        async function chooseInstance({ instance }) {
+            if (!(await picker.exists(instance))) throw new Error(`There is no forge instance ${instance}`);
+            picker.choose(instance);
         }
 
         function searchBrain({ query }) {
@@ -320,7 +320,7 @@ class Bot {
 
 module.exports = Bot;
 
-// What Bot calls on `forge/sessions`, the members of FORGE, held while Forge is connected: `connect(sessions)` hands
+// What Bot calls on `forge/instances`, the members of FORGE, held while Forge is connected: `connect(instances)` hands
 // them over, and answers what lets them go. A call while none is held rejects, as one forge does not answer does, and
 // the views show it so.
 function forgeOf() {
@@ -334,10 +334,10 @@ function forgeOf() {
             },
         ])
     );
-    forge.connect = (sessions) => {
-        held = sessions;
+    forge.connect = (instances) => {
+        held = instances;
         return () => {
-            if (held === sessions) held = null;
+            if (held === instances) held = null;
         };
     };
     return forge;

@@ -17,7 +17,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
         form = null,
         preview = null,
         triggerFields = new Map();
-    let session = picker.current();
+    let instance = picker.current();
     let visible = false,
         epoch = 0,
         pending = null,
@@ -40,7 +40,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
         concurrency: 'skip',
     };
     const inputDrafts = new Map();
-    const call = (target, operation, args) => forge.call(operation, args, { session: target });
+    const call = (target, operation, args) => forge.call(operation, args, { instance: target });
     const muted = (text) =>
         styled('div', { color: 'var(--deckit-muted)', font: 'var(--deckit-type-small)', whiteSpace: 'pre-wrap' }, text);
     const bar = styled('div', { display: 'none', flex: '1', gap: '8px', alignItems: 'center', minWidth: '0' });
@@ -164,7 +164,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
         list.replaceChildren();
         const rows = scheduleTree(schedules, {
             query: search.input.value,
-            folded: store.get('schedule-folds', {})[session] || [],
+            folded: store.get('schedule-folds', {})[instance] || [],
         });
         for (const entry of rows) {
             const item = entry.item;
@@ -189,10 +189,10 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
                 }
                 if (search.input.value.trim()) return;
                 const all = store.get('schedule-folds', {}),
-                    folded = new Set(all[session] || []);
+                    folded = new Set(all[instance] || []);
                 if (folded.has(entry.folder)) folded.delete(entry.folder);
                 else folded.add(entry.folder);
-                store.set('schedule-folds', { ...all, [session]: [...folded] });
+                store.set('schedule-folds', { ...all, [instance]: [...folded] });
                 paintList();
             });
             list.append(row.element);
@@ -200,8 +200,8 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
         if (!list.children.length) list.append(muted(schedules.length ? 'No matching schedules' : 'No schedules'));
         list.scrollTop = scroll;
     }
-    function setSession(name) {
-        session = name;
+    function setInstance(name) {
+        instance = name;
         epoch++;
         specRequest++;
         pending = null;
@@ -237,7 +237,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
             form = null;
             detail.replaceChildren();
             const id = item.id,
-                target = session;
+                target = instance;
             const header = styled('header', {
                 display: 'flex',
                 flexWrap: 'wrap',
@@ -261,7 +261,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
                 icon: ui.icon('play', { size: 14 }),
                 onClick: () =>
                     act(target, async () => {
-                        const result = await forge.runSchedule(id, { session: target });
+                        const result = await forge.runSchedule(id, { instance: target });
                         return `Dispatched ${id} · ${result.run_id}`;
                     }),
             });
@@ -385,17 +385,17 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
     async function loadSpec() {
         spec = null;
         const request = ++specRequest,
-            target = session,
+            target = instance,
             workflow = draft.workflow;
         paintCreate();
         if (!workflow) return;
         try {
             const next = await call(target, 'workflow.describe', { path: workflow });
-            if (request !== specRequest || target !== session || workflow !== draft.workflow) return;
+            if (request !== specRequest || target !== instance || workflow !== draft.workflow) return;
             spec = next;
             if (creating) paintCreate();
         } catch (error) {
-            if (request === specRequest && target === session) feedback(notice, error.message, true);
+            if (request === specRequest && target === instance) feedback(notice, error.message, true);
         }
     }
     function updatePreview() {
@@ -532,7 +532,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
                     : muted(draft.workflow ? 'Loading workflow inputs…' : 'Choose a workflow to configure inputs.')
             )
         );
-        const target = session;
+        const target = instance;
         save = ui.button({
             label: 'Create schedule',
             variant: 'primary',
@@ -555,7 +555,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
                     concurrency = draft.concurrency;
                 act(target, async () => {
                     const result = await call(target, 'schedule.create', { workflow, trigger, concurrency, inputs });
-                    if (target === session) {
+                    if (target === instance) {
                         creating = false;
                         selected = result.id;
                         paintList();
@@ -593,16 +593,16 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
         updateBusy();
         try {
             const message = await action();
-            if (target === session) feedback(notice, message);
+            if (target === instance) feedback(notice, message);
         } catch (error) {
-            if (target === session) {
+            if (target === instance) {
                 form?.showError(error.message);
                 feedback(notice, error.message, true);
             }
         } finally {
             busy = false;
             updateBusy();
-            if (target === session) {
+            if (target === instance) {
                 epoch++;
                 pending = null;
             }
@@ -612,11 +612,11 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
     async function refresh() {
         if (!visible || pending?.epoch === epoch) return;
         clearTimeout(timer);
-        const request = { epoch, session };
+        const request = { epoch, instance };
         pending = request;
-        const current = () => visible && epoch === request.epoch && session === request.session;
+        const current = () => visible && epoch === request.epoch && instance === request.instance;
         try {
-            const chosen = await forge.session(session);
+            const chosen = await forge.instance(instance);
             if (!current()) return;
             if (!chosen?.up || !chosen.authority)
                 throw new Error(
@@ -624,7 +624,10 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
                         ? 'Daemon stopped. Start it in Services.'
                         : 'No token for this daemon. Manage its authority in Services.'
                 );
-            const [listing, catalog] = await Promise.all([call(session, 'schedule.list'), workflowsOf(forge, session)]);
+            const [listing, catalog] = await Promise.all([
+                call(instance, 'schedule.list'),
+                workflowsOf(forge, instance),
+            ]);
             if (!current()) return;
             schedules = listing.schedules;
             workflows = catalog;
@@ -665,7 +668,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
     return {
         bar,
         pane,
-        setSession,
+        setInstance,
         show: () => {
             visible = true;
             epoch++;

@@ -1,5 +1,5 @@
-// `command` runs forge, and `config` is the config.toml the `default` session is served with, forge's own in the
-// session's folder when null. `track(child)` is handed each command it runs for an answer, and once `live()` is false
+// `command` runs forge, and `config` is the config.toml the `default` instance is served with, forge's own in the
+// instance's folder when null. `track(child)` is handed each command it runs for an answer, and once `live()` is false
 // it starts no daemon. `commands` runs them. `runs` follows each run dispatched to its end, whatever configuration
 // comes after. A dispatch is told `by` whom: the mod that asked, which forge records as who dispatched the run.
 module.exports = ({ command, config, track, live, commands, runs }) => {
@@ -9,16 +9,16 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
     const fs = require('fs');
 
     const DEFAULT = 'default';
-    const SESSION_NAME = /^[a-z0-9][a-z0-9_-]*$/i;
-    const SESSIONS_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'forge');
-    const sessionHome = (session) => path.join(SESSIONS_DIR, session);
-    const sessionName = (session) => {
-        const name = String(session || DEFAULT);
-        if (!SESSION_NAME.test(name)) throw new Error('bad session name: ' + name);
+    const INSTANCE_NAME = /^[a-z0-9][a-z0-9_-]*$/i;
+    const INSTANCES_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'forge');
+    const instanceHome = (instance) => path.join(INSTANCES_DIR, instance);
+    const instanceName = (instance) => {
+        const name = String(instance || DEFAULT);
+        if (!INSTANCE_NAME.test(name)) throw new Error('bad instance name: ' + name);
         return name;
     };
-    const logFile = (session) => path.join(sessionHome(session), 'log', 'proc.log');
-    // What forge runs in: the session it is for is given as `--instance`, never taken from this process.
+    const logFile = (instance) => path.join(instanceHome(instance), 'log', 'proc.log');
+    // What forge runs in: the instance it is for is given as `--instance`, never taken from this process.
     const environment = async () => {
         const env = await commands.environment();
         delete env.FORGE_INSTANCE;
@@ -26,37 +26,37 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
         return env;
     };
 
-    // A daemon's token is kept in its session's folder, `admin.token`, not in the mod's data folder: whatever runs
+    // A daemon's token is kept in its instance's folder, `admin.token`, not in the mod's data folder: whatever runs
     // forge for the person, this mod in any app among them, controls the daemons with it.
-    const tokenFile = (session) => path.join(sessionHome(session), 'admin.token');
+    const tokenFile = (instance) => path.join(instanceHome(instance), 'admin.token');
 
-    const writeToken = (session, token) => {
+    const writeToken = (instance, token) => {
         try {
-            fs.mkdirSync(sessionHome(session), { recursive: true });
-            fs.writeFileSync(tokenFile(session), token + '\n', { mode: 0o600 });
-            fs.chmodSync(tokenFile(session), 0o600);
+            fs.mkdirSync(instanceHome(instance), { recursive: true });
+            fs.writeFileSync(tokenFile(instance), token + '\n', { mode: 0o600 });
+            fs.chmodSync(tokenFile(instance), 0o600);
         } catch (error) {
             throw new Error(
                 'forge is up, but its token could not be kept, so it cannot be controlled from here: ' + error.message
             );
         }
-        rejected.delete(session);
+        rejected.delete(instance);
     };
 
     // A token the daemon refused is not sent again, until a daemon started from here writes another.
     const rejected = new Map();
-    const readToken = (session) => {
+    const readToken = (instance) => {
         try {
-            const token = fs.readFileSync(tokenFile(session), 'utf8').trim();
-            return token && token !== rejected.get(session) ? token : null;
+            const token = fs.readFileSync(tokenFile(instance), 'utf8').trim();
+            return token && token !== rejected.get(instance) ? token : null;
         } catch {
             return null;
         }
     };
 
-    const dropToken = (session) => {
+    const dropToken = (instance) => {
         try {
-            fs.unlinkSync(tokenFile(session));
+            fs.unlinkSync(tokenFile(instance));
         } catch {}
     };
 
@@ -163,35 +163,35 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
     );
 
     // A token the daemon refused (forge's exit status 6) is not sent again.
-    const refusedOn = (session, sent) => (error) => {
-        if (error.code === 6 && sent) rejected.set(session, sent);
+    const refusedOn = (instance, sent) => (error) => {
+        if (error.code === 6 && sent) rejected.set(instance, sent);
         throw error;
     };
 
-    const runForge = async (session, argv, withToken, timeout = 15000) => {
+    const runForge = async (instance, argv, withToken, timeout = 15000) => {
         const env = await environment();
-        const sent = withToken ? readToken(session) : null;
+        const sent = withToken ? readToken(instance) : null;
         if (withToken) env.FORGE_ACCESS_TOKEN = sent;
         return commands
-            .run({ program: 'forge', command, argv: [...argv, '--instance', session], env, timeout, track })
-            .catch(refusedOn(session, sent));
+            .run({ program: 'forge', command, argv: [...argv, '--instance', instance], env, timeout, track })
+            .catch(refusedOn(instance, sent));
     };
 
     // A dispatch with `--stream`: answers once forge has taken the run, which `runs` follows from there.
-    const dispatchFollowed = async (session, argv) => {
+    const dispatchFollowed = async (instance, argv) => {
         const env = await environment();
-        const sent = readToken(session);
+        const sent = readToken(instance);
         env.FORGE_ACCESS_TOKEN = sent;
-        const child = spawn(command, [...argv, '--instance', session], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(command, [...argv, '--instance', instance], { env, stdio: ['ignore', 'pipe', 'pipe'] });
         return runs
-            .follow(session, child)
-            .catch((error) => refusedOn(session, sent)(error.syscall ? commands.notRun('forge', error) : error));
+            .follow(instance, child)
+            .catch((error) => refusedOn(instance, sent)(error.syscall ? commands.notRun('forge', error) : error));
     };
 
     const methods = {};
 
-    methods.call = async (session, operation, args, by) => {
-        const name = sessionName(session);
+    methods.call = async (instance, operation, args, by) => {
+        const name = instanceName(instance);
         const spec = FORGE_OPS.get(operation);
         if (!spec) throw new Error('unknown forge op: ' + operation);
         if (spec.token && !readToken(name)) throw new Error('no token: this daemon was not started from here');
@@ -204,8 +204,8 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
             return { raw: out };
         }
     };
-    methods.runSchedule = async (session, scheduleId, by) => {
-        const name = sessionName(session);
+    methods.runSchedule = async (instance, scheduleId, by) => {
+        const name = instanceName(instance);
         workflowArg({ id: scheduleId }, 'id');
         const { schedules } = await methods.call(name, 'schedule.list');
         const schedule = schedules.find((item) => item.id === scheduleId);
@@ -236,37 +236,37 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
         return { name, up: !!daemon, daemon, authority, controls: controlsFor(!!daemon) };
     };
 
-    methods.sessions = async () => {
+    methods.instances = async () => {
         let names = [];
         try {
             names = fs
-                .readdirSync(SESSIONS_DIR, { withFileTypes: true })
-                .filter((entry) => entry.isDirectory() && SESSION_NAME.test(entry.name))
+                .readdirSync(INSTANCES_DIR, { withFileTypes: true })
+                .filter((entry) => entry.isDirectory() && INSTANCE_NAME.test(entry.name))
                 .map((entry) => entry.name);
         } catch {}
         names = [DEFAULT, ...names.filter((name) => name !== DEFAULT).sort()];
-        return { main: DEFAULT, sessions: await Promise.all(names.map(describe)) };
+        return { main: DEFAULT, instances: await Promise.all(names.map(describe)) };
     };
 
-    methods.session = (session) => describe(sessionName(session));
+    methods.instance = (instance) => describe(instanceName(instance));
 
-    const start = async (session) => {
-        if ((await describe(session)).up) throw new Error('forge is already running');
+    const start = async (instance) => {
+        if ((await describe(instance)).up) throw new Error('forge is already running');
         // Served from the folder of its configuration: the one set for `default`, forge's own for the others.
-        const given = session === DEFAULT && config;
+        const given = instance === DEFAULT && config;
         const found = given && fs.statSync(given, { throwIfNoEntry: false });
         if (given && !found) throw new Error("forge's configuration is not there: " + given);
         if (given && !found.isFile())
             throw new Error("forge's configuration is a folder; give its config.toml: " + given);
-        const log = logFile(session);
+        const log = logFile(instance);
         fs.mkdirSync(path.dirname(log), { recursive: true });
         const logFd = fs.openSync(log, 'a');
         try {
             const env = { ...(await environment()), FORGE_BOOTSTRAP_FD: '3' };
             if (!live()) throw new Error("Forge's settings changed before the daemon started");
-            const argv = ['serve', '--instance', session, ...(given ? ['--config', given] : [])];
+            const argv = ['serve', '--instance', instance, ...(given ? ['--config', given] : [])];
             const child = spawn(command, argv, {
-                cwd: given ? path.dirname(given) : sessionHome(session),
+                cwd: given ? path.dirname(given) : instanceHome(instance),
                 env,
                 stdio: ['ignore', logFd, logFd, 'pipe'],
                 detached: true,
@@ -302,18 +302,18 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
                 throw new Error('forge did not come up (no bootstrap token): the daemon log says why');
             }
             child.unref();
-            writeToken(session, bootstrap);
+            writeToken(instance, bootstrap);
         } finally {
             fs.closeSync(logFd);
         }
     };
 
     const STOP_WAIT_MS = 15000;
-    const stop = async (session) => {
-        const { daemon } = await describe(session);
+    const stop = async (instance) => {
+        const { daemon } = await describe(instance);
         if (!daemon) return false;
         process.kill(daemon.pid, 'SIGTERM');
-        dropToken(session);
+        dropToken(instance);
         const until = Date.now() + STOP_WAIT_MS;
         while (Date.now() < until) {
             try {
@@ -328,25 +328,25 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
 
     const turns = new Map();
     const underWay = new Map();
-    const inTurn = (session, operation, job) => {
-        const key = session + '|' + operation;
+    const inTurn = (instance, operation, job) => {
+        const key = instance + '|' + operation;
         if (underWay.has(key)) return underWay.get(key);
-        const step = (turns.get(session) || Promise.resolve()).catch(() => {}).then(job);
-        turns.set(session, step);
+        const step = (turns.get(instance) || Promise.resolve()).catch(() => {}).then(job);
+        turns.set(instance, step);
         underWay.set(key, step);
         const done = () => {
             underWay.delete(key);
-            if (turns.get(session) === step) turns.delete(session);
+            if (turns.get(instance) === step) turns.delete(instance);
         };
         step.then(done, done);
         return step;
     };
-    methods.start = (session) => {
-        const name = sessionName(session);
+    methods.start = (instance) => {
+        const name = instanceName(instance);
         return inTurn(name, 'start', () => start(name));
     };
-    methods.stop = (session) => {
-        const name = sessionName(session);
+    methods.stop = (instance) => {
+        const name = instanceName(instance);
         return inTurn(name, 'stop', async () => {
             const { controls } = await describe(name);
             if (!controls.stop) throw new Error('forge is not running');
@@ -354,16 +354,16 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
         });
     };
 
-    methods.restart = (session) => {
-        const name = sessionName(session);
+    methods.restart = (instance) => {
+        const name = instanceName(instance);
         return inTurn(name, 'restart', async () => {
             await stop(name);
             return start(name);
         });
     };
 
-    methods.log = async (session, lines) => {
-        const log = logFile(sessionName(session));
+    methods.log = async (instance, lines) => {
+        const log = logFile(instanceName(instance));
         try {
             const stat = fs.statSync(log);
             const size = Math.min(stat.size, 64 * 1024);

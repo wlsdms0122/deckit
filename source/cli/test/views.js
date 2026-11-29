@@ -64,7 +64,7 @@ separator "Sidebar"`,
     listbox "LLMemory"
 main
   toolbar "Services"
-    combobox "Forge session"
+    combobox "Forge instance"
 separator "Sidebar"`,
 };
 const CENTER = 'region "Notifications"';

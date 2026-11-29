@@ -1,13 +1,13 @@
 # Bot
 
-The forge daemons and the llmemory brain of a bot that runs on them. Services starts, stops and restarts a daemon and the services it supervises, with its log; Workflows runs and cancels workflows; Schedules makes, pauses and runs schedules; Brain lists, searches and reads the brain's notes. Bot reaches the daemons through `forge/sessions`, which the Forge mod provides and Bot uses, and the brain by running the `llmemory` command in its main process module.
+The forge daemons and the llmemory brain of a bot that runs on them. Services starts, stops and restarts a daemon and the services it supervises, with its log; Workflows runs and cancels workflows; Schedules makes, pauses and runs schedules; Brain lists, searches and reads the brain's notes. Bot reaches the daemons through `forge/instances`, which the Forge mod provides and Bot uses, and the brain by running the `llmemory` command in its main process module.
 
 ```toml
 [interfaces]
-uses = { "forge/sessions" = 1, "deckit/configuration" = 1, "deckit/urls" = 1, "switcher/actions" = 1 }
+uses = { "forge/instances" = 1, "deckit/configuration" = 1, "deckit/urls" = 1, "switcher/actions" = 1 }
 ```
 
-Bot holds `forge/sessions` while it is connected (`deckit.dependencies.onConnect`). While it is not, each call to Forge fails, and the Forge views show it as they show a daemon that does not answer until Forge is connected again.
+Bot holds `forge/instances` while it is connected (`deckit.dependencies.onConnect`). While it is not, each call to Forge fails, and the Forge views show it as they show a daemon that does not answer until Forge is connected again.
 
 ## Where llmemory is
 
@@ -21,9 +21,9 @@ Settings says where it is, `~` at the start of a path being the home folder. Whe
 
 Until the settings are read, Brain says it is not serving the brain. llmemory runs with the login shell's PATH, for an app the system opens has only the system's. A changed setting is used at once: what Bot still runs of llmemory for the settings before ends.
 
-## Sessions
+## Instances
 
-Services, Workflows and Schedules show one forge session, chosen from the pop-up button in the title bar, where each is marked running, started elsewhere or stopped, or with Choose Forge Session in the switcher. What a session is and which can be reached from here, the Forge mod says.
+Services, Workflows and Schedules show one forge instance, chosen from the pop-up button in the title bar, where each is marked running, started elsewhere or stopped, or with Choose Forge Instance in the switcher. What an instance is and which can be reached from here, the Forge mod says.
 
 ## Commands
 
@@ -31,8 +31,8 @@ What a CLI, the switcher or another mod runs by name: declared in the manifest t
 
 | Command | Title | Args | What it does |
 |---|---|---|---|
-| `show` | Show in Bot | `view` (`supervisor`, `workflows`, `schedules` or `brain`), `session`? | shows the view in Bot's window, brought in front and opened where it was closed, a Forge view on the session given |
-| `choose-session` | Choose Forge Session | `session` | chooses which daemon the Forge views show |
+| `show` | Show in Bot | `view` (`supervisor`, `workflows`, `schedules` or `brain`), `instance`? | shows the view in Bot's window, brought in front and opened where it was closed, a Forge view on the instance given |
+| `choose-instance` | Choose Forge Instance | `instance` | chooses which daemon the Forge views show |
 | `search-brain` | Search the Brain | `query` | lists the notes of the brain that match a search, in Brain |
 | `read-note` | Read a Brain Note | `note` | opens a note of the brain in Brain |
 

@@ -12,7 +12,7 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
     let form = null,
         runButton = null;
     const store = deckit.storage.values;
-    let session = picker.current();
+    let instance = picker.current();
     let visible = false,
         epoch = 0,
         timer = null,
@@ -24,7 +24,7 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
         busy = false,
         available = false;
     const drafts = new Map();
-    const call = (name, operation, args) => forge.call(`workflow.${operation}`, args, { session: name });
+    const call = (name, operation, args) => forge.call(`workflow.${operation}`, args, { instance: name });
     const muted = (text) => styled('div', { color: 'var(--deckit-muted)', font: '12px var(--deckit-font)' }, text);
     const status = muted('');
     const notice = styled('div');
@@ -89,10 +89,10 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
                 if (!entry.folder) return choose(entry.item.path);
                 if (search.input.value.trim()) return;
                 const all = store.get('workflow-folds', {}),
-                    folded = new Set(all[session] || []);
+                    folded = new Set(all[instance] || []);
                 if (folded.has(entry.folder)) folded.delete(entry.folder);
                 else folded.add(entry.folder);
-                store.set('workflow-folds', { ...all, [session]: [...folded] });
+                store.set('workflow-folds', { ...all, [instance]: [...folded] });
                 paintCatalog();
             });
             parts.set(row.element, row);
@@ -107,13 +107,13 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
     function paintCatalog() {
         const rows = workflowTree(catalog, {
             query: search.input.value,
-            folded: store.get('workflow-folds', {})[session] || [],
+            folded: store.get('workflow-folds', {})[instance] || [],
         });
         list.set(rows);
         empty.textContent = rows.length ? '' : catalog.length ? 'No matching workflows' : 'No workflows';
     }
-    function setSession(name) {
-        session = name;
+    function setInstance(name) {
+        instance = name;
         epoch++;
         detailRequest++;
         status.textContent = 'Loading workflows…';
@@ -133,16 +133,16 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
         selected = path;
         spec = null;
         const request = ++detailRequest,
-            target = session;
+            target = instance;
         paintCatalog();
         paintDetail();
         try {
             const described = await call(target, 'describe', { path });
-            if (request !== detailRequest || target !== session) return;
+            if (request !== detailRequest || target !== instance) return;
             spec = described;
             paintDetail();
         } catch (error) {
-            if (request === detailRequest && target === session) feedback(notice, error.message, true);
+            if (request === detailRequest && target === instance) feedback(notice, error.message, true);
         }
     }
     function paintDetail() {
@@ -171,7 +171,7 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
         }
         if (spec.description) intro.append(muted(spec.description));
         const path = selected,
-            target = session,
+            target = instance,
             key = `${target}:${path}`;
         if (!drafts.has(key)) drafts.set(key, {});
         form = workflowForm({ ui, fields: fieldsOf(spec), draft: drafts.get(key) });
@@ -183,7 +183,7 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
                 const inputs = form.read();
                 if (inputs === null) return;
                 act(target, async () => {
-                    const result = await forge.dispatch(path, inputs, { session: target });
+                    const result = await forge.dispatch(path, inputs, { instance: target });
                     return `Dispatched ${path} · ${result.run_id}`;
                 });
             },
@@ -206,7 +206,7 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
                 size: 'small',
                 onClick: () => {
                     const run = runParts.get(row).run,
-                        target = session;
+                        target = instance;
                     act(target, async () => {
                         await call(target, 'cancel', { run_id: run.run_id });
                         return `Cancellation requested · ${run.run_id}`;
@@ -251,16 +251,16 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
         feedback(notice, '');
         try {
             const message = await action();
-            if (target === session) feedback(notice, message);
+            if (target === instance) feedback(notice, message);
         } catch (error) {
-            if (target === session) {
+            if (target === instance) {
                 form?.showError(error.message);
                 feedback(notice, error.message, true);
             }
         } finally {
             busy = false;
             updateBusy();
-            if (target === session) {
+            if (target === instance) {
                 epoch++;
                 refreshing = null;
             }
@@ -270,11 +270,11 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
     async function refresh() {
         if (!visible || refreshing?.epoch === epoch) return;
         clearTimeout(timer);
-        const request = { epoch, session };
+        const request = { epoch, instance };
         refreshing = request;
-        const current = () => visible && request.epoch === epoch && request.session === session;
+        const current = () => visible && request.epoch === epoch && request.instance === instance;
         try {
-            const chosen = await forge.session(session);
+            const chosen = await forge.instance(instance);
             if (!current()) return;
             if (!chosen?.up || !chosen.authority)
                 throw new Error(
@@ -282,7 +282,7 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
                         ? 'Daemon stopped. Start it in Services.'
                         : 'No token for this daemon. Manage its authority in Services.'
                 );
-            const [workflows, active] = await Promise.all([workflowsOf(forge, session), call(session, 'active')]);
+            const [workflows, active] = await Promise.all([workflowsOf(forge, instance), call(instance, 'active')]);
             if (!current()) return;
             const wasAvailable = available;
             available = true;
@@ -317,7 +317,7 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
     return {
         bar,
         pane,
-        setSession,
+        setInstance,
         show: () => {
             visible = true;
             epoch++;

@@ -57,7 +57,7 @@ async function main() {
     const asked = [];
     const forge = {
         call: async (operation, args, options) => {
-            asked.push([operation, options.session]);
+            asked.push([operation, options.instance]);
             return {
                 resources: [{ path: 'bot/review.yaml' }, { path: 'greeting.txt' }, { path: 'host.yml' }],
             };
@@ -69,7 +69,7 @@ async function main() {
         json(workflows) === json([{ path: 'bot/review.yaml' }, { path: 'host.yml' }]),
         workflows
     );
-    check('asked of the session given', json(asked) === json([['resource.list', 'dev']]), asked);
+    check('asked of the instance given', json(asked) === json([['resource.list', 'dev']]), asked);
 
     const told = (rows) => rows.map((row) => `${row.key}@${row.depth}`).join(' ');
     const catalog = [{ path: 'bot/review.yaml' }, { path: 'host.yaml' }, { path: 'bot/a/x.yaml' }];
