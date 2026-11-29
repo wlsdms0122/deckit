@@ -2,6 +2,7 @@ const { styled } = require('../../dom/dom.js');
 const { fieldsOf } = require('../workflows/workflow-inputs.js');
 const { workflowForm } = require('../workflows/workflow-form.js');
 const { scheduleTree } = require('../workflows/workflow-tree.js');
+const { workflowsOf } = require('../workflows/workflow-catalog.js');
 const { listDivider } = require('../pane/list-divider.js');
 
 const { triggerOf, triggerSummary } = require('./schedule-trigger.js');
@@ -175,8 +176,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
                 glyph: ui.icon('calendar', { size: 14 }),
             });
             row.element.title =
-                entry.folder ||
-                `${item.workflow} · ${item.spent ? 'Spent' : item.enabled ? 'Enabled' : 'Paused'}\n${item.source || ''}`;
+                entry.folder || `${item.workflow} · ${item.spent ? 'Spent' : item.enabled ? 'Enabled' : 'Paused'}`;
             if (item) row.element.append(stateBadge(item));
             row.setActive(!entry.folder && !creating && item.id === selected);
             row.element.addEventListener('click', () => {
@@ -262,7 +262,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
                 onClick: () =>
                     act(target, async () => {
                         const result = await forge.runSchedule(id, { session: target });
-                        return `Dispatched ${id} · ${result.workflow_id}`;
+                        return `Dispatched ${id} · ${result.run_id}`;
                     }),
             });
             const controls = actions();
@@ -346,13 +346,12 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
                 Object.keys(item.inputs || {}).length ? values(item.inputs) : muted('No inputs.')
             );
         }
-        const definitionKey = JSON.stringify([item.source, item.runtime, item.concurrency]);
+        const definitionKey = JSON.stringify([item.source, item.concurrency]);
         if (part.definitionKey !== definitionKey) {
             part.definitionKey = definitionKey;
             part.definition.replaceChildren(
                 values({
-                    Source: item.source || '—',
-                    Origin: item.runtime ? 'Created in Forge' : 'Configuration',
+                    Source: item.source,
                     'When already running':
                         {
                             skip: 'Skip this occurrence',
@@ -391,7 +390,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
         paintCreate();
         if (!workflow) return;
         try {
-            const next = await call(target, 'workflow.describe', { name: workflow });
+            const next = await call(target, 'workflow.describe', { path: workflow });
             if (request !== specRequest || target !== session || workflow !== draft.workflow) return;
             spec = next;
             if (creating) paintCreate();
@@ -420,7 +419,7 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
             select(
                 [
                     { value: '', label: 'Choose workflow…' },
-                    ...workflows.map((item) => ({ value: item.name, label: item.name })),
+                    ...workflows.map((item) => ({ value: item.path, label: item.path })),
                 ],
                 draft.workflow,
                 (value) => {
@@ -625,22 +624,19 @@ const schedulesView = ({ shell, deckit, forge, picker }) => {
                         ? 'Daemon stopped. Start it in Services.'
                         : 'No token for this daemon. Manage its authority in Services.'
                 );
-            const [listing, catalog] = await Promise.all([
-                call(session, 'schedule.list'),
-                call(session, 'workflow.list'),
-            ]);
+            const [listing, catalog] = await Promise.all([call(session, 'schedule.list'), workflowsOf(forge, session)]);
             if (!current()) return;
-            schedules = listing.schedules || [];
-            workflows = catalog.workflows || [];
+            schedules = listing.schedules;
+            workflows = catalog;
             available = true;
             status.textContent = `${schedules.length} schedules · ${schedules.filter((item) => item.enabled && !item.spent).length} enabled`;
-            const failures = [...(listing.failures || []), ...(catalog.failures || [])];
+            const failures = listing.failures;
             if (failures.length) status.textContent += ` · ${failures.length} definitions could not load`;
             status.title = failures.map((item) => `${item.path}: ${item.reason}`).join('\n');
             add.setEnabled(!busy);
             paintList();
             if (creating) {
-                if (draft.workflow && !workflows.some((item) => item.name === draft.workflow)) {
+                if (draft.workflow && !workflows.some((item) => item.path === draft.workflow)) {
                     spec = null;
                     specRequest++;
                     paintCreate();

@@ -19,12 +19,12 @@ const workflowForm = ({ ui, fields, draft }) => {
             focus.removeAttribute('aria-invalid');
         };
         let input, focus;
-        if (field.type === 'bool' || field.oneOf) {
-            const options = field.oneOf || ['true', 'false'];
+        if (field.type === 'Bool') {
             const select = ui.select({
                 options: [
-                    { value: '', label: field.optional ? 'Use default' : 'Choose…' },
-                    ...options.map((value) => ({ value: String(value), label: String(value) })),
+                    { value: '', label: field.optional ? 'Leave out' : 'Choose…' },
+                    { value: 'true', label: 'true' },
+                    { value: 'false', label: 'false' },
                 ],
                 value: draft[field.name] ?? '',
                 onChange: (value) => {
@@ -35,34 +35,18 @@ const workflowForm = ({ ui, fields, draft }) => {
             input = select.element;
             input.classList.add('bot-select');
             focus = input;
-        } else if (field.multiline) {
-            input = styled('textarea', {
-                resize: 'vertical',
-                minHeight: '90px',
-                padding: '8px',
-                border: 'var(--deckit-border)',
-                borderRadius: 'var(--deckit-radius-control)',
-                background: 'var(--deckit-fill)',
-                color: 'var(--deckit-text)',
-                font: 'var(--deckit-type-body)',
-            });
-            input.value = draft[field.name] ?? '';
-            input.addEventListener('input', () => changed(input.value));
-            focus = input;
         } else {
             const made = ui.field({
-                placeholder: field.type === 'int' ? 'Whole number' : '',
+                placeholder: field.type === 'String' ? '' : `${field.type} as JSON`,
                 value: draft[field.name] ?? '',
                 onInput: changed,
             });
             input = made.element;
             focus = made.input;
-            if (field.type === 'int') made.input.inputMode = 'numeric';
         }
         focus.setAttribute('aria-describedby', error.id);
         focus.setAttribute('aria-label', field.name);
         label.append(input);
-        if (field.optional) label.append(muted('Default: ' + JSON.stringify(field.default)));
         if (field.hint) label.append(muted(field.hint));
         label.append(error);
         element.append(label);
@@ -102,7 +86,7 @@ const workflowForm = ({ ui, fields, draft }) => {
             return true;
         },
         setBusy(on) {
-            for (const control of element.querySelectorAll('input, textarea, button')) control.disabled = on;
+            for (const control of element.querySelectorAll('input, button')) control.disabled = on;
         },
     };
 };
