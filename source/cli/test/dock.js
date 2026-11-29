@@ -5,11 +5,11 @@
 // left them, the list a mod with deckit.mods reads, which holds the app mods that load and no bundle that does not and
 // no accessory, an app it keeps there, any other mod refused INVALID_ARGUMENT, and an app opened from it, launched
 // when it does not run, its windows in front when it does, or its reopen() with none open, as the local seat, asked by
-// the mod that opens it, the host window coming up only as the mod may activate, any other mod refused; what the
-// person does to it in the desktop's page, done by the seat whose screen that is: an item clicked, a mod quit, kept or
-// taken out, the kept ones reordered, each drawn again, and nothing a mod's page sends there; and `shell.mods` in a
-// mod's page (dock/renderer), each member a request refused as the shell's handle refuses one; and the Dock's page
-// (dock/view) over a stand-in for the document. Exits 1 with a line for each check that failed. The packages are ES
+// the mod that opens it, the host window coming up only as the mod may activate, any other mod refused; the apps
+// running in the order the local seat had them in front; what the person does to it in the desktop's page, done by
+// the seat whose screen that is: an item clicked, a mod quit, kept or taken out, the kept ones reordered, each drawn
+// again, and nothing a mod's page sends there; and `shell.mods` in a mod's page (dock/renderer), each member a request
+// refused as the shell's handle refuses one; and the Dock's page (dock/view) over a stand-in for the document. Exits 1 with a line for each check that failed. The packages are ES
 // modules, so they are imported as such.
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -118,7 +118,7 @@ async function main() {
     const guarded = (name) => listing.guards[`deckit-shell:dock-${kebab(name)}`];
     check(
         'a mod with deckit.mods changes the Dock, any mod reads an icon, and no page sends what a seat does there',
-        ['list', 'pinned', 'setPinned', 'open'].every((name) => guarded(name) === 'deckit.mods') &&
+        ['list', 'pinned', 'setPinned', 'open', 'recent'].every((name) => guarded(name) === 'deckit.mods') &&
             guarded('icon') === CHANNEL.GUARD.MOD &&
             ['click', 'quit', 'keep', 'reorder'].every((name) => guarded(name) === undefined),
         listing.guards
@@ -194,6 +194,23 @@ async function main() {
         'a mod that is no app is refused at call, INVALID_ARGUMENT',
         accessory === 'call INVALID_ARGUMENT',
         accessory
+    );
+
+    // The apps running as the local seat had them in front: `d` in front now, `b` before it, `switcher` no app, `a`
+    // not running, and `c` and `e` never in front, in the order they launched.
+    const fronting = dockOver(createDock, {
+        mods: named(['a', 'b', 'c', 'd', 'e', 'switcher']),
+        fields: { ...apps(), d: {}, e: {}, switcher: { activationPolicy: 'accessory' } },
+        running: ['e', 'b', 'c', 'd', 'switcher'],
+        fronts: ['switcher', 'd', 'a', 'b'],
+    });
+    fronting.DOCK.start();
+    const recent = await fronting.ask('recent', {}, 'switcher');
+    check(
+        'the apps running are answered the one in front first, each after as it was last in front, then those never ' +
+            'in front as they launched, and no mod that is no app or does not run',
+        recent.join() === 'd,b,e,c',
+        recent
     );
 
     // What a seat does to the Dock, as the desktop recognizes it: the local seat and an attached one alike.
@@ -339,6 +356,7 @@ async function main() {
             (await refusalOf(ungranted.pinned())) === 'call NOT_PERMITTED' &&
             (await refusalOf(ungranted.setPinned(5))) === 'call NOT_PERMITTED' &&
             (await refusalOf(ungranted.open())) === 'call NOT_PERMITTED' &&
+            (await refusalOf(ungranted.recent())) === 'call NOT_PERMITTED' &&
             !asked.length,
         asked
     );
@@ -350,13 +368,19 @@ async function main() {
             !asked.length,
         asked
     );
-    const answers = [granted.list(), granted.pinned(), granted.setPinned('b', true), granted.open('b')];
+    const answers = [
+        granted.list(),
+        granted.pinned(),
+        granted.setPinned('b', true),
+        granted.open('b'),
+        granted.recent(),
+    ];
     check(
         'shell.mods answers each request with a promise and asks main',
         answers.every((one) => one instanceof Promise) &&
             (await Promise.all(answers)) &&
             asked.map(([channel]) => channel.replace('deckit-shell:dock-', '')).join() ===
-                'list,pinned,set-pinned,open',
+                'list,pinned,set-pinned,open,recent',
         asked
     );
 
@@ -580,6 +604,7 @@ function dockOver(
         running = [],
         windowed = [],
         active = [],
+        fronts = [],
         dock = null,
         state = {},
         refusesWrites = false,
@@ -642,6 +667,7 @@ function dockOver(
                     if (active.includes(from) || handed.has(from)) handed.add(to);
                 },
                 mayActivate: (_seat, id) => active.includes(id) || handed.has(id),
+                frontsOf: (seat) => (seat === 'local' ? fronts : []),
             },
             update: () => updates.push(true),
         },

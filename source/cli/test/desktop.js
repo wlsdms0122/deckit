@@ -223,6 +223,15 @@ async function main() {
             !activation.mayActivate('me', 'b'),
         ''
     );
+    activation.setActive('me', 'd');
+    activation.setActive('me', null);
+    activation.setActive('me', 'c');
+    const fronts = [activation.frontsOf('me').join(), activation.frontsOf('you').join()];
+    check(
+        "the mods that were a seat's active mod are answered each once, the latest first, and none of another seat's",
+        fronts.join('|') === 'c,d|',
+        fronts
+    );
     // The one seat a mod acts for as it activates.
     const causes = ACTIVATION.createActivation();
     for (const seat of ['me', 'you']) causes.addSeat(seat);

@@ -21,8 +21,9 @@ export function createDock({ deckit, state: STATE, DESKTOP, WINDOWS, ICONS, host
     // MARK: - Public
     // The Dock: the app mods the person keeps there, running or not, then those running now. The desktop's page draws
     // it, and what the person does there is done by the seat whose screen it is, a click its input reaching the mod
-    // clicked. A mod with deckit.mods reads it, keeps an app there or takes one out, and opens an app as the person
-    // does from it, as the local seat, asking that mod.
+    // clicked. A mod with deckit.mods reads it, keeps an app there or takes one out, opens an app as the person
+    // does from it, as the local seat, asking that mod, and reads the apps running in the order the local seat had
+    // them in front.
     function start() {
         // At the first start the Dock's mods take their places in the order they are kept there.
         const kept = STATE.read(PINNED, null);
@@ -41,6 +42,7 @@ export function createDock({ deckit, state: STATE, DESKTOP, WINDOWS, ICONS, host
             DESKTOP.activation.request(from, id);
             return open(id, DESKTOP.localSeat);
         });
+        PROTOCOL.recent.handle(() => recent());
         ICONS.onChange(() => DESKTOP.update());
         DESKTOP.update();
     }
@@ -104,6 +106,14 @@ export function createDock({ deckit, state: STATE, DESKTOP, WINDOWS, ICONS, host
     }
 
     // MARK: - Private
+    // The ids of the app mods running, the one in front of the local seat first, each after in the order it was last
+    // in front, then those never in front, in the order they launched.
+    function recent() {
+        const running = launchOrder().filter(isApp);
+        const fronts = DESKTOP.activation.frontsOf(DESKTOP.localSeat).filter((id) => running.includes(id));
+        return [...fronts, ...running.filter((id) => !fronts.includes(id))];
+    }
+
     // What the Dock keeps between runs, as the person left it. The Dock goes on with it whether deckit keeps it or
     // refuses the write, as it does state it did not read; deckit logs why it refused.
     function keep(key, value) {
