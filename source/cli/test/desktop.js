@@ -4,8 +4,8 @@
 // the key window, and a frame no smaller than its minimum; which mods may activate for a seat (model/activation): the
 // mod its input reaches and those asked along the chain, until its next input, and the mods that ask for its attention;
 // and where windows go (model/layout): a new one cascaded from the key window or centred, a restored one kept
-// reachable, a resize held to the minimum, a drag kept under the host's strip as it goes, placement in the desktop but
-// the Dock's sliver and zoom in the desktop but a side's reach, and the frame's parts; a seat's camera (model/camera):
+// reachable, a resize held to the minimum, a drag kept under the host's strip as it goes, placement in the desktop and
+// zoom in the desktop but a side's reach, and the frame's parts; a seat's camera (model/camera):
 // where it opens, its size, a pan, the points it reaches, the move to a window made key and what is laid on its screen;
 // and the desktop (desktop/main) over stand-ins for what connect answers, the shell's pages and a stage: the pages laid
 // in the local seat's order, no window key at start, the keyboard and the host's title following its key window, a
@@ -347,28 +347,28 @@ async function main() {
         ''
     );
     const away = { x: 0, y: 1000, width: 1280, height: 800 };
-    const zoomOf = (one) => LAYOUT.zoomedIn(LAYOUT.desktopOf(one, 0));
+    const areaOf = (one) => LAYOUT.desktopOf(one, 0);
     const main = { x: 283, y: 107, width: 720, height: 480 };
-    const toMain = CAMERA.brought(away, main, zoomOf(away));
+    const toMain = CAMERA.brought(away, main, areaOf(away));
     check(
-        'a window made key out of reach moves the camera the least way that brings it whole into the zoom area',
+        'a window made key out of reach moves the camera the least way that brings it whole into the desktop',
         JSON.stringify(toMain) === JSON.stringify({ x: 0, y: 107, width: 1280, height: 800 }),
         toMain
     );
-    const below = CAMERA.brought(camera, { x: -100, y: 700, width: 300, height: 400 }, zoomOf(camera));
+    const below = CAMERA.brought(camera, { x: -100, y: 700, width: 300, height: 400 }, areaOf(camera));
     check(
         'the camera moves across and down each on its own, to the frame left of it and below it',
-        JSON.stringify(below) === JSON.stringify({ x: -106, y: 300, width: 1280, height: 800 }),
+        JSON.stringify(below) === JSON.stringify({ x: -100, y: 300, width: 1280, height: 800 }),
         below
     );
-    const longer = CAMERA.brought(camera, { x: 2000, y: 2000, width: 2000, height: 300 }, zoomOf(camera));
+    const longer = CAMERA.brought(camera, { x: 2000, y: 2000, width: 2000, height: 300 }, areaOf(camera));
     check(
-        "along a way the frame is longer than the zoom area, its left goes to the zoom area's",
-        JSON.stringify(longer) === JSON.stringify({ x: 1994, y: 1500, width: 1280, height: 800 }),
+        "along a way the frame is longer than the desktop, its left goes to the desktop's",
+        JSON.stringify(longer) === JSON.stringify({ x: 2000, y: 1500, width: 1280, height: 800 }),
         longer
     );
-    const still = CAMERA.brought(camera, main, zoomOf(camera));
-    check('a frame whole in the zoom area moves no camera', JSON.stringify(still) === JSON.stringify(camera), still);
+    const still = CAMERA.brought(camera, main, areaOf(camera));
+    check('a frame whole in the desktop moves no camera', JSON.stringify(still) === JSON.stringify(camera), still);
     const followed = CAMERA.centredOn({ x: 100, y: 100, width: 1000, height: 600 }, { width: 1280, height: 800 });
     check(
         "a camera of the host window's size is centred on the camera of the seat it follows",
@@ -436,10 +436,10 @@ async function main() {
     const wrapped = LAYOUT.placed({ size, after: { x: 590, y: 380, ...size }, desktop });
     check(
         'a new window opens centred, or cascaded from the key window, back at the top left where that leaves no room',
-        JSON.stringify(centred) === JSON.stringify({ x: 303, y: 160, width: 400, height: 300 }) &&
+        JSON.stringify(centred) === JSON.stringify({ x: 300, y: 160, width: 400, height: 300 }) &&
             cascaded.x === 124 &&
             cascaded.y === 124 &&
-            wrapped.x === 30 &&
+            wrapped.x === 24 &&
             wrapped.y === 64,
         { centred, cascaded, wrapped }
     );
@@ -469,10 +469,11 @@ async function main() {
             LAYOUT.minimumOf({ width: 500, height: 400 }).height === 400,
         LAYOUT.minimumOf({ width: 10 })
     );
+    const whole = LAYOUT.placed({ size: { width: 1000, height: 300 }, desktop });
     check(
-        "zoomed, a window leaves the Dock's sliver",
-        LAYOUT.zoomedIn(desktop).x === DOCK.SLIVER && LAYOUT.zoomedIn(desktop).width === 1000 - DOCK.SLIVER,
-        LAYOUT.zoomedIn(desktop)
+        'a window placed is placed across the whole desktop, from its left edge',
+        whole.x === desktop.x && whole.width === desktop.width,
+        whole
     );
     check(
         "tiled or zoomed, a window leaves a side's reach along each side of the desktop",
@@ -750,23 +751,25 @@ async function main() {
     );
 
     const inputOf = () => desk.laid().at(-1).input;
-    const sliver = inputOf();
+    const atRest = inputOf();
     desk.fromPage('dock', { out: true });
     const out = inputOf();
+    const dockButton = { x: 70 + DOCK.EDGE, y: 0, width: DOCK.BUTTON.width, height: DOCK.BUTTON.height };
     check(
-        "the desktop's page takes the pointer at the host's bar and the Dock's sliver down the edge, and its card with " +
-            'the room between it and the edge while it is out, never the rest of its column',
-        sliver.length === 2 &&
-            sliver[0].height === 28 &&
-            sliver[1].width === DOCK.SLIVER &&
-            sliver[1].y === 28 &&
-            out.length === 3 &&
-            out[1].width === DOCK.SLIVER &&
-            out[2].x === 0 &&
-            out[2].width === DOCK.EDGE + DOCK.WIDTH &&
-            out[2].y > 28 &&
-            out[2].height < sliver[1].height - 2 * DOCK.CARD.padding,
-        { sliver, out }
+        "the desktop's page takes the pointer at the host's bar and the Dock's button in it past the host's " +
+            'controls, and while the Dock is out at the room under the button and the card under the bar, never ' +
+            'the rest of its row',
+        atRest.length === 2 &&
+            atRest[0].height === 28 &&
+            JSON.stringify(atRest[1]) === JSON.stringify(dockButton) &&
+            out.length === 4 &&
+            JSON.stringify(out[1]) === JSON.stringify(dockButton) &&
+            JSON.stringify(out[2]) ===
+                JSON.stringify({ x: dockButton.x, y: 28, width: dockButton.width, height: DOCK.EDGE }) &&
+            out[3].x === dockButton.x &&
+            out[3].y === 28 + DOCK.EDGE &&
+            out[3].height === 2 * DOCK.CARD.padding + DOCK.CARD.item,
+        { atRest, out }
     );
 
     const materials = () => desk.laid().filter(({ material }) => material);
@@ -1378,12 +1381,14 @@ function seatChecks({ LAYOUT, DOCK, createDesktop }, check) {
         JSON.stringify({ moved, nowhere })
     );
     desk.dock.items = [{ id: 'a', pinned: true, running: true }];
-    const tile = DOCK.tileOf(LAYOUT.desktopOf({ width: 1200, height: 800 }, 28), desk.dock.items, 'a');
+    const dockBar = { x: 0, y: 0, width: 1200, height: 28, controls: 70 };
+    const tile = DOCK.tileOf(dockBar, desk.dock.items, 'a');
     const item = { x: tile.x + tile.width / 2, y: tile.y + tile.height / 2 };
+    const dockButton = DOCK.buttonOf(dockBar);
     desk.enter(me, pointer('move', { x: 600, y: 700 }));
     const under = desk.enter(me, pointer('down', item));
     desk.enter(me, pointer('up', item));
-    desk.enter(me, pointer('move', { x: 2, y: item.y }));
+    desk.enter(me, pointer('move', { x: dockButton.x + 20, y: dockButton.y + 14 }));
     const onItem = desk.enter(me, pointer('down', item));
     desk.enter(me, pointer('up', item));
     desk.enter(me, pointer('down', item));
@@ -1391,7 +1396,7 @@ function seatChecks({ LAYOUT, DOCK, createDesktop }, check) {
     const left = desk.enter(me, pointer('down', item));
     desk.enter(me, pointer('up', item));
     check(
-        "the Dock comes out for a seat as its pointer reaches the Dock's sliver, a click on an item there is that " +
+        "the Dock comes out for a seat as its pointer reaches the Dock's button, a click on an item there is that " +
             "seat's, and the Dock goes back in as its pointer leaves",
         under.over !== 'dock' &&
             onItem.over === 'dock' &&
@@ -1499,16 +1504,18 @@ async function dockChecks({ LAYOUT, DOCK, createDesktop }, check) {
         { id: 'b', pinned: true, running: false },
         { id: 'c', pinned: false, running: true },
     ];
-    const zone = LAYOUT.desktopOf({ width: 1200, height: 800 }, 28);
+    const bar = { x: 0, y: 0, width: 1200, height: 28, controls: 70 };
     const on = (id) => {
-        const { x, y, width, height } = DOCK.tileOf(zone, desk.dock.items, id);
+        const { x, y, width, height } = DOCK.tileOf(bar, desk.dock.items, id);
         return { x: x + width / 2, y: y + height / 2 };
     };
+    const button = DOCK.buttonOf(bar);
+    const onButton = { x: button.x + button.width / 2, y: button.y + button.height / 2 };
     const local = (type, at, more = {}) => desk.fromPage('pointer', { part: 'dock', type, ...at, button: 0, ...more });
     const key = (part, item, button = 0) =>
         ['down', 'up'].forEach((type) => desk.fromPage('pointer', { part, item, type, x: 0, y: 0, button }));
     desk.dock.clicked.length = 0;
-    desk.enter(me, pointer('move', { x: 2, y: on('a').y }));
+    desk.enter(me, pointer('move', onButton));
     desk.enter(me, pointer('down', on('a')));
     desk.enter(me, pointer('move', { x: on('a').x + 3, y: on('a').y + 3 }, { buttons: [0] }));
     const short = desk.dock.shown.length;
@@ -1557,7 +1564,7 @@ async function dockChecks({ LAYOUT, DOCK, createDesktop }, check) {
         JSON.stringify(desk.dock.clicked.slice(1)) === '[["c","local"],["b","local"]]',
         JSON.stringify(desk.dock.clicked)
     );
-    const menuOfC = DOCK.menuOf(zone, desk.dock.items, 'c');
+    const menuOfC = DOCK.menuOf(bar, desk.dock.items, 'c');
     const entry = (id) => {
         const { x, y, width, height } = menuOfC.entries.find((each) => each.id === id).rect;
         return { x: x + width / 2, y: y + height / 2 };
@@ -1650,7 +1657,7 @@ async function dockChecks({ LAYOUT, DOCK, createDesktop }, check) {
         open === 'a' && afterBar === null,
         JSON.stringify({ open, afterBar })
     );
-    desk.enter(me, pointer('move', { x: 2, y: on('b').y }));
+    desk.enter(me, pointer('move', onButton));
     const second = [
         desk.enter(me, pointer('down', on('b'), { button: 2 })),
         desk.enter(me, pointer('move', { x: on('b').x + 9, y: on('b').y }, { buttons: [2] })),
@@ -1834,19 +1841,21 @@ function tilingChecks({ WM, LAYOUT, DOCK, MOTION, createDesktop }, check) {
         { id: 'a', pinned: true, running: true },
         { id: 'b', pinned: false, running: true },
     ];
-    const tileAt = DOCK.tileOf({ x: 0, y: 28, width: 1200, height: 772 }, items, 'b');
-    const cardAt = DOCK.cardOf({ x: 0, y: 28, width: 1200, height: 772 }, items);
-    const tall = DOCK.cardOf({ x: 0, y: 28, width: 1200, height: 100 }, items);
+    const dockBar = { x: 0, y: 0, width: 1200, height: 28, controls: 70 };
+    const tileAt = DOCK.tileOf(dockBar, items, 'b');
+    const cardAt = DOCK.cardOf(dockBar, items);
+    const narrow = DOCK.cardOf({ ...dockBar, width: 200 }, items);
     check(
-        "the Dock's card stands where its view lays it, centred down the desktop, no taller than the room in it",
-        same(cardAt, { x: DOCK.EDGE, y: 350, width: DOCK.WIDTH, height: 129 }) &&
-            same(tall, { x: DOCK.EDGE, y: 36, width: DOCK.WIDTH, height: 84 }),
-        { cardAt, tall }
+        "the Dock's card stands where its view lays it, under the host's bar from the button's left edge, no wider " +
+            'than the room left in the camera',
+        same(cardAt, { x: 70 + DOCK.EDGE, y: 28 + DOCK.EDGE, width: 129, height: 64 }) &&
+            same(narrow, { x: 70 + DOCK.EDGE, y: 28 + DOCK.EDGE, width: 200 - DOCK.EDGE - 78, height: 64 }),
+        { cardAt, narrow }
     );
     check(
         "a mod's Dock tile stands where the Dock's view lays it out, past the divider after the items kept",
-        same(tileAt, { x: DOCK.EDGE + 8, y: 423, width: 48, height: 48 }) &&
-            DOCK.tileOf({ x: 0, y: 0 }, items, 'c') === null,
+        same(tileAt, { x: 78 + 8 + 48 + 4 + 13, y: 28 + DOCK.EDGE + 8, width: 48, height: 48 }) &&
+            DOCK.tileOf(dockBar, items, 'c') === null,
         tileAt
     );
 
@@ -3679,10 +3688,9 @@ async function followChecks({ LAYOUT, createDesktop }, check) {
         .under.slice(-2);
     check(
         "while it follows a seat whose screen is smaller, the band and the Dock a cursor is cut against are of the host's " +
-            "camera centred on that seat's: across the host window's top, and at its left edge halfway down",
+            "camera centred on that seat's: across the host window's top, the Dock's button in it past the controls",
         JSON.stringify(band) === JSON.stringify({ x: 0, y: 0, width: 1200, height: bar, radius: 0 }) &&
-            dock.x < 0 &&
-            dock.y + dock.height / 2 === (bar + 800) / 2,
+            JSON.stringify(dock) === JSON.stringify({ x: 70 + 8, y: 0, width: 40, height: bar, radius: bar / 2 }),
         [band, dock]
     );
     desk.leave(other);
@@ -3959,10 +3967,11 @@ async function marksChecks({ MARKS, LAYOUT, DOCK, createDesktop }, check) {
     const stage = desk.page().seats.find(({ id }) => id === 's1').under;
     check(
         "what covers a cursor on a window holds what the desktop's page draws over the windows: the band of the " +
-            "host's bar, square, and the Dock, round by its card's corners and in but for its sliver",
+            "host's bar, square, and the Dock at rest, its button in the bar, a capsule",
         stage.some(({ x, y, height, radius }) => x === 0 && y === 0 && height === 28 && radius === 0) &&
             stage.some(
-                ({ x, width, radius }) => radius === DOCK.RADIUS && x + width === DOCK.SLIVER && width === DOCK.WIDTH
+                ({ x, y, width, height, radius }) =>
+                    x === 70 + DOCK.EDGE && y === 0 && width === 40 && height === 28 && radius === 14
             ),
         stage
     );
@@ -3990,17 +3999,14 @@ async function marksChecks({ MARKS, LAYOUT, DOCK, createDesktop }, check) {
                 JSON.stringify(menuShut.map((told) => covering(told, middle))),
         { menu, overMenu, menuShut }
     );
-    const card = DOCK.cardOf(rect(0, 28, 800, 600), []);
-    const [out, drawnIn] = [
-        DOCK.coverOf(rect(0, 28, 800, 600), true, []),
-        DOCK.coverOf(rect(0, 28, 800, 600), false, []),
-    ];
+    const coverBar = { x: 0, y: 0, width: 800, height: 28, controls: 70 };
+    const card = DOCK.cardOf(coverBar, []);
+    const [out, drawnIn] = [DOCK.coverOf(coverBar, true, []), DOCK.coverOf(coverBar, false, [])];
     check(
-        "the Dock covers its card while it is out, every corner rounded, and the card's sliver while it is in",
+        'the Dock covers its card while it is out, every corner rounded, and its button, a capsule, while it is in',
         out.radius === DOCK.RADIUS &&
             JSON.stringify(out.frame) === JSON.stringify(card) &&
-            drawnIn.frame.width === card.width &&
-            drawnIn.frame.x + drawnIn.frame.width === DOCK.SLIVER,
+            JSON.stringify(drawnIn) === JSON.stringify({ frame: DOCK.buttonOf(coverBar), radius: 14 }),
         { card, out, drawnIn }
     );
 

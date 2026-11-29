@@ -1,22 +1,21 @@
 import * as TOKEN from '../../../../deckit-sdk/shell/ui/token/index.js';
 
 // MARK: - Property
-// The Dock along the desktop's left edge: the sliver of it that shows while it is in, how far its card stands from the
-// edge while it is out, a floating surface's margin, and how wide the card is.
-const SLIVER = 6;
+// The Dock in the host's bar: at rest its button, a capsule as tall as the bar's other controls, a floating surface's
+// margin past the host's controls at the bar's left end and centred on the bar's height; out, its card, grown from the
+// button, its left edge the button's and that margin below the bar.
 const EDGE = TOKEN.FLOAT.margin;
-const WIDTH = 64;
+const BUTTON = Object.freeze({ width: 40, height: 28 });
 // The card's corners, every one: an item's corner (12) plus the card's padding (8), so the two are concentric.
 const RADIUS = 20;
-// The card the items stand in, down the Dock and centred on the desktop's height, EDGE clear of its top and bottom:
-// its padding, the size of an item, the room between items, and between the items kept and those running, a hairline
-// with that room above and below it.
+// The card the items stand in, in a row: its padding, the size of an item, the room between items, and between the
+// items kept and those running, a hairline with that room on each side of it.
 const CARD = Object.freeze({ padding: 8, item: 48, gap: 4 });
 // How far the pointer goes from its press on an item kept in the Dock before it drags the item.
 const SLOP = 4;
-// An item's menu, beside the card: how far right of the card it stands, how wide it is, the padding round its entries,
+// An item's menu, under the card: how far below the card it stands, how wide it is, the padding round its entries,
 // how tall an entry and a rule between entries stand, the radius of its corners, and the room it keeps from the
-// desktop's top and bottom.
+// camera's sides.
 const MENU = Object.freeze({ beside: 8, width: 160, padding: 4, entry: 28, rule: 9, radius: 10, margin: 8 });
 
 // MARK: - Initializer
@@ -38,20 +37,22 @@ function dragged(ids, id, to) {
     return [...rest.slice(0, at), id, ...rest.slice(at)];
 }
 
-// Where the Dock takes the pointer on `desktop` with `items`, as items() answers them, its rects: the sliver at the
-// desktop's left edge, down all of it, which brings it out and keeps it out while the pointer stays there, while it
-// is `out` its card too, where it is drawn, with the room between it and the edge, and the `menu` of an item, as
-// menuOf() answers it, while one is open. A window under the rest of the column takes the pointer there.
-function inputOf(desktop, out, items, menu = null) {
-    const sliver = { x: desktop.x, y: desktop.y, width: SLIVER, height: desktop.height };
-    const card = cardOf(desktop, items);
-    const reach = { ...card, x: desktop.x, width: card.x + card.width - desktop.x };
-    return [sliver, ...(out ? [reach] : []), ...(menu ? [menu.frame] : [])];
+// Where the Dock takes the pointer in `bar`, the host's bar across the top of a camera, `{ x, y, width, height,
+// controls }` with `controls` the width the host's controls take at its left end, with `items`, as items() answers
+// them: its button, which brings it out and keeps it out while the pointer stays there; while it is `out` the room
+// between the button and the card, in the button's column, and the card; and the `menu` of an item, as menuOf()
+// answers it, while one is open.
+function inputOf(bar, out, items, menu = null) {
+    const button = buttonOf(bar);
+    const card = cardOf(bar, items);
+    const top = button.y + button.height;
+    const between = { x: button.x, y: top, width: button.width, height: Math.max(0, card.y - top) };
+    return [button, ...(out ? [between, card] : []), ...(menu ? [menu.frame] : [])];
 }
 
-// The id of the item of `items` that stands at `point` on `desktop` with the Dock out, or null.
-function itemAt(desktop, items, point) {
-    return items.find(({ id }) => within(tileOf(desktop, items, id), point))?.id ?? null;
+// The id of the item of `items` that stands at `point` with the Dock out in `bar`, or null.
+function itemAt(bar, items, point) {
+    return items.find(({ id }) => within(tileOf(bar, items, id), point))?.id ?? null;
 }
 
 // Whether a pointer pressed on an item at `from` and now at `point` went far enough to drag it.
@@ -60,13 +61,14 @@ function drags(from, point) {
 }
 
 // The ids of the items kept in the Dock, in the order they show while the item `id` is dragged with the pointer at
-// `point` on `desktop`: `id` at the place of the kept item the pointer is level with, the first above them all and
-// the last below, the others shifted by one. Let go there, it is their order. Null where `id` is not kept.
-function orderOf(desktop, items, id, point) {
+// `point`, the Dock out in `bar`: `id` at the place of the kept item the pointer is across from, the first left of
+// them all and the last right of them, the others shifted by one. Let go there, it is their order. Null where `id`
+// is not kept.
+function orderOf(bar, items, id, point) {
     const kept = items.filter(({ pinned }) => pinned).map((item) => item.id);
     if (!kept.includes(id)) return null;
-    const top = cardOf(desktop, items).y + CARD.padding - CARD.gap / 2;
-    const place = Math.floor((point.y - top) / (CARD.item + CARD.gap));
+    const left = cardOf(bar, items).x + CARD.padding - CARD.gap / 2;
+    const place = Math.floor((point.x - left) / (CARD.item + CARD.gap));
     return dragged(kept, id, kept[Math.min(kept.length - 1, Math.max(0, place))]);
 }
 
@@ -81,17 +83,18 @@ function entriesOf({ pinned, running }) {
     ];
 }
 
-// The menu of the item `id` of `items` on `desktop`, `{ item, frame, radius, entries, rules }`: beside the card, its
-// top level with the item's and inside the desktop, `entries` `[{ id, label, rect }]` and `rules` the rects of the
-// rules between them, each on the desktop. Null where `id` is none of the items.
-function menuOf(desktop, items, id) {
+// The menu of the item `id` of `items` with the Dock out in `bar`, `{ item, frame, radius, entries, rules }`: under
+// the card, its left edge the item's and MENU.margin inside the camera's sides, `entries` `[{ id, label, rect }]`
+// and `rules` the rects of the rules between them, each on the desktop. Null where `id` is none of the items.
+function menuOf(bar, items, id) {
     const item = items.find((one) => one.id === id);
     if (!item) return null;
     const listed = entriesOf(item);
     const height = 2 * MENU.padding + listed.reduce((sum, entry) => sum + (entry ? MENU.entry : MENU.rule), 0);
-    const x = desktop.x + EDGE + WIDTH + MENU.beside;
-    const lowest = desktop.y + desktop.height - MENU.margin - height;
-    const y = Math.max(desktop.y + MENU.margin, Math.min(tileOf(desktop, items, id).y, lowest));
+    const card = cardOf(bar, items);
+    const furthest = bar.x + bar.width - MENU.margin - MENU.width;
+    const x = Math.max(bar.x + MENU.margin, Math.min(tileOf(bar, items, id).x, furthest));
+    const y = card.y + card.height + MENU.beside;
     const [entries, rules] = [[], []];
     let top = y + MENU.padding;
     for (const entry of listed) {
@@ -109,35 +112,44 @@ function entryAt(menu, point) {
     return menu.entries.find(({ rect }) => within(rect, point))?.id ?? null;
 }
 
-// Where the item `id` of `items`, as items() answers them, stands on `desktop` with the Dock out, as its view lays it,
-// or null where it is none of them.
-function tileOf(desktop, items, id) {
+// Where the item `id` of `items`, as items() answers them, stands with the Dock out in `bar`, as its view lays it, or
+// null where it is none of them.
+function tileOf(bar, items, id) {
     const at = items.findIndex((item) => item.id === id);
     if (at < 0) return null;
     const kept = items.filter(({ pinned }) => pinned).length;
     const step = CARD.item + CARD.gap;
-    const top = cardOf(desktop, items).y + CARD.padding;
-    const y = at < kept ? top + at * step : top + runOf(kept) + CARD.gap + dividerOf(items) + (at - kept) * step;
-    const x = desktop.x + EDGE + (WIDTH - CARD.item) / 2;
-    return { x, y: Math.round(y), width: CARD.item, height: CARD.item };
+    const { x: left, y: top } = cardOf(bar, items);
+    const start = left + CARD.padding;
+    const x = at < kept ? start + at * step : start + runOf(kept) + CARD.gap + dividerOf(items) + (at - kept) * step;
+    return { x: Math.round(x), y: top + CARD.padding, width: CARD.item, height: CARD.item };
 }
 
-// The card the Dock's `items` stand in on `desktop`, out, as its view lays it: EDGE in from the desktop's left edge,
-// centred down the desktop, EDGE clear of its top and bottom, and no taller than the room between them.
-function cardOf(desktop, items) {
+// The Dock's button in `bar`: EDGE past the host's controls, centred on the bar's height, at its top where the bar is
+// lower than the button.
+function buttonOf(bar) {
+    const x = bar.x + bar.controls + EDGE;
+    const y = bar.y + Math.max(0, (bar.height - BUTTON.height) / 2);
+    return { x: Math.round(x), y: Math.round(y), width: BUTTON.width, height: BUTTON.height };
+}
+
+// The card the Dock's `items` stand in out in `bar`, as its view lays it: its left edge the button's, EDGE below the
+// bar and the button, and no wider than the room left of the camera's right side less EDGE.
+function cardOf(bar, items) {
+    const button = buttonOf(bar);
     const kept = items.filter(({ pinned }) => pinned).length;
-    const tall = 2 * CARD.padding + runOf(kept) + CARD.gap + dividerOf(items) + runOf(items.length - kept);
-    const height = Math.min(tall, Math.max(0, desktop.height - 2 * EDGE));
-    const y = desktop.y + Math.max(EDGE, (desktop.height - tall) / 2);
-    return { x: desktop.x + EDGE, y: Math.round(y), width: WIDTH, height: Math.round(height) };
+    const wide = 2 * CARD.padding + runOf(kept) + CARD.gap + dividerOf(items) + runOf(items.length - kept);
+    const width = Math.min(wide, Math.max(0, bar.x + bar.width - EDGE - button.x));
+    const y = Math.max(bar.y + bar.height, button.y + button.height) + EDGE;
+    return { x: button.x, y: Math.round(y), width: Math.round(width), height: 2 * CARD.padding + CARD.item };
 }
 
-// What the Dock's card covers of `desktop` with `items`, `{ frame, radius }`: its card while `out`, and while it is in
-// that card slid left until only its sliver shows inside the desktop's left edge.
-function coverOf(desktop, out, items) {
-    const { x, y, width, height } = cardOf(desktop, items);
-    const left = out ? x : desktop.x + SLIVER - width;
-    return { frame: { x: left, y, width, height }, radius: RADIUS };
+// What the Dock covers in `bar` with `items`, `{ frame, radius }`: its card while `out`, and its button, a capsule,
+// while it is not.
+function coverOf(bar, out, items) {
+    if (out) return { frame: cardOf(bar, items), radius: RADIUS };
+    const frame = buttonOf(bar);
+    return { frame, radius: frame.height / 2 };
 }
 
 // MARK: - Private
@@ -145,12 +157,12 @@ function within({ x, y, width, height }, point) {
     return point.x >= x && point.x < x + width && point.y >= y && point.y < y + height;
 }
 
-// How tall `count` items stand in a row down the card, the room between them included.
+// How wide `count` items stand in a row across the card, the room between them included.
 function runOf(count) {
     return count ? count * (CARD.item + CARD.gap) - CARD.gap : 0;
 }
 
-// How tall the hairline between the items kept and those running stands, with the room above and below it, where
+// How wide the hairline between the items kept and those running stands, with the room on each side of it, where
 // there are both.
 function dividerOf(items) {
     const kept = items.filter(({ pinned }) => pinned).length;
@@ -158,9 +170,8 @@ function dividerOf(items) {
 }
 
 export {
-    SLIVER,
     EDGE,
-    WIDTH,
+    BUTTON,
     RADIUS,
     CARD,
     SLOP,
@@ -175,6 +186,7 @@ export {
     menuOf,
     entryAt,
     tileOf,
+    buttonOf,
     cardOf,
     coverOf,
 };

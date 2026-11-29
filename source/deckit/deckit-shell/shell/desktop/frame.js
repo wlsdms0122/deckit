@@ -319,12 +319,12 @@ const SVG = 'http://www.w3.org/2000/svg';
 // MARK: - Public
 // The desktop, in the desktop's own page: the backdrop under every window, each window's frame under its content and
 // its buttons over it, and the seats' cursors over everything on the stage, each a document this page opens beside
-// itself and main lays where it belongs. The page itself is laid over the whole desktop, with the Dock at its left edge
-// and the host window's bar at its top, an empty strip that drags the host window, its controls in it, the backdrop
-// showing through. Under each panel window in that strip it draws the panel's material: the backdrop is cut away there,
+// itself and main lays where it belongs. The page itself is laid over the whole desktop, with the host window's bar at
+// its top, an empty strip that drags the host window, its controls and the Dock's button in it, the backdrop showing
+// through. Under each panel window in that strip it draws the panel's material: the backdrop is cut away there,
 // so the host window's own material shows through the panel's tint, opaque where the person asks for less transparency.
-// Main lays a material under the page where it draws glass: the Dock's card while it is out and still, and each panel's
-// material at its frame, so what lies under them in the host window is blurred too, none where
+// Main lays a material under the page where it draws glass: the Dock's button or card while it is still, and each
+// panel's material at its frame, so what lies under them in the host window is blurred too, none where
 // the person asks for less transparency. It takes the pointer only in the strip, or over all of it once deckit's core
 // is down, with a note that asks for a restart. `channels` binds the desktop's channels in the page.
 function boot(theme, channels) {
@@ -386,7 +386,7 @@ function boot(theme, channels) {
     followingHint.textContent = 'Press or type to return';
     followingBar.append(followingName, followingHint);
     following.append(followingBar);
-    document.body.append(drop, seats, dock.element, following, strip, down);
+    document.body.append(drop, seats, strip, dock.element, following, down);
     let dropped = null; // the tile the drop shows, or null
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     const tellMotion = () => PROTOCOL.motion.send({ reduced: reduced.matches });
@@ -413,7 +413,6 @@ function boot(theme, channels) {
             followingBar.style.top = Math.max(8, Math.round((state.strip.height - FOLLOWING) / 2)) + 'px';
             followingName.textContent = `Following ${state.following.name}`;
         }
-        dock.setTop(state.strip.height);
         dock.update(state.dock);
         // The page of a desktop down fades in, a rare sign of the system's own; it goes at once once it is back.
         if (state.down && down.hidden) ui.motion.appear(down);

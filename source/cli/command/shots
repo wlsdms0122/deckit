@@ -615,7 +615,7 @@ async function draw(app, look, shots, origin) {
         await sleep(400);
     });
 
-    // The Dock slid out as the pointer comes, and the menu of one of its items.
+    // The Dock grown out of its button as the pointer comes, and the menu of one of its items.
     const dock = (event) =>
         desktop.evaluate(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('${event}'))`);
     await dock('pointerenter');

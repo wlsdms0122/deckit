@@ -33,7 +33,8 @@ export const setup = CHANNEL.pageToMain(
 // seat's own; `drop` `{ tile, frame }`, the tile
 // (model/layout.js TILES) a window dragged by its title bar takes let go now, at its frame, or null; `strip` `{ height,
 // controlsWidth }`, the host window's bar over the page's top, which drags the host window, and the width its controls
-// take from its start; `dock` `{ items, active, attention, held, menu }`, the Dock's items (dock/main.js items), the id
+// take from its start; `dock` `{ button, card, items, active, attention, held, menu }`, the rects of the Dock's button
+// in the bar and of its card out (dock/model/dock.js buttonOf, cardOf), the Dock's items (dock/main.js items), the id
 // of the mod whose window is that seat's key window, or null, the ids of the mods that ask for that seat's attention,
 // the id of the item a seat drags now, or null, and the menu of an item open for the local seat, as the Dock's model
 // lays it (dock/model/dock.js menuOf), or null; and `down` `{ name, why }` once deckit's core answers nothing more, or

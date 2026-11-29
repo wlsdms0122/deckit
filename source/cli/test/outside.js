@@ -754,7 +754,7 @@ async function run({
     }
 
     // The Dock under the one recognizer. The local seat's context press on an item that runs and is not kept, made as
-    // the Dock slides out, opens its menu on the page where it stays, and Keep in Dock keeps it; its drag of the last
+    // the Dock comes out, opens its menu on the page where it stays, and Keep in Dock keeps it; its drag of the last
     // kept item to the first place shows it lifted there and leaves it there. An attached seat opens the menu of
     // another such item, which the page does not draw, reads it and chooses Keep in Dock; quits that app from its menu
     // and opens it again from its item; and drags the first kept item to the last place. The local seat's Dock shows
@@ -772,9 +772,13 @@ async function run({
                 const [kept, running] = document.querySelectorAll('.deckit-dock-list');
                 const entries = document.querySelectorAll('.deckit-dock-menu:not([hidden]) .deckit-dock-menu-entry');
                 const dock = document.querySelector('.deckit-dock');
+                const laid = dock.getBoundingClientRect();
+                const card = document.querySelector('.deckit-dock-card').getBoundingClientRect();
                 return {
                     out: dock.hasAttribute('data-out'),
-                    left: Math.round(dock.getBoundingClientRect().x),
+                    grown: ['x', 'y', 'width', 'height'].every((key) => Math.abs(card[key] - laid[key]) <= 1),
+                    bottom: Math.round(laid.bottom),
+                    button: at(document.querySelector('.deckit-dock-glyph')),
                     kept: items(kept),
                     running: items(running),
                     held: document.querySelector('.deckit-dock-item[data-held]')?.dataset.modId ?? null,
@@ -792,17 +796,17 @@ async function run({
         const readIds = (text) => [...text.matchAll(/^ {2}item .* dock\.(\S+)$/gm)].map(([, id]) => id);
         const pointer = (type) =>
             inDesktop(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('${type}'))`);
-        // The local seat's Dock out and done sliding, as its pointer over it brings it: its items stand where the
-        // machine's pointer reaches them.
+        // The local seat's Dock out and done growing to its card, as its pointer over it brings it: its items stand
+        // where the machine's pointer reaches them.
         const comesOut = async () => {
             await pointer('pointerenter');
-            return stands(({ out, left }) => out && left === 0);
+            return stands(({ out, grown }) => out && grown);
         };
         if (!(await now()).find(({ id }) => id === 'window-user')?.running) await opens('window-user');
         const start = await stands(({ running }) => running.length >= 2, 10000);
         const [mine, theirs] = ids(start.running);
 
-        // The context press comes with the pointer, the Dock sliding out yet: it is on the item drawn under it.
+        // The context press comes with the pointer, the Dock growing yet: it is on the item drawn under it.
         await inDesktop(`(() => {
             document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('pointerenter'));
             const item = document.querySelector('.deckit-dock-item[data-mod-id="${mine}"]');
@@ -811,26 +815,26 @@ async function run({
             item.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ...at }));
         })()`);
         const atFirst = await stands(({ menu }) => menu.length > 0);
-        const offered = await stands(({ out, left, menu }) => out && left === 0 && menu.length > 0);
+        const offered = await stands(({ out, grown, menu }) => out && grown && menu.length > 0);
         const keep = offered.menu.find(({ id }) => id === 'keep');
-        if (offered.menu.length) await desktopShot('dock-menu', { crop: { x: 0, y: 0, width: 320, height: 700 } });
+        if (offered.menu.length) await desktopShot('dock-menu', { crop: { x: 0, y: 0, width: 800, height: 360 } });
         for (const type of keep ? ['down', 'up'] : []) await mouseAt(type, point(keep));
         const keptMine = await stands(({ kept, menu }) => ids(kept).at(-1) === mine && !menu.length);
         check(
-            "outside: the local seat's context press on a Dock item as the Dock comes out opens its menu beside the " +
-                'Dock, where it stays, and Keep in Dock keeps the item after those kept',
+            "outside: the local seat's context press on a Dock item as the Dock comes out opens its menu under the " +
+                "Dock's card, where it stays, and Keep in Dock keeps the item after those kept",
             !!mine &&
                 same(atFirst.menu, offered.menu) &&
                 same(
                     offered.menu.map(({ label }) => label),
                     ['Show', 'Keep in Dock', 'Quit']
                 ) &&
-                offered.menu.every(({ x }) => x > 72) &&
+                offered.menu.every(({ y }) => y > offered.bottom) &&
                 ids(keptMine.kept).at(-1) === mine &&
                 !keptMine.menu.length,
             JSON.stringify({
                 mine,
-                from: start.left,
+                bottom: offered.bottom,
                 first: atFirst.menu,
                 menu: offered.menu,
                 kept: ids(keptMine.kept).slice(-3),
@@ -894,11 +898,11 @@ async function run({
         );
         await sleep(1000);
 
-        // Where the items stand on a Dock that is out, as the seat's is once its pointer is at the sliver: the local
-        // seat's page draws them that far from its own Dock, which may be in.
-        const before = await drawn();
-        const [head, tail] = [before.kept[0], before.kept.at(-1)].map(({ x, y }) => ({ x: x - before.left, y }));
-        seatA.as('move', '2,300');
+        // Where the items stand on a Dock that is out, as the seat's is once its pointer is on the Dock's button: where
+        // the local seat's page draws them with its own Dock out.
+        const before = await comesOut();
+        const [head, tail] = [before.kept[0], before.kept.at(-1)].map(point);
+        seatA.as('move', `${before.button.x},${before.button.y}`);
         const dragged = seatA.as('drag', `${head.x},${head.y}`, `${tail.x},${tail.y}`);
         const kept = ids(before.kept);
         const last = await stands((seen) => seen.kept.at(-1)?.id === kept[0], 4000);
