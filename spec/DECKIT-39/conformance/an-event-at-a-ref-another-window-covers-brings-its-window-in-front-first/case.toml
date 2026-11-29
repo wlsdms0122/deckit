@@ -25,7 +25,7 @@ method = "seat/input"
 params = { event = "pointer", type = "down", ref = "w1.bar", button = 0, count = 1 }
 
 [step.expect]
-answers = { over = 1, key = true, at = { x = 643, y = 131 } }
+answers = { over = 1, key = true, at = { x = 640, y = 131 } }
 
 [[step]]
 input = "ask"
@@ -34,18 +34,18 @@ method = "seat/input"
 params = { event = "pointer", type = "up", ref = "w1.bar", button = 0, count = 1 }
 
 [step.expect]
-answers = { over = 1, at = { x = 643, y = 131 } }
+answers = { over = 1, at = { x = 640, y = 131 } }
 
 [[step]]
 look = "windows"
 seat = "s1"
 
 [step.expect]
-answers = [{ mod = "mod-a", name = "second", level = "normal", frame = { x = 307, y = 131, width = 720, height = 480 }, key = false, minimized = false }, { mod = "mod-a", name = "main", level = "normal", frame = { x = 283, y = 107, width = 720, height = 480 }, key = true, minimized = false }]
+answers = [{ mod = "mod-a", name = "second", level = "normal", frame = { x = 304, y = 131, width = 720, height = 480 }, key = false, minimized = false }, { mod = "mod-a", name = "main", level = "normal", frame = { x = 280, y = 107, width = 720, height = 480 }, key = true, minimized = false }]
 
 [[step]]
 look = "windows"
 seat = "local"
 
 [step.expect]
-answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 283, y = 107, width = 720, height = 480 }, key = false, minimized = false }, { mod = "mod-a", name = "second", level = "normal", frame = { x = 307, y = 131, width = 720, height = 480 }, key = false, minimized = false }]
+answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 280, y = 107, width = 720, height = 480 }, key = false, minimized = false }, { mod = "mod-a", name = "second", level = "normal", frame = { x = 304, y = 131, width = 720, height = 480 }, key = false, minimized = false }]

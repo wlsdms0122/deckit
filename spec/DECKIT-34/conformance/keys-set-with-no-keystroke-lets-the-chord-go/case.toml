@@ -47,4 +47,4 @@ answers = [{ url = "https://said.test/take/b/held/true", activates = true }, { u
 look = "windows"
 
 [step.expect]
-answers = [{ mod = "mod-b", name = "main", level = "normal", frame = { x = 283, y = 107, width = 720, height = 480 }, key = true, minimized = false }]
+answers = [{ mod = "mod-b", name = "main", level = "normal", frame = { x = 280, y = 107, width = 720, height = 480 }, key = true, minimized = false }]

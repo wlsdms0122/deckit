@@ -6,7 +6,8 @@ import * as KEY_PERMISSION from '../../../deckit-sdk/shell/key/model/permission.
 
 // The keys of the app, in one table of chords, a chord its first holder's at a time: one of the shell's own keys, or
 // one a mod took from every page of the app with deckit.app-keys, or from every app too with system.global-keys, its
-// press told to the page of the mod that took it and let go when the mod's page ends. A mod's chord is taken before the
+// press told to the page of the mod that took it, and then that the keyboard that pressed it holds none of its
+// modifiers, and let go when the mod's page ends. A mod's chord is taken before the
 // page has the key; one of the shell's keys runs only once the page did not handle it. The monitors hear each key
 // pressed in a page listened to first, taking none; then a page that records is handed each key pressed in it or in
 // one of its documents, taken; then the chords mods took. What hears each chord told to a mod hears it.
@@ -16,7 +17,7 @@ export function createKey({ deckit, state: STATE, keys: KEYS }) {
     // MARK: - Property
     const PROTOCOL = CHANNEL.bindAll(deckit.channels, DECLARED);
     const KEPT = 'keys';
-    // A chord, by its name -> { page, id, off, drop } for one a mod took, `off` the system's hold or null, or
+    // A chord, by its name -> { page, id, keystroke, off, drop } for one a mod took, `off` the system's hold or null, or
     // { holder, handler } for one of the shell's keys, `holder` its name as a person reads it.
     const taken = new Map();
     const monitors = new Set(); // what hears each key pressed before anything takes it, in the order it began
@@ -26,6 +27,9 @@ export function createKey({ deckit, state: STATE, keys: KEYS }) {
     let set = {}; // a key's id -> the keystroke the person set for it, or null for none
     let keeping = Promise.resolve(); // the change being kept, which the next one waits for
     const held = new Map(); // a key's id -> the release of the chord it holds, for one that holds one
+    // Each press told to a mod whose keyboard holds a modifier of its chord still: { name, page, press, source }.
+    const holding = new Set();
+    let presses = 0; // the number the last press told to a mod was told under
     let pressed = () => false;
 
     // MARK: - Initializer
@@ -99,6 +103,19 @@ export function createKey({ deckit, state: STATE, keys: KEYS }) {
         return keystroke ? KEY.written(keystroke) : '';
     }
 
+    // A key event of a seat's keyboard, `{ source, type, code, modifiers }` as its devices give it, `modifiers` the
+    // names of those held: each press of a chord that keyboard made is released once it holds none of the chord's
+    // modifiers. A modifier's own key goes down and up here alone, never to a page's capture.
+    function keyed(event) {
+        for (const each of holding) {
+            if (each.source !== event.source) continue;
+            const one = taken.get(each.name);
+            if (one && !KEY.letGo(one.keystroke, event)) continue;
+            holding.delete(each);
+            PROTOCOL.released.send(each.page, { press: each.press });
+        }
+    }
+
     // MARK: - Private
     // A chord, as `page`'s mod takes it under `id`: held by the system too in `global`, where one the system does not
     // give works in every page of the app still. Answers whether it works where its scope says.
@@ -116,7 +133,7 @@ export function createKey({ deckit, state: STATE, keys: KEYS }) {
             if (!off) deckit.log.warn(`${mod}: the system did not give ${name} to the app outside it`);
         }
         const drop = deckit.pages.whenEnds(page, () => letGo(name));
-        taken.set(name, { page, id, off, drop });
+        taken.set(name, { page, id, keystroke: read, off, drop });
         return scope !== 'global' || !!off;
     }
 
@@ -128,6 +145,7 @@ export function createKey({ deckit, state: STATE, keys: KEYS }) {
         const one = taken.get(name);
         if (!one) return;
         taken.delete(name);
+        for (const each of holding) if (each.name === name) holding.delete(each);
         one.off?.();
         one.drop();
     }
@@ -211,10 +229,16 @@ export function createKey({ deckit, state: STATE, keys: KEYS }) {
         }
     }
 
+    // A press of a chord a mod took, told to its page under a number of its own, and its release under the same: at
+    // once for a chord with no modifier and for one pressed where no keyboard of the app's is told (the system's
+    // hotkey), otherwise once the keyboard `source` holds none of its modifiers (keyed).
     function tell(name, source) {
         const one = taken.get(name);
         if (!one) return;
-        PROTOCOL.pressed.send(one.page, { id: one.id });
+        const press = ++presses;
+        PROTOCOL.pressed.send(one.page, { id: one.id, press });
+        if (KEY.modified(one.keystroke) && source !== undefined) holding.add({ name, page: one.page, press, source });
+        else PROTOCOL.released.send(one.page, { press });
         const mod = deckit.mods.modOf(one.page);
         if (mod) for (const listener of [...told]) listener(mod, source);
     }
@@ -287,5 +311,5 @@ export function createKey({ deckit, state: STATE, keys: KEYS }) {
         throw Object.assign(new Error(why), { stage: 'call', kind: 'REFUSED' });
     }
 
-    return { start, listen, monitor, onChord, onUnhandled, chordOf };
+    return { start, listen, monitor, onChord, onUnhandled, chordOf, keyed };
 }

@@ -33,7 +33,8 @@ export const setup = CHANNEL.pageToMain(
 // seat's own; `drop` `{ tile, frame }`, the tile
 // (model/layout.js TILES) a window dragged by its title bar takes let go now, at its frame, or null; `strip` `{ height,
 // controlsWidth }`, the host window's bar over the page's top, which drags the host window, and the width its controls
-// take from its start; `dock` `{ items, active, attention, held, menu }`, the Dock's items (dock/main.js items), the id
+// take from its start; `dock` `{ button, card, items, active, attention, held, menu }`, the rects of the Dock's button
+// in the bar and of its card out (dock/model/dock.js buttonOf, cardOf), the Dock's items (dock/main.js items), the id
 // of the mod whose window is that seat's key window, or null, the ids of the mods that ask for that seat's attention,
 // the id of the item a seat drags now, or null, and the menu of an item open for the local seat, as the Dock's model
 // lays it (dock/model/dock.js menuOf), or null; and `down` `{ name, why }` once deckit's core answers nothing more, or
@@ -52,10 +53,10 @@ export const seat = CHANNEL.mainToPage('deckit-shell:desktop-seat');
 // pointer goes with the button held, `part` then what of the window is under it; `x`, `y` on the screen, which holds
 // still as the frame moves; `button` the one pressed or let go; and for a 'down', `count`, its click count, and
 // `grabX`, `grabY`, where it is from the frame's top left. On the Dock or an item's menu: `part` 'dock' and `x`, `y`
-// in the page, a point on the Dock's card where it is with the Dock out, however far it has slid, main finding what
-// stands there; a context press is a 'down' and an 'up' of `button` 2; and what the keyboard presses, which is at
-// no point, is named by `item`, an item's mod or with `part` 'dock-menu' an entry of the menu, '' for the press that
-// puts the menu away.
+// in the Dock's surface, laid where the page is, a point on the Dock's card where it is with the Dock out, however
+// far it has grown, main finding what stands there; a context press is a 'down' and an 'up' of `button` 2; and what
+// the keyboard presses, which is at no point, is named by `item`, an item's mod or with `part` 'dock-menu' an entry
+// of the menu, '' for the press that puts the menu away.
 export const pointer = CHANNEL.pageToMain(
     'deckit-shell:desktop-pointer',
     {
@@ -73,14 +74,15 @@ export const pointer = CHANNEL.pageToMain(
     },
     { guard: CHANNEL.GUARD.ANY }
 );
-// The Dock slid `out` as the pointer came near, or back in to its sliver: where it takes the pointer.
+// The Dock came `out` as the pointer came on its button, or went back into it: where it takes the pointer.
 export const dock = CHANNEL.pageToMain('deckit-shell:desktop-dock', { out: 'boolean' }, { guard: CHANNEL.GUARD.ANY });
-// Where the page draws glass, a material laid just under it at each: `materials`, `[{ material, x, y, width, height,
-// cornerRadius }]` on the stage, the Dock's card while it is out and still and each panel window's material standing
-// still at its frame, none where the system asks for less transparency.
+// Where the page draws glass, a material laid at each, each `{ material, x, y, width, height, cornerRadius }` on the
+// stage: `materials` just under the page, each panel window's material standing still at its frame, and `dock` just
+// under the Dock's surface, the Dock's button or card, its menu and its name label while they are still; none where
+// the system asks for less transparency.
 export const glass = CHANNEL.pageToMain(
     'deckit-shell:desktop-glass',
-    { materials: 'array' },
+    { materials: 'array', dock: 'array' },
     { guard: CHANNEL.GUARD.ANY }
 );
 // Whether the system asks for reduced motion, told as the page starts and each time that changes.

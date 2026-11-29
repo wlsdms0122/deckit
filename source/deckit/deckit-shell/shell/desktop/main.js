@@ -12,6 +12,7 @@ import * as ACTIVATION_MODEL from './model/activation.js';
 import * as SHOWING_MODEL from './model/showing.js';
 import * as DIALOG_MODEL from './model/dialog.js';
 import * as DOCK_MODEL from '../dock/model/dock.js';
+import * as KEY_MODEL from '../key/model/key.js';
 import * as MODS from '../mods/index.js';
 import * as COLOURS_MODEL from './model/colours.js';
 import { SEAT_COLOURS } from '../../../deckit-sdk/shell/ui/token/index.js';
@@ -121,11 +122,13 @@ export function createDesktop({
         tileBottomRight: (seat) => tileKey(seat, 'bottom-right'),
         restoreWindow: (seat) => keyWindow(seat) && restore(seat, keyWindow(seat)),
     });
-    // Which mods may activate for a seat, as its input and the requests mods make of one another hand it on.
+    // Which mods may activate for a seat, as its input and the requests mods make of one another hand it on, and the
+    // order the mods were last in front for it.
     const activation = Object.freeze({
         input: ACTIVATION.input,
         request: ACTIVATION.request,
         mayActivate: ACTIVATION.mayActivate,
+        frontsOf: ACTIVATION.frontsOf,
     });
     const windows = new Map(); // id -> a normal window, as WINDOWS made it, while it is open
     const panels = new Map(); // id -> a panel window, as WINDOWS made it, while it is open, in the order they opened
@@ -161,7 +164,7 @@ export function createDesktop({
     let titled = null; // the title the host was last told
     let down = null; // why deckit's core answers nothing more, once it does not
     let strip = { height: 0, controlsWidth: 0 }; // the host's bar over the desktop's top
-    let glass = []; // the materials laid under the desktop's page, as it last told
+    let glass = { page: [], dock: [] }; // the materials laid under the desktop's page and under the Dock, as last told
     // What a seat reads of the desktop, from what is kept here.
     const READING = createReading({
         READ,
@@ -181,6 +184,7 @@ export function createDesktop({
             dockMenu: menuOf,
             tells: () => tells,
             area,
+            barOf: (seat) => barIn(cameraOf(seat)),
             cameraOf,
             panelFrames: panelsOf,
             keyboardsOf,
@@ -231,7 +235,10 @@ export function createDesktop({
         web.onPlaced(dialogMoved);
         INPUT.listen(carried);
         deckit.mods.onRequest(({ from, to }) => ACTIVATION.request(from, to));
-        KEY.monitor((page, _keystroke, source) => ACTIVATION.input(seatOf(source), modAt(page)));
+        // A modifier's own key reaches no mod: alone it presses nothing, and a chord's release is no input.
+        KEY.monitor(
+            (page, { code }, source) => KEY_MODEL.isModifier(code) || ACTIVATION.input(seatOf(source), modAt(page))
+        );
         KEY.onChord((mod, source) => ACTIVATION.input(seatOf(source), mod));
         KEY.onUnhandled(escaped);
         KEY.start(pressKey);
@@ -253,17 +260,16 @@ export function createDesktop({
 
     // A normal window opens in the camera of the seat its mod acts for, the local seat's where none: where its mod last
     // left a normal window of its name, or cascaded from that seat's key window, or its front window on screen where
-    // none is key, either where it meets the zoom area, where it left none or one of that name is open, placed at its
+    // none is key, either where it meets the desktop, where it left none or one of that name is open, placed at its
     // size no smaller than its minimum, brought forward as orderFront brings it. Its `bar` is its title bar
     // (LAYOUT.barOf): the shell draws the bar of a titled one, holding its `title`, over its content.
     function open(window, { activates = true } = {}) {
         const seat = ACTIVATION.causeOf(window.mod) ?? LOCAL;
         const desktopNow = area(seat);
-        const zoomArea = LAYOUT.zoomedIn(desktopNow);
         const key = keyWindow(seat);
         const keyFrame = key && MANAGER.frameOf(key.id);
-        const front = MANAGER.viewOf(seat).findLast(({ frame }) => CAMERA.meets(zoomArea, frame))?.frame ?? null;
-        const after = keyFrame && CAMERA.meets(zoomArea, keyFrame) ? keyFrame : front;
+        const front = MANAGER.viewOf(seat).findLast(({ frame }) => CAMERA.meets(desktopNow, frame))?.frame ?? null;
+        const after = keyFrame && CAMERA.meets(desktopNow, keyFrame) ? keyFrame : front;
         const twin = [...windows.values()].some(({ mod, name }) => mod === window.mod && name === window.name);
         const restored = (!twin && keptFrameOf(window)) || null;
         const minimum = LAYOUT.minimumOf(window.minimum, window.bar);
@@ -728,7 +734,7 @@ export function createDesktop({
         if (!frame || !windows.has(id)) return;
         const kept = LAYOUT.kept(frame, desktopNow, windows.get(id).bar.height);
         if (kept.x === frame.x && kept.y === frame.y) return;
-        const { x, y } = CAMERA.brought(cameraOf(seat), frame, LAYOUT.zoomedIn(desktopNow));
+        const { x, y } = CAMERA.brought(cameraOf(seat), frame, desktopNow);
         hand.camera = { x, y };
     }
 
@@ -796,7 +802,8 @@ export function createDesktop({
     // (sparedBy). One in the desktop's page, on the Dock, or on its backdrop, in no window, reached no mod:
     // what the seat handed is over.
     function pressedDown(seat, hand, page) {
-        if (page && [desktop.page, desktop.surfaces.get(PAGE.BACKDROP)].includes(page)) ACTIVATION.input(seat, null);
+        const own = [desktop.page, desktop.surfaces.get(PAGE.DOCK), desktop.surfaces.get(PAGE.BACKDROP)];
+        if (page && own.includes(page)) ACTIVATION.input(seat, null);
         if (SHOWING.pressed(seat, sparedBy(page, hand.pointer))) update();
     }
 
@@ -891,8 +898,10 @@ export function createDesktop({
         if (seat) tells.tell(seat, { of: 'clipboard', text });
     }
 
-    // The route of a key, of text or of a paste: to what holds the seat's keyboard.
+    // The route of a key, of text or of a paste: to what holds the seat's keyboard. Every key of a seat's keyboard,
+    // a modifier's too, which no page's capture hears, is told to the keys of the app first.
     function keyboard(seat, hand, event) {
+        if (event.event === 'key') KEY.keyed(event);
         if (!event.carried) return typed(seat, event);
         if (event.event === 'key' && seat === LOCAL) unfollowed(event.type);
         if (event.page) dialogKeyed(seat, event, event.page);
@@ -900,7 +909,7 @@ export function createDesktop({
     }
 
     // A pointer event placed by `ref`, what a reading named: the pointer goes to the middle of what shows of it, an
-    // item of the Dock by way of the Dock's sliver while the Dock is in for the seat, and the event enters there as one
+    // item of the Dock by way of the Dock's button while the Dock is in for the seat, and the event enters there as one
     // at that point does. Where another window covers that place in the seat's order, the window the ref is of comes to
     // the front of that order first, as the seat's press on it brings it, but for a move with no button held, which
     // presses nothing and reaches what lies there.
@@ -922,7 +931,7 @@ export function createDesktop({
         const hit = stage.hit(laidFor(seat), point);
         if (!hit) return null;
         const part = partAt(hit);
-        if (part) return windows.has(part.id) && hit.page !== desktop.page ? part.id : null;
+        if (part) return windows.has(part.id) && hit.page !== desktop.surfaces.get(PAGE.DOCK) ? part.id : null;
         return windowAt(hit.page)?.id ?? null;
     }
 
@@ -948,7 +957,9 @@ export function createDesktop({
         // A press on the Dock or its menu is forwarded by the desktop's page (listen), and gesture puts the menu away
         // or keeps it; a press anywhere else, the host's bar in that page too, puts it away.
         const onDock =
-            event.page === desktop.page && hand.pointer && partAt({ page: event.page, ...hand.pointer }, seat);
+            event.page === desktop.surfaces.get(PAGE.DOCK) &&
+            hand.pointer &&
+            partAt({ page: event.page, ...hand.pointer }, seat);
         if (event.type === 'down' && !onDock) unmenu(seat, hand);
         const window = event.type === 'down' ? windowAt(event.page) : null;
         if (!window || !windows.has(window.id) || MANAGER.isMinimized(seat, window.id)) return { over: null };
@@ -961,9 +972,9 @@ export function createDesktop({
     // desktop or the Dock leaves the seat's keyboard with its key window. A move with none held
     // reaches what lies at its point as a press does and presses nothing: a window's page it reaches hears it as the
     // machine's moving pointer, and the pages it left hear the pointer leave (pointedAlone). The Dock comes out for
-    // the seat as its pointer reaches the Dock's sliver, and stays out while it is there or on the Dock's card, or an
-    // item's menu is open for it; a press off the Dock and that menu puts the menu away. `how` is how the seat named
-    // the place (ROUTING.placeOf).
+    // the seat as its pointer reaches the Dock's button, and stays out while it is there, between it and the Dock's
+    // card or on the card, or an item's menu is open for it; a press off the Dock and that menu puts the menu away.
+    // `how` is how the seat named the place (ROUTING.placeOf).
     function pointed(seat, hand, event, how = 'point') {
         const { type } = event;
         const point = { x: event.x, y: event.y };
@@ -972,8 +983,9 @@ export function createDesktop({
         hand.pointer = point;
         reaching(seat, hand);
         moved(seat, hand, event, how);
-        const [sliver, card] = DOCK_MODEL.inputOf(area(seat), true, DOCK.items());
-        const out = () => within(sliver, point) || (hand.dock && within(card, point)) || hand.menu !== null;
+        const [button, ...reach] = DOCK_MODEL.inputOf(barIn(cameraOf(seat)), true, DOCK.items());
+        const out = () =>
+            within(button, point) || (hand.dock && reach.some((rect) => within(rect, point))) || hand.menu !== null;
         hand.dock = out();
         const lone = ROUTING.hovers(event, hand.buttons);
         const reaches = CAMERA.reaches(cameraOf(seat), point);
@@ -1071,7 +1083,7 @@ export function createDesktop({
         const key = keyboardOf(seat);
         if (!key?.surface) return { to: null };
         if (dialogKeyed(seat, event, keysPageOf(seat))) return { to: key.id };
-        ACTIVATION.input(seat, key.mod);
+        if (!(event.event === 'key' && KEY_MODEL.isModifier(event.code))) ACTIVATION.input(seat, key.mod);
         INPUT.put(keysPageOf(seat), event);
         reread(seat);
         return { to: key.id };
@@ -1190,9 +1202,9 @@ export function createDesktop({
 
     // What stands on the screen `seatScreen` (screenOf, shownScreen), `[{ id, frame, radius }]` from the back, as the
     // stage's levels lie (model/levels.js): its seat's windows in its order; what the desktop's page draws over them in
-    // its camera, the band of the host's bar and the Dock, out or in as the seat `docked` has it; the panel windows at
-    // an edge; then the views there as they lie. What a page presents over itself, and the menu of a Dock's item, is in
-    // none: a cursor is drawn over a menu.
+    // its camera, the band of the host's bar; the panel windows at an edge; the views there as they lie; then the
+    // Dock, out or in as the seat `docked` has it. What a page presents over itself, and the menu of a Dock's item, is
+    // in none: a cursor is drawn over a menu.
     function stackOf(seatScreen, docked = seatScreen.seat) {
         const { seat, camera } = seatScreen;
         const frames = panelFrames(seatScreen);
@@ -1202,8 +1214,8 @@ export function createDesktop({
         return [
             ...MANAGER.viewOf(seat).map(({ id, frame }) => ({ id, frame, radius: LAYOUT.RADIUS })),
             { id: 'band', frame: { ...camera, height: strip.height }, radius: 0 },
-            { id: 'dock', ...DOCK_MODEL.coverOf(desktopIn(camera), out, DOCK.items()) },
             ...panes.map(({ window, frame }) => ({ id: window.id, frame, radius: radiusOf(window, frame) })),
+            { id: 'dock', ...DOCK_MODEL.coverOf(barIn(camera), out, DOCK.items()) },
         ];
     }
 
@@ -1319,19 +1331,13 @@ export function createDesktop({
     }
 
     // The part the shell draws that a point of a page is on, `{ id, part }`: of the window `id`, 'bar', its title bar,
-    // an edge as LAYOUT.resized names it, a button by its name, or 'buttons' between them; in the desktop's page,
+    // an edge as LAYOUT.resized names it, a button by its name, or 'buttons' between them; in the Dock's surface,
     // 'dock-menu', the entry `id` of the menu open for `seat`, null between its entries, or 'dock', the Dock's item of
     // the mod `id`; null for any other point.
     function partAt({ page, x, y }, seat = null) {
         const holds = (rect) => within(rect, { x, y });
-        if (page === desktop.page) {
-            const { camera } = seat === null ? shownScreen() : screenOf(seat);
-            const point = CAMERA.onPlane(camera, { x, y });
-            const menu = menuOf(seat, camera);
-            if (menu && within(menu.frame, point)) return { id: DOCK_MODEL.entryAt(menu, point), part: 'dock-menu' };
-            const id = DOCK_MODEL.itemAt(desktopIn(camera), DOCK.items(), point);
-            return id === null ? null : { id, part: 'dock' };
-        }
+        if (!page) return null;
+        if (page === desktop.surfaces.get(PAGE.DOCK)) return dockPartAt({ x, y }, seat);
         for (const [id, { bar }] of windows) {
             if (page === desktop.surfaces.get(PAGE.dialogOf(id))) {
                 const dialog = DIALOGS.inWindow(id).findLast(({ rect }) => holds(rect));
@@ -1344,6 +1350,16 @@ export function createDesktop({
             return { id, part: edge?.edge ?? 'bar' };
         }
         return null;
+    }
+
+    // The part of the Dock at the point `{ x, y }` of its surface, for `seat`, as partAt answers it.
+    function dockPartAt({ x, y }, seat) {
+        const { camera } = seat === null ? shownScreen() : screenOf(seat);
+        const point = CAMERA.onPlane(camera, { x, y });
+        const menu = menuOf(seat, camera);
+        if (menu && within(menu.frame, point)) return { id: DOCK_MODEL.entryAt(menu, point), part: 'dock-menu' };
+        const id = DOCK_MODEL.itemAt(barIn(camera), DOCK.items(), point);
+        return id === null ? null : { id, part: 'dock' };
     }
 
     // What a seat's pointer does on the parts of a window the shell draws, `on` `{ id, part }` under it (partAt), the
@@ -1388,7 +1404,7 @@ export function createDesktop({
             return;
         }
         if (held?.part === 'dock') {
-            const order = DOCK_MODEL.orderOf(area(seat), DOCK.items(), held.id, point);
+            const order = DOCK_MODEL.orderOf(barIn(cameraOf(seat)), DOCK.items(), held.id, point);
             held.drags ||= order !== null && DOCK_MODEL.drags(held.from, point);
             if (held.drags && order && type === 'up') DOCK.hand.reorder(order);
             else if (held.drags) DOCK.hand.drag(type === 'up' ? null : held.id, order ?? []);
@@ -1417,7 +1433,7 @@ export function createDesktop({
     // is named; null with none, or once its item is in the Dock no more.
     function menuOf(seat, camera = cameraOf(seat)) {
         const id = hands.get(seat)?.menu ?? null;
-        return id === null ? null : DOCK_MODEL.menuOf(desktopIn(camera), DOCK.items(), id);
+        return id === null ? null : DOCK_MODEL.menuOf(barIn(camera), DOCK.items(), id);
     }
 
     // The menu open for the seat of `hand` is put away.
@@ -1482,8 +1498,7 @@ export function createDesktop({
             fromPage(({ id, item, part, ask, type, x, y, button, count, grabX, grabY }) => {
                 if (!['down', 'move', 'up'].includes(type)) return;
                 const grab = Number.isFinite(grabX) && Number.isFinite(grabY) ? { x: grabX, y: grabY } : null;
-                const named =
-                    item === undefined ? partAt({ page: desktop.page, x, y }, LOCAL) : item && { id: item, part };
+                const named = item === undefined ? dockPartAt({ x, y }, LOCAL) : item && { id: item, part };
                 const on = DOCK_PARTS.includes(part)
                     ? named || null
                     : { id, part, ...(ask === undefined ? {} : { ask }) };
@@ -1505,8 +1520,8 @@ export function createDesktop({
             })
         );
         PROTOCOL.glass.on(
-            fromPage(({ materials }) => {
-                const next = materials.flatMap(materialOf);
+            fromPage(({ materials, dock }) => {
+                const next = { page: materials.flatMap(materialOf), dock: dock.flatMap(materialOf) };
                 if (JSON.stringify(next) === JSON.stringify(glass)) return;
                 glass = next;
                 layout();
@@ -1626,15 +1641,15 @@ export function createDesktop({
         }),
     });
 
-    // The desktop's page is the shell's own, made once: it opens the backdrop, the cursors' surface, and each window's
-    // frame and buttons as the window opens. A press there is the person's on a window, so the keyboard goes back to
-    // the key window. It lays out off screen too, and the desktop has no frames without it: a page that crashed is
-    // loaded again.
+    // The desktop's page is the shell's own, made once: it opens the backdrop, the Dock's surface, the cursors'
+    // surface, and each window's frame and buttons as the window opens. A press there is the person's on a window, so
+    // the keyboard goes back to the key window. It lays out off screen too, and the desktop has no frames without it: a
+    // page that crashed is loaded again.
     function makePage() {
         const page = PAGES.open(PAGE.PAGE_NAME, {
             keepsDrawing: true,
             reloadsOnCrash: true,
-            surfaces: { names: [PAGE.BACKDROP, PAGE.CURSORS], onOpen: openSurface },
+            surfaces: { names: [PAGE.BACKDROP, PAGE.DOCK, PAGE.CURSORS], onOpen: openSurface },
         });
         KEY.listen(page);
         PAGES.whenFocused(page, giveBack);
@@ -1655,7 +1670,7 @@ export function createDesktop({
         endDrag(LOCAL);
         hands.get(LOCAL).dock = false;
         hands.get(LOCAL).menu = null;
-        glass = [];
+        glass = { page: [], dock: [] };
         if (replaced) return;
         const dropped = [...desktop.surfaces.values()];
         desktop.surfaces.clear();
@@ -1729,6 +1744,11 @@ export function createDesktop({
     // Where the normal windows show in `camera`: under the host's bar.
     function desktopIn(camera) {
         return LAYOUT.desktopOf(camera, strip.height);
+    }
+
+    // The host's bar across the top of `camera`, as the Dock's model takes it: `{ x, y, width, height, controls }`.
+    function barIn({ x, y, width }) {
+        return { x, y, width, height: strip.height, controls: strip.controlsWidth };
     }
 
     // The panel windows that stand on the screen `seatScreen` (screenOf, shownScreen), or with none on some seat's
@@ -1870,15 +1890,16 @@ export function createDesktop({
 
     // From the bottom: the mods' pages with a window here, but for a child's another stage shows, the backdrop, each
     // window in the local seat's order with the children its regions show, the materials the desktop's page draws glass
-    // over, then that page, taking the pointer only at the host's bar and the Dock, its sliver down the edge
-    // and its card while it is out, the panel windows at an edge with the children their regions show, and over them
-    // the views on that seat's screen, as stackedFor has them, each at its rect of the desktop less the top left of the
-    // camera the host window shows (shownCamera). Over all of it, the overlay of each page laid that shows
-    // anything, at its page's rect, or over the whole stage for a page whose front window is a panel window, so what it
-    // presents is not cut to the panel. Over those, while more than one seat is at the desktop, the cursors' surface,
-    // where the desktop's page draws each seat's cursor: it covers the stage and takes the pointer nowhere, so a press,
-    // a move and a scroll go to what is under it, and it is given no keyboard. With deckit's core down the desktop's
-    // page alone covers it all.
+    // over, then that page, taking the pointer only at the host's bar, the panel windows at an edge with the children
+    // their regions show, and over them the views on that seat's screen, as stackedFor has them, each at its rect of
+    // the desktop less the top left of the camera the host window shows (shownCamera). Over all of it, the overlay of
+    // each page laid that shows anything, at its page's rect, or over the whole stage for a page whose front window is
+    // a panel window, so what it presents is not cut to the panel. Over those the Dock's surface, over the materials it
+    // draws glass over, taking the pointer at the Dock alone: its button in the bar and, while it is out, its card and
+    // the room between them, and the menu open of an item. Over those, while more than one seat is at the desktop, the
+    // cursors' surface, where the desktop's page draws each seat's cursor: it covers the stage and takes the pointer
+    // nowhere, so a press, a move and a scroll go to what is under it, and it is given no keyboard. With deckit's core
+    // down the desktop's page alone covers it all.
     function layout() {
         const full = { x: 0, y: 0, ...stage.size() };
         const camera = shownCamera();
@@ -1960,6 +1981,7 @@ export function createDesktop({
             ({ window }) => window.surface && !inBar.some((one) => one.window === window)
         );
         const backdrop = surface(PAGE.BACKDROP);
+        const docks = surface(PAGE.DOCK);
         const cursors = MARKS.apart(hands.size) && surface(PAGE.CURSORS);
         // Where a mod's page lies: at its front window on screen, cut to that window's corners as its content is, so
         // what it presents over the window is cut there too; at a panel window, what it presents spread over the stage.
@@ -2034,21 +2056,28 @@ export function createDesktop({
                         },
                     ].filter(Boolean);
                 }),
-                glass,
+                glass: glass.page,
                 desktop: [
                     {
                         page: desktop.page,
                         rect: full,
-                        input: [
-                            ...(strip.height ? [{ x: 0, y: 0, width: full.width, height: strip.height }] : []),
-                            ...DOCK_MODEL.inputOf(desktopIn(full), out, DOCK.items(), menuOf(docked, full)).map(
-                                onScreen
-                            ),
-                        ],
+                        input: strip.height ? [{ x: 0, y: 0, width: full.width, height: strip.height }] : [],
                     },
                 ],
                 panels: inBar.filter(({ window }) => !ANCHORED.isView(window)).flatMap(laidPanel),
                 views: stackedFor(seat, views).flatMap(laidPanel),
+                dock: docks
+                    ? [
+                          ...glass.dock,
+                          {
+                              page: docks,
+                              rect: full,
+                              input: DOCK_MODEL.inputOf(barIn(full), out, DOCK.items(), menuOf(docked, full)).map(
+                                  onScreen
+                              ),
+                          },
+                      ]
+                    : [],
                 cursors: cursors ? [{ page: cursors, rect: full, input: [] }] : [],
             },
         };
@@ -2231,9 +2260,12 @@ export function createDesktop({
         });
     }
 
-    // Where the Dock's item of `window`'s mod stands, or null where it has none.
+    // Where the Dock's item of `window`'s mod stands while the Dock is out for the local seat, its button while it is
+    // not, or null where the mod has no item.
     function dockTileOf(window) {
-        return DOCK_MODEL.tileOf(desktopIn(shownCamera()), DOCK.items(), window.mod);
+        const bar = barIn(shownCamera());
+        const tile = DOCK_MODEL.tileOf(bar, DOCK.items(), window.mod);
+        return tile && (hands.get(LOCAL)?.dock ? tile : DOCK_MODEL.buttonOf(bar));
     }
 
     // A material the desktop's page told, `{ material, rect, cornerRadius }`, or none.
@@ -2353,6 +2385,8 @@ export function createDesktop({
                     : null,
             strip,
             dock: {
+                button: onScreen(DOCK_MODEL.buttonOf(barIn(camera))),
+                card: onScreen(DOCK_MODEL.cardOf(barIn(camera), DOCK.items())),
                 items: DOCK.items(),
                 active,
                 attention: ACTIVATION.attentionOf(seat),

@@ -6,28 +6,33 @@
 // last input: the mod its input reached, and each mod one that may asks of. What a mod does by activation it does for
 // one seat, its cause: of the seats it may activate for, the one whose input reached it last, the inputs counted in
 // the order they arrive here. A mod held back from activating asks for the seat's attention until it is the seat's
-// active mod or has no window open. Mods are named by their ids, seats by the tokens the caller keeps.
+// active mod or has no window open. And the order the mods were the seat's active mod in, the latest first. Mods are
+// named by their ids, seats by the tokens the caller keeps.
 function createActivation() {
     // MARK: - Property
-    const seats = new Map(); // seat -> { active, handed, reached, attention }, `active` its active mod or null
+    // seat -> { active, handed, reached, attention, fronts }, `active` its active mod or null, `fronts` each mod that
+    // was, the latest first
+    const seats = new Map();
     let arrived = 0; // how many inputs arrived: the order of the last one
 
     // MARK: - Public
     function addSeat(seat) {
         if (seats.has(seat)) return;
-        seats.set(seat, { active: null, handed: new Set(), reached: new Map(), attention: new Set() });
+        seats.set(seat, { active: null, handed: new Set(), reached: new Map(), attention: new Set(), fronts: [] });
     }
 
     function removeSeat(seat) {
         seats.delete(seat);
     }
 
-    // The mod of the window that has the seat's keyboard, or null: it no longer asks for that seat's attention.
+    // The mod of the window that has the seat's keyboard, or null: it no longer asks for that seat's attention, and
+    // comes first of those that were the seat's active mod.
     function setActive(seat, mod) {
         const held = seats.get(seat);
         if (!held) return;
         held.active = mod;
         held.attention.delete(mod);
+        if (mod !== null && held.fronts[0] !== mod) held.fronts = [mod, ...held.fronts.filter((one) => one !== mod)];
     }
 
     // The seat's input reached `mod`, or no mod (null): what it handed before is over, and that mod alone is handed it.
@@ -65,6 +70,11 @@ function createActivation() {
         return seats.get(seat)?.active ?? null;
     }
 
+    // The mods that were the seat's active mod, each once, the one that was last first.
+    function frontsOf(seat) {
+        return [...(seats.get(seat)?.fronts ?? [])];
+    }
+
     function mayActivate(seat, mod) {
         const held = seats.get(seat);
         return !!held && mod !== null && (held.active === mod || held.handed.has(mod));
@@ -98,6 +108,7 @@ function createActivation() {
         input,
         request,
         activeOf,
+        frontsOf,
         mayActivate,
         causeOf,
         requestAttention,

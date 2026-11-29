@@ -204,7 +204,7 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
     }
 
     // Where the pointer of `seat` goes for what `ref` names, once it is scrolled into view: `{ at, by, window }`, `at`
-    // the desktop's point at the middle of what shows of it, `by` a point to pass first, the Dock's sliver for an
+    // the desktop's point at the middle of what shows of it, `by` a point to pass first, the Dock's button for an
     // item of the Dock, which brings the Dock out, or null, and `window` the id of the window it is of, or null.
     async function place(seat, ref) {
         const { rect, by = null, window } = await placeOf(seat.id, String(ref), { scrolls: true });
@@ -478,7 +478,7 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
     }
 
     // A part the shell draws, by its ref, with `rect` on the desktop, the window it is of, and for an item of the Dock
-    // `by`, the middle of the Dock's sliver; or null for a ref that names none. An entry of the Dock's menu is one
+    // `by`, the middle of the Dock's button; or null for a ref that names none. An entry of the Dock's menu is one
     // while that menu is open for the seat.
     function partOf(seat, ref) {
         if (ref.startsWith('dock-menu.')) {
@@ -490,11 +490,12 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
             const items = desk.dock().items();
             const item = desktopOf(seat).dock.find(({ id }) => id === mod);
             if (!item) return null;
-            const [sliver] = DOCK_MODEL.inputOf(desk.area(seat), true, items);
-            const by = { x: sliver.x + sliver.width / 2, y: sliver.y + sliver.height / 2 };
+            const bar = desk.barOf(seat);
+            const button = DOCK_MODEL.buttonOf(bar);
+            const by = { x: button.x + button.width / 2, y: button.y + button.height / 2 };
             const states = ['running', 'active', 'attention'].filter((state) => item[state]);
             const line = { role: 'item', name: item.name, states, ref };
-            return { line, rect: DOCK_MODEL.tileOf(desk.area(seat), items, mod), window: null, by };
+            return { line, rect: DOCK_MODEL.tileOf(bar, items, mod), window: null, by };
         }
         const [, window, name, edge] =
             /^w(\d+)\.(close|minimize|zoom|bar|dialog\.[a-z]+|edge\.([a-z-]+))$/.exec(ref) ?? [];

@@ -1,4 +1,3 @@
-import * as DOCK from '../../dock/model/dock.js';
 import * as TOKEN from '../../../../deckit-sdk/shell/ui/token/index.js';
 
 // MARK: - Property
@@ -53,13 +52,8 @@ function desktopOf({ x = 0, y = 0, width, height }, strip) {
     return { x, y: y + strip, width, height: Math.max(0, height - strip) };
 }
 
-// Where a window is placed and brought into reach: the desktop but the Dock's sliver.
-function zoomedIn(desktop) {
-    return { ...desktop, x: desktop.x + DOCK.SLIVER, width: Math.max(0, desktop.width - DOCK.SLIVER) };
-}
-
 // Where a zoomed window goes and what its tiles split: the desktop but a side's reach along each of its sides, so every
-// edge of a window there can be held; the Dock's sliver lies in that margin.
+// edge of a window there can be held.
 function tiledIn(desktop) {
     return {
         x: desktop.x + REACH,
@@ -91,15 +85,14 @@ function minimumOf({ width = 0, height = 0 } = {}, bar = DEFAULT_BAR) {
 // window it follows, or centred on the desktop; kept where its title bar can be reached.
 function placed({ size, restored = null, after = null, desktop, bar = TITLE_BAR.height }) {
     if (restored) return kept(restored, desktop, bar);
-    const area = zoomedIn(desktop);
     if (after) {
         const x = after.x + CASCADE;
         const y = after.y + CASCADE;
-        const fits = x + size.width <= area.x + area.width && y + size.height <= area.y + area.height;
-        return kept({ ...size, x: fits ? x : area.x + CASCADE, y: fits ? y : area.y + CASCADE }, desktop, bar);
+        const fits = x + size.width <= desktop.x + desktop.width && y + size.height <= desktop.y + desktop.height;
+        return kept({ ...size, x: fits ? x : desktop.x + CASCADE, y: fits ? y : desktop.y + CASCADE }, desktop, bar);
     }
-    const x = area.x + Math.max(0, (area.width - size.width) / 2);
-    const y = area.y + Math.max(0, (area.height - size.height) / 3);
+    const x = desktop.x + Math.max(0, (desktop.width - size.width) / 2);
+    const y = desktop.y + Math.max(0, (desktop.height - size.height) / 3);
     return kept({ ...size, x, y }, desktop, bar);
 }
 
@@ -337,7 +330,6 @@ export {
     buttonsOf,
     guideOf,
     desktopOf,
-    zoomedIn,
     tiledIn,
     minimumOf,
     placed,

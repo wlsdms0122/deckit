@@ -1,6 +1,6 @@
 case = 26
 name = "a-move-with-no-button-held-is-heard-where-it-reaches"
-note = "mod-a opens main, the window 1 at 283, 107, 720 by 480, filled by a text field, and opens https://said.test/main/<event> outside the app as its content hears mouseover, mouseenter and mouseleave, and https://said.test/main/mousemove/<buttons> for a mousemove. ada sits at s1 and moves its pointer to 600, 300, in main, with no button held: the move answers over the window 1 at its point, and main's content hears the pointer come over it, enter it and move, as it hears the machine's own pointer moving."
+note = "mod-a opens main, the window 1 at 280, 107, 720 by 480, filled by a text field, and opens https://said.test/main/<event> outside the app as its content hears mouseover, mouseenter and mouseleave, and https://said.test/main/mousemove/<buttons> for a mousemove. ada sits at s1 and moves its pointer to 600, 300, in main, with no button held: the move answers over the window 1 at its point, and main's content hears the pointer come over it, enter it and move, as it hears the machine's own pointer moving."
 
 [host]
 base = "shell"

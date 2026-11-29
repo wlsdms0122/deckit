@@ -4,62 +4,106 @@ import * as MOTION from '../../../deckit-sdk/shell/ui/motion/index.js';
 import * as DOCK from './model/dock.js';
 
 // MARK: - Property
-const { SLIVER, EDGE, WIDTH, RADIUS, CARD } = DOCK;
+const { RADIUS, CARD } = DOCK;
 // How long the Dock stays out once the pointer has left it.
 const HIDE_DELAY = 400;
-// An item: square, as wide as the card inside its padding, the icon 4px in from its edges; its mark in the card's
-// padding beside it, its centre `dot` px in from the card's edge, `running` across, or `asking` where its mod asks for
-// attention.
+// An item: square, as tall as the card inside its padding, the icon 4px in from its edges; its mark in the card's
+// padding under it, its centre `dot` px in from the card's edge, `running` across, or `asking` where its mod asks for
+// attention. The button's glyph, and its mark while any app asks for attention, `asking` across, centred `mark` px
+// in from the button's right edge.
 const ITEM = Object.freeze({ size: CARD.item, inset: 4, dot: 4 });
 const DOT = Object.freeze({ running: 4, asking: 6 });
+const GLYPH = Object.freeze({ size: 16, mark: 7 });
 // The card's padding around its items.
 const CARD_PADDING = CARD.padding;
-// How far right of the card, out, the name label stands.
+// How far below the card, out, the name label stands.
 const BESIDE = DOCK.MENU.beside;
 const STYLE = `
-    .deckit-dock {
-        position: fixed;
-        left: 0;
-        bottom: 0;
+    .deckit-dock { position: fixed; pointer-events: none; }
+    .deckit-dock-reach, .deckit-dock-card { pointer-events: auto; --app-region: no-drag; }
+    .deckit-dock-reach { position: absolute; }
+    .deckit-dock-glyph {
+        position: absolute;
         display: flex;
-        flex-direction: column;
+        align-items: center;
         justify-content: center;
-        width: ${EDGE + WIDTH}px;
-        box-sizing: border-box;
-        padding: ${EDGE}px 0 ${EDGE}px ${EDGE}px;
-        transform: translateX(-${EDGE + WIDTH - SLIVER}px);
-        transition: transform var(--deckit-exit) var(--deckit-exit-curve);
+        color: var(--deckit-text);
+        pointer-events: none;
+        transition: opacity var(--deckit-enter-fade) var(--deckit-enter-curve);
     }
-    .deckit-dock[data-out] { transform: none; transition: transform var(--deckit-enter) var(--deckit-enter-curve); }
+    .deckit-dock[data-out] .deckit-dock-glyph {
+        opacity: 0;
+        transition: opacity var(--deckit-exit-fade) var(--deckit-exit-curve);
+    }
+    .deckit-dock-glyph[data-attention]::after {
+        content: '';
+        position: absolute;
+        top: calc(50% - ${DOT.asking / 2}px);
+        right: ${GLYPH.mark - DOT.asking / 2}px;
+        width: ${DOT.asking}px;
+        height: ${DOT.asking}px;
+        border-radius: var(--deckit-radius-round);
+        background: var(--deckit-accent);
+    }
+    .deckit-dock-card {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        gap: ${CARD.gap}px;
+        box-sizing: border-box;
+        padding: ${CARD_PADDING}px;
+        overflow: hidden;
+        transform-origin: top left;
+        transform: var(--deckit-dock-rest);
+        border-radius: var(--deckit-dock-rest-radius);
+        background-color: var(--deckit-elevated);
+        box-shadow: var(--deckit-rim), var(--deckit-shadow-float);
+        transition:
+            transform var(--deckit-exit) var(--deckit-exit-curve),
+            border-radius var(--deckit-exit) var(--deckit-exit-curve),
+            background-color var(--deckit-press-fade) var(--deckit-press-curve);
+    }
+    .deckit-dock[data-out] .deckit-dock-card {
+        overflow-x: auto;
+        transform: none;
+        border-radius: ${RADIUS}px;
+        transition:
+            transform var(--deckit-enter) var(--deckit-enter-curve),
+            border-radius var(--deckit-enter) var(--deckit-enter-curve),
+            background-color var(--deckit-press-fade) var(--deckit-press-curve);
+    }
+    .deckit-dock-items {
+        display: flex;
+        align-items: center;
+        gap: ${CARD.gap}px;
+        opacity: 0;
+        transition: opacity var(--deckit-exit-fade) var(--deckit-exit-curve);
+    }
+    .deckit-dock[data-out] .deckit-dock-items {
+        opacity: 1;
+        transition: opacity var(--deckit-enter-fade) var(--deckit-enter-curve) calc(var(--deckit-enter) / 2);
+    }
     @media (prefers-reduced-motion: reduce) {
         .deckit-dock[data-out] .deckit-dock-card {
             animation: deckit-dock-in var(--deckit-enter-fade) var(--deckit-enter-curve);
         }
     }
     @keyframes deckit-dock-in { from { opacity: 0; } }
-    .deckit-dock-card[data-material] {
+    .deckit-dock-card[data-material], .deckit-dock-label[data-material], .deckit-dock-menu[data-material] {
         background-color: color-mix(in srgb, var(--deckit-elevated) var(--deckit-glass), transparent);
     }
-    .deckit-dock-card {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        flex: 0 1 auto;
-        gap: ${CARD.gap}px;
-        min-height: 0;
-        box-sizing: border-box;
-        padding: ${CARD_PADDING}px;
-        overflow-y: auto;
-        border-radius: ${RADIUS}px;
-        background-color: var(--deckit-elevated);
-        transition: background-color var(--deckit-press-fade) var(--deckit-press-curve);
-        box-shadow: var(--deckit-rim), var(--deckit-shadow-float);
+    .deckit-dock-list { display: flex; gap: ${CARD.gap}px; }
+    .deckit-dock-divider {
+        flex: 0 0 auto;
+        height: 32px;
+        margin: 0 ${CARD.gap}px;
+        border-left: 1px solid var(--deckit-divider);
     }
-    .deckit-dock-list { display: flex; flex-direction: column; gap: ${CARD.gap}px; }
-    .deckit-dock-divider { flex: 0 0 auto; width: 32px; margin: ${CARD.gap}px 0; border-top: 1px solid var(--deckit-divider); }
     .deckit-dock-divider[hidden] { display: none; }
     .deckit-dock-item {
         position: relative;
+        flex: 0 0 auto;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -83,8 +127,8 @@ const STYLE = `
     .deckit-dock-item[data-running]::after {
         content: '';
         position: absolute;
-        top: calc(50% - ${DOT.running / 2}px);
-        left: ${ITEM.dot - DOT.running / 2 - CARD_PADDING}px;
+        left: calc(50% - ${DOT.running / 2}px);
+        top: calc(100% + ${CARD_PADDING - ITEM.dot - DOT.running / 2}px);
         width: ${DOT.running}px;
         height: ${DOT.running}px;
         border-radius: var(--deckit-radius-round);
@@ -93,15 +137,15 @@ const STYLE = `
     }
     .deckit-dock-item[data-active]::after { background: var(--deckit-text); }
     .deckit-dock-item[data-attention]::after {
-        top: calc(50% - ${DOT.asking / 2}px);
-        left: ${ITEM.dot - DOT.asking / 2 - CARD_PADDING}px;
+        left: calc(50% - ${DOT.asking / 2}px);
+        top: calc(100% + ${CARD_PADDING - ITEM.dot - DOT.asking / 2}px);
         width: ${DOT.asking}px;
         height: ${DOT.asking}px;
         background: var(--deckit-accent);
     }
     .deckit-dock-label {
         position: fixed;
-        transform: translateY(-50%);
+        transform: translateX(-50%);
         padding: 4px 10px;
         border-radius: var(--deckit-radius-round);
         background: var(--deckit-elevated);
@@ -123,9 +167,6 @@ const STYLE = `
         animation: deckit-dock-label-in var(--deckit-press-fade) var(--deckit-press-curve);
     }
     .deckit-dock-menu[hidden] { display: none; }
-    .deckit-dock-label[data-material], .deckit-dock-menu[data-material] {
-        background-color: color-mix(in srgb, var(--deckit-elevated) var(--deckit-glass), transparent);
-    }
     .deckit-dock-menu-entry {
         position: absolute;
         box-sizing: border-box;
@@ -155,20 +196,22 @@ const STYLE = `
 
 // MARK: - Initializer
 // MARK: - Public
-// The Dock, drawn in the desktop's page EDGE in from the desktop's left edge, centred down it and as tall as its items:
-// the items kept there, then those running only, each its mod's app icon, in the order main tells, the one a seat drags
-// lifted. A running item has a dot in the card's padding beside its icon, in the text's ink for the active mod's item,
-// larger and in the accent where its mod asks for attention; the item under the pointer has a step of fill and its
-// name beside the card, and a pressed one the next step. It is in but for its sliver until the pointer comes, and
-// stays out while the pointer is over it or the room between it and the edge, a press holds it or its menu is open;
-// it goes back in faster than it came out, and fades in where the system asks for reduced motion; `onOut(out)` hears
-// it slide out and back. Out and still, the card is glass, its colour a tint over a material laid under it, where the
-// system does not ask for less transparency, and so are the menu and the name label, a capsule: `onGlass(materials)`
-// hears `[{ material, x, y, width, height, cornerRadius }]`, the card's at its rect, none as it slides. The page
-// recognizes nothing: `onPointer(event)` hears what the pointer does on the Dock and on the menu, `{ part: 'dock',
-// type, x, y, button, count }` in the page, on the card as the Dock out has it, a context press as a press of button
-// 2, and what the keyboard presses with `item` (desktop/protocol.js pointer); the menu of an item is drawn where main
-// tells it, beside what slides, its entries at the rects the Dock's model gave them. `ui` is the page's kit.
+// The Dock, drawn where main tells in the document its element is put in: at rest its button in the host's bar, a
+// capsule with the kit's grid glyph, marked while any app asks for attention; out, the same surface grown from the
+// button's rect to its card's, under the bar, the items fading in as it nears its size, or with reduced motion asked,
+// the card fading in. The card holds the items kept there, then those running only, in a row, each its mod's app icon,
+// in the order main tells, the one a seat drags lifted. A running item has a dot in the card's padding under its icon,
+// in the text's ink for the active mod's item, larger and in the accent where its mod asks for attention; the item
+// under the pointer has a step of fill and its name under the card, and a pressed one the next step. It comes out as
+// the pointer comes on the button, and stays out while the pointer is on the button, the room between it and the card
+// or the card, a press holds it or its menu is open; it goes back faster than it came out; `onOut(out)` hears it come
+// out and go back. Still, the surface is glass, its colour a tint over a material laid under it, where the system does
+// not ask for less transparency, and so are the menu and the name label, a capsule: `onGlass(materials)` hears `[{
+// material, x, y, width, height, cornerRadius }]`, the surface's at its rect, none as it moves. The page recognizes
+// nothing: `onPointer(event)` hears what the pointer does on the card and on the menu, `{ part: 'dock', type, x, y,
+// button, count }` in the page, a context press as a press of button 2, and what the keyboard presses with `item`
+// (desktop/protocol.js pointer); the menu of an item is drawn where main tells it, its entries at the rects the Dock's
+// model gave them. `ui` is the page's kit.
 function make({ ui, onPointer, onOut, onGlass }) {
     ui.addStyle(STYLE);
     let items = [];
@@ -178,17 +221,21 @@ function make({ ui, onPointer, onOut, onGlass }) {
     let menu = null; // the menu open, as main tells it
     let menuHeld = null; // what releases the Dock once the menu closes
     let out = false;
+    let laid = null; // `{ button, card }`, the rects main tells
     let pointed = false; // whether the pointer is over the Dock
     let holds = 0; // the presses and menus that keep it out
     let hiding = null;
-    let named = null; // the name label's layer while it shows
-    let slides = 0; // the slides begun, so one that ends late is told apart
-    let still = false; // whether it is out and done sliding
+    let named = null; // the name label while it shows
+    let moves = 0; // the moves begun, so one that ends late is told apart
+    let still = true; // whether it is done moving
 
     const element = tag('nav', 'deckit-dock');
     element.setAttribute('aria-label', 'Dock');
+    const reach = tag('div', 'deckit-dock-reach');
     const card = tag('div', 'deckit-dock-card');
     card.dataset.deckitGlass = ''; // its material is the desktop's to lay
+    const glyph = tag('div', 'deckit-dock-glyph');
+    glyph.innerHTML = ui.icon('grid', { size: GLYPH.size });
     const keptList = LIST.list({
         element: tag('div', 'deckit-dock-list'),
         key: (item) => item.id,
@@ -209,15 +256,17 @@ function make({ ui, onPointer, onOut, onGlass }) {
     menuBox.dataset.deckitGlass = '';
     menuBox.hidden = true;
     TOKEN.whenOpaque(glaze);
-    card.append(keptList.element, divider, runningList.element);
-    element.append(card);
-    // The menu stands beside what slides, not in it: what moves is what its fixed descendants are placed against, so
-    // a menu in it would stand off the model's rects until the slide is over.
+    const lined = tag('div', 'deckit-dock-items');
+    lined.append(keptList.element, divider, runningList.element);
+    card.append(lined);
+    element.append(reach, card, glyph);
+    // The menu stands beside what moves, not in it: what moves is what its fixed descendants are placed against, so
+    // a menu in it would stand off the model's rects until the move is over.
     const root = tag('div', 'deckit-dock-root');
     root.append(element, menuBox);
 
-    forward(card, true);
-    forward(menuBox, false);
+    forward(card);
+    forward(menuBox);
     element.addEventListener('pointerenter', () => {
         pointed = true;
         settle();
@@ -234,26 +283,29 @@ function make({ ui, onPointer, onOut, onGlass }) {
     element.addEventListener('pointerdown', () => {
         unname();
         const release = hold();
+        const view = element.ownerDocument.defaultView;
         const up = () => {
-            window.removeEventListener('pointerup', up, true);
-            window.removeEventListener('pointercancel', up, true);
+            view.removeEventListener('pointerup', up, true);
+            view.removeEventListener('pointercancel', up, true);
             release();
         };
-        window.addEventListener('pointerup', up, true);
-        window.addEventListener('pointercancel', up, true);
+        view.addEventListener('pointerup', up, true);
+        view.addEventListener('pointercancel', up, true);
     });
     // What the keyboard does in the menu: the arrows go from entry to entry, and Escape puts it away.
     menuBox.addEventListener('keydown', (event) => {
         const entries = [...menuBox.querySelectorAll('.deckit-dock-menu-entry')];
         const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-        if (step) entries.at((entries.indexOf(document.activeElement) + step) % entries.length)?.focus();
+        const focused = menuBox.ownerDocument.activeElement;
+        if (step) entries.at((entries.indexOf(focused) + step) % entries.length)?.focus();
         else if (event.key === 'Escape') pressed('dock', '');
         else return;
         event.preventDefault();
     });
 
-    // `dock` `{ items, active, attention, held, menu }`, as main tells it.
+    // `dock` `{ button, card, items, active, attention, held, menu }`, as main tells it.
     function update(dock) {
+        lay(dock);
         active = dock.active;
         attention = new Set(dock.attention);
         held = dock.held;
@@ -262,26 +314,44 @@ function make({ ui, onPointer, onOut, onGlass }) {
             items.filter(({ pinned }) => pinned),
             items.filter(({ pinned }) => !pinned)
         );
+        glyph.toggleAttribute('data-attention', attention.size > 0);
         drawMenu(dock.menu);
         glaze();
     }
 
-    // `top` px from the page's top, where the desktop starts.
-    function setTop(top) {
-        element.style.top = top + 'px';
-        glaze();
+    // MARK: - Private
+    // The surface at the card's rect, the room that holds the pointer from the button's top to the card's in the
+    // button's column, the glyph at the button's rect, and at rest the surface drawn at the button's rect, a capsule:
+    // scaled from the card's top left, its corners as round as the button's once scaled.
+    function lay({ button, card: at }) {
+        const next = JSON.stringify([button, at]);
+        if (JSON.stringify(laid) === next) return;
+        laid = { button, card: at };
+        place(element, at);
+        const inside = { x: button.x - at.x, y: button.y - at.y };
+        place(reach, { ...inside, width: button.width, height: at.y - button.y });
+        place(glyph, { ...inside, width: button.width, height: button.height });
+        const across = button.width / Math.max(1, at.width);
+        const down = button.height / Math.max(1, at.height);
+        const round = button.height / 2;
+        element.style.setProperty(
+            '--deckit-dock-rest',
+            `translate(${inside.x}px, ${inside.y}px) scale(${across}, ${down})`
+        );
+        element.style.setProperty('--deckit-dock-rest-radius', `${round / across}px / ${round / down}px`);
     }
 
-    // MARK: - Private
     // What the pointer does on `node`, told as it does it: its first button's press there, and with the button held
-    // each move and the up, wherever it goes; and a context press, however it is made. The document does nothing of
-    // its own with a press. A context press the keyboard makes is on the item that has the focus. A point on what
-    // `slides` is told where it is on the Dock out, as the model lays it, however far the Dock has slid.
-    function forward(node, slides) {
-        const send = (type, { clientX, clientY: y }, more) => {
-            const x = clientX - (slides ? element.getBoundingClientRect().x : 0);
-            onPointer({ part: 'dock', type, x, y, ...more });
-        };
+    // each move and the up, wherever it goes; and a context press, however it is made. A point on the card is told
+    // where it is on the card laid at its full size, so a press as the card grows or shrinks is on the item drawn
+    // under it. The document does nothing of its own with a press. A context press the keyboard makes is on the item
+    // that has the focus.
+    function forward(node) {
+        const at = ({ clientX: x, clientY: y }) =>
+            node === card
+                ? DOCK.laidAt(rectOf(element.getBoundingClientRect()), rectOf(card.getBoundingClientRect()), { x, y })
+                : { x, y };
+        const send = (type, event, more) => onPointer({ part: 'dock', type, ...at(event), ...more });
         const holding = (event) => node.hasPointerCapture(event.pointerId);
         node.addEventListener('pointerdown', (down) => {
             down.preventDefault();
@@ -312,7 +382,7 @@ function make({ ui, onPointer, onOut, onGlass }) {
     // closed with the focus in it, the item takes it back.
     function drawMenu(next) {
         if (JSON.stringify(next) === JSON.stringify(menu)) return;
-        const from = document.activeElement?.closest?.('.deckit-dock-item, .deckit-dock-menu') ?? null;
+        const from = menuBox.ownerDocument.activeElement?.closest?.('.deckit-dock-item, .deckit-dock-menu') ?? null;
         for (const row of card.querySelectorAll('[data-deckit-target]')) row.removeAttribute('data-deckit-target');
         menu = next;
         menuBox.hidden = !menu;
@@ -380,24 +450,25 @@ function make({ ui, onPointer, onOut, onGlass }) {
 
     // An item that asks for attention lights once in the selection's tint, its dot easing to the accent: no bounce.
     function ask(row) {
-        const style = getComputedStyle(row);
+        const style = row.ownerDocument.defaultView.getComputedStyle(row);
         const lit = style.getPropertyValue('--deckit-selected').trim();
         if (lit) MOTION.swell(row, { backgroundColor: style.backgroundColor }, { backgroundColor: lit });
     }
 
-    // The name of the item `row` beside the card, centred on it, at once, shown while the Dock is out and nothing holds
+    // The name of the item `row` under the card, centred on it, at once, shown while the Dock is out and nothing holds
     // it.
     function name(row) {
-        if (!out) return;
+        if (!out || !laid) return;
         if (!named) {
-            named = ui.layer(tag('div', 'deckit-dock-label'));
-            named.element.setAttribute('aria-hidden', 'true');
-            named.element.dataset.deckitGlass = '';
+            named = tag('div', 'deckit-dock-label');
+            named.setAttribute('aria-hidden', 'true');
+            named.dataset.deckitGlass = '';
+            root.append(named);
         }
         const at = row.getBoundingClientRect();
-        named.element.textContent = row.dataset.name;
-        named.element.style.left = EDGE + WIDTH + BESIDE + 'px';
-        named.element.style.top = at.top + at.height / 2 + 'px';
+        named.textContent = row.dataset.name;
+        named.style.left = at.left + at.width / 2 + 'px';
+        named.style.top = laid.card.y + laid.card.height + BESIDE + 'px';
         glaze();
     }
 
@@ -420,11 +491,11 @@ function make({ ui, onPointer, onOut, onGlass }) {
     // Out at once as the pointer comes or something holds it; back in a moment after neither is so.
     function settle() {
         clearTimeout(hiding);
-        if (pointed || holds > 0) return slide(true);
-        hiding = setTimeout(() => slide(false), HIDE_DELAY);
+        if (pointed || holds > 0) return grow(true);
+        hiding = setTimeout(() => grow(false), HIDE_DELAY);
     }
 
-    function slide(on) {
+    function grow(on) {
         if (out === on) return;
         out = on;
         if (!on) unname();
@@ -432,38 +503,38 @@ function make({ ui, onPointer, onOut, onGlass }) {
         onOut(on);
         still = false;
         glaze();
-        const slide = ++slides;
-        if (on) moved(() => slide === slides && ((still = true), glaze()));
+        const move = ++moves;
+        moved(() => move === moves && ((still = true), glaze()));
     }
 
-    // Once what moves it, out or fading in, is over.
+    // Once what moves it, growing, shrinking or fading, is over.
     function moved(then) {
         const running = element.getAnimations({ subtree: true }).filter(isMove);
         Promise.all(running.map(({ finished }) => finished.catch(() => {}))).then(then);
     }
 
-    // The card as glass while it is still, opaque otherwise, the menu and the name label as glass with it, and main
-    // told where.
+    // The surface as glass while it is still, out or at rest, opaque otherwise, the menu and the name label as glass
+    // with it, and main told where.
     function glaze() {
-        const glass = still && !TOKEN.opaque();
+        const glass = still && !!laid && !TOKEN.opaque();
         card.toggleAttribute('data-material', glass);
         menuBox.toggleAttribute('data-material', glass && !!menu);
-        named?.element.toggleAttribute('data-material', glass);
+        named?.toggleAttribute('data-material', glass);
         if (!glass) return onGlass([]);
-        const { x, y, width, height } = card.getBoundingClientRect();
-        const label = named?.element.getBoundingClientRect();
+        const surface = out ? laid.card : laid.button;
+        const label = named?.getBoundingClientRect();
         onGlass([
-            { material: 'popover', x, y, width, height, cornerRadius: RADIUS },
+            { material: 'popover', ...surface, cornerRadius: out ? RADIUS : surface.height / 2 },
             ...(menu ? [{ material: 'menu', ...menu.frame, cornerRadius: menu.radius }] : []),
             ...(label ? [{ material: 'popover', ...rectOf(label), cornerRadius: label.height / 2 }] : []),
         ]);
     }
 
-    return { element: root, update, setTop };
+    return { element: root, update };
 }
 
 // MARK: - Private
-// A slide or a fade, not the card's tint easing in or out.
+// A move or a fade, not the card's tint easing in or out.
 function isMove({ transitionProperty }) {
     return transitionProperty !== 'background-color';
 }

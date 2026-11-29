@@ -28,7 +28,7 @@ args = ["go", "mod-b"]
 look = "regions"
 
 [step.expect]
-answers = [{ mod = "mod-b", parent = "mod-a", window = "main", frame = { x = 383, y = 207, width = 200, height = 150 } }]
+answers = [{ mod = "mod-b", parent = "mod-a", window = "main", frame = { x = 380, y = 207, width = 200, height = 150 } }]
 
 [[step]]
 input = "ask"

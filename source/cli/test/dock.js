@@ -5,11 +5,11 @@
 // left them, the list a mod with deckit.mods reads, which holds the app mods that load and no bundle that does not and
 // no accessory, an app it keeps there, any other mod refused INVALID_ARGUMENT, and an app opened from it, launched
 // when it does not run, its windows in front when it does, or its reopen() with none open, as the local seat, asked by
-// the mod that opens it, the host window coming up only as the mod may activate, any other mod refused; what the
-// person does to it in the desktop's page, done by the seat whose screen that is: an item clicked, a mod quit, kept or
-// taken out, the kept ones reordered, each drawn again, and nothing a mod's page sends there; and `shell.mods` in a
-// mod's page (dock/renderer), each member a request refused as the shell's handle refuses one; and the Dock's page
-// (dock/view) over a stand-in for the document. Exits 1 with a line for each check that failed. The packages are ES
+// the mod that opens it, the host window coming up only as the mod may activate, any other mod refused; the apps
+// running in the order the local seat had them in front; what the person does to it in the desktop's page, done by
+// the seat whose screen that is: an item clicked, a mod quit, kept or taken out, the kept ones reordered, each drawn
+// again, and nothing a mod's page sends there; and `shell.mods` in a mod's page (dock/renderer), each member a request
+// refused as the shell's handle refuses one; and the Dock's page (dock/view) over a stand-in for the document. Exits 1 with a line for each check that failed. The packages are ES
 // modules, so they are imported as such.
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -118,7 +118,7 @@ async function main() {
     const guarded = (name) => listing.guards[`deckit-shell:dock-${kebab(name)}`];
     check(
         'a mod with deckit.mods changes the Dock, any mod reads an icon, and no page sends what a seat does there',
-        ['list', 'pinned', 'setPinned', 'open'].every((name) => guarded(name) === 'deckit.mods') &&
+        ['list', 'pinned', 'setPinned', 'open', 'recent'].every((name) => guarded(name) === 'deckit.mods') &&
             guarded('icon') === CHANNEL.GUARD.MOD &&
             ['click', 'quit', 'keep', 'reorder'].every((name) => guarded(name) === undefined),
         listing.guards
@@ -194,6 +194,23 @@ async function main() {
         'a mod that is no app is refused at call, INVALID_ARGUMENT',
         accessory === 'call INVALID_ARGUMENT',
         accessory
+    );
+
+    // The apps running as the local seat had them in front: `d` in front now, `b` before it, `switcher` no app, `a`
+    // not running, and `c` and `e` never in front, in the order they launched.
+    const fronting = dockOver(createDock, {
+        mods: named(['a', 'b', 'c', 'd', 'e', 'switcher']),
+        fields: { ...apps(), d: {}, e: {}, switcher: { activationPolicy: 'accessory' } },
+        running: ['e', 'b', 'c', 'd', 'switcher'],
+        fronts: ['switcher', 'd', 'a', 'b'],
+    });
+    fronting.DOCK.start();
+    const recent = await fronting.ask('recent', {}, 'switcher');
+    check(
+        'the apps running are answered the one in front first, each after as it was last in front, then those never ' +
+            'in front as they launched, and no mod that is no app or does not run',
+        recent.join() === 'd,b,e,c',
+        recent
     );
 
     // What a seat does to the Dock, as the desktop recognizes it: the local seat and an attached one alike.
@@ -339,6 +356,7 @@ async function main() {
             (await refusalOf(ungranted.pinned())) === 'call NOT_PERMITTED' &&
             (await refusalOf(ungranted.setPinned(5))) === 'call NOT_PERMITTED' &&
             (await refusalOf(ungranted.open())) === 'call NOT_PERMITTED' &&
+            (await refusalOf(ungranted.recent())) === 'call NOT_PERMITTED' &&
             !asked.length,
         asked
     );
@@ -350,35 +368,79 @@ async function main() {
             !asked.length,
         asked
     );
-    const answers = [granted.list(), granted.pinned(), granted.setPinned('b', true), granted.open('b')];
+    const answers = [
+        granted.list(),
+        granted.pinned(),
+        granted.setPinned('b', true),
+        granted.open('b'),
+        granted.recent(),
+    ];
     check(
         'shell.mods answers each request with a promise and asks main',
         answers.every((one) => one instanceof Promise) &&
             (await Promise.all(answers)) &&
             asked.map(([channel]) => channel.replace('deckit-shell:dock-', '')).join() ===
-                'list,pinned,set-pinned,open',
+                'list,pinned,set-pinned,open,recent',
         asked
     );
 
-    // What a seat's pointer means on the Dock, decided from plain data: a desktop 1200 by 772 under a bar of 28.
-    const desk = { x: 0, y: 28, width: 1200, height: 772 };
+    // What a seat's pointer means on the Dock, decided from plain data: the host's bar 1200 wide and 52 tall across
+    // the top of a camera at the origin, its controls 92 wide at its left end.
+    const bar = { x: 0, y: 0, width: 1200, height: 52, controls: 92 };
     const four = [
         { id: 'a', pinned: true, running: false },
         { id: 'b', pinned: true, running: true },
         { id: 'c', pinned: true, running: false },
         { id: 'd', pinned: false, running: true },
     ];
+    const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
+    const button = DOCK.buttonOf(bar);
+    const lowBar = { x: 300, y: 200, width: 1200, height: 20, controls: 60 };
+    check(
+        "the Dock's button stands EDGE past the host's controls, centred on the bar's height, and at the bar's top " +
+            'where the bar is lower than it',
+        DOCK.EDGE === 8 &&
+            same(DOCK.BUTTON, { width: 40, height: 28 }) &&
+            same(button, { x: 92 + DOCK.EDGE, y: 12, width: 40, height: 28 }) &&
+            button.y + button.height / 2 === bar.y + bar.height / 2 &&
+            same(DOCK.buttonOf(lowBar), { x: 300 + 60 + DOCK.EDGE, y: 200, width: 40, height: 28 }),
+        [button, DOCK.buttonOf(lowBar)]
+    );
+    const card = DOCK.cardOf(bar, four);
+    const wide = 2 * 8 + (3 * 48 + 2 * 4) + 4 + (1 + 3 * 4) + 48;
+    check(
+        "the card stands EDGE under the bar and the button, its left edge the button's, as wide as its row of items " +
+            "and the divider and no wider than the camera's right side less EDGE, as tall as an item and its padding",
+        same(card, { x: button.x, y: 52 + DOCK.EDGE, width: wide, height: 2 * 8 + 48 }) &&
+            DOCK.cardOf(lowBar, four).y === 200 + 28 + DOCK.EDGE &&
+            DOCK.cardOf({ ...bar, width: 200 }, four).width === 200 - DOCK.EDGE - button.x,
+        [card, DOCK.cardOf(lowBar, four), DOCK.cardOf({ ...bar, width: 200 }, four)]
+    );
+    const tiles = four.map(({ id }) => DOCK.tileOf(bar, four, id));
+    check(
+        'the items stand in a row in the card inside its padding, the kept ones an item and a gap apart, then the ' +
+            'divider, a hairline with a gap and its room on each side, then those running, the last its padding ' +
+            "inside the card's right edge",
+        tiles.every(({ y, width, height }) => y === card.y + 8 && width === 48 && height === 48) &&
+            tiles[0].x === card.x + 8 &&
+            tiles[1].x === tiles[0].x + 48 + 4 &&
+            tiles[2].x === tiles[1].x + 48 + 4 &&
+            tiles[3].x === tiles[2].x + 48 + 4 + (1 + 3 * 4) &&
+            tiles[3].x + 48 + 8 === card.x + card.width &&
+            DOCK.tileOf(bar, four, 'x') === null,
+        tiles
+    );
     const middle = (id) => {
-        const tile = DOCK.tileOf(desk, four, id);
+        const tile = DOCK.tileOf(bar, four, id);
         return { x: tile.x + tile.width / 2, y: tile.y + tile.height / 2 };
     };
-    const between = { x: middle('a').x, y: (middle('a').y + middle('b').y) / 2 };
+    const between = { x: (middle('a').x + middle('b').x) / 2, y: middle('a').y };
     check(
         'the item at a point is the one whose tile holds it, and none between two tiles or off the card',
-        ['a', 'b', 'c', 'd'].every((id) => DOCK.itemAt(desk, four, middle(id)) === id) &&
-            DOCK.itemAt(desk, four, between) === null &&
-            DOCK.itemAt(desk, four, { x: 300, y: middle('a').y }) === null,
-        [between, DOCK.itemAt(desk, four, between)]
+        ['a', 'b', 'c', 'd'].every((id) => DOCK.itemAt(bar, four, middle(id)) === id) &&
+            DOCK.itemAt(bar, four, between) === null &&
+            DOCK.itemAt(bar, four, { x: middle('a').x, y: 300 }) === null,
+        [between, DOCK.itemAt(bar, four, between)]
     );
     const from = middle('a');
     const near = (dx, dy) => DOCK.drags(from, { x: from.x + dx, y: from.y + dy });
@@ -387,25 +449,27 @@ async function main() {
         DOCK.SLOP === 4 && !near(0, 0) && !near(3, -3) && near(0, 4) && near(-4, 0) && near(3, 9),
         DOCK.SLOP
     );
-    const orderAt = (id, point) => DOCK.orderOf(desk, four, id, point)?.join() ?? null;
+    const orderAt = (id, point) => DOCK.orderOf(bar, four, id, point)?.join() ?? null;
     check(
-        'a kept item dragged shows at the place of the kept item the pointer is level with, the others shifted by ' +
-            'one; above them all it is first, below them all last; and an item that is not kept has no order',
+        'a kept item dragged shows at the place of the kept item the pointer is across from, the others shifted by ' +
+            'one, however high or low it is; left of them all it is first, right of them all last; and an item ' +
+            'that is not kept has no order',
         orderAt('a', middle('a')) === 'a,b,c' &&
             orderAt('a', middle('b')) === 'b,a,c' &&
-            orderAt('a', { x: 600, y: middle('c').y }) === 'b,c,a' &&
+            orderAt('a', { x: middle('b').x, y: 5000 }) === 'b,a,c' &&
+            orderAt('a', { x: middle('c').x, y: 0 }) === 'b,c,a' &&
             orderAt('c', middle('a')) === 'c,a,b' &&
             orderAt('b', { x: 10, y: 0 }) === 'b,a,c' &&
             orderAt('a', middle('d')) === 'b,c,a' &&
-            orderAt('a', { x: 10, y: 5000 }) === 'b,c,a' &&
+            orderAt('a', { x: 5000, y: 10 }) === 'b,c,a' &&
             orderAt('d', middle('a')) === null,
         ['a', 'b', 'c', 'd'].map((id) => orderAt('a', middle(id)))
     );
     const shownWhile = four.map((item) => four.find(({ id }) => id === { a: 'b', b: 'a' }[item.id]) ?? item);
     check(
         'the drop is the order last shown: the order answered of the items as they show while dragged is the same',
-        DOCK.orderOf(desk, shownWhile, 'a', middle('b')).join() === 'b,a,c' &&
-            DOCK.orderOf(desk, shownWhile, 'a', middle('c')).join() === 'b,c,a',
+        DOCK.orderOf(bar, shownWhile, 'a', middle('b')).join() === 'b,a,c' &&
+            DOCK.orderOf(bar, shownWhile, 'a', middle('c')).join() === 'b,c,a',
         shownWhile.map(({ id }) => id)
     );
     const labels = (item) =>
@@ -419,29 +483,31 @@ async function main() {
             labels(four[3]) === 'open:Show,-,keep:Keep in Dock,-,quit:Quit',
         four.map(labels)
     );
-    const menu = DOCK.menuOf(desk, four, 'd');
+    const menu = DOCK.menuOf(bar, four, 'd');
     const tall = (rects) => rects.reduce((sum, { height }) => sum + height, 0);
     const stacked = [...menu.entries.map(({ rect }) => rect), ...menu.rules].sort((one, other) => one.y - other.y);
     check(
-        "the menu stands beside the card, its top level with its item's, as tall as its entries, its rules and its " +
+        "the menu stands under the card, its left edge its item's, as tall as its entries, its rules and its " +
             'padding, each entry and rule under the last inside it',
         menu.item === 'd' &&
-            menu.frame.x === DOCK.EDGE + DOCK.WIDTH + DOCK.MENU.beside &&
-            menu.frame.y === DOCK.tileOf(desk, four, 'd').y &&
+            menu.frame.x === DOCK.tileOf(bar, four, 'd').x &&
+            menu.frame.y === card.y + card.height + DOCK.MENU.beside &&
             menu.frame.width === DOCK.MENU.width &&
             menu.frame.height === 2 * DOCK.MENU.padding + tall(stacked) &&
             menu.entries.map(({ id }) => id).join() === 'open,keep,quit' &&
             menu.rules.length === 2 &&
             stacked[0].y === menu.frame.y + DOCK.MENU.padding &&
-            stacked.every(({ x, y, height }, at) => x === stacked[0].x && (!at || y === top(stacked[at - 1]))) &&
-            DOCK.menuOf(desk, four, 'x') === null,
+            stacked.every(({ x, y }, at) => x === stacked[0].x && (!at || y === top(stacked[at - 1]))) &&
+            DOCK.menuOf(bar, four, 'x') === null,
         menu
     );
-    const low = DOCK.menuOf({ ...desk, height: 300 }, four, 'd');
+    const narrow = DOCK.menuOf({ ...bar, width: 400 }, four, 'd');
     check(
-        "a menu that would pass the desktop's bottom stands its margin inside it",
-        low.frame.y + low.frame.height === 28 + 300 - DOCK.MENU.margin && low.frame.y < DOCK.tileOf(desk, four, 'd').y,
-        low.frame
+        "a menu that would pass the camera's right side stands its margin inside it",
+        narrow.frame.x + narrow.frame.width === 400 - DOCK.MENU.margin &&
+            narrow.frame.x < DOCK.tileOf(bar, four, 'd').x &&
+            narrow.frame.y === menu.frame.y,
+        narrow.frame
     );
     const inEntry = ({ rect }) => ({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
     check(
@@ -451,17 +517,48 @@ async function main() {
             DOCK.entryAt(menu, { x: menu.frame.x + 1, y: menu.frame.y + 1 }) === null,
         menu.entries
     );
-    const takes = (out, open) => DOCK.inputOf(desk, out, four, open).length;
+    const [atRest, outNow, withMenu] = [
+        DOCK.inputOf(bar, false, four),
+        DOCK.inputOf(bar, true, four),
+        DOCK.inputOf(bar, true, four, menu),
+    ];
+    const [, gap] = outNow;
     check(
-        'the Dock takes the pointer at its sliver, at its card while it is out, and at the menu open',
-        takes(false) === 1 &&
-            takes(true) === 2 &&
-            takes(true, menu) === 3 &&
-            JSON.stringify(DOCK.inputOf(desk, true, four, menu)[2]) === JSON.stringify(menu.frame),
-        DOCK.inputOf(desk, true, four, menu)
+        'the Dock takes the pointer at its button at rest; out, also between the button and the card, in the ' +
+            "button's column from its bottom to the card's top, and at the card; and at the menu open",
+        same(atRest, [button]) &&
+            outNow.length === 3 &&
+            same(outNow[0], button) &&
+            same(gap, { x: button.x, y: button.y + button.height, width: button.width, height: card.y - 40 }) &&
+            gap.y + gap.height === card.y &&
+            same(outNow[2], card) &&
+            withMenu.length === 4 &&
+            same(withMenu[3], menu.frame),
+        withMenu
+    );
+    const growing = { x: button.x, y: button.y, width: card.width / 4, height: card.height / 4 };
+    const tile = DOCK.tileOf(bar, four, 'c');
+    const drawnTile = {
+        x: growing.x + (tile.x + tile.width / 2 - card.x) / 4,
+        y: growing.y + (tile.y + tile.height / 2 - card.y) / 4,
+    };
+    check(
+        'a point on the card drawn as it grows or shrinks is the point of the card laid at its full size drawn there, ' +
+            'so it is on the item drawn under it',
+        DOCK.itemAt(bar, four, DOCK.laidAt(card, growing, drawnTile)) === 'c' &&
+            same(DOCK.laidAt(card, card, { x: 130, y: 70 }), { x: 130, y: 70 }) &&
+            same(DOCK.laidAt(card, { ...card, width: 0 }, { x: 1, y: 2 }), { x: 1, y: 2 }),
+        DOCK.laidAt(card, growing, drawnTile)
+    );
+    check(
+        'what the Dock covers is its button, a capsule, at rest, and its card with its corners out',
+        same(DOCK.coverOf(bar, false, four), { frame: button, radius: 14 }) &&
+            same(DOCK.coverOf(bar, true, four), { frame: card, radius: DOCK.RADIUS }) &&
+            DOCK.RADIUS === 20,
+        [DOCK.coverOf(bar, false, four), DOCK.coverOf(bar, true, four)]
     );
 
-    await viewChecks({ DOCK, desk, four, check });
+    await viewChecks({ DOCK, bar, four, check });
 
     if (failed.length) {
         for (const line of failed) console.error(line);
@@ -471,46 +568,130 @@ async function main() {
     process.exit(0);
 }
 
-// The Dock's page (dock/view) over a stand-in for the document: where it draws the menu main tells it.
-async function viewChecks({ DOCK, desk, four, check }) {
+// The Dock's page (dock/view) over a stand-in for the document: where it lays the button and the card main tells it,
+// the glass it tells main of, how it comes out and goes back, where it draws the menu, and where a press is told.
+async function viewChecks({ DOCK, bar, four, check }) {
     const VIEW = await import(url('deckit-shell', 'shell', 'dock', 'view.js'));
     const made = [];
-    global.document = { createElement: (name) => made[made.push(element(name)) - 1] };
+    global.document = {
+        createElement: (name) => made[made.push(element(name)) - 1],
+        get defaultView() {
+            return global.window;
+        },
+    };
     global.window = { matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {} };
     global.CSS = { escape: (text) => text };
     const told = [];
-    const dock = VIEW.make({ ui: { addStyle() {} }, onPointer: (event) => told.push(event), onOut() {}, onGlass() {} });
-    const menu = DOCK.menuOf(desk, four, 'd');
-    dock.update({ items: [], active: null, attention: [], held: null, menu });
+    const glass = [];
+    const outs = [];
+    const icons = [];
+    const ui = {
+        addStyle() {},
+        icon: (name, { size }) => icons.push([name, size]) && `<svg data-icon="${name}"/>`,
+    };
+    const onGlass = (materials) => glass.push(materials);
+    const dock = VIEW.make({ ui, onPointer: (event) => told.push(event), onOut: (on) => outs.push(on), onGlass });
+    const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
+    const near = (one, other) => Math.abs(one - other) < 0.01;
+    const button = DOCK.buttonOf(bar);
+    const card = DOCK.cardOf(bar, four);
+    const state = { button, card, items: [], active: null, attention: ['d'], held: null, menu: null };
+    dock.update(state);
     const one = (name) => made.find(({ className }) => className === name);
-    const [slides, drawn] = [one('deckit-dock'), one('deckit-dock-menu')];
+    const [nav, reach, glyph] = [one('deckit-dock'), one('deckit-dock-reach'), one('deckit-dock-glyph')];
+    const laidAt = ({ style: { left, top, width, height } }) => [left, top, width, height];
+    const px = ({ x, y, width, height }) => [x, y, width, height].map((value) => `${value}px`);
+    const inside = { x: button.x - card.x, y: button.y - card.y };
+    const asking = glyph.hasAttribute('data-attention');
+    dock.update({ ...state, attention: [] });
+    check(
+        "the Dock's page lays itself at the card's rect, the kit's grid glyph at the button's rect in it, marked " +
+            "while any app asks for attention, and the room that holds the pointer from the button's top to the " +
+            "card's in the button's column; at rest it is not out",
+        same(laidAt(nav), px(card)) &&
+            same(laidAt(glyph), px({ ...inside, width: button.width, height: button.height })) &&
+            same(laidAt(reach), px({ ...inside, width: button.width, height: card.y - button.y })) &&
+            same(icons, [['grid', 16]]) &&
+            glyph.innerHTML === '<svg data-icon="grid"/>' &&
+            asking &&
+            !glyph.hasAttribute('data-attention') &&
+            !nav.hasAttribute('data-out'),
+        { nav: laidAt(nav), glyph: laidAt(glyph), reach: laidAt(reach), icons, asking }
+    );
+    const rest = /^translate\((.+)px, (.+)px\) scale\((.+), (.+)\)$/.exec(nav.style['--deckit-dock-rest']) ?? [];
+    const [dx, dy, across, down] = rest.slice(1).map(Number);
+    const round = /^(.+)px \/ (.+)px$/.exec(nav.style['--deckit-dock-rest-radius']) ?? [];
+    check(
+        "at rest the card is drawn at the button's rect, scaled from its top left, its corners the button's capsule",
+        card.x + dx === button.x &&
+            card.y + dy === button.y &&
+            near(across * card.width, button.width) &&
+            near(down * card.height, button.height) &&
+            near(Number(round[1]) * across, button.height / 2) &&
+            near(Number(round[2]) * down, button.height / 2),
+        [nav.style['--deckit-dock-rest'], nav.style['--deckit-dock-rest-radius']]
+    );
+    check(
+        "still at rest, the Dock's glass is the button's, a capsule",
+        same(glass.at(-1), [{ material: 'popover', ...button, cornerRadius: 14 }]),
+        glass.at(-1)
+    );
+    for (const hears of nav.heard.pointerenter) hears();
+    const cameOut = [nav.hasAttribute('data-out'), [...outs], glass.at(-1)];
+    await new Promise((resolve) => setImmediate(resolve));
+    check(
+        'the pointer on the Dock brings it out, no glass while it moves, and once still its glass is the card with ' +
+            'its corners',
+        same(cameOut, [true, [true], []]) &&
+            same(glass.at(-1), [{ material: 'popover', ...card, cornerRadius: DOCK.RADIUS }]),
+        { cameOut, glass: glass.at(-1) }
+    );
+    for (const hears of nav.heard.pointerleave) hears();
+    const stays = nav.hasAttribute('data-out');
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    check(
+        "the pointer gone from the Dock, it stays out a moment and then goes back, its glass the button's again",
+        stays &&
+            !nav.hasAttribute('data-out') &&
+            same(outs, [true, false]) &&
+            same(glass.at(-1), [{ material: 'popover', ...button, cornerRadius: 14 }]),
+        { stays, outs, glass: glass.at(-1) }
+    );
+    const menu = DOCK.menuOf(bar, four, 'd');
+    dock.update({ ...state, menu });
+    const drawn = one('deckit-dock-menu');
     const holders = [];
     for (let node = drawn.parent; node; node = node.parent) holders.push(node);
     const { left, top, width, height } = drawn.style;
     const { x, y } = menu.frame;
     check(
-        "the Dock's page draws a menu at the model's frame, in the page and not in what slides, which is what its " +
-            'descendants are placed against while it moves',
-        !holders.includes(slides) &&
+        "the Dock's page draws a menu at the model's frame, in the page and not in the Dock's surface, which is what " +
+            'its descendants are placed against while it moves',
+        !holders.includes(nav) &&
             holders.includes(dock.element) &&
-            slides.parent === dock.element &&
+            nav.parent === dock.element &&
             JSON.stringify([left, top, width, height]) === JSON.stringify([`${x}px`, `${y}px`, '160px', '110px']) &&
             drawn.children.filter(({ className }) => className === 'deckit-dock-menu-entry').length === 3,
         { holders: holders.map(({ className }) => className), style: drawn.style }
     );
-    // A press on the card as the Dock has 20 left to slide, and one on the menu.
     const press = (node, at) => {
         const event = { ...at, button: 0, pointerId: 1, detail: 1, preventDefault() {} };
         for (const hears of node.heard.pointerdown) hears(event);
     };
-    slides.rect = { x: -20, y: 28, width: 64, height: 772 };
-    press(one('deckit-dock-card'), { clientX: 12, clientY: 300 });
-    press(drawn, { clientX: 100, clientY: 500 });
+    press(one('deckit-dock-card'), { clientX: 120, clientY: 80 });
+    press(drawn, { clientX: 300, clientY: 150 });
     check(
-        'a press on the card is told where it is on the Dock out, however far the Dock has slid, and one on the ' +
-            'menu where it is in the page',
-        JSON.stringify(told.map(({ type, x, y }) => [type, x, y])) === '[["down",32,300],["down",100,500]]',
+        'a press on the card or the menu is told at its point in the page',
+        JSON.stringify(told.map(({ type, x, y }) => [type, x, y])) === '[["down",120,80],["down",300,150]]',
         told
+    );
+    nav.rect = card;
+    one('deckit-dock-card').rect = { x: button.x, y: button.y, width: card.width / 2, height: card.height / 2 };
+    press(one('deckit-dock-card'), { clientX: button.x + 10, clientY: button.y + 10 });
+    check(
+        'a press on the card as it grows is told at the point of the card laid at its full size drawn under it',
+        same(told.at(-1), { part: 'dock', type: 'down', x: card.x + 20, y: card.y + 20, button: 0, count: 1 }),
+        told.at(-1)
     );
 }
 
@@ -521,7 +702,11 @@ function element(name) {
         name,
         className: '',
         dataset: {},
-        style: {},
+        style: {
+            setProperty(key, value) {
+                this[key] = value;
+            },
+        },
         hidden: false,
         parent: null,
         children: [],
@@ -547,6 +732,9 @@ function element(name) {
         getBoundingClientRect: () => node.rect,
         getAnimations: () => [],
         setPointerCapture() {},
+        get ownerDocument() {
+            return global.document;
+        },
     };
     return node;
 }
@@ -580,6 +768,7 @@ function dockOver(
         running = [],
         windowed = [],
         active = [],
+        fronts = [],
         dock = null,
         state = {},
         refusesWrites = false,
@@ -642,6 +831,7 @@ function dockOver(
                     if (active.includes(from) || handed.has(from)) handed.add(to);
                 },
                 mayActivate: (_seat, id) => active.includes(id) || handed.has(id),
+                frontsOf: (seat) => (seat === 'local' ? fronts : []),
             },
             update: () => updates.push(true),
         },

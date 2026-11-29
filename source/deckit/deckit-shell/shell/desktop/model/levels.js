@@ -4,7 +4,9 @@
 // frame, content, children and buttons, in a seat's order; `glass`, the materials under what the desktop's page draws
 // as glass; `desktop`, the desktop's page; `panels`, the panel windows at an edge with their children; `views`, the
 // panel windows under an anchor or at a place with theirs; `overlays`, what each page laid under them presents over
-// itself, which is made from those layers and given as no part; `cursors`, the seats' cursors, over everything.
+// itself, which is made from those layers and given as no part; `dock`, the Dock's surface over the materials it
+// draws as glass, so it lies over every window and what a window presents over itself; `cursors`, the seats'
+// cursors, over everything.
 const ORDER = Object.freeze([
     'pages',
     'backdrop',
@@ -14,6 +16,7 @@ const ORDER = Object.freeze([
     'panels',
     'views',
     'overlays',
+    'dock',
     'cursors',
 ]);
 const OVERLAYS = 'overlays';

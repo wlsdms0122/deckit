@@ -15,8 +15,9 @@ const TALLEST = 400;
 
 // The list of a Show item for each mod the shell can show, the actions mods set, `given`, by the connection of each,
 // and the actions mods declare to `switcher/actions`, over an overlay window of its own: `show()` opens it, and
-// `toggle()` opens it or puts it away when it is open. Each open reads the mods and their actions anew. It stays until
-// the keyboard goes elsewhere: Escape, a mod coming on screen, another app. `end()` drops the list.
+// `toggle()` opens it or puts it away when it is open, and `isOpen()` answers whether it is open or on its way. Each
+// open reads the mods and their actions anew. It stays until the keyboard goes elsewhere: Escape, a mod coming on
+// screen, another app. `end()` drops the list.
 // `notifications()` and `commands()` are the owners of deckit/notifications and deckit/commands while one is
 // connected, or null. The mods to show, their names and icons are read with deckit.mods: `shell.mods.list()`,
 // `icon(id)` and `open(id)`, and `deckit.mods.list()`, whose bundles give each mod's name.
@@ -25,7 +26,7 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
     const drawing = { ui: shell.ui, theme: shell.theme }; // what the list is drawn with
     let open = null; // the list on screen, or on its way: { list, window, about, submenus }
 
-    return { show, toggle, putAway, end };
+    return { show, toggle, putAway, isOpen: () => !!open, end };
 
     function toggle() {
         if (open) return putAway();

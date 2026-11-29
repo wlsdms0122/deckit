@@ -1,6 +1,6 @@
 case = 18
 name = "a-window-of-a-mod-that-may-not-activate-comes-in-front-where-no-window-is-key"
-note = "Each mod's code, in attach, opens the windows the case says, each with a callback for each of didAppear, didDisappear, didBecomeKey, didResignKey, didResize and didClose that opens https://said.test/<name>/<callback> outside the app, and opens a window or calls a member of one's handle as the event <mod>:go tells it, on the desktop of the base shell, 1280 by 800, whose zoom area is { x = 6, y = 0, width = 1274, height = 800 }. mod-a opens main in attach. mod-a minimizes main, so no window is key; a key the person presses on the desktop's page reaches no mod; mod-a calls makeKeyAndOrderFront of main, which comes back in front, not key."
+note = "Each mod's code, in attach, opens the windows the case says, each with a callback for each of didAppear, didDisappear, didBecomeKey, didResignKey, didResize and didClose that opens https://said.test/<name>/<callback> outside the app, and opens a window or calls a member of one's handle as the event <mod>:go tells it, on the desktop of the base shell, 1280 by 800, whose zoom area is { x = 0, y = 0, width = 1280, height = 800 }. mod-a opens main in attach. mod-a minimizes main, so no window is key; a key the person presses on the desktop's page reaches no mod; mod-a calls makeKeyAndOrderFront of main, which comes back in front, not key."
 
 [host]
 base = "shell"
@@ -36,7 +36,7 @@ args = ["go", { do = "makeKeyAndOrderFront", name = "main" }]
 look = "windows"
 
 [step.expect]
-answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 283, y = 107, width = 720, height = 480 }, key = false, minimized = false }]
+answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 280, y = 107, width = 720, height = 480 }, key = false, minimized = false }]
 
 [[step]]
 look = "desktop"
