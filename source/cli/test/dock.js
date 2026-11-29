@@ -536,6 +536,20 @@ async function main() {
             same(withMenu[3], menu.frame),
         withMenu
     );
+    const growing = { x: button.x, y: button.y, width: card.width / 4, height: card.height / 4 };
+    const tile = DOCK.tileOf(bar, four, 'c');
+    const drawnTile = {
+        x: growing.x + (tile.x + tile.width / 2 - card.x) / 4,
+        y: growing.y + (tile.y + tile.height / 2 - card.y) / 4,
+    };
+    check(
+        'a point on the card drawn as it grows or shrinks is the point of the card laid at its full size drawn there, ' +
+            'so it is on the item drawn under it',
+        DOCK.itemAt(bar, four, DOCK.laidAt(card, growing, drawnTile)) === 'c' &&
+            same(DOCK.laidAt(card, card, { x: 130, y: 70 }), { x: 130, y: 70 }) &&
+            same(DOCK.laidAt(card, { ...card, width: 0 }, { x: 1, y: 2 }), { x: 1, y: 2 }),
+        DOCK.laidAt(card, growing, drawnTile)
+    );
     check(
         'what the Dock covers is its button, a capsule, at rest, and its card with its corners out',
         same(DOCK.coverOf(bar, false, four), { frame: button, radius: 14 }) &&
@@ -665,6 +679,14 @@ async function viewChecks({ DOCK, bar, four, check }) {
         'a press on the card or the menu is told at its point in the page',
         JSON.stringify(told.map(({ type, x, y }) => [type, x, y])) === '[["down",120,80],["down",300,150]]',
         told
+    );
+    nav.rect = card;
+    one('deckit-dock-card').rect = { x: button.x, y: button.y, width: card.width / 2, height: card.height / 2 };
+    press(one('deckit-dock-card'), { clientX: button.x + 10, clientY: button.y + 10 });
+    check(
+        'a press on the card as it grows is told at the point of the card laid at its full size drawn under it',
+        same(told.at(-1), { part: 'dock', type: 'down', x: card.x + 20, y: card.y + 20, button: 0, count: 1 }),
+        told.at(-1)
     );
 }
 

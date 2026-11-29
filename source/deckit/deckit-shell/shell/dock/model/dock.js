@@ -152,6 +152,16 @@ function coverOf(bar, out, items) {
     return { frame, radius: frame.height / 2 };
 }
 
+// The point of the card laid at `laid` that is drawn at `point` while the card is drawn at `drawn`, as it is while it
+// grows from the button or shrinks back: what the pointer is on there. Answers `point` where `drawn` has no area.
+function laidAt(laid, drawn, point) {
+    if (!(drawn.width > 0 && drawn.height > 0)) return point;
+    return {
+        x: laid.x + ((point.x - drawn.x) * laid.width) / drawn.width,
+        y: laid.y + ((point.y - drawn.y) * laid.height) / drawn.height,
+    };
+}
+
 // MARK: - Private
 function within({ x, y, width, height }, point) {
     return point.x >= x && point.x < x + width && point.y >= y && point.y < y + height;
@@ -189,4 +199,5 @@ export {
     buttonOf,
     cardOf,
     coverOf,
+    laidAt,
 };

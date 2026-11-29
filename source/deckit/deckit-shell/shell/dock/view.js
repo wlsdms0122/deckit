@@ -340,10 +340,16 @@ function make({ ui, onPointer, onOut, onGlass }) {
     }
 
     // What the pointer does on `node`, told as it does it: its first button's press there, and with the button held
-    // each move and the up, wherever it goes; and a context press, however it is made. The document does nothing of
-    // its own with a press. A context press the keyboard makes is on the item that has the focus.
+    // each move and the up, wherever it goes; and a context press, however it is made. A point on the card is told
+    // where it is on the card laid at its full size, so a press as the card grows or shrinks is on the item drawn
+    // under it. The document does nothing of its own with a press. A context press the keyboard makes is on the item
+    // that has the focus.
     function forward(node) {
-        const send = (type, { clientX: x, clientY: y }, more) => onPointer({ part: 'dock', type, x, y, ...more });
+        const at = ({ clientX: x, clientY: y }) =>
+            node === card
+                ? DOCK.laidAt(rectOf(element.getBoundingClientRect()), rectOf(card.getBoundingClientRect()), { x, y })
+                : { x, y };
+        const send = (type, event, more) => onPointer({ part: 'dock', type, ...at(event), ...more });
         const holding = (event) => node.hasPointerCapture(event.pointerId);
         node.addEventListener('pointerdown', (down) => {
             down.preventDefault();
