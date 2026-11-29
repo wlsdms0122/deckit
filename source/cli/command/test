@@ -5,12 +5,13 @@
 // lifecycle cuts and the events a page hears, deckit as a layer on deck, the key map, the local sockets under a folder
 // of a long path, the wire a party from outside speaks, the mods as the core reads them, an address offered to its
 // handlers in turn, the web pages a mod shows, what the web engine tells a document of its own accord, what a page is
-// told as it starts, the styles a page wears, the regions mods give their children, forge's runs, the commands, urls,
-// keymap and configuration mods, the Switcher's list, the Browser's game, Settings' Activity and the Mods mod's search,
-// runs the core's tests, then drives Deckit.app, put together from the archive it builds first, through the scenario,
-// with data of its own that is thrown away. With areas named, only the unit files that go with them and their checks of
-// the scenario run, with the areas they need, in the scenario's order, on the app started once; `--list` prints the
-// areas. Exits 1 with a line for each check that failed. Screenshots and the app's log are left in .build/test/.
+// told as it starts, the styles a page wears, the regions mods give their children, forge's runs, what Bot's views
+// make of forge's answers, the commands, urls, keymap and configuration mods, the Switcher's list, the Browser's game,
+// Settings' Activity and the Mods mod's search, runs the core's tests, then drives Deckit.app, put together from the
+// archive it builds first, through the scenario, with data of its own that is thrown away. With areas named, only the
+// unit files that go with them and their checks of the scenario run, with the areas they need, in the scenario's order,
+// on the app started once; `--list` prints the areas. Exits 1 with a line for each check that failed. Screenshots and
+// the app's log are left in .build/test/.
 const fs = require('fs');
 const path = require('path');
 
@@ -93,6 +94,7 @@ const main = async () => {
         'token.js',
         'region.js',
         'forge.js',
+        'bot.js',
         'commands.js',
         'urls.js',
         'keymap-mod.js',

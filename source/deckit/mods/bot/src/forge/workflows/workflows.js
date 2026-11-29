@@ -1,6 +1,7 @@
 const { styled } = require('../../dom/dom.js');
 const { fieldsOf } = require('./workflow-inputs.js');
 const { workflowTree } = require('./workflow-tree.js');
+const { workflowsOf } = require('./workflow-catalog.js');
 const { workflowForm } = require('./workflow-form.js');
 const { listDivider } = require('../pane/list-divider.js');
 const { installContent, actions, section, values, feedback } = require('../pane/content-ui.js');
@@ -11,7 +12,7 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
     let form = null,
         runButton = null;
     const store = deckit.storage.values;
-    let session = picker.current();
+    let instance = picker.current();
     let visible = false,
         epoch = 0,
         timer = null,
@@ -23,7 +24,7 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
         busy = false,
         available = false;
     const drafts = new Map();
-    const call = (name, operation, args) => forge.call(`workflow.${operation}`, args, { session: name });
+    const call = (name, operation, args) => forge.call(`workflow.${operation}`, args, { instance: name });
     const muted = (text) => styled('div', { color: 'var(--deckit-muted)', font: '12px var(--deckit-font)' }, text);
     const status = muted('');
     const notice = styled('div');
@@ -70,9 +71,9 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
         element.querySelector('[data-name]').textContent = entry.folder
             ? `${entry.name} · ${entry.count}`
             : entry.item.name;
-        element.title = entry.folder || `${entry.item.description || ''}\n${entry.item.source || ''}`;
+        element.title = entry.folder || entry.item.path;
         row.setOpen(!!entry.open);
-        row.setActive(!entry.folder && entry.item.name === selected);
+        row.setActive(!entry.folder && entry.item.path === selected);
     };
     const list = ui.list({
         key: (entry) => entry.key + ':' + entry.depth,
@@ -85,13 +86,13 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
                 glyph: ui.icon('list', { size: 14 }),
             });
             row.element.addEventListener('click', () => {
-                if (!entry.folder) return choose(entry.item.name);
+                if (!entry.folder) return choose(entry.item.path);
                 if (search.input.value.trim()) return;
                 const all = store.get('workflow-folds', {}),
-                    folded = new Set(all[session] || []);
+                    folded = new Set(all[instance] || []);
                 if (folded.has(entry.folder)) folded.delete(entry.folder);
                 else folded.add(entry.folder);
-                store.set('workflow-folds', { ...all, [session]: [...folded] });
+                store.set('workflow-folds', { ...all, [instance]: [...folded] });
                 paintCatalog();
             });
             parts.set(row.element, row);
@@ -106,13 +107,13 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
     function paintCatalog() {
         const rows = workflowTree(catalog, {
             query: search.input.value,
-            folded: store.get('workflow-folds', {})[session] || [],
+            folded: store.get('workflow-folds', {})[instance] || [],
         });
         list.set(rows);
         empty.textContent = rows.length ? '' : catalog.length ? 'No matching workflows' : 'No workflows';
     }
-    function setSession(name) {
-        session = name;
+    function setInstance(name) {
+        instance = name;
         epoch++;
         detailRequest++;
         status.textContent = 'Loading workflows…';
@@ -128,20 +129,20 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
         clearTimeout(timer);
         refresh();
     }
-    async function choose(name) {
-        selected = name;
+    async function choose(path) {
+        selected = path;
         spec = null;
         const request = ++detailRequest,
-            target = session;
+            target = instance;
         paintCatalog();
         paintDetail();
         try {
-            const described = await call(target, 'describe', { name });
-            if (request !== detailRequest || target !== session) return;
+            const described = await call(target, 'describe', { path });
+            if (request !== detailRequest || target !== instance) return;
             spec = described;
             paintDetail();
         } catch (error) {
-            if (request === detailRequest && target === session) feedback(notice, error.message, true);
+            if (request === detailRequest && target === instance) feedback(notice, error.message, true);
         }
     }
     function paintDetail() {
@@ -169,9 +170,9 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
             return;
         }
         if (spec.description) intro.append(muted(spec.description));
-        const name = selected,
-            target = session,
-            key = `${target}:${name}`;
+        const path = selected,
+            target = instance,
+            key = `${target}:${path}`;
         if (!drafts.has(key)) drafts.set(key, {});
         form = workflowForm({ ui, fields: fieldsOf(spec), draft: drafts.get(key) });
         runButton = ui.button({
@@ -182,26 +183,20 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
                 const inputs = form.read();
                 if (inputs === null) return;
                 act(target, async () => {
-                    const result = await forge.dispatch(name, inputs, { session: target });
-                    return `Dispatched ${name} · ${result.workflow_id}`;
+                    const result = await forge.dispatch(path, inputs, { instance: target });
+                    return `Dispatched ${path} · ${result.run_id}`;
                 });
             },
         });
         const controls = actions();
         controls.append(runButton.element);
         header.append(controls);
-        detail.append(
-            section('Inputs', form.element),
-            section(
-                'Definition',
-                values({ Source: spec.source || '—', Outputs: Object.keys(spec.outputs || {}).join(', ') || 'None' })
-            )
-        );
+        detail.append(section('Inputs', form.element), section('Definition', values({ Returns: spec.returns })));
         updateBusy();
     }
     const runParts = new WeakMap();
     const runList = ui.list({
-        key: (run) => run.workflow_id,
+        key: (run) => run.run_id,
         create: (run) => {
             const row = styled('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 0' });
             const text = styled('div', { flex: '1', minWidth: '0', overflowWrap: 'anywhere' }),
@@ -211,10 +206,10 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
                 size: 'small',
                 onClick: () => {
                     const run = runParts.get(row).run,
-                        target = session;
+                        target = instance;
                     act(target, async () => {
-                        await call(target, 'cancel', { id: run.workflow_id });
-                        return `Cancellation requested · ${run.workflow_id}`;
+                        await call(target, 'cancel', { run_id: run.run_id });
+                        return `Cancellation requested · ${run.run_id}`;
                     });
                 },
             });
@@ -229,7 +224,7 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
         const part = runParts.get(row);
         part.run = run;
         part.text.textContent = run.workflow_name;
-        part.text.title = run.workflow_id;
+        part.text.title = run.run_id;
         part.state.textContent = run.state;
         part.state.style.color = run.state === 'running' ? 'var(--deckit-ok-ink)' : 'var(--deckit-warn-ink)';
         part.cancel.setEnabled(!busy && available && run.state !== 'cancelling');
@@ -237,8 +232,8 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
     const runEmpty = muted('');
     runs.append(section('Active workflows', runList.element, runEmpty));
     function paintRuns(payload) {
-        runList.set(payload.workflows || []);
-        runEmpty.textContent = payload.workflows?.length ? '' : 'No queued or running workflows.';
+        runList.set(payload.runs);
+        runEmpty.textContent = payload.runs.length ? '' : 'No queued or running workflows.';
     }
     function updateBusy() {
         runButton?.setEnabled(!busy && available);
@@ -256,16 +251,16 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
         feedback(notice, '');
         try {
             const message = await action();
-            if (target === session) feedback(notice, message);
+            if (target === instance) feedback(notice, message);
         } catch (error) {
-            if (target === session) {
+            if (target === instance) {
                 form?.showError(error.message);
                 feedback(notice, error.message, true);
             }
         } finally {
             busy = false;
             updateBusy();
-            if (target === session) {
+            if (target === instance) {
                 epoch++;
                 refreshing = null;
             }
@@ -275,11 +270,11 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
     async function refresh() {
         if (!visible || refreshing?.epoch === epoch) return;
         clearTimeout(timer);
-        const request = { epoch, session };
+        const request = { epoch, instance };
         refreshing = request;
-        const current = () => visible && request.epoch === epoch && request.session === session;
+        const current = () => visible && request.epoch === epoch && request.instance === instance;
         try {
-            const chosen = await forge.session(session);
+            const chosen = await forge.instance(instance);
             if (!current()) return;
             if (!chosen?.up || !chosen.authority)
                 throw new Error(
@@ -287,16 +282,13 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
                         ? 'Daemon stopped. Start it in Services.'
                         : 'No token for this daemon. Manage its authority in Services.'
                 );
-            const [listing, active] = await Promise.all([call(session, 'list'), call(session, 'active')]);
+            const [workflows, active] = await Promise.all([workflowsOf(forge, instance), call(instance, 'active')]);
             if (!current()) return;
             const wasAvailable = available;
             available = true;
-            catalog = listing.workflows || [];
-            status.textContent = `${catalog.length} workflows · ${active.free_slots ?? '—'} free slots`;
-            if (listing.failures?.length)
-                status.textContent += ` · ${listing.failures.length} definitions could not load`;
-            status.title = (listing.failures || []).map((failure) => `${failure.path}: ${failure.reason}`).join('\n');
-            if (selected && !catalog.some((item) => item.name === selected)) {
+            catalog = workflows;
+            status.textContent = `${catalog.length} workflows · ${active.free_slots} free slots`;
+            if (selected && !catalog.some((item) => item.path === selected)) {
                 selected = null;
                 spec = null;
                 detailRequest++;
@@ -325,7 +317,7 @@ const workflowsView = ({ shell, deckit, forge, picker }) => {
     return {
         bar,
         pane,
-        setSession,
+        setInstance,
         show: () => {
             visible = true;
             epoch++;

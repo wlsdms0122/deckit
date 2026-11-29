@@ -2,7 +2,7 @@
 // dispatch answers once forge has taken the run, the run tells the steps of its own it starts and its end, whole
 // characters however the pipe splits them, one whose stream ends first ends failed, and one forge took no run for, or
 // none in time, rejects with what forge said.
-// The mod (mods/forge/src/main.js) completes the session of its commands from the sessions there are, ranked by
+// The mod (mods/forge/src/main.js) completes the instance of its commands from the instances there are, ranked by
 // the SDK's matching (deckit-sdk/match). Exits 1 with a line for each check that failed.
 const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
@@ -24,7 +24,7 @@ function stream() {
 const event = (id, name, extra) => ({
     kind: 'workflow.event',
     event: name,
-    workflow_id: id,
+    run_id: id,
     root_id: 'wf-1',
     ...extra,
 });
@@ -42,9 +42,13 @@ async function main() {
 
     const child = stream();
     const taken = runs.follow('default', child);
-    child.line({ id: 'fc-1', result: { workflow_id: 'wf-1', name: 'merge-gate', status: 'streaming' } });
+    child.line({ id: 'fc-1', result: { run_id: 'wf-1', path: 'bot/merge-gate.yaml', status: 'streaming' } });
     const answer = await taken;
-    check('a dispatch answers once forge has taken the run', answer.workflow_id === 'wf-1', answer);
+    check(
+        'a dispatch answers once forge has taken the run',
+        answer.run_id === 'wf-1' && answer.path === 'bot/merge-gate.yaml',
+        answer
+    );
     check('a run taken is running', runs.get('wf-1')?.status === 'running', runs.get('wf-1'));
 
     // A step comes split across two writes, as a pipe may hand it.
@@ -60,17 +64,17 @@ async function main() {
 
     child.line({
         kind: 'workflow.result',
-        result: { workflow_id: 'wf-1', status: 'ok', outputs: { verdict: 'pass' } },
+        result: { run_id: 'wf-1', path: 'bot/merge-gate.yaml', status: 'ok', output: { verdict: 'pass' } },
     });
     await tick();
     child.emit('close', 0);
     const ended = runs.get('wf-1');
-    check('a run ends as forge says', ended?.status === 'ok' && ended.outputs.verdict === 'pass', ended);
+    check('a run ends as forge says', ended?.status === 'ok' && ended.output.verdict === 'pass', ended);
     check('each change is heard', heard.map((run) => run.status).join() === 'running,running,ok', heard);
 
     const cut = stream();
     const cutTaken = runs.follow('default', cut);
-    cut.line({ id: 'fc-2', result: { workflow_id: 'wf-3', name: 'merge-gate', status: 'streaming' } });
+    cut.line({ id: 'fc-2', result: { run_id: 'wf-3', path: 'bot/merge-gate.yaml', status: 'streaming' } });
     await cutTaken;
     cut.emit('close', null);
     const lost = runs.get('wf-3');
@@ -99,9 +103,9 @@ async function main() {
     );
     check('a run forge takes not in time rejects', /took no run/.test(waited?.message), waited?.message);
 
-    // The commands' session, completed on the exports for its id.
+    // The commands' instance, completed on the exports for its id.
     const registered = new Map(); // interface, or '' for its id -> what was registered
-    const sessions = [
+    const instances = [
         { name: 'default', up: true, authority: true },
         { name: 'review', up: true, authority: false },
         { name: 'deploy', up: false, authority: false },
@@ -116,16 +120,16 @@ async function main() {
         {
             mainProcess: {
                 start: async () => ({
-                    sessions: async () => ({ main: 'default', sessions }),
+                    instances: async () => ({ main: 'default', instances }),
                     on: () => {},
                 }),
             },
         }
     );
     const own = registered.get('').connect({});
-    const all = await own.completeCommand('start', 'session', '', {});
+    const all = await own.completeCommand('start', 'instance', '', {});
     check(
-        'every session for nothing typed, with its state',
+        'every instance for nothing typed, with its state',
         JSON.stringify(all) ===
             JSON.stringify([
                 { value: 'default', title: 'default', hint: 'Running' },
@@ -134,10 +138,10 @@ async function main() {
             ]),
         all
     );
-    const typed = (await own.completeCommand('stop', 'session', 'de', {})).map(({ value }) => value);
-    check('the sessions found for what is typed', typed.sort().join() === 'default,deploy', typed);
-    const one = (await own.completeCommand('restart', 'session', 'rev', {})).map(({ value }) => value);
-    check('only the sessions found', one.join() === 'review', one);
+    const typed = (await own.completeCommand('stop', 'instance', 'de', {})).map(({ value }) => value);
+    check('the instances found for what is typed', typed.sort().join() === 'default,deploy', typed);
+    const one = (await own.completeCommand('restart', 'instance', 'rev', {})).map(({ value }) => value);
+    check('only the instances found', one.join() === 'review', one);
 
     for (const line of failed) console.error(line);
     if (failed.length) process.exit(1);

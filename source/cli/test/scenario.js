@@ -2056,7 +2056,7 @@ async function walk({
             await (await windowOf(id))?.shot('screen-' + id);
             await desktopShot('desktop-' + id);
         }
-        // Bot draws its sessions from forge/sessions, which Forge provides.
+        // Bot draws its instances from forge/instances, which Forge provides.
         check('Bot shows, using the interface Forge provides', (await keyMod()) === 'bot', `${await keyMod()} key`);
 
         // What mods give each other over a connection, judged by the core: the exports a mod opened in start for an

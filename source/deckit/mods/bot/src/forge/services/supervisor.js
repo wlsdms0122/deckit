@@ -2,14 +2,14 @@ const supervisorView = ({ shell, deckit, forge, picker }) => {
     const { ui } = shell;
     const store = deckit.storage.values;
 
-    let session = picker.current();
+    let instance = picker.current();
 
     const forgeOf = (name) => ({
-        call: (operation, args) => forge.call(operation, args, { session: name }),
+        call: (operation, args) => forge.call(operation, args, { instance: name }),
         start: () => forge.start(name),
         stop: () => forge.stop(name),
         restart: () => forge.restart(name),
-        log: (lines) => forge.log(lines, { session: name }),
+        log: (lines) => forge.log(lines, { instance: name }),
     });
     const REFRESH_MS = 3000;
 
@@ -145,7 +145,7 @@ const supervisorView = ({ shell, deckit, forge, picker }) => {
     const rows = new Map();
 
     const empty = document.createElement('div');
-    empty.textContent = 'This session runs no services. Add a [service] to its config to see it here.';
+    empty.textContent = 'This instance runs no services. Add a [service] to its config to see it here.';
     Object.assign(empty.style, {
         display: 'none',
         padding: '10px 0 0 30px',
@@ -383,10 +383,10 @@ const supervisorView = ({ shell, deckit, forge, picker }) => {
     let generation = 0;
     const load = async () => {
         const mine = ++generation;
-        const asked = session;
+        const asked = instance;
         let entry, next;
         try {
-            entry = await forge.session(asked);
+            entry = await forge.instance(asked);
             next = { ...(await snapshot(entry)), loading: false };
         } catch (error) {
             entry = { name: asked, up: false, authority: false };
@@ -400,9 +400,9 @@ const supervisorView = ({ shell, deckit, forge, picker }) => {
         render();
     };
 
-    // Another session is shown: what was drawn for the last one goes.
-    const setSession = (name) => {
-        session = name;
+    // Another instance is shown: what was drawn for the last one goes.
+    const setInstance = (name) => {
+        instance = name;
         state = { ...EMPTY };
         actionError = actionNote = '';
         for (const row of rows.values()) row.element.remove();
@@ -413,10 +413,10 @@ const supervisorView = ({ shell, deckit, forge, picker }) => {
         renderLog();
     };
 
-    // What an action answers, `{ note, failure }`, is shown only while its session is.
+    // What an action answers, `{ note, failure }`, is shown only while its instance is.
     const act = async (action) => {
         actionError = actionNote = '';
-        const target = session;
+        const target = instance;
         let note = '',
             failure = '';
         try {
@@ -424,7 +424,7 @@ const supervisorView = ({ shell, deckit, forge, picker }) => {
         } catch (error) {
             failure = String(error?.message || error);
         }
-        if (target !== session) return { note, failure };
+        if (target !== instance) return { note, failure };
         actionNote = note;
         actionError = failure;
         await load();
@@ -592,12 +592,12 @@ const supervisorView = ({ shell, deckit, forge, picker }) => {
         return -1;
     };
     const renderLog = async () => {
-        const asked = session;
+        const asked = instance;
         if (!asked) return;
         const lines = await forgeOf(asked)
             .log(200)
             .catch(() => []);
-        if (asked !== session) return;
+        if (asked !== instance) return;
         if (!lines.length) {
             drawn = [];
             drawnFor = asked;
@@ -648,7 +648,7 @@ const supervisorView = ({ shell, deckit, forge, picker }) => {
     return {
         bar,
         pane,
-        setSession,
+        setInstance,
         show: () => {
             visible = true;
             tick();
@@ -659,12 +659,12 @@ const supervisorView = ({ shell, deckit, forge, picker }) => {
             stopPolling();
         },
 
-        // What is wrong with the main session's daemon, as readouts for the switcher's Now strip, each showing its
+        // What is wrong with the main instance's daemon, as readouts for the switcher's Now strip, each showing its
         // services.
         now: async () => {
-            const entry = await forge.session();
+            const entry = await forge.instance();
             const { daemon, services, authority, error } = await snapshot(entry);
-            const value = { action: 'show', view: 'supervisor', session: entry.name };
+            const value = { action: 'show', view: 'supervisor', instance: entry.name };
             if (!daemon) {
                 return [
                     {
@@ -703,7 +703,7 @@ const supervisorView = ({ shell, deckit, forge, picker }) => {
             ];
         },
 
-        // The chosen session's daemon restarted with its services, or started: a throw says why it could not be.
+        // The chosen instance's daemon restarted with its services, or started: a throw says why it could not be.
         restart: async () => {
             const { failure } = await act((forge) => forge.restart());
             if (failure) throw new Error(failure);
@@ -712,7 +712,7 @@ const supervisorView = ({ shell, deckit, forge, picker }) => {
         actions: () => [
             {
                 label: 'Restart Forge',
-                hint: `The ${session} session's daemon, with the services it supervises; started if it is not running`,
+                hint: `The ${instance} instance's daemon, with the services it supervises; started if it is not running`,
                 icon: ui.icon('reload', { size: 16 }),
                 group: 'Forge',
                 keywords: ['forge', '데몬', '재시작', '기동', 'restart', 'start'],

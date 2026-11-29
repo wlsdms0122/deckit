@@ -21,7 +21,7 @@ deckit.dependencies.onConnect('deckit/commands', (commands) => {
 });
 const { commands, refused } = await this.commands.list();
 await this.commands.run('calendar', 'open-event', { start: 1767225600000 });
-const sessions = await this.commands.complete('forge', 'start', 'session', 'de', {});
+const instances = await this.commands.complete('forge', 'start', 'instance', 'de', {});
 ```
 
 ## Declaring commands

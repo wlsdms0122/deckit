@@ -1,4 +1,4 @@
-// What Bot adds to the switcher through its `setActions(actions)`: a view each, Restart Forge, Choose Forge Session,
+// What Bot adds to the switcher through its `setActions(actions)`: a view each, Restart Forge, Choose Forge Instance,
 // a search of the brain and a note of it to read, Back to the Note Before, and what is wrong with Forge now. Each
 // action's value is `{ action, ...args }`, run by `does[action](args, { ready })`; one that opens a search is the value
 // its results add an arg to. `modes` are the views, `{ key, label, icon, hint }`; `supervisor` answers the Now strip
@@ -19,11 +19,11 @@ function switcher({ ui, modes, supervisor, picker, brain, show, does }) {
             })),
             ...supervisor.actions(),
             {
-                label: 'Choose Forge Session',
-                keywords: ['forge', 'session', 'daemon', '세션', '데몬'],
+                label: 'Choose Forge Instance',
+                keywords: ['forge', 'instance', 'daemon', '세션', '데몬'],
                 group: 'Forge',
                 opens: true,
-                value: { action: 'choose-session' },
+                value: { action: 'choose-instance' },
             },
             {
                 label: 'Search the Brain',
@@ -48,14 +48,14 @@ function switcher({ ui, modes, supervisor, picker, brain, show, does }) {
         ];
     }
 
-    // Inside Choose Forge Session the sessions, inside Search the Brain the words as typed, inside Read a Brain Note
+    // Inside Choose Forge Instance the instances, inside Search the Brain the words as typed, inside Read a Brain Note
     // the notes found, or null where a newer search stopped this one.
     async function search(query, within) {
-        if (within?.action === 'choose-session')
+        if (within?.action === 'choose-instance')
             return ((await picker.candidates(query)) || []).map(({ value, title, hint }) => ({
                 label: title,
                 hint,
-                value: { ...within, session: value },
+                value: { ...within, instance: value },
             }));
         if (within?.action === 'search-brain')
             return query ? [{ label: query, hint: 'Search the brain', value: { ...within, query } }] : [];

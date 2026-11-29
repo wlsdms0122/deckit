@@ -74,7 +74,7 @@ module.exports = ({ emit }) => {
             retire();
             served = { key, ...serve(at) };
         },
-        ...through(['call', 'runSchedule', 'sessions', 'session', 'start', 'stop', 'restart', 'log']),
+        ...through(['call', 'runSchedule', 'instances', 'instance', 'start', 'stop', 'restart', 'log']),
         run: async (id) => runs.get(id),
         // The daemons it started are the person's and run on after the app; the commands it runs end with it.
         dispose: () => {

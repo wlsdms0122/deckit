@@ -573,7 +573,7 @@ Each README writes down what its exports take.
 - `switcher/actions`, defined and provided by the Switcher: `setActions(actions)`, the actions listed under the mod, opened in `attach`, so a mod uses it and hands its actions with `onConnect` ([README](../source/deckit/mods/switcher/README.md)).
 - `settings/buttons`, defined and provided by Settings: `setButtons(buttons)`, buttons on the mod's settings, opened in `attach` ([README](../source/deckit/mods/settings/README.md)).
 - `calendar/accounts`, defined and provided by Calendar: `setProvider(provider)`, an account the calendar shows ([README](../source/deckit/mods/calendar/README.md)).
-- `forge/sessions`, defined and provided by Forge: its sessions and the runs on them ([README](../source/deckit/mods/forge/README.md)).
+- `forge/instances`, defined and provided by Forge: its instances and the runs on them ([README](../source/deckit/mods/forge/README.md)).
 
 ## Order
 

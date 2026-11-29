@@ -1,18 +1,19 @@
 // The runs dispatched from here, each followed to its end over forge's stream, whatever configuration comes after. A
-// run is `{ id, name, session, status, step, startedAt, endedAt, outputs, error }`: `status` is forge's, `running` and
-// then `ok` or `failed`, `step` the step of the run itself it last started, and `error` forge's `{ type, message }`.
+// run is `{ id, path, instance, status, step, startedAt, endedAt, output, error }`: `id` is forge's run id, `path` the
+// workflow's, `status` forge's, `running` and then `ok` or `failed`, `step` the step of the run itself it last started,
+// `output` what the workflow returned, and `error` forge's `{ type, message }`.
 // `changed(run)` hears each change until `stop()`, which ends the following.
 module.exports = ({ changed, acceptWithin = 15000 }) => {
     // Ended runs are still answered by id, the oldest let go past this many.
     const KEPT = 100;
-    const runs = new Map(); // workflow id -> run
+    const runs = new Map(); // run id -> run
     const following = new Set(); // the streams followed
     let stopped = false;
 
-    // `child` is `forge workflow dispatch --stream`. Answers forge's acceptance, `{ workflow_id, name, status }`, or
+    // `child` is `forge workflow dispatch --stream`. Answers forge's acceptance, `{ run_id, path, status }`, or
     // rejects with what forge said when it took no run, or when it took none in `acceptWithin` ms; a run taken goes on
     // as long as it runs.
-    const follow = (session, child) =>
+    const follow = (instance, child) =>
         new Promise((resolve, reject) => {
             let run = null;
             let pending = '';
@@ -26,7 +27,7 @@ module.exports = ({ changed, acceptWithin = 15000 }) => {
             child.stderr.setEncoding('utf8');
             child.stdout.on('data', (chunk) => {
                 pending += chunk;
-                for (let newline; (newline = pending.indexOf('\n')) >= 0; ) {
+                for (let newline; (newline = pending.indexOf('\n')) >= 0;) {
                     const line = pending.slice(0, newline);
                     pending = pending.slice(newline + 1);
                     take(line);
@@ -60,36 +61,36 @@ module.exports = ({ changed, acceptWithin = 15000 }) => {
                 } catch {
                     return;
                 }
-                if (!run && message.result?.workflow_id) {
-                    const { workflow_id: id, name } = message.result;
+                if (!run && message.result?.run_id) {
+                    const { run_id: id, path } = message.result;
                     run = {
                         id,
-                        name,
-                        session,
+                        path,
+                        instance,
                         status: 'running',
                         step: null,
                         startedAt: Date.now(),
                         endedAt: null,
-                        outputs: null,
+                        output: null,
                         error: null,
                     };
                     runs.set(id, run);
                     clearTimeout(late);
                     report(run);
-                    return resolve({ workflow_id: id, name, status: 'running' });
+                    return resolve({ run_id: id, path, status: 'running' });
                 }
                 if (!run) return;
                 if (message.kind === 'workflow.result') return end(run, message.result || {});
-                if (message.event === 'step.started' && message.workflow_id === run.id) {
+                if (message.event === 'step.started' && message.run_id === run.id) {
                     run.step = message.step;
                     report(run);
                 }
             }
         });
 
-    function end(run, { status, outputs, error }) {
+    function end(run, { status, output, error }) {
         if (run.status !== 'running') return;
-        Object.assign(run, { status: status || 'failed', outputs: outputs || {}, error: error || null });
+        Object.assign(run, { status: status || 'failed', output: output ?? null, error: error || null });
         run.endedAt = Date.now();
         report(run);
         let over = [...runs.values()].filter((each) => each.status !== 'running').length - KEPT;

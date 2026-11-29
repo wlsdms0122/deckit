@@ -1,16 +1,16 @@
 const { matchFields } = require('deckit-sdk/match');
 
-// The forge session the Forge views show, one for all of them: each session is a daemon of its own, and there may be
-// many. It is chosen from a pop-up button in the title bar, each session marked with its state, or by a command.
-// The chosen session is asked about as often as the views ask about it; the list less often.
+// The forge instance the Forge views show, one for all of them: each instance is a daemon of its own, and there may be
+// many. It is chosen from a pop-up button in the title bar, each instance marked with its state, or by a command.
+// The chosen instance is asked about as often as the views ask about it; the list less often.
 const CURRENT_MS = 3000;
 const LIST_MS = 15000;
 
-const sessionPicker = ({ shell, deckit, forge, onChange }) => {
+const instancePicker = ({ shell, deckit, forge, onChange }) => {
     const { ui } = shell;
     const store = deckit.storage.values;
-    let session = store.get('session', null) || 'default';
-    let sessions = [{ name: session, checking: true }]; // until the first answer
+    let instance = store.get('instance', null) || 'default';
+    let instances = [{ name: instance, checking: true }]; // until the first answer
     let timers = [];
     let asked = 0;
 
@@ -24,57 +24,57 @@ const sessionPicker = ({ shell, deckit, forge, onChange }) => {
             color: 'none',
         });
     };
-    const button = ui.select({ options: [], value: session, onChange: (name) => choose(name) });
-    button.element.title = 'Forge session';
+    const button = ui.select({ options: [], value: instance, onChange: (name) => choose(name) });
+    button.element.title = 'Forge instance';
     const paint = () => {
         button.setOptions(
-            sessions.map((entry) => ({ value: entry.name, label: entry.name, icon: dot(entry), hint: stateOf(entry) }))
+            instances.map((entry) => ({ value: entry.name, label: entry.name, icon: dot(entry), hint: stateOf(entry) }))
         );
-        button.set(session);
+        button.set(instance);
     };
 
     const choose = (name) => {
-        if (name === session) return;
-        session = name;
-        store.set('session', name);
+        if (name === instance) return;
+        instance = name;
+        store.set('instance', name);
         paint();
         onChange(name);
     };
 
-    // What a session is now, as asked here or by a view that showed it, so the two never disagree.
+    // What an instance is now, as asked here or by a view that showed it, so the two never disagree.
     const told = (entry) => {
-        sessions = sessions.map((each) => (each.name === entry.name ? entry : each));
+        instances = instances.map((each) => (each.name === entry.name ? entry : each));
         paint();
     };
-    // A session that could not be asked about is not running, as the views say.
+    // An instance that could not be asked about is not running, as the views say.
     const unknown = (name) => ({ name, up: false, authority: false });
 
-    // The sessions there are now; one chosen that is gone gives way to the main one.
+    // The instances there are now; one chosen that is gone gives way to the main one.
     const load = async () => {
         const mine = ++asked;
-        const answer = await forge.sessions().catch(() => null);
-        if (mine !== asked) return sessions;
+        const answer = await forge.instances().catch(() => null);
+        if (mine !== asked) return instances;
         if (!answer) {
-            for (const entry of sessions) if (entry.checking) told(unknown(entry.name));
-            return sessions;
+            for (const entry of instances) if (entry.checking) told(unknown(entry.name));
+            return instances;
         }
-        sessions = answer.sessions || [];
-        if (!sessions.some((entry) => entry.name === session)) choose(answer.main);
+        instances = answer.instances || [];
+        if (!instances.some((entry) => entry.name === instance)) choose(answer.main);
         paint();
-        return sessions;
+        return instances;
     };
     const loadCurrent = async () => {
         const mine = asked;
-        const name = session;
-        const entry = await forge.session(name).catch(() => unknown(name));
-        if (mine !== asked || name !== session) return;
+        const name = instance;
+        const entry = await forge.instance(name).catch(() => unknown(name));
+        if (mine !== asked || name !== instance) return;
         told(entry);
     };
     paint();
 
     return {
         element: button.element,
-        current: () => session,
+        current: () => instance,
         choose,
         told,
         show: () => {
@@ -86,9 +86,9 @@ const sessionPicker = ({ shell, deckit, forge, onChange }) => {
             for (const timer of timers) clearInterval(timer);
             timers = [];
         },
-        // Whether `name` is a session there is, asked again.
+        // Whether `name` is an instance there is, asked again.
         exists: async (name) => (await load()).some((entry) => entry.name === name),
-        // The sessions there are, as values of a command's arg, each with its state, ranked for `partial` by name.
+        // The instances there are, as values of a command's arg, each with its state, ranked for `partial` by name.
         candidates: async (partial) => {
             const listed = (await load()).map((entry) => ({
                 value: entry.name,
@@ -109,4 +109,4 @@ const sessionPicker = ({ shell, deckit, forge, onChange }) => {
     };
 };
 
-module.exports = { sessionPicker };
+module.exports = { instancePicker };

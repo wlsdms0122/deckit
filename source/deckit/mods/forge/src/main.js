@@ -4,7 +4,7 @@ const { runs } = require('./runs/runs.js');
 // The settings that say where forge is, handed to the main process together.
 const PLACES = ['forge', 'forgeConfig'];
 
-// The forge daemons, for the mods that use `forge/sessions`: it starts, stops and restarts them, holds the token each
+// The forge daemons, for the mods that use `forge/instances`: it starts, stops and restarts them, holds the token each
 // hands the process that starts it, and runs forge's operations on them. Starting, stopping and restarting a daemon
 // are commands too, run from the exports for its id. It has no view.
 class Forge {
@@ -23,40 +23,40 @@ class Forge {
             await forge.use(places);
         });
 
-        // A session not given is `default`. A run is the dispatching mod's (runs.js).
+        // An instance not given is `default`. A run is the dispatching mod's (runs.js).
         const dispatched = runs(forge);
-        deckit.exports.register('forge/sessions', {
+        deckit.exports.register('forge/instances', {
             connect: (connection) => ({
-                sessions: () => forge.sessions(),
-                session: (session) => forge.session(session),
-                start: (session) => forge.start(session),
-                stop: (session) => forge.stop(session),
-                restart: (session) => forge.restart(session),
-                log: (lines, { session } = {}) => forge.log(session, lines),
-                call: (operation, args, { session } = {}) => {
+                instances: () => forge.instances(),
+                instance: (instance) => forge.instance(instance),
+                start: (instance) => forge.start(instance),
+                stop: (instance) => forge.stop(instance),
+                restart: (instance) => forge.restart(instance),
+                log: (lines, { instance } = {}) => forge.log(instance, lines),
+                call: (operation, args, { instance } = {}) => {
                     if (operation === 'workflow.dispatch')
-                        throw new Error('call() does not dispatch: use dispatch(name, inputs)');
-                    return forge.call(session, operation, args);
+                        throw new Error('call() does not dispatch: use dispatch(path, inputs)');
+                    return forge.call(instance, operation, args);
                 },
-                dispatch: (name, inputs, { session, onRun } = {}) =>
-                    dispatched.dispatch(connection, session, name, inputs, onRun),
-                runSchedule: (id, { session, onRun } = {}) => dispatched.runSchedule(connection, session, id, onRun),
+                dispatch: (path, inputs, { instance, onRun } = {}) =>
+                    dispatched.dispatch(connection, instance, path, inputs, onRun),
+                runSchedule: (id, { instance, onRun } = {}) => dispatched.runSchedule(connection, instance, id, onRun),
                 run: (id, { onRun } = {}) => dispatched.run(connection, id, onRun),
             }),
             disconnect: (connection) => dispatched.forget(connection),
         });
 
         // The commands its manifest declares to `deckit/commands`, each answering nothing. The one arg each takes is a
-        // session, completed from the sessions there are.
+        // instance, completed from the instances there are.
         const commands = {
-            start: async ({ session }) => {
-                await forge.start(session);
+            start: async ({ instance }) => {
+                await forge.start(instance);
             },
-            stop: async ({ session }) => {
-                await forge.stop(session);
+            stop: async ({ instance }) => {
+                await forge.stop(instance);
             },
-            restart: async ({ session }) => {
-                await forge.restart(session);
+            restart: async ({ instance }) => {
+                await forge.restart(instance);
             },
         };
         deckit.exports.register({
@@ -65,14 +65,14 @@ class Forge {
                     if (!Object.hasOwn(commands, id)) throw new Error(`Forge has no command ${id}`);
                     return commands[id](args ?? {});
                 },
-                completeCommand: (_id, _param, partial) => sessionsFor(partial),
+                completeCommand: (_id, _param, partial) => instancesFor(partial),
             }),
         });
 
-        // The sessions there are, each with its state, ranked for `partial` by name.
-        async function sessionsFor(partial) {
-            const { sessions } = await forge.sessions();
-            const candidates = sessions.map((entry) => ({
+        // The instances there are, each with its state, ranked for `partial` by name.
+        async function instancesFor(partial) {
+            const { instances } = await forge.instances();
+            const candidates = instances.map((entry) => ({
                 value: entry.name,
                 title: entry.name,
                 hint: !entry.up ? 'Stopped' : entry.authority ? 'Running' : 'Started elsewhere',

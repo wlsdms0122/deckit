@@ -28,7 +28,7 @@ keywords = [
 "system.clipboard-write" = "The copy button on a code block in a note puts the block on the clipboard."
 
 [interfaces]
-uses = { "forge/sessions" = 1, "deckit/configuration" = 1, "deckit/urls" = 1, "switcher/actions" = 1 }
+uses = { "forge/instances" = 1, "deckit/configuration" = 1, "deckit/urls" = 1, "switcher/actions" = 1 }
 
 [[contributes."deckit/configuration"]]
 key = "llmemory"
@@ -71,15 +71,15 @@ oneOf = [
     { const = "brain", title = "Brain" },
 ]
 
-[contributes."deckit/commands".params.properties.session]
+[contributes."deckit/commands".params.properties.instance]
 type = "string"
-title = "Forge session"
-description = "The session the Forge views show. Absent: the one chosen."
+title = "Forge instance"
+description = "The instance the Forge views show. Absent: the one chosen."
 
 [[contributes."deckit/commands"]]
-id = "choose-session"
-title = "Choose Forge Session"
-params = { type = "object", properties = { session = { type = "string", title = "Forge session" } }, required = ["session"] }
+id = "choose-instance"
+title = "Choose Forge Instance"
+params = { type = "object", properties = { instance = { type = "string", title = "Forge instance" } }, required = ["instance"] }
 
 [[contributes."deckit/commands"]]
 id = "search-brain"
