@@ -24,7 +24,7 @@ function stream() {
 const event = (id, name, extra) => ({
     kind: 'workflow.event',
     event: name,
-    workflow_id: id,
+    run_id: id,
     root_id: 'wf-1',
     ...extra,
 });
@@ -42,9 +42,13 @@ async function main() {
 
     const child = stream();
     const taken = runs.follow('default', child);
-    child.line({ id: 'fc-1', result: { workflow_id: 'wf-1', name: 'merge-gate', status: 'streaming' } });
+    child.line({ id: 'fc-1', result: { run_id: 'wf-1', path: 'bot/merge-gate.yaml', status: 'streaming' } });
     const answer = await taken;
-    check('a dispatch answers once forge has taken the run', answer.workflow_id === 'wf-1', answer);
+    check(
+        'a dispatch answers once forge has taken the run',
+        answer.run_id === 'wf-1' && answer.path === 'bot/merge-gate.yaml',
+        answer
+    );
     check('a run taken is running', runs.get('wf-1')?.status === 'running', runs.get('wf-1'));
 
     // A step comes split across two writes, as a pipe may hand it.
@@ -60,17 +64,17 @@ async function main() {
 
     child.line({
         kind: 'workflow.result',
-        result: { workflow_id: 'wf-1', status: 'ok', outputs: { verdict: 'pass' } },
+        result: { run_id: 'wf-1', path: 'bot/merge-gate.yaml', status: 'ok', output: { verdict: 'pass' } },
     });
     await tick();
     child.emit('close', 0);
     const ended = runs.get('wf-1');
-    check('a run ends as forge says', ended?.status === 'ok' && ended.outputs.verdict === 'pass', ended);
+    check('a run ends as forge says', ended?.status === 'ok' && ended.output.verdict === 'pass', ended);
     check('each change is heard', heard.map((run) => run.status).join() === 'running,running,ok', heard);
 
     const cut = stream();
     const cutTaken = runs.follow('default', cut);
-    cut.line({ id: 'fc-2', result: { workflow_id: 'wf-3', name: 'merge-gate', status: 'streaming' } });
+    cut.line({ id: 'fc-2', result: { run_id: 'wf-3', path: 'bot/merge-gate.yaml', status: 'streaming' } });
     await cutTaken;
     cut.emit('close', null);
     const lost = runs.get('wf-3');

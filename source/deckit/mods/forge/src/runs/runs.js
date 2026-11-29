@@ -3,16 +3,16 @@
 // dispatch by the mod named and sends each change of a run as its event `run`. A change heard before its dispatch has
 // answered is kept until it has, for the last hundred runs heard so. Ended runs are answered by id until a hundred more
 // have ended, as the main process keeps them.
-// What a mod is handed as a run's `id`, and gives `run(id)`, is a handle: forge's workflow id behind a mark of this
-// run of Forge's own, so a handle never repeats across its runs, and one of another is answered as not there. The
-// workflow id is handed too, as `workflow_id`, forge's own name for the run.
+// What a mod is handed as a run's `id`, and gives `run(id)`, is a handle: forge's run id behind a mark of this run of
+// Forge's own, so a handle never repeats across its runs, and one of another is answered as not there. The run id is
+// handed too, as `run_id`, forge's own name for the run.
 function runs(forge) {
     const KEPT = 100;
     const MARK = `forge-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}/`;
-    const owners = new Map(); // workflow id -> the id of the mod that dispatched it
-    const ended = []; // the workflow ids of the runs that ended, the oldest first
-    const listeners = new Map(); // workflow id -> connection -> its onRun
-    const early = new Map(); // workflow id -> its last change, heard before its dispatch answered
+    const owners = new Map(); // run id -> the id of the mod that dispatched it
+    const ended = []; // the run ids of the runs that ended, the oldest first
+    const listeners = new Map(); // run id -> connection -> its onRun
+    const early = new Map(); // run id -> its last change, heard before its dispatch answered
 
     forge.on('run', (run) => {
         if (owners.has(run.id)) return heard(run);
@@ -22,16 +22,16 @@ function runs(forge) {
 
     return { dispatch, runSchedule, run, forget };
 
-    async function dispatch(connection, session, name, inputs, onRun) {
-        const accepted = await forge.call(session, 'workflow.dispatch', { name, inputs }, connection.credential.mod);
-        claim(connection, accepted.workflow_id, onRun);
-        return { id: MARK + accepted.workflow_id, ...accepted };
+    async function dispatch(connection, session, path, inputs, onRun) {
+        const accepted = await forge.call(session, 'workflow.dispatch', { path, inputs }, connection.credential.mod);
+        claim(connection, accepted.run_id, onRun);
+        return { id: MARK + accepted.run_id, ...accepted };
     }
 
     async function runSchedule(connection, session, id, onRun) {
         const accepted = await forge.runSchedule(session, id, connection.credential.mod);
-        claim(connection, accepted.workflow_id, onRun);
-        return { id: MARK + accepted.workflow_id, ...accepted };
+        claim(connection, accepted.run_id, onRun);
+        return { id: MARK + accepted.run_id, ...accepted };
     }
 
     // Only a run the connection's mod dispatched, by the handle it was handed, or null. `onRun` is told its changes
@@ -86,9 +86,9 @@ function runs(forge) {
         for (const onRun of told.values()) onRun(handed(run)).catch(() => {});
     }
 
-    // A run as a mod is handed it: by its handle, with forge's workflow id.
+    // A run as a mod is handed it: by its handle, with forge's run id.
     function handed(run) {
-        return { ...run, id: MARK + run.id, workflow_id: run.id };
+        return { ...run, id: MARK + run.id, run_id: run.id };
     }
 }
 

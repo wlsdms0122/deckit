@@ -18,10 +18,10 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
         return name;
     };
     const logFile = (session) => path.join(sessionHome(session), 'log', 'proc.log');
-    // What forge runs in: the session it is for is given as `--session`, never taken from this process.
+    // What forge runs in: the session it is for is given as `--instance`, never taken from this process.
     const environment = async () => {
         const env = await commands.environment();
-        delete env.FORGE_SESSION;
+        delete env.FORGE_INSTANCE;
         delete env.FORGE_SOCKET;
         return env;
     };
@@ -71,10 +71,10 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
         if (!value || value.startsWith('-')) throw new Error(`bad workflow ${key}`);
         return value;
     };
-    const dispatchArgs = (name, inputs, parameters, origin) => [
+    const dispatchArgs = (path, inputs, parameters, origin) => [
         'workflow',
         'dispatch',
-        name,
+        path,
         '--stream',
         '--inputs',
         JSON.stringify(inputs),
@@ -104,24 +104,26 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
                 ],
                 token: true,
             },
-            'workflow.list': { argv: () => ['workflow', 'list', '--json'], token: true },
+            'resource.list': { argv: () => ['resource', 'list', '--json'], token: true },
+            'resource.read': {
+                argv: (args) => ['resource', 'read', workflowArg(args, 'path'), '--json'],
+                token: true,
+            },
             'workflow.describe': {
-                argv: (args) => ['workflow', 'describe', workflowArg(args, 'name'), '--json'],
+                argv: (args) => ['workflow', 'describe', workflowArg(args, 'path'), '--json'],
                 token: true,
             },
             'workflow.active': { argv: () => ['workflow', 'active', '--json'], token: true },
             'workflow.cancel': {
-                argv: (args) => ['workflow', 'cancel', workflowArg(args, 'id'), '--json'],
+                argv: (args) => ['workflow', 'cancel', workflowArg(args, 'run_id'), '--json'],
                 token: true,
             },
             'workflow.dispatch': {
                 argv: (args, by) => {
-                    const name = workflowArg(args, 'name');
-                    const run = require('crypto').randomUUID();
                     return dispatchArgs(
-                        name,
+                        workflowArg(args, 'path'),
                         args.inputs || {},
-                        { session_id: `manual:${name}#${run}`, source: by },
+                        { source: by },
                         { kind: 'manual', id: by }
                     );
                 },
@@ -171,7 +173,7 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
         const sent = withToken ? readToken(session) : null;
         if (withToken) env.FORGE_ACCESS_TOKEN = sent;
         return commands
-            .run({ program: 'forge', command, argv: [...argv, '--session', session], env, timeout, track })
+            .run({ program: 'forge', command, argv: [...argv, '--instance', session], env, timeout, track })
             .catch(refusedOn(session, sent));
     };
 
@@ -180,7 +182,7 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
         const env = await environment();
         const sent = readToken(session);
         env.FORGE_ACCESS_TOKEN = sent;
-        const child = spawn(command, [...argv, '--session', session], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(command, [...argv, '--instance', session], { env, stdio: ['ignore', 'pipe', 'pipe'] });
         return runs
             .follow(session, child)
             .catch((error) => refusedOn(session, sent)(error.syscall ? commands.notRun('forge', error) : error));
@@ -213,11 +215,7 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
         const argv = dispatchArgs(
             schedule.workflow,
             schedule.inputs || {},
-            {
-                session_id: `manual:${scheduleId}#${require('crypto').randomUUID()}`,
-                source: by,
-                schedule_id: scheduleId,
-            },
+            { source: by, schedule_id: scheduleId },
             { kind: 'schedule', id: scheduleId }
         );
         return dispatchFollowed(name, argv);
@@ -266,7 +264,7 @@ module.exports = ({ command, config, track, live, commands, runs }) => {
         try {
             const env = { ...(await environment()), FORGE_BOOTSTRAP_FD: '3' };
             if (!live()) throw new Error("Forge's settings changed before the daemon started");
-            const argv = ['serve', '--session', session, ...(given ? ['--config', given] : [])];
+            const argv = ['serve', '--instance', session, ...(given ? ['--config', given] : [])];
             const child = spawn(command, argv, {
                 cwd: given ? path.dirname(given) : sessionHome(session),
                 env,

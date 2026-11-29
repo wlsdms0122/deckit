@@ -35,11 +35,11 @@ class Forge {
                 log: (lines, { session } = {}) => forge.log(session, lines),
                 call: (operation, args, { session } = {}) => {
                     if (operation === 'workflow.dispatch')
-                        throw new Error('call() does not dispatch: use dispatch(name, inputs)');
+                        throw new Error('call() does not dispatch: use dispatch(path, inputs)');
                     return forge.call(session, operation, args);
                 },
-                dispatch: (name, inputs, { session, onRun } = {}) =>
-                    dispatched.dispatch(connection, session, name, inputs, onRun),
+                dispatch: (path, inputs, { session, onRun } = {}) =>
+                    dispatched.dispatch(connection, session, path, inputs, onRun),
                 runSchedule: (id, { session, onRun } = {}) => dispatched.runSchedule(connection, session, id, onRun),
                 run: (id, { onRun } = {}) => dispatched.run(connection, id, onRun),
             }),

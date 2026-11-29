@@ -43,7 +43,7 @@ deckit.dependencies.onConnect('forge/sessions', (forge) => {
     this.forge = forge;
     return () => (this.forge = null);
 });
-await this.forge.dispatch('merge-gate', { number: 42 }, { onRun: (run) => draw(run) });
+await this.forge.dispatch('bot/merge-gate.yaml', { number: 42 }, { onRun: (run) => draw(run) });
 ```
 
 ## What a client calls
@@ -55,16 +55,18 @@ await this.forge.dispatch('merge-gate', { number: 42 }, { onRun: (run) => draw(r
 | `start(session)`, `stop(session)`, `restart(session)` | the daemon |
 | `log(lines, { session })` | the last lines the daemon printed |
 | `call(operation, args, { session })` | one of forge's operations, below, answering what forge answers |
-| `dispatch(name, inputs, { session, onRun })` | dispatches a workflow, answering `{ id, workflow_id, name, status: 'running' }` once forge has taken the run, which goes on |
+| `dispatch(path, inputs, { session, onRun })` | dispatches the workflow at a path, absolute or under the daemon's working directory, answering `{ id, run_id, path, status: 'running' }` once forge has taken the run, which goes on |
 | `runSchedule(id, { session, onRun })` | dispatches a schedule's workflow now, answering as `dispatch` does |
 | `run(id, { onRun })` | a run the calling mod dispatched, or `null` |
 
 | Operation | `args` | Answers |
 |---|---|---|
 | `status` | | the daemon's status |
-| `workflow.list`, `workflow.active` | | the registered workflows, the runs under way |
-| `workflow.describe` | `{ name }` | a workflow's inputs and outputs |
-| `workflow.cancel` | `{ id }` | |
+| `resource.list` | | the files under the daemon's working directory, its workflows among them |
+| `resource.read` | `{ path }` | one of those files |
+| `workflow.active` | | the runs under way |
+| `workflow.describe` | `{ path }` | a workflow's inputs and what it returns |
+| `workflow.cancel` | `{ run_id }` | |
 | `service.status`, `service.list`, `service.reload` | | |
 | `service.run`, `service.shutdown`, `service.restart` | `{ name }` | |
 | `service.send` | `{ name, payload }` | what the service's handler answers |
@@ -74,8 +76,8 @@ await this.forge.dispatch('merge-gate', { number: 42 }, { onRun: (run) => draw(r
 
 `call` refuses `workflow.dispatch`: a run is dispatched with `dispatch`.
 
-A run is `{ id, workflow_id, name, session, status, step, startedAt, endedAt, outputs, error }`. `status` is forge's, `running` and then `ok` or `failed`, with `error` as forge gives it, `{ type, message }`; `step` is the step of the run itself it last started. A run is followed whatever the settings become; one whose stream ends before forge tells its end, as when the daemon stops, ends `failed` with the error type `unfollowed`. Forge waits fifteen seconds for forge to take a run, and rejects the dispatch after. Ended runs are answered by `run(id)` until a hundred more have ended.
+A run is `{ id, run_id, path, session, status, step, startedAt, endedAt, output, error }`. `status` is forge's, `running` and then `ok` or `failed`, with `output` what the workflow returned and `error` as forge gives it, `{ type, message }`; `step` is the step of the run itself it last started. A run is followed whatever the settings become; one whose stream ends before forge tells its end, as when the daemon stops, ends `failed` with the error type `unfollowed`. Forge waits fifteen seconds for forge to take a run, and rejects the dispatch after. Ended runs are answered by `run(id)` until a hundred more have ended.
 
-`id` is the run's handle, what `run(id)` takes: a client holds it as it was handed and never reads it. A handle never repeats across Forge's runs, and one it does not know, from an earlier run of it, is answered as not there, `null`. `workflow_id` is forge's own name for the run, what its operations take (`workflow.cancel`) and what `workflow.active` lists. A session is no handle: it is named by the person, `default` or the name of its folder, and is the same daemon whichever implementation reaches it.
+`id` is the run's handle, what `run(id)` takes: a client holds it as it was handed and never reads it. A handle never repeats across Forge's runs, and one it does not know, from an earlier run of it, is answered as not there, `null`. `run_id` is forge's own name for the run, what its operations take (`workflow.cancel`) and what `workflow.active` lists. A session is no handle: it is named by the person, `default` or the name of its folder, and is the same daemon whichever implementation reaches it.
 
 A run is the mod's that dispatched it, which forge records as who dispatched it, and only that mod reads it with `run(id)`; to another, it is not there. `onRun(run)` is told each change of the run, a step started or the end, until it ends. It lasts as long as the connection it was handed over on: a mod that starts again reaches a run it dispatched before with `run(id, { onRun })`, while the run of Forge that handed it lasts.
