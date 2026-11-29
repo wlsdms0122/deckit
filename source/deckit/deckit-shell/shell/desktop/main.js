@@ -891,8 +891,10 @@ export function createDesktop({
         if (seat) tells.tell(seat, { of: 'clipboard', text });
     }
 
-    // The route of a key, of text or of a paste: to what holds the seat's keyboard.
+    // The route of a key, of text or of a paste: to what holds the seat's keyboard. Every key of a seat's keyboard,
+    // a modifier's too, which no page's capture hears, is told to the keys of the app first.
     function keyboard(seat, hand, event) {
+        if (event.event === 'key') KEY.keyed(event);
         if (!event.carried) return typed(seat, event);
         if (event.event === 'key' && seat === LOCAL) unfollowed(event.type);
         if (event.page) dialogKeyed(seat, event, event.page);

@@ -3647,9 +3647,17 @@ async function followChecks({ LAYOUT, createDesktop }, check) {
         [taken, held, view(), desk.closed]
     );
     follow('s1');
+    const keyedBefore = desk.keyed.length;
     await machine({ event: 'key', type: 'down', code: 'KeyA', key: 'a' });
     await machine({ event: 'key', type: 'up', code: 'KeyA', key: 'a' });
     const byKey = view();
+    await desk.enter(other, { event: 'key', type: 'up', code: 'ControlLeft', key: 'Control', modifiers: [] });
+    const toldKeys = desk.keyed.slice(keyedBefore).map(({ type, code, source }) => `${source} ${type} ${code}`);
+    check(
+        "every key of a seat's keyboard is told to the keys of the app with its source, the machine's and a modifier's",
+        toldKeys.join() === `of-local down KeyA,of-local up KeyA,${other.source} up ControlLeft`,
+        toldKeys
+    );
     desk.enter(other, { event: 'screen', type: 'resize', width: 800, height: 600 });
     desk.enter(third, pointer('move', { x: 900, y: 150 }));
     follow('s1');
@@ -4720,8 +4728,10 @@ function desktopOver(
     // The Dock's items, the item dragged, and what the desktop handed it: each click on an item and each entry chosen
     // with the seat it is of, each order shown while an item is dragged, and each order the items were let go in.
     const dock = { items: [], held: null, clicked: [], chosen: [], shown: [], reordered: [] };
+    const keyed = []; // each key of a seat's keyboard the desktop told the keys of the app
     const KEY = {
         start: (press) => (heard.press = press),
+        keyed: (event) => keyed.push(event),
         listen() {},
         monitor: (handler) => (heard.monitor = handler),
         onChord: (listener) => (heard.chords = listener),
@@ -4962,6 +4972,7 @@ function desktopOver(
         request: (from, to) => heard.requests({ from, to }),
         key: (page) => heard.monitor(page, { code: 'KeyA' }),
         chord: (mod) => heard.chords(mod),
+        keyed,
         // A key `page` left unhandled, pressed by the seat `source` is of: answers whether the desktop took it.
         unhandled: (page, code, source) => heard.unhandled(page, { code }, source),
     };

@@ -47,6 +47,17 @@ const WRITTEN = Object.freeze({
     ArrowLeft: '←',
     ArrowRight: '→',
 });
+// The modifier each key that is one holds, by its code.
+const MODIFIER_KEYS = Object.freeze({
+    ControlLeft: 'control',
+    ControlRight: 'control',
+    AltLeft: 'alt',
+    AltRight: 'alt',
+    ShiftLeft: 'shift',
+    ShiftRight: 'shift',
+    MetaLeft: 'meta',
+    MetaRight: 'meta',
+});
 
 // MARK: - Initializer
 // MARK: - Public
@@ -68,6 +79,22 @@ function written(keystroke) {
     const { code } = keystroke;
     const name = WRITTEN[code] ?? (/^(Key|Digit)./.test(code) ? code.slice(code.startsWith('Key') ? 3 : 5) : code);
     return held.join('') + name;
+}
+
+// Whether a keyboard holds none of the modifiers of `keystroke` once its key event is, `{ type, code, modifiers }`
+// with `type` `down` or `up` and `modifiers` the names it says are held: a modifier's own key held as it goes down and
+// not as it goes up, whatever the event says of it.
+function letGo(keystroke, { type, code, modifiers }) {
+    const held = new Set(Array.isArray(modifiers) ? modifiers : []);
+    const own = MODIFIER_KEYS[code];
+    if (own && type === 'down') held.add(own);
+    if (own && type === 'up') held.delete(own);
+    return MODIFIERS.every(([name]) => !keystroke[name] || !held.has(name));
+}
+
+// Whether a chord holds a modifier.
+function modified(keystroke) {
+    return MODIFIERS.some(([name]) => keystroke[name]);
 }
 
 // The chords the person set, as the shell's state kept them: a key's id -> its keystroke, or null for none. What is
@@ -92,4 +119,4 @@ function tiling(code) {
     return { code, control: true, alt: true };
 }
 
-export { KEYS, keystrokeOf, same, written, keptOf };
+export { KEYS, keystrokeOf, same, written, letGo, modified, keptOf };

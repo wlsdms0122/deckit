@@ -1,5 +1,6 @@
-// Between main and a mod's page, about the chords a mod takes, the shell's own keys, which a page with
-// deckit.shell-keys changes, the keys pressed in a page that records them, and whether the app has the keyboard.
+// Between main and a mod's page, about the chords a mod takes and when each press of one is let go, the shell's own
+// keys, which a page with deckit.shell-keys changes, the keys pressed in a page that records them, and whether the app
+// has the keyboard.
 import * as CHANNEL from '../../deckit/channel/index.js';
 import * as KEY_PERMISSION from './model/permission.js';
 
@@ -40,7 +41,9 @@ export const stopRecording = CHANNEL.pageToMain(
 // Whether the app is in front: one of its pages has the keyboard.
 export const active = CHANNEL.pageToMain('deckit-shell:key-active', {}, { reply: true, guard: CHANNEL.GUARD.MOD });
 
-// The chord the page's mod took under `id` was pressed: `{ id }`.
+// The chord the page's mod took under `id` was pressed, the press numbered `press`: `{ id, press }`.
 export const pressed = CHANNEL.mainToPage('deckit-shell:key-pressed');
+// The keyboard that made the press numbered `press` holds none of its chord's modifiers: `{ press }`.
+export const released = CHANNEL.mainToPage('deckit-shell:key-released');
 // A key pressed in the page while it records under `id`: `{ id, keystroke: { code, meta, control, alt, shift } }`.
 export const recorded = CHANNEL.mainToPage('deckit-shell:key-recorded');

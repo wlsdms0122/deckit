@@ -27,11 +27,12 @@ const SETS = Object.freeze([
 // MARK: - Public
 // `shell.keys` in a mod's page, its channels bound with `channels`. `forScope(scope, { request })` answers it for a
 // lifecycle, `request` making each of its requests as the shell's handle guards them: `take(keystroke, run,
-// { scope })`, a request, takes `keystroke`, `{ code, meta, control, alt, shift }`, `code` as a keyboard event names the key,
-// in `scope`: `app`, every page of the app, with deckit.app-keys, or `global`, every app, with system.global-keys,
-// `run()` what each press does. It resolves to `{ held, release }`: `held` whether it works where its scope says, false
-// for a chord the system did not give, which works in every page of the app still, and `release()` letting it go, as
-// the end of `scope` does; it rejects for a chord another holds. `record(onKeystroke) -> stop`, which throws its
+// { scope })`, a request, takes `keystroke`, `{ code, meta, control, alt, shift }`, `code` as a keyboard event names
+// the key, in `scope`: `app`, every page of the app, with deckit.app-keys, or `global`, every app, with
+// system.global-keys, `run({ released })` what each press does, `released` a promise that resolves once the keyboard
+// that pressed it holds none of the chord's modifiers, or the chord is let go. It resolves to `{ held, release }`:
+// `held` whether it works where its scope says, false for a chord the system did not give, which works in every page
+// of the app still, and `release()` letting it go, as the end of `scope` does; it rejects for a chord another holds. `record(onKeystroke) -> stop`, which throws its
 // refusal, hands `onKeystroke(keystroke)` each key pressed in the page, taken from it, until `stop()`, the next record
 // or the end of `scope`. The requests deckit.shell-keys guards: `list()` resolves to the shell's keys, `[{ id, name,
 // defaultKeystroke, keystroke }]`, `keystroke` left out for none; `set(id, keystroke)` gives one a chord, `{ code,
@@ -41,22 +42,25 @@ function createKeys({ channels }) {
     // MARK: - Property
     const PROTOCOL = CHANNEL.bindAll(channels, DECLARED);
     const runs = new Map(); // the id a chord is taken under -> what a press of it runs
+    const pending = new Map(); // the number of a press not let go yet -> { id, resolve } of its `released`
     const recorders = new Map(); // the id a recording is asked under -> what it hands each key to
     let lastTake = 0; // the id the last chord was taken under
     let lastRecording = 0; // the id the last recording was asked under
 
     // MARK: - Initializer
-    // A press of a chord the mod took runs what it took it with, here. What that throws is only logged: no one asked
-    // to be told.
-    PROTOCOL.pressed.on(async ({ id }) => {
+    // A press of a chord the mod took runs what it took it with, here, handed when it is let go. What that throws is
+    // only logged: no one asked to be told.
+    PROTOCOL.pressed.on(async ({ id, press }) => {
         const run = runs.get(id);
         if (!run) return;
+        const released = new Promise((resolve) => pending.set(press, { id, resolve }));
         try {
-            await run();
+            await run(Object.freeze({ released }));
         } catch (error) {
             console.warn('[deckit] what a chord runs threw', error);
         }
     });
+    PROTOCOL.released.on(({ press }) => letGo(press));
     PROTOCOL.recorded.on(({ id, keystroke }) => {
         const recorder = recorders.get(id);
         if (!recorder) return;
@@ -119,7 +123,13 @@ function createKeys({ channels }) {
 
     function release(id) {
         if (!runs.delete(id)) return;
+        for (const [press, one] of pending) if (one.id === id) letGo(press);
         PROTOCOL.release.send({ id });
+    }
+
+    function letGo(press) {
+        pending.get(press)?.resolve();
+        pending.delete(press);
     }
 
     // A recording asked again ends the one before it, as main ends it. Refused at call, INVALID_ARGUMENT, for an

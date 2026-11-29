@@ -1,11 +1,12 @@
 // The shell's own keys (deckit-shell/shell/key/main): their table, the chords set kept in the shell's state, each
-// holding its chord in the key map by the key's name and held again as it changes, a chord a mod took refused, the
+// holding its chord in the key map by the key's name and held again as it changes, a chord a mod took refused, each
+// press of a chord a mod took told to its page and released once its keyboard holds none of the chord's modifiers, the
 // permissions of the keys, the guard each channel of the keys declares, and a page's recording of its keys, for any
 // page, as `shell.keys.record` asks it. Then `shell.keys` in a mod's page
 // (shell/key/renderer): every member for every mod, `list`, `set` and `reset` refused NOT_PERMITTED without
 // deckit.shell-keys and INVALID_ARGUMENT for an argument of another type, `record` throwing INVALID_ARGUMENT for no
-// function; a chord taken for a mod with deckit.app-keys, a press of it running what took it and the chord
-// let go once the lifecycle that took it ends; `take` refuses a mod without the permission of its scope at call with
+// function; a chord taken for a mod with deckit.app-keys, a press of it running what took it, handed its release, and
+// the chord let go once the lifecycle that took it ends; `take` refuses a mod without the permission of its scope at call with
 // NOT_PERMITTED, before its arguments, and an argument of another type with INVALID_ARGUMENT. Then the person's files
 // shown to them (shell/files): `shell.dialogs.chooseFolders` and `shell.reveal` for a mod granted nothing, an argument
 // of another type refused INVALID_ARGUMENT, and main handing the environment what a mod's page asks, a path that is
@@ -45,6 +46,7 @@ async function main() {
         keeper: holding('keeper', ['deckit.app-keys']),
     };
     const recordedTold = []; // [page, payload], what main told a page that records
+    const pressTold = []; // [channel, page, payload], each press and release main told a mod's page
     const capturing = new Map(); // page -> what is told each key pressed in it
     const passing = new Map(); // page -> what is told each key it did not handle
     const keys = {
@@ -61,8 +63,10 @@ async function main() {
                 return {
                     handle: (handler) => (handlers[declared.channel] = handler),
                     on: (handler) => (handlers[declared.channel] = handler),
-                    send: (page, payload) =>
-                        declared.channel === 'deckit-shell:key-recorded' && recordedTold.push([page, payload]),
+                    send: (page, payload) => {
+                        if (declared.channel === 'deckit-shell:key-recorded') recordedTold.push([page, payload]);
+                        else pressTold.push([declared.channel, page, payload]);
+                    },
                 };
             },
         },
@@ -247,6 +251,48 @@ async function main() {
         { reset, state }
     );
 
+    // A press of a chord a mod took is told to its page under a number, and its release under the same once the
+    // keyboard that pressed it holds none of the chord's modifiers; a chord with no modifier is released at once.
+    handlers['deckit-shell:key-take'](
+        { id: 3, keystroke: full({ code: 'Tab', control: true, shift: true }), scope: 'app' },
+        keeper
+    );
+    handlers['deckit-shell:key-take']({ id: 4, keystroke: full({ code: 'F5' }), scope: 'app' }, keeper);
+    const toldNow = () =>
+        pressTold
+            .splice(0)
+            .map(([channel, page, payload]) => `${channel.slice(17)} ${page.mod} ${JSON.stringify(payload)}`);
+    pressTold.length = 0;
+    capturing.get(pageA)({ type: 'keydown', ...full({ code: 'Tab', control: true, shift: true }), source: 'one' });
+    const pressedTold = toldNow();
+    const presses = pressedTold.map((line) => JSON.parse(line.split(' ').at(-1)).press);
+    KEY.keyed({ source: 'two', type: 'up', code: 'ControlLeft', modifiers: [] });
+    KEY.keyed({ source: 'one', type: 'up', code: 'ShiftLeft', modifiers: ['control', 'shift'] });
+    KEY.keyed({ source: 'one', type: 'up', code: 'Tab', modifiers: ['control'] });
+    const stillHeld = toldNow();
+    KEY.keyed({ source: 'one', type: 'up', code: 'ControlLeft', modifiers: ['control'] });
+    const letGoTold = toldNow();
+    KEY.keyed({ source: 'one', type: 'down', code: 'KeyA', modifiers: [] });
+    capturing.get(pageA)({ type: 'keydown', ...full({ code: 'F5' }), source: 'one' });
+    const bareTold = toldNow();
+    check(
+        "a press is told numbered and released once its keyboard holds none of the chord's modifiers, by no other " +
+            'keyboard, and a chord with no modifier at once',
+        pressedTold.join() === `pressed keeper {"id":3,"press":${presses[0]}}` &&
+            !stillHeld.length &&
+            letGoTold.join() === `released keeper {"press":${presses[0]}}` &&
+            bareTold.join() ===
+                `pressed keeper {"id":4,"press":${presses[0] + 1}},released keeper {"press":${presses[0] + 1}}`,
+        { pressedTold, stillHeld, letGoTold, bareTold }
+    );
+    capturing.get(pageA)({ type: 'keydown', ...full({ code: 'Tab', control: true, shift: true }), source: 'one' });
+    handlers['deckit-shell:key-release']({ id: 3 }, keeper);
+    toldNow();
+    KEY.keyed({ source: 'one', type: 'up', code: 'ControlLeft', modifiers: [] });
+    const afterLetGo = toldNow();
+    check('a chord let go while held is told no release by main', !afterLetGo.length, afterLetGo);
+    handlers['deckit-shell:key-release']({ id: 4 }, keeper);
+
     // Any mod's page records the keys pressed in it, until it stops.
     handlers['deckit-shell:key-record']({ id: 1 }, recorder);
     const recordedPress = press(recorder, { code: 'KeyS', meta: true, alt: true });
@@ -384,8 +430,9 @@ async function main() {
     const takeScope = makeScope();
     const appKeys = KEYS.forScope(takeScope, { request: requestFor(['deckit.app-keys']) });
     let ran = 0;
+    const handed = []; // what each press handed what took the chord
     pageSent.length = 0;
-    const chord = await appKeys.take({ code: 'KeyK', alt: true }, () => ran++);
+    const chord = await appKeys.take({ code: 'KeyK', alt: true }, (press) => handed.push(press) && ran++);
     const asked = pageSent.find(([name]) => name === 'deckit-shell:key-take')?.[1];
     check('a chord taken answers whether it is held', chord.held === true, chord);
     check(
@@ -393,18 +440,37 @@ async function main() {
         asked?.keystroke.code === 'KeyK' && asked.keystroke.alt && !asked.keystroke.meta && asked.scope === 'app',
         asked
     );
-    pageHeard['deckit-shell:key-pressed']({ id: asked.id });
+    pageHeard['deckit-shell:key-pressed']({ id: asked.id, press: 1 });
     await tick();
     check('a press told to the page runs what took the chord', ran === 1, ran);
-    pageHeard['deckit-shell:key-pressed']({ id: asked.id + 1 });
+    pageHeard['deckit-shell:key-pressed']({ id: asked.id + 1, press: 2 });
     await tick();
     check('a press of a chord not taken here runs nothing', ran === 1, ran);
+    const settled = new Map();
+    const watch = (press) => press.released.then(() => settled.set(press, true));
+    watch(handed[0]);
+    pageHeard['deckit-shell:key-released']({ press: 2 });
+    await tick();
+    const early = settled.size;
+    pageHeard['deckit-shell:key-released']({ press: 1 });
+    await tick();
+    pageHeard['deckit-shell:key-pressed']({ id: asked.id, press: 3 });
+    await tick();
+    watch(handed[1]);
+    await tick();
+    const pendingThird = settled.has(handed[1]);
     takeScope.cut();
+    await tick();
+    check(
+        "a press hands what it runs its release, settled as main tells that press's, or as the chord is let go",
+        early === 0 && settled.has(handed[0]) && !pendingThird && settled.has(handed[1]),
+        { early, settled: settled.size, pendingThird }
+    );
     const released = pageSent.find(([name]) => name === 'deckit-shell:key-release')?.[1];
     check('a chord is let go once its lifecycle ends', released?.id === asked.id, pageSent);
     pageHeard['deckit-shell:key-pressed']({ id: asked.id });
     await tick();
-    check('a chord let go runs nothing', ran === 1, ran);
+    check('a chord let go runs nothing', ran === 2, ran);
 
     // What take refuses: a mod without the permission of its scope, then an argument of another type.
     pageSent.length = 0;
