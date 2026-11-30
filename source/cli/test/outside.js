@@ -714,9 +714,8 @@ async function run({
         );
         // The second seat, back at the field of the child, reads what it sits at.
         const back = [seatB.as('press', showsFor(seatB, windowB)), seatB.as('press', at(child))];
-        const watch = ({ seat }) => {
-            const user = seat === seatA.seat ? 'ta' : 'tb';
-            const watching = spawn(command, ['seat', 'watch', '--as', seat.user, '--home', home]);
+        const watch = ({ user }) => {
+            const watching = spawn(command, ['seat', 'watch', '--as', user, '--home', home]);
             let told = '';
             watching.stdout.on('data', (chunk) => (told += chunk));
             return { said: () => told, stop: () => watching.kill('SIGINT') };
