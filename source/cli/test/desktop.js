@@ -1103,6 +1103,9 @@ function overlayChecks(createOverlay, check) {
     const frames = [];
     const page = { name: 'page' };
     const surface = { name: 'overlay' };
+    const content = { name: 'content' };
+    const focused = []; // each page given the keyboard, in order
+    let keyboard = null; // the page that has the keyboard
     const OVERLAY = createOverlay({
         deckit: {
             channels: {
@@ -1115,11 +1118,16 @@ function overlayChecks(createOverlay, check) {
             mods: { modOf: () => 'a' },
             pages: { nameOf: () => null, whenEnds() {} },
         },
-        web: { holdsKeyboard: () => false },
-        PAGES: { allowSurface: (_page, _name, onOpen) => onOpen(surface), isAlive: () => true, close() {}, focus() {} },
+        web: { holdsKeyboard: (each) => each === keyboard },
+        PAGES: {
+            allowSurface: (_page, _name, onOpen) => onOpen(surface),
+            isAlive: () => true,
+            close() {},
+            focus: (each) => focused.push(each),
+        },
         KEY: { listen() {} },
     });
-    OVERLAY.start({ keyboardOf: (each) => each });
+    OVERLAY.start({ keyboardOf: () => content });
     handlers['deckit-shell:overlay-open']({}, page);
     const rect = { x: 100, y: 50, width: 400, height: 300 };
     const tell = (materials) =>
@@ -1163,6 +1171,15 @@ function overlayChecks(createOverlay, check) {
         JSON.stringify(cut) ===
             JSON.stringify({ page: surface, rect, clip, input: [{ x: 10, y: 20, width: 100, height: 50 }] }),
         cut
+    );
+    handlers['deckit-shell:overlay-take']({}, page);
+    const none = focused.length;
+    for (keyboard of [page, content]) handlers['deckit-shell:overlay-take']({}, page);
+    check(
+        "an overlay asked to take the keyboard takes the one its page has, or the content of the page's window, and " +
+            'none where neither has it',
+        none === 0 && focused.length === 2 && focused.every((each) => each === surface),
+        { none, focused }
     );
     tell([]);
     const plain = OVERLAY.withOverlays([{ page, rect }]);
