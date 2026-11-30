@@ -14,7 +14,7 @@ const GUTTER = 10;
 // The room between the card and the content, which is the divider.
 const BETWEEN = INSET;
 // The button that folds the sidebar, this far past the window's buttons and centred on the title bar.
-const TOGGLE = Object.freeze({ size: 32, gap: 4 });
+const TOGGLE = Object.freeze({ size: 24, gap: 8 });
 const BAR = `max(${PART.TITLE_BAR}px, var(--deckit-title-bar-area-height, 0px))`;
 // The sidebar's material is drawn over the window's background material, which shows through the split view
 // everywhere it draws nothing.
@@ -120,6 +120,7 @@ function splitView(
     const toggle = ui.iconButton({
         icon: ui.icon('panelLeft', { size: 16 }),
         title: `Hide ${name}`,
+        size: 'small',
         onClick: (event) => {
             fold(!collapsed, { slides: event.detail > 0 });
             onChange?.({ width, collapsed });
