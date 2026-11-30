@@ -37,10 +37,9 @@ const APPS = ['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', 'mod
 // The test mod whose window is drawn in the style `titled`, seeded among the mods.
 const USER = 'window-user';
 // How far the material blurs what is behind it, and around the switcher's floating window, how much of what is behind
-// it its shot shows and the radius the system cuts its corners to, in points.
+// it its shot shows, in points.
 const BLUR = 30;
 const MARGIN = 48;
-const CORNER = 16;
 
 const args = process.argv.slice(2);
 const port = args.length ? Number(args[1]) : 9336;
@@ -267,13 +266,12 @@ async function draw(app, look, shots, origin) {
         if (typeof data === 'string') await compose(name, [{ session, data }], { crop: laid[from].rect, under });
     };
     // The switcher's floating window, centred across the desktop a fifth of the way down as it floats there, with a
-    // margin of what is behind it.
+    // margin of what is behind it. The window is clear: the card in it draws its own corners and shadow.
     const floatingShot = async (name, session) => {
         const [width, height] = await session.evaluate('[innerWidth, innerHeight]');
         const rect = { x: (screen.width - width) / 2, y: (screen.height - height) / 5, width, height };
         const crop = { x: rect.x - MARGIN, y: rect.y - MARGIN, width: width + 2 * MARGIN, height: height + 2 * MARGIN };
-        const clips = [{ rect, radius: CORNER }];
-        await compose(name, [{ session, x: rect.x, y: rect.y, clips }], { crop, under });
+        await compose(name, [{ session, x: rect.x, y: rect.y }], { crop, under });
     };
     const backed = (name) => desktopShot(name, { under });
     // The overlay of mod `id`'s page once `expression` comes to something in it, or nothing after a few seconds.
@@ -480,7 +478,15 @@ async function draw(app, look, shots, origin) {
             await sleep(600);
             return;
         }
-        throw new Error("no seat's window lies under another for the local seat with an edge of that one on it");
+        const seen = all.map(({ id, mod, rect }) => [
+            id,
+            mod,
+            ...['x', 'y', 'width', 'height'].map((k) => Math.round(rect[k])),
+        ]);
+        throw new Error(
+            "no seat's window lies under another for the local seat with an edge of that one on it: " +
+                JSON.stringify({ held, windows: seen })
+        );
     });
     // The two seats' cursors over what lies over the desktop's page, the status bar's panel window in the host's bar:
     // one at its left end, the other at its middle.
@@ -602,13 +608,19 @@ async function draw(app, look, shots, origin) {
         await sleep(400);
     });
 
-    // The switcher, on its chord, empty and with a search typed.
+    // The switcher, on its chord, empty, turned to the grid of every app by its More cell and back by Escape, and with
+    // a search typed.
     const keyed = await windowOf(await keyMod());
     await keyed?.key(' ', 'Space', ALT);
     const switcher = await until(async () => overlayOf(await page('deckit://switcher.mod')));
     await until(async () => /Notes/.test((await switcher?.evaluate('document.body.innerText')) || ''));
     await sleep(300);
     await surface('switcher', (name) => floatingShot(name, switcher));
+    await switcher?.evaluate(`document.querySelector('.switcher-cell:not([data-mod-id])')?.click()`);
+    await sleep(1200);
+    await surface('switcher-grid', (name) => floatingShot(name, switcher));
+    await escape(switcher);
+    await sleep(600);
     await switcher?.type('Notes');
     await sleep(1200);
     await surface('switcher-typed', (name) => floatingShot(name, switcher));
