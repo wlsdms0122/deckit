@@ -1,10 +1,10 @@
 const MODEL = require('./model.js');
 
 // MARK: - Property
-// The chords it takes: Control-Tab goes to the next app, and with Shift to the one before.
+// The chords it takes: Option-Tab goes to the next app, and with Shift to the one before.
 const CHORDS = [
-    [{ code: 'Tab', control: true }, false],
-    [{ code: 'Tab', control: true, shift: true }, true],
+    [{ code: 'Tab', alt: true }, false],
+    [{ code: 'Tab', alt: true, shift: true }, true],
 ];
 // A cell of the row: its width, its padding, the icon's size (`grid`) and the gap under it, and the name's line; the
 // gap between cells, the row's padding, which is all the padding its card has, and the most cells shown before it

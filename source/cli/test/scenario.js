@@ -692,11 +692,11 @@ async function walk({
             await until(async () => (await switcher.evaluate(rows)) === 0, 3000);
         }
 
-        // Control-Tab, the Switcher's, goes through the apps by when they were last in front. Each key is the app's
-        // own, sent to the page that has the keyboard: Tab with Control held, then Control let go, its own key.
+        // Option-Tab, the Switcher's, goes through the apps by when they were last in front. Each key is the app's
+        // own, sent to the page that has the keyboard: Tab with Option held, then Option let go, its own key.
         {
-            const tab = (shift) => ({ code: 'Tab', key: 'Tab', ctrl: true, shift: !!shift });
-            const letGo = { code: 'ControlLeft', key: '' };
+            const tab = (shift) => ({ code: 'Tab', key: 'Tab', alt: true, shift: !!shift });
+            const letGo = { code: 'AltLeft', key: '' };
             const sent = (id, keys) =>
                 main(keys.map((each) => `webkit.sendKey(${Number(id)}, ${JSON.stringify(each)});`).join(' '));
             const keyPage = async () => (await windowOf(await until(keyMod, 3000)))?.id;
@@ -708,9 +708,9 @@ async function walk({
             };
             const front = await keyMod();
             const before = await tapped();
-            check('a tap of Control-Tab goes to the app before', before && before !== front, `${front} -> ${before}`);
+            check('a tap of Option-Tab goes to the app before', before && before !== front, `${front} -> ${before}`);
             const again = await tapped();
-            check('a second tap of Control-Tab comes back', again === front, `${before} -> ${again}`);
+            check('a second tap of Option-Tab comes back', again === front, `${before} -> ${again}`);
 
             const row = async () => overlayOf(await page('deckit://switcher.mod'));
             const pick = `(() => { const cells = [...document.querySelectorAll('.switcher-app')]; return cells.length > 1 ? cells.findIndex((cell) => cell.hasAttribute('data-active')) + ' ' + cells.map((cell) => cell.dataset.modId).join() : null; })()`;
@@ -724,7 +724,7 @@ async function walk({
             const first = await picked(overlay);
             await overlay?.shot('switcher-apps');
             check(
-                'Control-Tab held brings the row of apps, the app before marked',
+                'Option-Tab held brings the row of apps, the app before marked',
                 held && first === before,
                 `${held} ${first}`
             );
@@ -763,11 +763,11 @@ async function walk({
             await sent(overlay?.id, [letGo]);
             const opened = await until(async () => (await keyMod()) === first, 3000);
             const gone = await until(async () => !(await overlay?.evaluate(pick)), 3000);
-            check('Control let go opens the pick and the row goes', opened && gone, `${await keyMod()} ${first}`);
+            check('Option let go opens the pick and the row goes', opened && gone, `${await keyMod()} ${first}`);
 
             await sent(await keyPage(), [tab()]);
             const shown = await until(async () => (await row())?.evaluate(pick), 3000);
-            await sent((await row())?.id, [{ code: 'Escape', key: 'Escape', ctrl: true }]);
+            await sent((await row())?.id, [{ code: 'Escape', key: 'Escape', alt: true }]);
             const away = await until(async () => !(await (await row())?.evaluate(pick)), 3000);
             await sent(await keyPage(), [letGo]);
             await sleep(300);

@@ -3,11 +3,11 @@ const { apps } = require('./apps/apps.js');
 
 // The quick switcher: each mod to show and the actions mods set through its exports, `setActions(actions)`, in a
 // window of its own over whichever app is in front, opened from any of them by its key. The window is the list, which
-// the kit's quick pick draws over the page. Beside it, Control-Tab goes through the apps running (apps/apps.js).
+// the kit's quick pick draws over the page. Beside it, Option-Tab goes through the apps running (apps/apps.js).
 class Switcher {
     // The list in its window, which attach makes, for the commands to reach while it is attached.
     list = null;
-    // The apps gone through on Control-Tab, which attach makes.
+    // The apps gone through on Option-Tab, which attach makes.
     apps = null;
 
     // The commands its manifest declares to `deckit/commands`, run from the exports for its id. `show` opens the list
