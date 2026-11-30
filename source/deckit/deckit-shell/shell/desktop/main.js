@@ -522,7 +522,6 @@ export function createDesktop({
         if (hand.moving) handHeld.delete(hand.moving.id);
         hand.moving = null;
         hand.dropping = null;
-        undrag(hand);
     }
 
     // A double click on the title bar does what the person set it to, where the window's button for it is enabled.
