@@ -27,7 +27,7 @@ Services, Workflows and Schedules show one forge instance, chosen from the pop-u
 
 ## Commands
 
-What a CLI, the switcher or another mod runs by name: declared in the manifest to `deckit/commands` (see the Commands mod), and run from `runCommand(id, args)` in the exports Bot opens for its id in `start`. Each acts on the views in Bot's window, and one run while Bot is not attached fails, saying so. Bot opens its window in `attach`, and again from `reopen()` as its Dock item is pressed while the window is closed.
+What a CLI, the switcher or another mod runs by name: declared in the manifest to `deckit/commands` (see the Commands mod), and run from `runCommand(id, args)` in the exports Bot opens for its id in `start`. Each acts on the views in Bot's window, and one run while Bot is not attached fails, saying so. Bot opens its window in `attach`, and again from `reopen()` as the person opens it while the window is closed.
 
 | Command | Title | Args | What it does |
 |---|---|---|---|

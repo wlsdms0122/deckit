@@ -39,10 +39,12 @@ const REACH = 8;
 const CORNER = 24;
 // The sides and the corners a drag of which resizes a window, as partsOf names them.
 const EDGES = Object.freeze(['top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right']);
-// The handle a window shows at a side or a corner whose reach a pointer is in, drawn in its shadow's margin: at a side,
-// a capsule `length` long, `thickness` thick and `gap` out from the side; at a corner, an arc as thick, `gap` out from
-// the corner's rounding.
-const HANDLE = Object.freeze({ length: 40, thickness: 4, gap: 3 });
+// The handle a window shows where a pointer is in a reach, drawn in its shadow's margin: a stroke `length` long and
+// `thickness` thick along the window's outline, `gap` out from it, round at both ends.
+const HANDLE = Object.freeze({ length: 40, thickness: 3, gap: 1 });
+// How far out from a window its handles' middle line runs, and how round that line is at a corner.
+const HANDLE_OUT = HANDLE.gap + HANDLE.thickness / 2;
+const HANDLE_RADIUS = RADIUS + HANDLE_OUT;
 
 // MARK: - Initializer
 // MARK: - Public
@@ -305,7 +307,39 @@ function snapped(frame, sides, others, area, minimum = MINIMUM) {
     return rounded({ x, y, width, height });
 }
 
+// The line a window's handles are drawn along, for a window `width` by `height`, in its frame's surface: `path`, closed,
+// clockwise from the left end of its top side, and `length`, how long it is.
+function outlineOf({ width, height }) {
+    const [r, at] = [HANDLE_RADIUS, SHADOW - HANDLE_OUT];
+    const [across, down] = sidesOf({ width, height });
+    const arc = (x, y) => `a${r} ${r} 0 0 1 ${x} ${y}`;
+    const path =
+        `M${at + r} ${at}h${across}${arc(r, r)}v${down}${arc(-r, r)}` +
+        `h${-across}${arc(-r, -r)}v${-down}${arc(r, -r)}z`;
+    return { path, length: 2 * (across + down) + 2 * Math.PI * r };
+}
+
+// How far along a window's outline (outlineOf) the middle of a handle is, for a pointer at `point`, from the window's
+// top left, in the reach of `edge`: abreast of the pointer on a side, and at the middle of a corner's rounding.
+function alongOf({ width, height }, edge, point) {
+    const [across, down] = sidesOf({ width, height });
+    const quarter = (Math.PI * HANDLE_RADIUS) / 2;
+    const on = (from, side) => Math.min(side, Math.max(0, from + HANDLE_OUT - HANDLE_RADIUS));
+    const starts = [0, across + quarter, across + down + 2 * quarter, 2 * across + down + 3 * quarter];
+    const corner = ['top-right', 'bottom-right', 'bottom-left', 'top-left'].indexOf(edge);
+    if (corner >= 0) return starts[corner] + [across, down][corner % 2] + quarter / 2;
+    const side = ['top', 'right', 'bottom', 'left'].indexOf(edge);
+    const from = [point.x, point.y, width - point.x, height - point.y][side];
+    return starts[side] + on(from, [across, down][side % 2]);
+}
+
 // MARK: - Private
+// How long the straight parts of a window's outline are, across and down.
+function sidesOf({ width, height }) {
+    const straight = (side) => Math.max(0, side + 2 * HANDLE_OUT - 2 * HANDLE_RADIUS);
+    return [straight(width), straight(height)];
+}
+
 function rounded({ x, y, width, height }) {
     return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
 }
@@ -326,6 +360,8 @@ export {
     CORNER,
     EDGES,
     HANDLE,
+    outlineOf,
+    alongOf,
     barOf,
     buttonsOf,
     guideOf,

@@ -9,7 +9,7 @@ icon = "icon.svg"
 keywords = ["switcher", "command", "palette"]
 
 [permissions]
-"deckit.mods" = "Lists each mod the app can show, and shows the one you pick."
+"deckit.mods" = "Lists the apps, opens the one you pick and quits one you ask it to."
 "deckit.app-keys" = "Option-Tab goes to the app you were in before, and held lists the apps that run."
 "deckit.system-services" = "Runs the command of an action a mod declares, which launches the mod if it does not run."
 "system.overlay-windows" = "Opens over the app you are in."
@@ -17,7 +17,12 @@ keywords = ["switcher", "command", "palette"]
 
 [interfaces]
 provides = { "switcher/actions" = [1] }
-uses = { "deckit/commands" = 1, "deckit/notifications" = 1 }
+uses = { "deckit/commands" = 1, "deckit/notifications" = 1, "status-bar/items" = 2 }
+
+[[contributes."status-bar/items"]]
+name = "Switcher"
+icon = "grid"
+command = "show"
 
 [[contributes."deckit/commands"]]
 id = "show"

@@ -6,13 +6,13 @@
 // The capsule: its height, the inset around its regions, and the room between items and between the regions.
 const CAPSULE = Object.freeze({ height: 28, inset: 2, gap: 4 });
 // The items that are fixed until the person names others: the ids of their mods, the first rightmost.
-const FIXED = Object.freeze(['clock', 'notifications']);
+const FIXED = Object.freeze(['clock', 'notifications', 'switcher']);
 // What the one entry of an item's menu says: on an item that is not fixed, and on one that is.
 const KEEP = Object.freeze({ on: 'Keep in Bar', off: "Don't Keep in Bar" });
 // An item: its height, the glyph it shows, the padding at each side and the room between its parts. A label holds
-// `letters` characters at most and is laid `widest` at most. A label and a count are laid as wide as they were
-// measured, `letter` a character until they are.
-const ITEM = Object.freeze({ height: 24, glyph: 16, padding: 8, gap: 4, letters: 24, widest: 160, letter: 7 });
+// `letters` characters at most. A label and a count are laid as wide as they were measured, `letter` a character
+// until they are.
+const ITEM = Object.freeze({ height: 24, glyph: 16, padding: 8, gap: 4, letters: 24, letter: 7 });
 // A count: the most it writes as it is.
 const COUNT = Object.freeze({ most: 99 });
 // What an item is named by, a glyph and a command are: letters, digits, "_" and "-".
@@ -94,13 +94,13 @@ function shows({ icon, label, count }) {
     return !!icon || !!label || count !== null;
 }
 
-// How wide an item is laid: a glyph alone is 32; a label adds its width, ITEM.widest at most, and a count the width
-// of its text, each as `widths`, a text to its measured width, holds it.
+// How wide an item is laid: a glyph alone is 32; a label adds its width and a count the width of its text, each as
+// `widths`, a text to its measured width, holds it.
 function widthOf({ icon, label, count }, widths = {}) {
     const drawn = (text) => Math.ceil(widths[text] ?? text.length * ITEM.letter);
     const parts = [
         ...(icon ? [ITEM.glyph] : []),
-        ...(label ? [Math.min(drawn(label), ITEM.widest)] : []),
+        ...(label ? [drawn(label)] : []),
         ...(count === null ? [] : [drawn(countText(count))]),
     ];
     return 2 * ITEM.padding + parts.reduce((sum, each) => sum + each, 0) + (parts.length - 1) * ITEM.gap;

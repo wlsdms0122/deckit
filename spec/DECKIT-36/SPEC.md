@@ -37,7 +37,7 @@ Each of these is a run two implementations could answer differently without a ru
 
 ### The field view
 
-The shell adds the field `view`, among the fields it adds, as [the bundle](../DECKIT-2/SPEC.md) lets a layer add one, and reads it of a mod the system took, as [the Dock](../DECKIT-33/SPEC.md) reads the fields the shell adds: the system judges no value of it, and a value that does not read as the table gives is read as the field left out.
+The shell adds the field `view`, among the fields it adds, as [the bundle](../DECKIT-2/SPEC.md) lets a layer add one, and reads it of a mod the system took, as [the apps](../DECKIT-33/SPEC.md) read the fields the shell adds: the system judges no value of it, and a value that does not read as the table gives is read as the field left out.
 
 | field | read as | what it says |
 |---|---|---|
@@ -94,7 +94,7 @@ A view moved from one region on screen to another stays on screen and is told no
 
 | member | shape | takes | answers |
 |---|---|---|---|
-| `children.list(interface)` | a request, as [the shell](../DECKIT-29/SPEC.md) fixes the shape | `interface`, a string | an array of the mod's children of `interface`, in [the catalog's](../DECKIT-4/SPEC.md) order, each a table `{ id, name, icon }`: `id` its id, `name` the name it is listed by, as [the bundle](../DECKIT-2/SPEC.md) fixes `name`, and `icon` its icon, as [the Dock](../DECKIT-33/SPEC.md) reads the field `icon`, or `""` where it has none |
+| `children.list(interface)` | a request, as [the shell](../DECKIT-29/SPEC.md) fixes the shape | `interface`, a string | an array of the mod's children of `interface`, in [the catalog's](../DECKIT-4/SPEC.md) order, each a table `{ id, name, icon }`: `id` its id, `name` the name it is listed by, as [the bundle](../DECKIT-2/SPEC.md) fixes `name`, and `icon` its icon, as [the apps](../DECKIT-33/SPEC.md) read the field `icon`, or `""` where it has none |
 | `children.onChange(listener)` | answers at once, as [the shell](../DECKIT-29/SPEC.md) fixes the shape | `listener`, a function | its off, a function that answers nothing: once called, the listener is called no more |
 
 `children.list` is refused at `call` with kind `INVALID_ARGUMENT` where `interface` is no string naming an interface the mod's manifest provides; then as a request of a cut handle, with kind `ENDED`. `children.onChange` throws at `call` with kind `INVALID_ARGUMENT` where `listener` is no function, then as a member of a cut handle, with kind `ENDED`. The listener is called `listener(interface, children)` once each time the mod's children of an interface it provides change, `children` as `children.list(interface)` answers them then. It is called no more as the handle that made it is cut.
@@ -115,7 +115,7 @@ Files are dropped on the page laid where they are dropped, a child's view over a
 ## Interactions
 
 - The handle `shell`, the shapes of its members, a registration, a cut handle and `ENDED`: [the shell](../DECKIT-29/SPEC.md). A request, a table it takes and a key past it, `INVALID_ARGUMENT`: [the handle](../DECKIT-7/SPEC.md).
-- A field a layer adds and `name`: [the bundle](../DECKIT-2/SPEC.md). How the shell reads the fields it adds, and `icon`: [the Dock](../DECKIT-33/SPEC.md). The catalog's order, and the bundles read again as one is installed or removed: [the catalog](../DECKIT-4/SPEC.md).
+- A field a layer adds and `name`: [the bundle](../DECKIT-2/SPEC.md). How the shell reads the fields it adds, and `icon`: [the apps](../DECKIT-33/SPEC.md). The catalog's order, and the bundles read again as one is installed or removed: [the catalog](../DECKIT-4/SPEC.md).
 - `provides`, `uses`, the owner of an interface, a major and `mods.pin`: [the interfaces](../DECKIT-10/SPEC.md).
 - A launch and a run's end: [the lifecycle](../DECKIT-5/SPEC.md). A registration open while a start runs, as `exports.register` is: [the connections](../DECKIT-9/SPEC.md).
 - The desktop, a window's content, its frame, the order, on screen and off it, and overlay windows: [windows](../DECKIT-31/SPEC.md). A path of a file outside the app: [files outside the app](../DECKIT-30/SPEC.md).

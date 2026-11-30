@@ -32,4 +32,4 @@ params = { of = "desktop" }
 part = "text"
 
 [step.expect]
-answers = "desktop at 0,1000 1280x800 mark \u001A\nseat local \"Deckit conformance\" blue\nseat s1 \"Ada Lovelace\" green at 100,50 (you)\ndock (1 items)\n  item \"mod-a\" [running] dock.mod-a"
+answers = "desktop at 0,1000 1280x800 mark \u001A\nseat local \"Deckit conformance\" blue\nseat s1 \"Ada Lovelace\" green at 100,50 (you)"

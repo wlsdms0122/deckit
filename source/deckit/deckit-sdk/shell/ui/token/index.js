@@ -56,7 +56,7 @@ const LOOKS = Object.freeze({
         shadow: {
             float: '0 8px 24px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.1)',
             control: '0 1px 2px rgba(0,0,0,.3)',
-            sidebar: 'inset 0 1px 0 rgba(255,255,255,.8), 0 1px 2px rgba(0,0,0,.08)',
+            sidebar: 'inset 0 1px 0 rgba(255,255,255,.8), 0 0 0 1px rgba(0,0,0,.06), 0 1px 6px rgba(0,0,0,.14)',
             icon: 'drop-shadow(0 2px 3px rgba(0,0,0,.20))',
             key: '0 0 0 1px rgba(0,0,0,.12), 0 12px 36px rgba(0,0,0,.26), 0 2px 6px rgba(0,0,0,.1)',
             inactive: '0 0 0 1px rgba(0,0,0,.12), 0 1px 3px rgba(0,0,0,.08)',
@@ -74,7 +74,7 @@ const LOOKS = Object.freeze({
         shadow: {
             float: '0 8px 24px rgba(0,0,0,.4)',
             control: '0 1px 2px rgba(0,0,0,.5)',
-            sidebar: 'inset 0 1px 0 rgba(255,255,255,.09), 0 1px 2px rgba(0,0,0,.35)',
+            sidebar: 'inset 0 1px 0 rgba(255,255,255,.09), 0 0 0 1px rgba(0,0,0,.45), 0 1px 6px rgba(0,0,0,.5)',
             icon: 'drop-shadow(0 2px 3px rgba(0,0,0,.45))',
             key: '0 0 0 1px rgba(255,255,255,.14), 0 12px 36px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4)',
             inactive: '0 0 0 1px rgba(255,255,255,.14), 0 1px 3px rgba(0,0,0,.4)',
@@ -141,11 +141,11 @@ const TYPE = Object.freeze({
     label: { size: 12, line: 1.4, weight: 600 },
 });
 // The sizes in px an app icon is drawn at, one per role: in a menu, a bar or a sidebar heading; in a row; leading the
-// top match or a mod's own head; in the Dock; in a launcher's grid.
-const APP_ICON = Object.freeze({ small: 16, row: 20, lead: 32, dock: 40, grid: 56 });
-// A floating surface over the desktop (the Dock, the status bar's capsule): how far in px it stands from the edge of the
-// camera nearest it.
-const FLOAT = Object.freeze({ margin: 8 });
+// top match or a mod's own head; in a launcher's grid.
+const APP_ICON = Object.freeze({ small: 16, row: 20, lead: 32, grid: 56 });
+// A floating surface over the desktop (the status bar's capsule): how far in px it stands from the edge of the
+// camera nearest it. `room`, the clear room a floating card leaves around it in the window it fills, for its shadow.
+const FLOAT = Object.freeze({ margin: 8, room: 32 });
 // A neutral grey over any background, light or dark.
 const WASH = (amount) => `rgba(128,128,128,${amount})`;
 // The quieter inks: how much of `text` over `background` each is, and the least contrast it keeps on glass.
@@ -204,7 +204,7 @@ function tokenOf(theme, fonts = {}) {
             background,
             surface: toward(0.06),
             lifted: toward(0.1),
-            // What floats over the content: a menu, a popover, a dialog's card, a toast, the Dock.
+            // What floats over the content: a menu, a popover, a dialog's card, a toast.
             elevated,
             // The thumb of a control on a filled track, the chosen part lifted off it: lighter than the track in both
             // looks, so it clears the track's `fill` where `elevated` does not.
@@ -234,7 +234,7 @@ function tokenOf(theme, fonts = {}) {
             scrim: look.scrim,
             folder: '#5aa9e6',
         },
-        radius: { small: 4, control: 6, medium: 8, large: 10, card: 12, round: 999 },
+        radius: { small: 4, control: 6, medium: 8, large: 10, card: 12, float: 24, round: 999 },
         appIcon: { ...APP_ICON },
         float: { ...FLOAT },
         rim: rimOf(look.rim),

@@ -23,8 +23,8 @@ function panned(camera, dx, dy) {
     return { ...camera, x: Math.round(camera.x + dx), y: Math.round(camera.y + dy) };
 }
 
-// The camera a scroll of `dx`, `dy` at `point` of the plane leaves, a scroll that reaches the desktop where no window,
-// the Dock or a view lies: `camera` panned by it, or `camera` itself for one outside it, in the band `bar` high across
+// The camera a scroll of `dx`, `dy` at `point` of the plane leaves, a scroll that reaches the desktop where no window
+// or view lies: `camera` panned by it, or `camera` itself for one outside it, in the band `bar` high across
 // its top, where the bar lies, or that moves nothing.
 function scrolled(camera, point, { dx = 0, dy = 0 }, bar) {
     if (!reaches(camera, point) || point.y < camera.y + bar) return camera;

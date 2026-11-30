@@ -1,0 +1,43 @@
+case = 17
+name = "mods-open-brings-a-minimized-window-back"
+note = "Each mod's code, in attach, opens the windows the case says, mod-b's each with a callback for each of didAppear, didDisappear, didBecomeKey, didResignKey, didResize and didClose that opens https://said.test/<name>/<callback> outside the app, and opens a window or calls a member of one's handle as the event <mod>:go tells it, on the desktop of the base shell, 1280 by 800, whose zoom area is { x = 0, y = 0, width = 1280, height = 800 }. mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-b opens main in attach and minimizes it; mod-c opens c, which says no callback, and the person presses on it, so mod-c may activate. mod-c opens mod-b with mods.open: main comes back on screen in front, key."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-b", "mod-c"]
+system = ["mod-c"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-b"
+member = "events.emit"
+args = ["go", { do = "minimize", name = "main" }]
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "events.emit"
+args = ["go", { open = { name = "c" } }]
+
+[[step]]
+input = "window"
+mod = "mod-c"
+name = "c"
+action = "press"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.open"
+handle = "shell"
+args = ["mod-b"]
+
+[[step]]
+look = "windows"
+
+[step.expect]
+answers = [{ mod = "mod-c", name = "c", level = "normal", frame = { x = 280, y = 107, width = 720, height = 480 }, key = false, minimized = false }, { mod = "mod-b", name = "main", level = "normal", frame = { x = 280, y = 107, width = 720, height = 480 }, key = true, minimized = false }]

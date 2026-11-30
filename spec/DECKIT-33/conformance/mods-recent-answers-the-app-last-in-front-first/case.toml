@@ -1,0 +1,39 @@
+case = 17
+name = "mods-recent-answers-the-app-last-in-front-first"
+note = "Each mod's code, in attach, opens the windows the case says, mod-b's each with a callback for each of didAppear, didDisappear, didBecomeKey, didResignKey, didResize and didClose that opens https://said.test/<name>/<callback> outside the app, and opens a window or calls a member of one's handle as the event <mod>:go tells it, on the desktop of the base shell, 1280 by 800, whose zoom area is { x = 0, y = 0, width = 1280, height = 800 }. mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-a opens main in attach, and mod-b opens main once the host app started. The person presses on mod-a's main and then on mod-b's, so mod-b was in front last and mod-a before it; mod-c was never in front, and comes after them."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-a", "mod-b", "mod-c"]
+system = ["mod-c"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-b"
+member = "events.emit"
+args = ["go", { open = { name = "main" } }]
+
+[[step]]
+input = "window"
+mod = "mod-a"
+name = "main"
+action = "press"
+
+[[step]]
+input = "window"
+mod = "mod-b"
+name = "main"
+action = "press"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.recent"
+handle = "shell"
+
+[step.expect]
+answers = ["mod-b", "mod-a", "mod-c"]

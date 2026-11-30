@@ -1,6 +1,19 @@
 // The desktop of the app under test as its local seat sees it, read through WebKit's module: the windows and stages
-// laid, the pages on them, the Dock, the Seats mod's item and view, and the desktop drawn as a person sees it.
+// laid, the pages on them, the Switcher's list, the Seats mod's item and view, and the desktop drawn as a person sees it.
+const fs = require('fs');
+const path = require('path');
 const { sleep, until } = require('./devtools.js');
+
+// The name of each mod the app under test ships or the test adds, by its id, as its manifest has it.
+const NAMES = Object.fromEntries(
+    [path.join(__dirname, '..', '..', 'deckit', 'mods'), path.join(__dirname, 'mods')].flatMap((folder) =>
+        fs.readdirSync(folder).flatMap((id) => {
+            const manifest = path.join(folder, id, 'manifest.toml');
+            const name = fs.existsSync(manifest) && /^name = "(.*)"$/m.exec(fs.readFileSync(manifest, 'utf8'))?.[1];
+            return name ? [[id, name]] : [];
+        })
+    )
+);
 
 // What the test reads of a document a page opened beside itself: its name, its opener's address, and whether it draws
 // a window's frame as the key window's.
@@ -171,41 +184,55 @@ function seat({ main, pageById, compose, desktop }) {
         const front = (await windowsNow()).filter(({ mod }) => mod === id).at(-1);
         return front ? pageById(front.content) : null;
     };
-    // The session of the Dock's surface, the document the desktop's page draws the Dock in, or null.
-    const dockPage = async () => {
-        const laid = ((await desktopLaid())?.pages || []).find(({ name }) => name === 'dock');
-        return laid ? pageById(laid.id) : null;
+    // The Switcher's list as it is laid on a screen of the local seat's, `{ id, rect }`, while it is open, its rows
+    // drawn, or null. Its page stays laid once it opened, and draws no rows while the list is put away.
+    const switcherLaid = async () => {
+        for (const window of await laidNow())
+            for (const stage of window.stages)
+                for (const page of stage.pages)
+                    if (page.name === 'deckit-overlay' && page.opener.startsWith('deckit://switcher.mod')) {
+                        const rows = await (
+                            await pageById(page.id)
+                        )?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
+                        return rows ? page : null;
+                    }
+        return null;
     };
-    // What `script` answers in the Dock's surface.
-    const inDock = async (script) => (await dockPage())?.evaluate(script);
-    // What the machine's pointer does at a point of the Dock's surface, as mouseAt has it.
-    const dockMouseAt = async (type, at) => {
-        const id = (await dockPage())?.id;
-        return main(`return webkit.sendMouse(${id}, ${JSON.stringify({ type, ...at })})`);
+    // The Switcher's list put away by its key: it stays where no window of the test's app takes the keyboard from it.
+    const switcherAway = async () => {
+        const list = await switcherLaid();
+        if (!list) return;
+        await (await pageById(list.id))?.key('Escape', 'Escape');
+        await until(async () => !(await switcherLaid()), 2000);
     };
-    // The Dock's items as the desktop's page draws them: `{ id, running, active, attention }` each, in order.
-    const dockNow = async () =>
-        (await inDock(`[...document.querySelectorAll('.deckit-dock-item')].map((item) => ({
-            id: item.dataset.modId,
-            running: item.hasAttribute('data-running'),
-            active: item.hasAttribute('data-active'),
-            attention: item.hasAttribute('data-attention'),
-        }))`)) || [];
-    // A click on mod `id`'s Dock item.
-    const dockClick = (id) => inDock(`document.querySelector('.deckit-dock-item[data-mod-id="${id}"]')?.click()`);
-    // The mod `id` brought front from its Dock item, its window the key window.
+    // The mod `id` opened as the person opens it: the Switcher's list opened by the machine's press on its item in the
+    // status bar, the mod's name (NAMES) typed, which ranks its cell first in the row of apps, and that cell pressed.
+    const pick = async (id) => {
+        await switcherAway();
+        const [bar] = await laidOf('status-bar');
+        await pressIn(bar, '.status-bar-item[data-item="switcher"]');
+        const list = await until(switcherLaid, 3000);
+        const session = list && (await pageById(list.id));
+        const cell = `document.querySelector('.switcher-cell[data-mod-id=${JSON.stringify(id)}]')`;
+        await session?.type(NAMES[id] ?? id);
+        await until(() => session?.evaluate(`!!${cell}?.hasAttribute('data-active')`), 3000);
+        await pressOn(list, cell);
+    };
+    // The mod `id` brought front as the person opens it, its window the key window.
     const show = async (id) => {
-        await dockClick(id);
+        await pick(id);
         await until(async () => (await keyMod()) === id, 3000);
+        await switcherAway();
     };
-    // The window of the mod `id`, opened from its Dock item where none stands and left a second to settle.
+    // The window of the mod `id`, opened as the person opens it where none stands and left a second to settle.
     const open = async (id) => {
-        if (!(await windowOf(id))) await dockClick(id);
+        if (!(await windowOf(id))) await pick(id);
         await until(async () => !!(await windowOf(id)), 8000);
+        await switcherAway();
         await sleep(1000);
         return windowOf(id);
     };
-    // The item of the mod `id` pressed in the Mods mod's window, as a person opens a mod the Dock does not keep.
+    // The item of the mod `id` pressed in the Mods mod's window, as a person opens a mod from it.
     const openFromMods = async (id) => {
         const mods = await windowOf('mods');
         const item = `document.querySelector('.mods-item[data-mod-id="${id}"]')`;
@@ -250,10 +277,12 @@ function seat({ main, pageById, compose, desktop }) {
     };
     // The machine's press in the middle of what `selector` finds in the laid page `page`, the local seat's: where
     // it pressed on the stage, or null where nothing is found there.
-    const pressIn = async (page, selector) => {
+    const pressIn = (page, selector) => pressOn(page, `document.querySelector(${JSON.stringify(selector)})`);
+    // The machine's press in the middle of the element `script` answers in the laid page `page`, as pressIn's.
+    const pressOn = async (page, script) => {
         const session = page && (await pageById(page.id));
         const at = await session?.evaluate(`(() => {
-            const part = document.querySelector(${JSON.stringify(selector)});
+            const part = ${script};
             if (!part) return null;
             const { x, y, width, height } = part.getBoundingClientRect();
             return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
@@ -364,11 +393,9 @@ function seat({ main, pageById, compose, desktop }) {
         windowsNow,
         keyMod,
         windowOf,
-        dockPage,
-        inDock,
-        dockMouseAt,
-        dockNow,
-        dockClick,
+        switcherLaid,
+        pick,
+        switcherAway,
         show,
         open,
         openFromMods,

@@ -8,18 +8,14 @@ import * as MARKS from './model/marks.js';
 import * as MOTION from './model/motion.js';
 import * as PAGE from './model/page-name.js';
 import * as CHANNEL from '../../../deckit-sdk/deckit/channel/index.js';
-import * as DOCK from '../dock/view.js';
 import * as DECLARED from './protocol.js';
 
 // MARK: - Property
 // Each frame's surface is the window grown by its shadow: the window's material at its middle, the title bar of a
 // titled window at its top, the reaches that resize it about its edges, as model/layout.js partsOf has them: the
-// corners drawn over the sides, so they win where they meet; and the handle at each, shown where a seat's pointer is
-// in its reach.
+// corners drawn over the sides, so they win where they meet; and a handle where a seat's pointer is in a reach, a
+// stroke along the window's outline (model/layout.js outlineOf) that goes along it with the pointer.
 const { SHADOW, REACH, CORNER, RADIUS, BUTTON, EDGES, HANDLE } = LAYOUT;
-// How far in from the surface's edge a handle's outer side stands, and the outer radius of a corner's arc.
-const HANDLE_OUT = SHADOW - HANDLE.gap - HANDLE.thickness;
-const ARC = RADIUS + HANDLE.gap + HANDLE.thickness;
 // How wide a seat's colour is drawn round the title bar of its key window, its cursor, and the ring at its press, px.
 const STROKE = 2;
 const CURSOR = MARKS.MARK;
@@ -113,27 +109,26 @@ const STYLE = `
     .deckit-window-edge[data-edge*='-'] { width: ${CORNER}px; height: ${CORNER}px; }
     .deckit-window-edge[data-edge='top-left'], .deckit-window-edge[data-edge='bottom-right'] { cursor: nwse-resize; }
     .deckit-window-edge[data-edge='top-right'], .deckit-window-edge[data-edge='bottom-left'] { cursor: nesw-resize; }
+    .deckit-window-handles { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    /* A handle comes as it thickens, and goes along the outline to where it is told next. */
     .deckit-window-handle {
-        position: fixed;
-        box-sizing: border-box;
-        border: 0 solid var(--deckit-glass-tertiary);
+        fill: none;
+        stroke: var(--deckit-glass-muted);
+        stroke-width: 0;
+        stroke-linecap: round;
         opacity: 0;
-        pointer-events: none;
-        transition: opacity var(--deckit-press-fade) var(--deckit-press-curve);
+        transition:
+            opacity var(--deckit-press-fade) var(--deckit-press-curve),
+            stroke-width var(--deckit-press-fade) var(--deckit-press-curve);
     }
-    .deckit-window-handle[data-shown] { opacity: 1; }
-    .deckit-window-handle:not([data-edge*='-']) { background: var(--deckit-glass-tertiary); border-radius: ${HANDLE.thickness / 2}px; }
-    .deckit-window-handle:is([data-edge='top'], [data-edge='bottom']) { left: calc(50% - ${HANDLE.length / 2}px); width: ${HANDLE.length}px; height: ${HANDLE.thickness}px; }
-    .deckit-window-handle:is([data-edge='left'], [data-edge='right']) { top: calc(50% - ${HANDLE.length / 2}px); width: ${HANDLE.thickness}px; height: ${HANDLE.length}px; }
-    .deckit-window-handle[data-edge^='top'] { top: ${HANDLE_OUT}px; }
-    .deckit-window-handle[data-edge^='bottom'] { bottom: ${HANDLE_OUT}px; }
-    .deckit-window-handle[data-edge$='left'] { left: ${HANDLE_OUT}px; }
-    .deckit-window-handle[data-edge$='right'] { right: ${HANDLE_OUT}px; }
-    .deckit-window-handle[data-edge*='-'] { width: ${ARC}px; height: ${ARC}px; }
-    .deckit-window-handle[data-edge='top-left'] { border-width: ${HANDLE.thickness}px 0 0 ${HANDLE.thickness}px; border-top-left-radius: ${ARC}px; }
-    .deckit-window-handle[data-edge='top-right'] { border-width: ${HANDLE.thickness}px ${HANDLE.thickness}px 0 0; border-top-right-radius: ${ARC}px; }
-    .deckit-window-handle[data-edge='bottom-left'] { border-width: 0 0 ${HANDLE.thickness}px ${HANDLE.thickness}px; border-bottom-left-radius: ${ARC}px; }
-    .deckit-window-handle[data-edge='bottom-right'] { border-width: 0 ${HANDLE.thickness}px ${HANDLE.thickness}px 0; border-bottom-right-radius: ${ARC}px; }
+    .deckit-window-handle[data-shown] {
+        stroke-width: ${HANDLE.thickness}px;
+        opacity: 1;
+        transition:
+            opacity var(--deckit-press-fade) var(--deckit-press-curve),
+            stroke-width var(--deckit-press-fade) var(--deckit-press-curve),
+            stroke-dashoffset var(--deckit-press-fade) var(--deckit-press-curve);
+    }
     .deckit-window-button {
         position: fixed;
         display: flex;
@@ -318,14 +313,12 @@ const SVG = 'http://www.w3.org/2000/svg';
 // MARK: - Initializer
 // MARK: - Public
 // The desktop, in the desktop's own page: the backdrop under every window, each window's frame under its content and
-// its buttons over it, the Dock over every window, and the seats' cursors over everything on the stage, each a document
-// this page opens beside itself and main lays where it belongs. The page itself is laid over the whole desktop, with
-// the host window's bar at its top, an empty strip that drags the host window, its controls and the Dock's button over
-// it, the backdrop showing through. Under each panel window in that strip it draws the panel's material: the backdrop
+// its buttons over it, and the seats' cursors over everything on the stage, each a document this page opens beside
+// itself and main lays where it belongs. The page itself is laid over the whole desktop, with the host window's bar at
+// its top, an empty strip that drags the host window, its controls over it, the backdrop showing through. Under each panel window in that strip it draws the panel's material: the backdrop
 // is cut away there, so the host window's own material shows through the panel's tint, opaque where the person asks for
 // less transparency. Main lays a material where the page draws glass: under the page at each panel's material at its
-// frame, and under the Dock's surface at the Dock's button or card while it is still, so what lies under them in the
-// host window is blurred too, none where the person asks for less transparency. It takes the pointer only in the strip,
+// frame, so what lies under it in the host window is blurred too, none where the person asks for less transparency. It takes the pointer only in the strip,
 // or over all of it once deckit's core is down, with a note that asks for a restart. `channels` binds the desktop's
 // channels in the page.
 function boot(theme, channels) {
@@ -335,7 +328,7 @@ function boot(theme, channels) {
     let { state } = PROTOCOL.setup.invoke();
     const drawn = new Map(); // a window's id -> { material, buttons, off }, its frame's parts as drawn
     const materials = new Map(); // a panel window's id -> { element }, the material drawn under it
-    const glass = { dock: [], panels: [] }; // where the page draws glass: the Dock's, the panels'
+    let glass = []; // where the page draws glass: the panels'
     let toldGlass = '';
 
     const backdrop = surface(PAGE.BACKDROP);
@@ -343,17 +336,6 @@ function boot(theme, channels) {
     backdropRoot.style.background = 'color-mix(in srgb, var(--deckit-background) var(--deckit-glass), transparent)';
     backdrop.document.body.append(backdropRoot);
 
-    const dock = DOCK.make({
-        ui,
-        onPointer: (event) => PROTOCOL.pointer.send(event),
-        onOut: (out) => PROTOCOL.dock.send({ out }),
-        onGlass: (found) => {
-            glass.dock = found;
-            tellGlass();
-        },
-    });
-    // The Dock is drawn in a document of its own, laid over every window and what a page presents over itself.
-    surface(PAGE.DOCK).document.body.append(dock.element);
     const strip = element(document, 'div', 'deckit-desktop-strip');
     const down = element(document, 'div', 'deckit-desktop-down');
     const downNote = ui.emptyState({
@@ -416,7 +398,6 @@ function boot(theme, channels) {
             followingBar.style.top = Math.max(8, Math.round((state.strip.height - FOLLOWING) / 2)) + 'px';
             followingName.textContent = `Following ${state.following.name}`;
         }
-        dock.update(state.dock);
         // The page of a desktop down fades in, a rare sign of the system's own; it goes at once once it is back.
         if (state.down && down.hidden) ui.motion.appear(down);
         down.hidden = !state.down;
@@ -430,7 +411,7 @@ function boot(theme, channels) {
         }
         for (const window of state.windows) {
             if (!drawn.has(window.id)) drawn.set(window.id, frameOf(window.id));
-            const { material, rings, bar, title, buttons, edges, handles } = drawn.get(window.id);
+            const { material, rings, bar, title, buttons, edges } = drawn.get(window.id);
             const laid = window.bar;
             ringed(material, rings, window.rings, laid.height);
             material.toggleAttribute('data-key', window.key);
@@ -442,8 +423,7 @@ function boot(theme, channels) {
             title.set({ title: window.title ?? '' });
             drawDialogs(window.id, drawn.get(window.id), window.dialogs ?? [], window.key);
             for (const edge of edges) edge.hidden = !laid.enabled.zoom;
-            for (const handle of handles)
-                handle.toggleAttribute('data-shown', window.handles.includes(handle.dataset.edge));
+            handled(drawn.get(window.id).handles, window);
             for (const { name, x, y } of LAYOUT.buttonsOf(laid)) {
                 const button = buttons.querySelector(`[data-button='${name}']`);
                 Object.assign(button.style, { left: x + 'px', top: y + 'px' });
@@ -558,7 +538,7 @@ function boot(theme, channels) {
                 `<rect width="${width}" height="${height}" rx="${radius}"/></svg>`;
             return { image: `url("data:image/svg+xml,${encodeURIComponent(shape)}")`, at: `${x}px ${y}px` };
         });
-        glass.panels = panels.map(({ frame, radius }) => ({ material: 'popover', ...frame, cornerRadius: radius }));
+        glass = panels.map(({ frame, radius }) => ({ material: 'popover', ...frame, cornerRadius: radius }));
         tellGlass();
         const masked = holes.length > 0;
         const { style } = backdropRoot;
@@ -783,7 +763,7 @@ function boot(theme, channels) {
 
     // Main hears where the page draws glass as it changes, none where the person asks for less transparency.
     function tellGlass() {
-        const told = TOKEN.opaque() ? { materials: [], dock: [] } : { materials: glass.panels, dock: glass.dock };
+        const told = { materials: TOKEN.opaque() ? [] : glass };
         const written = JSON.stringify(told);
         if (written === toldGlass) return;
         toldGlass = written;
@@ -807,6 +787,40 @@ function boot(theme, channels) {
         }
     }
 
+    // The handles of `window`, one for each seat whose pointer is in a reach of it, each a dash of the window's outline
+    // about where its seat's pointer is: one that comes is drawn there at once, and one shown goes there the short way
+    // round. A seat's handle is kept once it went, and shown again where the seat comes next.
+    function handled({ box, paths }, window) {
+        const outline = LAYOUT.outlineOf(window.frame);
+        const dash = `${HANDLE.length} ${outline.length - HANDLE.length}`;
+        const shown = new Map(window.handles.map((handle) => [handle.seat, handle]));
+        for (const seat of shown.keys()) {
+            if (paths.has(seat)) continue;
+            const path = box.ownerDocument.createElementNS(SVG, 'path');
+            path.setAttribute('class', 'deckit-window-handle');
+            box.append(path);
+            paths.set(seat, { path, along: 0 });
+        }
+        for (const [seat, drawn] of paths) {
+            const { path } = drawn;
+            const handle = shown.get(seat);
+            if (path.getAttribute('d') !== outline.path) path.setAttribute('d', outline.path);
+            if (!handle) {
+                path.removeAttribute('data-shown');
+                continue;
+            }
+            const along = LAYOUT.alongOf(window.frame, handle.edge, handle);
+            const comes = !path.hasAttribute('data-shown');
+            const turns = comes ? 0 : Math.round((drawn.along - along) / outline.length);
+            drawn.along = along + turns * outline.length;
+            path.style.strokeDasharray = dash;
+            path.style.strokeDashoffset = `${HANDLE.length / 2 - drawn.along}`;
+            // What it is drawn with before it shows is settled first, so it comes where it is and does not go there.
+            if (comes) path.getBoundingClientRect();
+            path.setAttribute('data-shown', '');
+        }
+    }
+
     // A window's frame and buttons, in the two documents main lets this page open for it: a titled window's frame has
     // its title bar too.
     function frameOf(id) {
@@ -823,12 +837,9 @@ function boot(theme, channels) {
             forward(id, band, () => edge, { takes: true });
             return band;
         });
-        const handles = EDGES.map((edge) => {
-            const handle = element(frame.document, 'div', 'deckit-window-handle');
-            handle.dataset.edge = edge;
-            return handle;
-        });
-        frame.document.body.append(material, bar, ...edges, ...handles);
+        const box = frame.document.createElementNS(SVG, 'svg');
+        box.setAttribute('class', 'deckit-window-handles');
+        frame.document.body.append(material, bar, ...edges, box);
 
         const held = surface(PAGE.buttonsOf(id));
         const buttons = element(held.document, 'div', 'deckit-window-buttons');
@@ -862,7 +873,7 @@ function boot(theme, channels) {
             title,
             buttons,
             edges,
-            handles,
+            handles: { box, paths: new Map() },
             asks,
             cards,
             off: [frame.off, held.off, asks.off],

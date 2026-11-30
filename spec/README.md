@@ -22,7 +22,7 @@ Every function of Deckit is in one of five areas, and each DECKIT names the one 
 |---|---|---|
 | `system` | the operating system for mods | the bundle, the handle a mod's code is given, permissions, a mod's lifecycle (launch, background, stop, the relaunch limit), interfaces and connections, events, storage, the standard interfaces (`deckit/*`), and embedding: what a host ships, marks system and adds |
 | `web` | the web engine on the system | web sessions, fetching through them, web pages and what loads in them, what a site is let have, downloads, the permissions of the web, and the `web` handle |
-| `shell` | the GUI on the system | the panel, the Dock, the mod in front, a mod's windows, the surfaces over the app, the shell's keys, the manifest fields the shell adds, and the `shell` handle |
+| `shell` | the GUI on the system | the panel, the apps, the mod in front, a mod's windows, the surfaces over the app, the shell's keys, the manifest fields the shell adds, and the `shell` handle |
 | `app` | Deckit.app, the host app that embeds the system with the shell on | what it ships and marks system, its windows, and its own answers to what the system asks a host |
 | `mods` | the mods the app ships | what each one does, one or more DECKITs titled by the mod |
 

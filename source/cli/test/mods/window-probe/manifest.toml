@@ -6,7 +6,7 @@ main = "main.js"
 
 [permissions]
 "system.main-process" = "to test what a main process module finds of the window its page is shown in"
-"deckit.mods" = "to install what the test hands it, and open the mods it names"
+"deckit.mods" = "to install what the test hands it, open the mods it names, and list the apps"
 "deckit.system-services" = "to test opening the switcher by its command, and binding another mod's key again"
 "system.file-handlers" = "to open a file through deckit/urls in the mod that opens it"
 

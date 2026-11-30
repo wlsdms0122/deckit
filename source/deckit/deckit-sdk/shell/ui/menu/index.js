@@ -46,7 +46,7 @@ const STYLE = `
         gap: 6px;
         flex: 0 0 auto;
         max-width: 240px;
-        height: 32px;
+        height: var(--deckit-control);
         padding: 0 8px 0 12px;
         border: 0;
         border-radius: var(--deckit-radius-round);

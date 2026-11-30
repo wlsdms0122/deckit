@@ -67,7 +67,6 @@ async function run({
     reads,
     anchors,
     bar,
-    dock,
 }) {
     const socket = path.join(home, 'deckit.sock');
     const principal = 'outside-party';
@@ -747,176 +746,9 @@ async function run({
         await seatsChecks({ seatA, seatB });
         if (bar) await toastChecks({ seatA, seatB });
         await centerChecks({ seatA, seatB });
-        await dockChecks({ seatA });
         seatA.as('detach');
         seatB.as('detach');
         check('outside: both terminals detach', (await seatA.gone) === 0 && (await seatB.gone) === 0, '');
-    }
-
-    // The Dock under the one recognizer. The local seat's context press on an item that runs and is not kept, made as
-    // the Dock comes out, opens its menu on the page where it stays, and Keep in Dock keeps it; its drag of the last
-    // kept item to the first place shows it lifted there and leaves it there. An attached seat opens the menu of
-    // another such item, which the page does not draw, reads it and chooses Keep in Dock; quits that app from its menu
-    // and opens it again from its item; and drags the first kept item to the last place. The local seat's Dock shows
-    // each, and the seat reads the same order. The two items are the region parent's and the window user's, which is
-    // opened from the Mods mod first where it does not run.
-    async function dockChecks({ seatA }) {
-        const { now, inDock, mouseAt, opens } = dock;
-        const drawn = () =>
-            inDock(`(() => {
-                const at = (node) => {
-                    const { x, y, width, height } = node.getBoundingClientRect();
-                    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
-                };
-                const items = (list) => [...(list?.children ?? [])].map((item) => ({ id: item.dataset.modId, ...at(item) }));
-                const [kept, running] = document.querySelectorAll('.deckit-dock-list');
-                const entries = document.querySelectorAll('.deckit-dock-menu:not([hidden]) .deckit-dock-menu-entry');
-                const dock = document.querySelector('.deckit-dock');
-                const laid = dock.getBoundingClientRect();
-                const card = document.querySelector('.deckit-dock-card').getBoundingClientRect();
-                return {
-                    out: dock.hasAttribute('data-out'),
-                    grown: ['x', 'y', 'width', 'height'].every((key) => Math.abs(card[key] - laid[key]) <= 1),
-                    bottom: Math.round(laid.bottom),
-                    button: at(document.querySelector('.deckit-dock-glyph')),
-                    kept: items(kept),
-                    running: items(running),
-                    held: document.querySelector('.deckit-dock-item[data-held]')?.dataset.modId ?? null,
-                    menu: [...entries].map((entry) => ({ id: entry.dataset.entry, label: entry.textContent, ...at(entry) })),
-                };
-            })()`);
-        const stands = async (wanted, time = 6000) =>
-            (await until(async () => {
-                const seen = await drawn();
-                return wanted(seen) && seen;
-            }, time)) || (await drawn());
-        const point = ({ x, y }) => ({ x, y });
-        const ids = (items) => items.map(({ id }) => id);
-        const read = () => seatA.as('read', 'desktop');
-        const readIds = (text) => [...text.matchAll(/^ {2}item .* dock\.(\S+)$/gm)].map(([, id]) => id);
-        const pointer = (type) =>
-            inDock(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('${type}'))`);
-        // The local seat's Dock out and done growing to its card, as its pointer over it brings it: its items stand
-        // where the machine's pointer reaches them.
-        const comesOut = async () => {
-            await pointer('pointerenter');
-            return stands(({ out, grown }) => out && grown);
-        };
-        if (!(await now()).find(({ id }) => id === 'window-user')?.running) await opens('window-user');
-        const start = await stands(({ running }) => running.length >= 2, 10000);
-        const [mine, theirs] = ids(start.running);
-
-        // The context press comes with the pointer, the Dock growing yet: it is on the item drawn under it.
-        await inDock(`(() => {
-            document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('pointerenter'));
-            const item = document.querySelector('.deckit-dock-item[data-mod-id="${mine}"]');
-            const { x, y, width, height } = item.getBoundingClientRect();
-            const at = { clientX: x + width / 2, clientY: y + height / 2 };
-            item.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ...at }));
-        })()`);
-        const atFirst = await stands(({ menu }) => menu.length > 0);
-        const offered = await stands(({ out, grown, menu }) => out && grown && menu.length > 0);
-        const keep = offered.menu.find(({ id }) => id === 'keep');
-        if (offered.menu.length) await desktopShot('dock-menu', { crop: { x: 0, y: 0, width: 800, height: 360 } });
-        for (const type of keep ? ['down', 'up'] : []) await mouseAt(type, point(keep));
-        const keptMine = await stands(({ kept, menu }) => ids(kept).at(-1) === mine && !menu.length);
-        check(
-            "outside: the local seat's context press on a Dock item as the Dock comes out opens its menu under the " +
-                "Dock's card, where it stays, and Keep in Dock keeps the item after those kept",
-            !!mine &&
-                same(atFirst.menu, offered.menu) &&
-                same(
-                    offered.menu.map(({ label }) => label),
-                    ['Show', 'Keep in Dock', 'Quit']
-                ) &&
-                offered.menu.every(({ y }) => y > offered.bottom) &&
-                ids(keptMine.kept).at(-1) === mine &&
-                !keptMine.menu.length,
-            JSON.stringify({
-                mine,
-                bottom: offered.bottom,
-                first: atFirst.menu,
-                menu: offered.menu,
-                kept: ids(keptMine.kept).slice(-3),
-                left: keptMine.menu.length,
-            })
-        );
-
-        const still = await comesOut();
-        const [from, to] = [still.kept.at(-1), still.kept[0]];
-        await mouseAt('down', point(from));
-        await mouseAt('dragged', { x: from.x, y: from.y - 20 });
-        await mouseAt('dragged', point(to));
-        const dragging = await stands(({ held, kept }) => held === from.id && kept[0]?.id === from.id, 3000);
-        const readWhile = readIds(read());
-        await mouseAt('up', point(to));
-        const first = await stands(({ held, kept }) => held === null && kept[0]?.id === from.id, 3000);
-        check(
-            "outside: the local seat's drag of a kept item shows it lifted where the pointer is, every seat reading " +
-                'that order, and its up keeps the order',
-            dragging.held === from.id &&
-                same(ids(dragging.kept), [from.id, ...ids(still.kept).slice(0, -1)]) &&
-                readWhile[0] === from.id &&
-                first.held === null &&
-                same(ids(first.kept), ids(dragging.kept)),
-            JSON.stringify({
-                held: [dragging.held, first.held],
-                while: ids(dragging.kept).slice(0, 2),
-                read: readWhile.slice(0, 2),
-                after: ids(first.kept).slice(0, 2),
-            })
-        );
-
-        const asked = seatA.as('press', `dock.${theirs}`, '--button', '2');
-        const menuRead = read();
-        const notDrawn = (await drawn()).menu.length;
-        const chose = seatA.as('press', 'dock-menu.keep');
-        const keptTheirs = await stands(({ kept }) => ids(kept).at(-1) === theirs);
-        check(
-            "outside: a seat's context press on a Dock item opens its menu for that seat alone, which it reads, and " +
-                "its Keep in Dock keeps the item on the local seat's Dock",
-            !!theirs &&
-                /^ {2}menu "[^"]+"\n {2}menuitem "Show" dock-menu\.open\n {2}menuitem "Keep in Dock" dock-menu\.keep/m.test(
-                    menuRead
-                ) &&
-                notDrawn === 0 &&
-                ids(keptTheirs.kept).at(-1) === theirs &&
-                !/menuitem/.test(read()),
-            JSON.stringify({ asked, menuRead, notDrawn, chose, keptTheirs })
-        );
-
-        const runs = async () => !!(await now()).find((item) => item.id === theirs)?.running;
-        const quitting = [seatA.as('press', `dock.${theirs}`, '--button', '2'), seatA.as('press', 'dock-menu.quit')];
-        const quit = await until(async () => !(await runs()), 10000);
-        const opening = seatA.as('press', `dock.${theirs}`);
-        const opened = await until(runs, 10000);
-        check(
-            "outside: a seat's Quit from the menu of a Dock item quits its app, the kept item staying, and its " +
-                "press on the item opens the app again, the local seat's Dock showing each",
-            !!quit && !!opened && ids((await drawn()).kept).includes(theirs),
-            JSON.stringify({ quitting, quit, opening, opened, dock: await now() })
-        );
-        await sleep(1000);
-
-        // Where the items stand on a Dock that is out, as the seat's is once its pointer is on the Dock's button: where
-        // the local seat's page draws them with its own Dock out.
-        const before = await comesOut();
-        const [head, tail] = [before.kept[0], before.kept.at(-1)].map(point);
-        seatA.as('move', `${before.button.x},${before.button.y}`);
-        const dragged = seatA.as('drag', `${head.x},${head.y}`, `${tail.x},${tail.y}`);
-        const kept = ids(before.kept);
-        const last = await stands((seen) => seen.kept.at(-1)?.id === kept[0], 4000);
-        const readAfter = readIds(read());
-        check(
-            "outside: a seat's drag of a kept item to a new place puts it there on the local seat's Dock, as the " +
-                'seat reads it',
-            same(ids(last.kept), [...kept.slice(1), kept[0]]) &&
-                same(readAfter.slice(0, last.kept.length), ids(last.kept)) &&
-                last.held === null,
-            JSON.stringify({ before, dragged, last, readAfter })
-        );
-        seatA.as('move', '600,500');
-        await pointer('pointerleave');
     }
 
     // The status bar in a narrow room: the joining mod sets an item with a count and opens a band of its own that
@@ -1162,12 +994,13 @@ async function run({
         const seatFreed = await bySeat("Don't Keep in Bar", scrolls);
         const seatReadsFreed = seatFreed.asRead ? seatA.as('read', 'window', seatFreed.asRead) : '';
         // Fixed or not, the item stands just left of the fixed items, so a reading in the order on screen is the same.
-        const beforeFixed = /button "Star[^\n]*\n(?: +button "Notifications[^\n]*\n)? +button "Clock, /;
+        const beforeFixed =
+            /button "Star[^\n]*\n(?: +button "Switcher"[^\n]*\n)?(?: +button "Notifications[^\n]*\n)? +button "Clock, /;
         check(
             'outside: a seat fixes the item by button 2 on it as it reads it and the entry Keep in Bar as it reads ' +
                 "that, and lets it scroll again by Don't Keep in Bar: the bar the local seat sees has it so, and the " +
-                'seat reads the bar left to right as it stands either way: the item right before the Notifications ' +
-                'item and the clock',
+                'seat reads the bar left to right as it stands either way: the item right before the Switcher, the ' +
+                'Notifications item and the clock',
             !!seatKept.entry &&
                 fixedWhole(seatKept.now) &&
                 beforeFixed.test(seatReadsKept) &&

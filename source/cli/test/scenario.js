@@ -10,15 +10,15 @@ const KIT = require('./kit.js');
 const VIEWS = require('./views.js');
 const OUTSIDE = require('./outside.js');
 
-// The mods Deckit.app ships that are apps, which the Dock keeps from the first start: every one but the accessories,
-// such as Deckit, the Switcher and Notifications.
-const APPS = 8;
-// The test's own apps: the window probe, which the test ships with the app as a system mod, so the Dock keeps it from
-// the first start too, and the region parent, the window user and the web user, which the Dock lists as they run. The
-// region child and the rest are accessories, in no list.
+// The mods Deckit.app ships that are apps, each opened as a person opens it at the start: every one but the
+// accessories, such as Deckit, the Switcher and Notifications.
+const SHIPPED = ['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', 'mods', 'note'];
+// The test's own apps: the window probe, which the test ships with the app as a system mod and opens with the shipped
+// apps, the region parent, the window user, the web user and BROKEN. The region child and the rest are accessories, in
+// no list.
 const PROBE = 'window-probe';
-const TEST_APPS = 4;
-// The test's own mods the person opens though the Dock does not keep them, and no work asks for them.
+const TEST_APPS = 5;
+// The test's own mods the person opens from the window probe's page, and no work asks for them.
 const OPENED = ['broker-user', 'broker-refused', 'open-user', 'window-user', 'web-user'];
 const LINES = 'lines.txt';
 const FOUND = 'source/quick-open-target.js';
@@ -40,8 +40,8 @@ const IDLE_TIME = 8;
 
 // A folder of files the Editor comes back to with LINES open, as a session it saved: an Open dialog cannot be driven.
 // The test's own mods, installed, one of them declaring addresses as it may not, the window probe shipped with the app
-// assembled in `app` as a system mod, Settings placed second in the Dock, as a person
-// would have arranged it, what REMOVED left, noted as not cleared yet, and the seats' settings as a host sets them:
+// assembled in `app` as a system mod, what REMOVED left, noted as not cleared yet, and the seats' settings as a host sets
+// them:
 // the idle time, and a user that attaches asking to sit.
 const NOTED = [
     ['seeded-new', 'Seeded new', 'Runs a command as it is pressed.', { command: 'noted', args: { word: 'pressed' } }],
@@ -117,11 +117,7 @@ function seed({ data, files, app }) {
     const browserRecord = path.join(data, 'deckit', 'records', 'browser', 'session.json');
     fs.mkdirSync(path.dirname(browserRecord), { recursive: true });
     fs.writeFileSync(browserRecord, JSON.stringify({ tabs, front: 1, closed: [] }));
-    fs.mkdirSync(path.join(data, 'deckit', 'state', 'shell'), { recursive: true });
-    fs.writeFileSync(
-        path.join(data, 'deckit', 'state', 'shell', 'dock-pinned.json'),
-        JSON.stringify(['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', 'mods', 'note', PROBE])
-    );
+    fs.mkdirSync(path.join(data, 'deckit', 'state'), { recursive: true });
     fs.writeFileSync(
         path.join(data, 'deckit', 'state', 'seats.json'),
         JSON.stringify({ idleTime: IDLE_TIME, asking: true })
@@ -273,9 +269,16 @@ async function walk({
     local,
     desktop,
 }) {
-    const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, dockNow, dockClick, show, desktopShot } = local;
+    const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
     const { stagePicture } = local;
-    const asksAttention = async (id) => !!(await dockNow()).find((item) => item.id === id)?.attention;
+    // The apps as `shell.mods.list()` answers them to the window probe, `{ id, running, attention }` each, in order.
+    const appsNow = async () => {
+        const probe = await page('deckit://window-probe.mod');
+        const marks = 'document.documentElement.dataset';
+        await probe?.evaluate(`delete ${marks}.apps; document.dispatchEvent(new CustomEvent('test-apps'))`);
+        return JSON.parse((await until(() => probe?.evaluate(`${marks}.apps`), 3000)) || '[]');
+    };
+    const asksAttention = async (id) => !!(await appsNow()).find((item) => item.id === id)?.attention;
     // What the strip over the desktop holds: nothing but the host's controls.
     const stripText = () => desktop.evaluate(`document.querySelector('.deckit-desktop-strip')?.textContent ?? null`);
     // The host's stage, bottom to top, `{ id, url, name, opener, rect }` each; and whether the window probe's main
@@ -302,20 +305,17 @@ async function walk({
     };
     const namesOf = (stack) => stack.map(({ url, name }) => name || url.replace(/\/$/, ''));
 
-    // Only the background mods, and the mods whose interfaces they use, run as the app starts. The Dock keeps the
-    // shipped apps, running or not, the window probe among them, and each is opened from it as a person opens it, the
-    // Editor last, so it is in front. The region parent is opened from the Mods mod, and comes into the Dock as it
-    // runs. The region child comes as its parent places it, the test's mods the Dock does not keep are opened as a
+    // Only the background mods, and the mods whose interfaces they use, run as the app starts. The shipped apps and
+    // the window probe are each opened as a person opens one, the Editor last, so it is in front. The region parent is
+    // opened from the Mods mod. The region child comes as its parent places it, the test's own mods are opened as a
     // person opens them, and the rest run as their work asks for them.
-    // The pages and the Dock are read together, until they agree on which mods run.
+    // The pages are read until the background mods' are among them.
     let launchedAtStart = [];
     const runsAtStart = (id) => launchedAtStart.some((url) => url.startsWith(`deckit://${id}.mod`));
-    const dockedAtStart =
-        (await until(async () => {
-            launchedAtStart = (await targets()).map(({ url }) => url);
-            const dock = await dockNow();
-            return dock.length && dock.every(({ id, running }) => running === runsAtStart(id)) && dock;
-        })) || (await dockNow());
+    await until(async () => {
+        launchedAtStart = (await targets()).map(({ url }) => url);
+        return ['switcher', 'notifications'].every(runsAtStart);
+    });
     check(
         'a background mod runs as the app starts',
         launchedAtStart.some((url) => url.startsWith('deckit://switcher.mod')),
@@ -331,17 +331,6 @@ async function walk({
         !launchedAtStart.some((url) => url.startsWith('deckit://editor.mod')),
         launchedAtStart.join(' ')
     );
-    // A background app, Calendar, runs as the app starts, and Settings, whose interface it uses, with it; each opens
-    // its window as it attaches.
-    const idsAtStart = dockedAtStart.map(({ id }) => id);
-    check(
-        'the Dock keeps the shipped apps, running or not, and no accessory',
-        idsAtStart.length === APPS + 1 &&
-            idsAtStart.includes(PROBE) &&
-            !['deckit', 'switcher', 'notifications', 'region-parent'].some((id) => idsAtStart.includes(id)) &&
-            dockedAtStart.every(({ id, running }) => running === runsAtStart(id)),
-        JSON.stringify(dockedAtStart)
-    );
     const windowsAtLaunch = await windowsNow();
     check(
         'the desktop starts with the windows of the apps that run, its strip an empty bar that drags the window',
@@ -349,7 +338,8 @@ async function walk({
         JSON.stringify({ windows: windowsAtLaunch.map(({ mod }) => mod), strip: await stripText() })
     );
     // The status bar: a capsule 28 high in the host's bar, 8 in from its right end and centred on it, one button an
-    // item in its document, 24 high, the clock's the rightmost, its label wider than a glyph's item.
+    // item in its document, 24 high, the Switcher's the leftmost and the clock's the rightmost, its label wider than a
+    // glyph's item.
     const { barPage, capsuleNow, countedWide } = statusBar({ pages, desktopLaid });
     const screenWidth = (await desktopLaid())?.rect.width;
     const capsule =
@@ -368,104 +358,28 @@ async function walk({
             clock.height === 24 &&
             clock.y === 2 &&
             capsule.fixed?.x === 2 &&
-            capsule.items.map(({ id }) => id).join() === 'notifications,clock' &&
-            capsule.items[0].name === 'Notifications, 2' &&
+            capsule.items.map(({ id }) => id).join() === 'switcher,notifications,clock' &&
+            capsule.items[0].name === 'Switcher' &&
+            capsule.items[1].name === 'Notifications, 2' &&
             clock.x + clock.width === bar.width - 2)(capsule),
         JSON.stringify({ ...capsule, screenWidth })
     );
-    // The Dock at rest is its button in the host's bar, past the host's controls (CONTROLS wide) and centred on the
-    // bar, its surface drawn at the button's rect, and the only part of the Dock's surface that takes the pointer; the
-    // pointer there brings it out below the bar, where the surface takes the pointer at the room under the button and
-    // at its card too, and its item is pressed as a person presses it; the pointer gone, it goes back.
-    const CONTROLS = 92;
-    const dock = await until(local.dockPage, 4000);
-    const dockDrawn = async () => ({
-        ...(await dock?.evaluate(`(() => {
-            const rectOf = (selector) => {
-                const r = document.querySelector(selector).getBoundingClientRect();
-                return { x: r.x, y: r.y, width: r.width, height: r.height };
-            };
-            return {
-                out: document.querySelector('.deckit-dock').hasAttribute('data-out'),
-                button: rectOf('.deckit-dock-glyph'),
-                card: rectOf('.deckit-dock-card'),
-            };
-        })()`)),
-        bar: await desktop.evaluate(`document.querySelector('.deckit-desktop-strip').offsetHeight`),
-    });
-    // The rects the Dock's surface takes the pointer at.
-    const dockInput = async () => ((await desktopLaid())?.pages || []).find(({ name }) => name === 'dock')?.input || [];
-    const dockAtRest = async () => {
-        const now = await dockDrawn();
-        const input = await dockInput();
-        return !now.out && near(now.card, now.button) && input.length === 1 && { ...now, input };
-    };
-    const rest = (await until(dockAtRest, 3000)) || { ...(await dockDrawn()), input: [] };
-    const buttonMiddle = {
-        x: Math.round(rest.button.x + rest.button.width / 2),
-        y: Math.round(rest.button.y + rest.button.height / 2),
-    };
-    const restHit = [
-        await pageAt(buttonMiddle),
-        await dock?.evaluate(
-            `!!document.elementFromPoint(${buttonMiddle.x}, ${buttonMiddle.y})?.closest('.deckit-dock')`
-        ),
-    ];
+    // The Switcher's item in the status bar opens its list, and a press on an app's Show row there opens the app as
+    // the person opens it: one that does not run launches, its window in front as the key window.
+    await show('finder');
     check(
-        "at rest the Dock is its button in the host's bar, past the host's controls and centred on the bar, its " +
-            "surface drawn at the button's rect, and the Dock's surface takes the pointer there and nowhere else",
-        !rest.out &&
-            near(rest.card, rest.button) &&
-            Math.abs(rest.button.x - (CONTROLS + 8)) <= 1 &&
-            Math.abs(rest.button.y + rest.button.height / 2 - rest.bar / 2) <= 1 &&
-            rest.input.length === 1 &&
-            near(rest.input[0], rest.button) &&
-            restHit[0] === dock?.id &&
-            restHit[1],
-        JSON.stringify({ rest, restHit })
-    );
-    await dock?.evaluate(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('pointerenter'))`);
-    const out = await until(async () => {
-        const now = await dockDrawn();
-        const input = await dockInput();
-        return now.out && input.length === 3 && near(now.card, input[2]) && { ...now, input };
-    }, 3000);
-    const [, under, cardTaken] = out?.input ?? [];
-    check(
-        "the pointer on the Dock's button brings it out below the bar, its card's left edge the button's, and the " +
-            "Dock's surface takes the pointer at the button, the room under it down to the card, and the card",
-        !!out &&
-            out.card.y >= out.bar &&
-            Math.abs(out.card.x - out.button.x) <= 1 &&
-            Math.abs(under.y - (out.button.y + out.button.height)) <= 1 &&
-            Math.abs(under.y + under.height - cardTaken.y) <= 1,
-        JSON.stringify(out || (await dockDrawn()))
-    );
-    await sleep(400);
-    await dock?.press(`.deckit-dock-item[data-mod-id="finder"]`);
-    const launched = await until(async () => (await keyMod()) === 'finder', 6000);
-    check(
-        "a press on an app's Dock item launches it, its window in front as the key window",
-        launched,
+        "a press on an app's Show row in the Switcher, opened by its item in the status bar, launches it, its window " +
+            'in front as the key window',
+        (await keyMod()) === 'finder',
         JSON.stringify(await windowsNow())
     );
-    await dock?.evaluate(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('pointerleave'))`);
-    const stays = (await dockDrawn()).out;
-    await sleep(400);
-    const back = await until(dockAtRest, 2000);
-    check(
-        "the pointer gone from the Dock, it stays out a moment, then goes back to its button, the Dock's surface " +
-            'taking the pointer there alone again',
-        stays && !!back,
-        JSON.stringify({ stays, now: await dockDrawn() })
-    );
-    for (const id of idsAtStart) {
+    for (const id of [...SHIPPED, PROBE]) {
         if (id === 'editor' || id === 'finder') continue;
-        await dockClick(id);
+        await show(id);
         await sleep(300);
     }
     await sleep(3000);
-    // The Mods mod lists every app, and opens one the Dock does not keep.
+    // The Mods mod lists every app, and opens one.
     await show('mods');
     const allMods = await windowOf('mods');
     const gridIds = `[...document.querySelectorAll('.mods-item')].map((item) => item.dataset.modId)`;
@@ -495,14 +409,13 @@ async function walk({
     await local.openFromMods('region-parent');
     await until(() => page('deckit://region-parent.mod'), 4000);
     await sleep(300);
-    const docked = await until(async () => (await dockNow()).length === APPS + 2 && dockNow(), 4000);
-    check(
-        'a mod opened from the Mods mod comes into the Dock as it runs, marked running',
-        Array.isArray(docked) && docked.at(-1)?.id === 'region-parent' && docked.at(-1).running,
-        JSON.stringify(docked)
+    const parentRuns = await until(
+        async () => (await appsNow()).find(({ id }) => id === 'region-parent')?.running,
+        4000
     );
-    // The test's mods the Dock does not keep and that no work asks for are opened as a person opens such a mod, from
-    // the window probe's page; the owners of the interfaces they use launch with them.
+    check('a mod opened from the Mods mod runs, its app marked running', parentRuns, JSON.stringify(await appsNow()));
+    // The test's mods that no work asks for are opened as a person opens such a mod, from the window probe's page;
+    // the owners of the interfaces they use launch with them.
     const probePage = await until(() => page('deckit://window-probe.mod'), 4000);
     await probePage?.evaluate(
         `document.dispatchEvent(new CustomEvent('test-load', { detail: ${JSON.stringify(OPENED)} }))`
@@ -512,14 +425,14 @@ async function walk({
         8000
     );
     check(
-        'a mod the Dock does not keep runs as the person opens it, with the owners of the interfaces it uses',
+        'a mod runs as the person opens it, with the owners of the interfaces it uses',
         loaded === OPENED.join() && !!(await page('deckit://broker-provider.mod')),
         loaded
     );
     // A mod's own page asks nothing of a seat: its dialog is refused at once, and one that waited loses the race.
     const confirmed = await Promise.race([probePage?.evaluate('confirm("x")'), sleep(2000).then(() => 'waited')]);
     check("a mod's own page's confirm answers false at once", confirmed === false, String(confirmed));
-    await dockClick('editor');
+    await show('editor');
     await until(async () => (await keyMod()) === 'editor', 6000);
     await sleep(3000);
     for (const target of await targets()) if (target.url.startsWith('deckit://')) await page(target.url);
@@ -535,46 +448,29 @@ async function walk({
                 windowsAtStart.at(-1).key,
             JSON.stringify(windowsAtStart.map(({ mod, key }) => mod + (key ? ' key' : '')))
         );
-        const dock = await dockNow();
-        const ids = dock.map(({ id }) => id);
-        // The kept apps in the person's order, then those running that it does not keep, in the order they launched.
+        // Every app mod, the shipped ones and the test's, running or not, and no accessory, each that runs marked.
+        const apps = await appsNow();
+        const ids = apps.map(({ id }) => id);
         check(
-            `the Dock lists the ${APPS + 1} kept apps, then those running, in the order they launched`,
-            ids.length === APPS + TEST_APPS &&
-                JSON.stringify(ids.slice(APPS + 1)) === '["region-parent","window-user","web-user"]',
+            `the apps are the ${SHIPPED.length} shipped and the ${TEST_APPS} of the test's, and no accessory`,
+            ids.length === SHIPPED.length + TEST_APPS &&
+                [...SHIPPED, PROBE, 'region-parent', 'window-user', 'web-user', BROKEN].every((id) =>
+                    ids.includes(id)
+                ) &&
+                !['deckit', 'switcher', 'notifications', 'region-child'].some((id) => ids.includes(id)),
             JSON.stringify(ids)
         );
-        check("the Dock's order is read back from the core", ids[1] === 'settings', JSON.stringify(ids));
         check(
-            "the key window's mod's item is marked active, and each running one running",
-            dock
-                .filter(({ active }) => active)
-                .map(({ id }) => id)
-                .join() === 'editor' &&
-                ['editor', 'finder', 'note', 'region-parent'].every(
-                    (id) => dock.find((item) => item.id === id)?.running
-                ),
-            JSON.stringify(dock)
-        );
-        // The test's region parent has no icon.
-        const sizes = await local.inDock(
-            `[...new Set([...document.querySelectorAll('.deckit-dock-item')].map((item) => item.offsetWidth + 'x' + item.offsetHeight))].join()`
-        );
-        const fallback = await local.inDock(`(() => {
-            const src = (id) => document.querySelector('.deckit-dock-item[data-mod-id="' + id + '"] img')?.src;
-            return !!src('region-parent') && src('region-parent') !== src('finder');
-        })()`);
-        check(
-            'a mod with no icon has an item as large as the others, with the default icon',
-            !String(sizes).includes(',') && fallback === true,
-            `${sizes} ${fallback}`
+            'each app that runs is marked running',
+            ['editor', 'finder', 'note', 'region-parent'].every((id) => apps.find((app) => app.id === id)?.running),
+            JSON.stringify(apps)
         );
 
-        // A running mod's Dock item brings its window front as the key window; the others stay open behind it.
+        // A running app opened again brings its window front as the key window; the others stay open behind it.
         await show('finder');
         const finderFront = await windowsNow();
         check(
-            'picking Finder in the Dock brings its window front as the key window',
+            'picking Finder in the Switcher brings its window front as the key window',
             finderFront.at(-1)?.mod === 'finder' && finderFront.at(-1).key,
             JSON.stringify(finderFront.map(({ mod, key }) => mod + (key ? ' key' : '')))
         );
@@ -604,7 +500,8 @@ async function walk({
             const where = holding(({ url }) => url.startsWith('deckit://desktop')).includes(key) ? 'desktop' : key;
             return {
                 at: new Date().toISOString(),
-                rows: (await list?.evaluate(`document.querySelectorAll('.switcher-row').length`)) ?? null,
+                rows:
+                    (await list?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`)) ?? null,
                 windows: own,
                 key: key === null ? 'none' : own.includes(key) ? 'switcher' : where,
                 mod: await keyMod(),
@@ -638,21 +535,20 @@ async function walk({
             );
             const items = await switcher.evaluate(`document.body.innerText`);
             check('switcher lists mods', /Notes/.test(items || ''), String(items).slice(0, 200));
-            // A Show row leads with its mod's app icon; an action that gives no icon, under its mod's heading, with
-            // the Switcher's own action glyph.
+            // An app's cell in the row over the list shows its app icon; an action that gives no icon, under its
+            // mod's heading, leads with the Switcher's own action glyph.
             const leads = await switcher.evaluate(`(() => {
                 const rows = [...document.querySelectorAll('.switcher-row')];
                 const bare = rows.find((row) => row.querySelector('.switcher-glyph[data-action] svg'));
-                const show = rows.find((row) => /^Show /.test(row.querySelector('.switcher-label')?.textContent));
                 const glyph = bare?.querySelector('.switcher-glyph');
                 return {
                     bare: !!bare && !glyph.querySelector('.deckit-app-icon'),
-                    show: !!show?.querySelector('.switcher-glyph .deckit-app-icon'),
+                    cell: !!document.querySelector('.switcher-cell[data-mod-id] .deckit-app-icon'),
                 };
             })()`);
             check(
-                "an action with no icon leads with the Switcher's action glyph, a Show row with its mod's app icon",
-                leads?.bare && leads.show,
+                "an action with no icon leads with the Switcher's action glyph, an app's cell with its app icon",
+                leads?.bare && leads.cell,
                 JSON.stringify(leads)
             );
             await switcher.shot('switcher');
@@ -670,12 +566,15 @@ async function walk({
                 `${first} -> ${second} -> ${third}`
             );
             const asOpen = await keyboardNow(switcher);
-            await switcher.type('Show Notes');
-            // The row of what was typed is the active one once the list ranked its rows by it.
-            const picked = await until(async () => {
-                const label = await switcher.evaluate(activeLabel);
-                return /^Show Notes/.test(label || '') && label;
-            }, 4000);
+            await switcher.type('Notes');
+            // The cell of the app typed is the one picked once the row ranked the apps by it.
+            const picked = await until(
+                () =>
+                    switcher.evaluate(
+                        `document.querySelector('.switcher-cell[data-active]')?.dataset.modId === 'note'`
+                    ),
+                4000
+            );
             const asTyped = picked ? null : await keyboardNow(switcher);
             await switcher.shot('switcher-typed');
             await switcher.key('Enter', 'Enter', 0, 13);
@@ -687,7 +586,7 @@ async function walk({
             );
             // It goes as the mod it showed takes the keyboard, which no page of an app in the background has: put
             // away by its key here.
-            const rows = `document.querySelectorAll('.switcher-row').length`;
+            const rows = `document.querySelectorAll('.switcher-row, .switcher-cell').length`;
             if (await switcher.evaluate(rows)) await switcher.key('Escape', 'Escape', 0, 27);
             await until(async () => (await switcher.evaluate(rows)) === 0, 3000);
         }
@@ -728,6 +627,8 @@ async function walk({
                 held && first === before,
                 `${held} ${first}`
             );
+            // Measured once the card has come, as it grows into place.
+            await until(() => overlay?.evaluate('!document.getAnimations().length'), 2000);
             const fits = await overlay?.evaluate(`(() => {
                 const list = document.querySelector('.switcher-apps');
                 const cells = [...list.querySelectorAll('.switcher-app')].map((cell) => cell.getBoundingClientRect());
@@ -1253,12 +1154,12 @@ async function walk({
         check("a mod's configuration set is kept in Configuration's records", configurationKept, configurationFolder);
         await settings?.evaluate(`${firstSelect}.click()`);
         await until(() => settingsOverlay.evaluate(menus), 2000);
-        // A mod's menu is in its page's overlay, over everything on the desktop but the Dock, at its window; the mod's
+        // A mod's menu is in its page's overlay, over everything on the desktop, at its window; the mod's
         // page, which draws nothing there, is under the backdrop.
         const settingsFrame = async () => (await windowsNow()).find(({ mod }) => mod === 'settings')?.rect;
         const menuLaid = async () => {
             const stack = await stackNow();
-            const top = stack.filter(({ name }) => name !== 'dock').at(-1);
+            const top = stack.at(-1);
             return {
                 over: top?.name === 'deckit-overlay' && top.opener.startsWith('deckit://settings.mod'),
                 at: near(top?.rect, await settingsFrame()),
@@ -1332,7 +1233,7 @@ async function walk({
         await settings?.evaluate(`${editorRow}.querySelector('.settings-mod-row').click()`);
         const counted = (count, noun) => (count ? `${count} ${noun}${count === 1 ? '' : 's'}` : '');
         // What a layer keeps of the mod in its own state: the web engine its sessions and downloads, the shell the
-        // frames of its windows and its place in the Dock.
+        // frames of its windows.
         const stateOf = (folder, key) => {
             try {
                 return JSON.parse(fs.readFileSync(path.join(home, 'state', folder, `${key}.json`), 'utf8'));
@@ -1342,16 +1243,12 @@ async function walk({
         };
         const layers = [
             ['web', ['web-sessions', 'web-downloads'].some((key) => stateOf('web', key)?.editor?.length > 0)],
-            [
-                'shell',
-                stateOf('shell', 'dock-pinned')?.includes('editor') ||
-                    Object.hasOwn(stateOf('shell', 'window-frames') ?? {}, 'editor'),
-            ],
+            ['shell', Object.hasOwn(stateOf('shell', 'window-frames') ?? {}, 'editor')],
         ]
             .filter(([, keeps]) => keeps)
             .map(([name]) => name);
         // The row tells a layer's keeping by what Settings words it as, and any other name as it is.
-        const keptText = { shell: 'window frames and Dock place', web: 'site data and downloads' };
+        const keptText = { shell: 'window frames', web: 'site data and downloads' };
         const told = [
             counted(filesIn(path.join(home, 'data', 'editor')), 'data file'),
             counted(filesIn(path.join(home, 'records', 'editor')), 'record'),
@@ -2101,7 +1998,7 @@ async function walk({
             () => browserOverlay?.evaluate(`!!document.querySelector('.deckit-menu[data-state="open"]')`),
             3000
         );
-        const overPage = (await stackNow()).filter(({ name }) => name !== 'dock');
+        const overPage = await stackNow();
         const underMenu = await tabLaidOut();
         check(
             "a menu over a web page is in the mod's overlay, and the web page stays shown under it",
@@ -2154,10 +2051,6 @@ async function walk({
         await browserOverlay?.key('Escape', 'Escape', 0, 27);
         await until(async () => !(await browserOverlay?.evaluate('document.body.childElementCount')), 2000);
         await show(onScreen);
-        const drawn = await local.inDock(
-            `[...document.querySelectorAll('.deckit-dock-item img')].filter((img) => img.naturalWidth > 0).length`
-        );
-        check('every item in the Dock draws an app icon, its own or the default', drawn === APPS + TEST_APPS, drawn);
         const ran = await editorPage.evaluate(`new Promise((resolve) => {
             const image = document.createElement('img');
             image.setAttribute('onerror', 'window.ranInPage = true');
@@ -2429,13 +2322,17 @@ async function walk({
             async () => /Open User Probe/.test((await query?.evaluate('document.body.innerText')) || ''),
             4000
         );
+        // An app whose name matches what is typed holds the pick in the row over the list: Down goes to the list's first
+        // row, what the mod resolved.
+        if (await query?.evaluate(`!!document.querySelector('.switcher-cell[data-active]')`))
+            await query.key('ArrowDown', 'ArrowDown', 0, 40);
         await query?.key('Enter', 'Enter', 0, 13);
         const picked = await until(async () => (await mark(opener, 'ran')) === '1', 3000);
         check('what a mod resolves is in the switcher and runs', resolved && picked, `${resolved} ${picked}`);
 
         // The switcher opens by its command too, run by the window probe, a system mod, through deckit/commands, and a
         // mod's own window holds its page at the size the mod gives.
-        const rowsOf = async () => query?.evaluate(`document.querySelectorAll('.switcher-row').length`);
+        const rowsOf = async () => query?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
         await query?.key('Escape', 'Escape', 0, 27);
         await until(async () => (await rowsOf()) === 0, 3000);
         const windowed = await page('deckit://window-user.mod');
@@ -2450,12 +2347,12 @@ async function walk({
         await query?.key('Escape', 'Escape', 0, 27);
         await until(async () => (await rowsOf()) === 0, 3000);
         // A mod's windows on the desktop, as the window user opens them by name: the first, opened on its own while
-        // another mod's window is key, right behind the key window, not key, its Dock item asking for attention until
-        // a click on it brings the window front as the key window; the next, opened as the active mod, in front as the
-        // key window, cascaded from it; each at the size it gives, told as it appears and becomes key. ⌘` brings the
-        // other in front, ⌘M puts the key window into the mod's Dock item, which brings it back, zoom fills the tile
-        // area and the page sees its content resized, ⌘W closes the key window, and the mod runs on
-        // with none until its Dock item calls its reopen(), which finds the window where it was left.
+        // another mod's window is key, right behind the key window, not key, its app asking for attention until the
+        // app opened as the person opens it brings the window front as the key window; the next, opened as the active
+        // mod, in front as the key window, cascaded from it; each at the size it gives, told as it appears and becomes
+        // key. ⌘` brings the other in front, ⌘M takes the key window off the desktop and the app opened brings it back,
+        // zoom fills the tile area and the page sees its content resized, ⌘W closes the key window, and the mod runs on
+        // with none until the app opened calls its reopen(), which finds the window where it was left.
         {
             const send = (type, detail) =>
                 windowed?.evaluate(
@@ -2505,7 +2402,7 @@ async function walk({
             const keyAt = held.findIndex(({ key }) => key);
             check(
                 "a window a mod opens on its own while another mod's window is key opens right behind the key window, " +
-                    'not key, its Dock item asking for attention',
+                    'not key, its app asking for attention',
                 !!keyBefore &&
                     keyBefore !== 'window-user' &&
                     held[keyAt]?.mod === keyBefore &&
@@ -2514,22 +2411,22 @@ async function walk({
                     (await asksAttention('window-user')),
                 JSON.stringify({
                     windows: held.map(({ mod, key }) => mod + (key ? ' key' : '')),
-                    dock: (await dockNow()).find(({ id }) => id === 'window-user'),
+                    app: (await appsNow()).find(({ id }) => id === 'window-user'),
                 })
             );
-            await dockClick('window-user');
+            await show('window-user');
             const one = await atRest(async () => {
                 const [first] = await userWindows();
                 return first?.key && first;
             }, 4000);
             check(
-                "a click on a mod's Dock item brings its window front as the key window and puts its mark for " +
-                    'attention away',
+                'an app opened as the person opens it brings its window front as the key window and puts its mark ' +
+                    'for attention away',
                 one?.id === opened?.id &&
                     (await windowsNow()).at(-1)?.mod === 'window-user' &&
                     (await keyMod()) === 'window-user' &&
                     !(await asksAttention('window-user')),
-                JSON.stringify({ one, dock: await dockNow() })
+                JSON.stringify({ one, app: (await appsNow()).find(({ id }) => id === 'window-user') })
             );
             check(
                 "a mod's window opens at the size it gives",
@@ -2590,7 +2487,7 @@ async function walk({
             }, 3000);
             const afterIn = goingIn ? await reachedIn(goingIn.rect) : [];
             check(
-                'a window gone into its Dock tile takes no press where it stood',
+                'a window minimized takes no press where it stood',
                 minimized && goingPages.length >= 3 && afterIn.length && !afterIn.some((id) => goingPages.includes(id)),
                 JSON.stringify({ goingPages, afterIn })
             );
@@ -2599,13 +2496,13 @@ async function walk({
                 minimized && (await toldNow()).includes('two didDisappear,'),
                 JSON.stringify({ windows: await userWindows(), told: await toldNow() })
             );
-            await dockClick('window-user');
+            await show('window-user');
             const restored = await until(async () => {
                 const back = await userWindows();
                 return back.length === 2 && back.at(-1).key && back;
             }, 3000);
             check(
-                "a running mod's Dock item brings its windows front, the minimized one too, the front one key",
+                'a running app opened brings its windows front, the minimized one too, the front one key',
                 !!restored,
                 JSON.stringify(await userWindows())
             );
@@ -2680,14 +2577,14 @@ async function walk({
                 JSON.stringify({ shutPages, afterClose })
             );
             check(
-                '⌘W closes the key window, and the mod runs on with none, its Dock item running',
+                '⌘W closes the key window, and the mod runs on with none, its app marked running',
                 allClosed &&
                     (await toldNow()).includes('one didClose,') &&
                     (await toldNow()).includes('two didClose,') &&
-                    (await dockNow()).find(({ id }) => id === 'window-user')?.running,
+                    (await appsNow()).find(({ id }) => id === 'window-user')?.running,
                 JSON.stringify({ windows: await userWindows(), told: await toldNow() })
             );
-            await dockClick('window-user');
+            await local.pick('window-user');
             // Opening, drawn scaled up from a little smaller, the window takes no press, even at its middle, until it
             // rests: read scaled before and after the press is asked of the host, so it was all along.
             const opening = [];
@@ -2712,8 +2609,9 @@ async function walk({
                 const [found] = await userWindows();
                 return found?.key && found;
             }, 3000);
+            await local.switcherAway();
             check(
-                "a running mod's Dock item with no window open calls its reopen()",
+                'a running app opened with no window open calls its reopen()',
                 reopened && (await mark(windowed, 'reopened')) === '1',
                 `${await mark(windowed, 'reopened')} ${JSON.stringify(reopened)}`
             );
@@ -2820,88 +2718,6 @@ async function walk({
             await sleep(300);
             await mouse('up', inPage((await browserFrame()) ?? before));
             const dropped = await until(async () => near(await browserFrame(), leftHalf), 3000);
-            // The Dock's card over a window at the left side, as the host window hit tests a press: out, the desktop's
-            // page takes it at the card alone, each item's middle there; the window takes every point beside the card,
-            // and, the Dock in, every point under where the card stood, its close button too.
-            {
-                const dockId = (await local.dockPage())?.id;
-                const browser = (await windowsNow()).find(({ mod }) => mod === 'browser');
-                const stack = await stackNow();
-                const from = stack.findIndex(({ id }) => id === browser?.content);
-                const to = stack.findIndex(({ name }) => name === `buttons-${browser?.id}`);
-                const own = new Set(from < 0 || to < from ? [] : stack.slice(from, to + 1).map(({ id }) => id));
-                const buttonsLaid = stack[to];
-                const buttonsPage = await pageById(buttonsLaid?.id);
-                const close = await buttonsPage?.evaluate(
-                    `(() => { const r = document.querySelector('[data-button="close"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`
-                );
-                const closeAt = close && { x: buttonsLaid.rect.x + close.x, y: buttonsLaid.rect.y + close.y };
-                const content = browser?.rect ?? { x: 0, y: 0, width: 0, height: 0 };
-                const dockLaid = async () =>
-                    (((await desktopLaid())?.pages || []).find(({ name }) => name === 'dock')?.input || []).some(
-                        ({ y }) => y >= top
-                    );
-                const slide = async (out) => {
-                    const type = out ? 'pointerenter' : 'pointerleave';
-                    await local.inDock(
-                        `document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('${type}'))`
-                    );
-                    return until(async () => (await dockLaid()) === out, 3000);
-                };
-                const slidOut = await slide(true);
-                await sleep(400);
-                const card = await local.inDock(
-                    `(() => { const r = document.querySelector('.deckit-dock-card').getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom, right: r.right }; })()`
-                );
-                const middles = await local.inDock(
-                    `[...document.querySelectorAll('.deckit-dock-item')].map((item) => { const r = item.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })`
-                );
-                const row = Math.round(((card?.top ?? 0) + (card?.bottom ?? 0)) / 2);
-                const right = content.x + content.width;
-                const beside = [
-                    ...(card.left - content.x > 8 ? [{ x: Math.round((content.x + card.left) / 2), y: row }] : []),
-                    ...(right - card.right > 8 ? [{ x: Math.round((card.right + right) / 2), y: row }] : []),
-                    ...(content.y + content.height - card.bottom > 8
-                        ? [
-                              {
-                                  x: Math.round(card.left + 24),
-                                  y: Math.round((card.bottom + content.y + content.height) / 2),
-                              },
-                          ]
-                        : []),
-                ];
-                const underCard = ({ x, y }) => x >= card.left && x < card.right && y >= card.top && y < card.bottom;
-                const reached = async (points) => {
-                    const pages = [];
-                    for (const point of points) pages.push(await pageAt(point));
-                    return pages;
-                };
-                const onItems = await reached(middles.filter(underCard));
-                const outBeside = await reached(beside);
-                const outClose = closeAt ? await pageAt(closeAt) : null;
-                const slidIn = await slide(false);
-                const inBeside = await reached([...beside, { x: Math.round(card.left + 24), y: row }]);
-                const inClose = closeAt ? await pageAt(closeAt) : null;
-                const detail = JSON.stringify({ dockId, own: [...own], card, content, beside, closeAt });
-                check(
-                    "with the Dock out, the Dock's surface takes a press at the middle of each of its items",
-                    slidOut && onItems.length > 0 && onItems.every((id) => id === dockId),
-                    `${JSON.stringify(onItems)} ${detail}`
-                );
-                check(
-                    "with the Dock out, a window under the Dock's card takes a press beside it and below it",
-                    beside.length >= 2 && outBeside.every((id) => own.has(id)),
-                    `${JSON.stringify(outBeside)} ${detail}`
-                );
-                check(
-                    "with the Dock in, a window under the Dock's card takes a press there, its close button's too",
-                    slidIn &&
-                        inBeside.every((id) => own.has(id)) &&
-                        inClose === buttonsLaid?.id &&
-                        (closeAt && !underCard(closeAt) ? outClose === buttonsLaid.id : true),
-                    `${JSON.stringify({ inBeside, inClose, outClose })} ${detail}`
-                );
-            }
             await (await pageById(contentId))?.key('ArrowDown', 'ArrowDown', CTRL | ALT, 40);
             const back = await until(async () => {
                 const now = await browserFrame();
@@ -3103,7 +2919,7 @@ async function walk({
         }
 
         // A region in the parent's window: the child is laid over it, between the window's content and its buttons,
-        // and goes as the window is minimized, back as its Dock item brings it.
+        // and goes as the window is minimized, back as its app opened brings it.
         await show('region-parent');
         const parent = await page('deckit://region-parent.mod');
         const parentWindow = await windowOf('region-parent');
@@ -3144,7 +2960,7 @@ async function walk({
         await parentWindow?.key('m', 'KeyM', META, 77);
         const gone = await until(async () => (await child.evaluate(seen)) === 'hidden', 3000);
         check("minimizing the parent's window takes its region away", gone, await child.evaluate(seen));
-        await dockClick('region-parent');
+        await show('region-parent');
         const back = await until(
             async () => (await child.evaluate(seen)) === (await parentWindow?.evaluate(slot)),
             3000
@@ -3307,7 +3123,8 @@ async function walk({
         await show('editor');
         await (await windowOf('editor'))?.key(' ', 'Space', ALT, 32);
         const switcherOver = await until(async () => overlayOf(await page('deckit://switcher.mod')), 5000);
-        const switcherRows = () => switcherOver?.evaluate(`document.querySelectorAll('.switcher-row').length`);
+        const switcherRows = () =>
+            switcherOver?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
         const switcherListed = await until(async () => (await switcherRows()) > 0, 5000);
         await setItem({ name: 'Star', icon: 'star', command: 'show', count: 120, tone: 'attention' });
         const setAsItIs = await until(async () => (await mark(joinsPage, 'set')) === 'set', 4000);
@@ -3630,18 +3447,18 @@ async function walk({
 
         // The desktop's page is loaded again once its renderer crashes, and what its console says as an error is
         // logged under its name.
-        // The desktop's document, and how many items the Dock draws.
+        // The desktop's document, by when it began.
         const desktopNow = async () => {
             const origin = await (await page('deckit://desktop'))?.evaluate('String(performance.timeOrigin)');
-            return typeof origin === 'string' ? origin + ':' + (await local.dockNow()).length : null;
+            return typeof origin === 'string' ? origin : null;
         };
         const crashed = await desktopNow();
         await desktop.crash();
         const reloaded = await until(async () => {
             const now = await desktopNow();
-            return typeof now === 'string' && now !== crashed && now.endsWith(':' + (APPS + TEST_APPS));
+            return typeof now === 'string' && now !== crashed;
         }, 8000);
-        check("a crashed desktop's page is loaded again with the Dock", reloaded, crashed);
+        check("a crashed desktop's page is loaded again", reloaded, crashed);
         // Its backdrop and each window's frame and buttons are opened again, once: the crashed page's are closed.
         const surfacesOpen = async () => {
             const names = [];
@@ -3690,9 +3507,9 @@ async function walk({
         await (await page('deckit://desktop'))?.reload();
         const reloadedAgain = await until(async () => {
             const now = await desktopNow();
-            return typeof now === 'string' && now !== beforeReload && now.endsWith(':' + (APPS + TEST_APPS));
+            return typeof now === 'string' && now !== beforeReload;
         }, 8000);
-        check("a desktop's page loaded again draws the Dock", reloadedAgain, beforeReload);
+        check("a desktop's page loaded again from main is a new document", reloadedAgain, beforeReload);
         check(
             "a desktop's page loaded again lays its backdrop and the windows' frames again",
             (await until(surfacesLaid, 4000)) && (await until(once, 4000)),
@@ -3751,12 +3568,19 @@ async function run(app, named = []) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, open, desktopShot } = local;
     await sleep(9000);
     const desktop = await until(() => page('deckit://desktop'));
-    // The windows the seats sit at: one whose content is its only page, the region parent's, opened from the Mods mod
-    // as the Dock does not keep it, and the Editor's last, the local seat's key window where it has none or the region
-    // parent's, which a seat from outside is to press.
+    // The windows the seats sit at: one whose content is its only page, the region parent's, and the Editor's last, the
+    // local seat's key window where it has none or the region parent's, which a seat from outside is to press. A seat
+    // that sits sees the windows in the order they opened, so the region parent's opens after every window the walk
+    // left: opened from the Mods mod, or, where it stands, closed and opened again.
     const windowsStand = async () => {
         for (const id of ['settings', 'mods']) await open(id);
-        if (!(await windowOf('region-parent'))) await local.openFromMods('region-parent');
+        const parent = await windowOf('region-parent');
+        if (!parent) await local.openFromMods('region-parent');
+        else {
+            await parent.key('w', 'KeyW', META, 87);
+            await until(async () => !(await windowOf('region-parent')), 3000);
+            await show('region-parent');
+        }
         await until(async () => !!(await windowOf('region-parent')), 8000);
         await open('editor');
         if ([null, 'region-parent'].includes(await keyMod())) await show('editor');
@@ -3806,15 +3630,6 @@ async function run(app, named = []) {
                 seatsView: local.seatsView,
                 reads: runs('reading'),
                 anchors,
-                dock: {
-                    now: local.dockNow,
-                    inDock: local.inDock,
-                    mouseAt: local.dockMouseAt,
-                    opens: async (id) => {
-                        await open('mods');
-                        await local.openFromMods(id);
-                    },
-                },
                 bar: runs('desktop')
                     ? {
                           ...statusBar({ pages: app.pages, desktopLaid }),

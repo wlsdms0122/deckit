@@ -3,7 +3,6 @@ import * as LAYOUT from './model/layout.js';
 import * as CAMERA from './model/camera.js';
 import * as DIALOG from './model/dialog.js';
 import { noCount } from './model/routes.js';
-import * as DOCK_MODEL from '../dock/model/dock.js';
 import * as MODS from '../mods/index.js';
 
 // How many of the marks a document changed at are kept with its count.
@@ -19,11 +18,10 @@ const SCALE = 4;
 // How long a frame is, in ms: the seats are told that the desktop changed at most once in it.
 const FRAME = 16;
 
-// What a seat reads of the desktop: the desktop itself, the seats, the Dock and the windows in the seat's order, from
+// What a seat reads of the desktop: the desktop itself, the seats and the windows in the seat's order, from
 // what the desktop keeps; a window, the parts the shell draws of it and each document it shows as the environment
 // reads it; what is under one ref; what changed since a mark; and a picture. Refs: a window is `w<id>`, its parts
-// `w<id>.close`, `.minimize`, `.zoom`, `.bar`, `.edge.<name>` and its dialog's `.dialog.<part>`, an item of the Dock
-// `dock.<mod>`, and an element `<document>.<n>`, the same for every seat: `n` as the environment numbers the element,
+// `w<id>.close`, `.minimize`, `.zoom`, `.bar`, `.edge.<name>` and its dialog's `.dialog.<part>`, and an element `<document>.<n>`, the same for every seat: `n` as the environment numbers the element,
 // and `<document>` a count the shell gives a document as a seat is first told of it, in the order it is listed,
 // whichever page answered first. A page that waits on its dialog runs nothing, so it is not read until it is
 // answered: its window reads the dialog's parts. The mark is one count for the desktop: it goes up as a line of the
@@ -186,7 +184,7 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
             of = factOf(seat.id, id).frame;
             laid = desk.laidOfWindow(id);
         } else if (ref !== undefined) {
-            const place = await placeOf(seat.id, String(ref), { scrolls: false });
+            const place = await placeOf(String(ref), { scrolls: false });
             of = place.rect;
             if (place.window !== null) laid = desk.laidOfWindow(place.window);
         } else if (rect !== undefined) {
@@ -203,13 +201,12 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
         };
     }
 
-    // Where the pointer of `seat` goes for what `ref` names, once it is scrolled into view: `{ at, by, window }`, `at`
-    // the desktop's point at the middle of what shows of it, `by` a point to pass first, the Dock's button for an
-    // item of the Dock, which brings the Dock out, or null, and `window` the id of the window it is of, or null.
+    // Where the pointer of `seat` goes for what `ref` names, once it is scrolled into view: `{ at, window }`, `at`
+    // the desktop's point at the middle of what shows of it, and `window` the id of the window it is of, or null.
     async function place(seat, ref) {
-        const { rect, by = null, window } = await placeOf(seat.id, String(ref), { scrolls: true });
+        const { rect, window } = await placeOf(String(ref), { scrolls: true });
         const at = { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
-        return { at, by, window };
+        return { at, window };
     }
 
     // MARK: - Private
@@ -325,9 +322,6 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
     // The desktop as `seat` reads it, its camera, and the windows that meet the camera or that it minimized, front to
     // back in its order.
     function desktopOf(seat) {
-        const items = desk.dock().items();
-        const active = desk.windows.get(desk.MANAGER.keyOf(seat))?.mod ?? null;
-        const attention = desk.ACTIVATION.attentionOf(seat);
         const camera = desk.cameraOf(seat);
         const seen = (id) => desk.MANAGER.isMinimized(seat, id) || CAMERA.meets(camera, desk.MANAGER.frameOf(id));
         const names = namesNow();
@@ -341,15 +335,6 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
                 key: desk.MANAGER.keyOf(id) === null ? null : `w${desk.MANAGER.keyOf(id)}`,
                 you: id === seat,
             })),
-            dock: items.map(({ id, name, running }) => ({
-                id,
-                name: name ?? id,
-                running: !!running,
-                active: id === active,
-                attention: attention.includes(id),
-                ref: `dock.${id}`,
-            })),
-            menu: menuOf(seat, items),
             windows: desk.MANAGER.orderOf(seat)
                 .reverse()
                 .filter(seen)
@@ -358,24 +343,13 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
         };
     }
 
-    // The menu of the Dock's item open for `seat`, `{ name, entries: [{ id, name, ref, rect }] }`, `name` its item's
-    // among `items`, each entry with its label and its rect on the desktop; or null with none open.
-    function menuOf(seat, items) {
-        const menu = desk.dockMenu(seat);
-        if (!menu) return null;
-        const entries = menu.entries.map(({ id, label, rect }) => ({ id, name: label, ref: `dock-menu.${id}`, rect }));
-        return { name: items.find(({ id }) => id === menu.item)?.name ?? menu.item, entries };
-    }
-
     // The desktop's lines by ref, in the order they read; `held` as they are held against what was read before, a
     // seat's line without where its pointer is and whose it is.
-    function linesOf({ desktop, seats, dock, menu, windows, panels }, { held = false } = {}) {
+    function linesOf({ desktop, seats, windows, panels }, { held = false } = {}) {
         const seat = (each) => TEXT.seatLine(held ? { ...each, at: null, you: false } : each);
         return new Map([
             ['desktop', `desktop at ${desktop.x},${desktop.y} ${desktop.width}x${desktop.height}`],
             ...seats.map((each) => [each.id, seat(each)]),
-            ...dock.map((item) => [item.ref, TEXT.itemLine(item)]),
-            ...(menu?.entries ?? []).map((entry) => [entry.ref, TEXT.entryLine(entry)]),
             ...[...windows, ...panels].flatMap((window) => [
                 [window.id, TEXT.windowLine(window)],
                 ...dialogPartsOf(idOf(window.id)).map((part) => [part.ref, TEXT.elementLine(part)]),
@@ -477,26 +451,9 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
         return `value ${JSON.stringify(`${whole.slice(0, 40)}…`)} (${whole.length})`;
     }
 
-    // A part the shell draws, by its ref, with `rect` on the desktop, the window it is of, and for an item of the Dock
-    // `by`, the middle of the Dock's button; or null for a ref that names none. An entry of the Dock's menu is one
-    // while that menu is open for the seat.
-    function partOf(seat, ref) {
-        if (ref.startsWith('dock-menu.')) {
-            const entry = desktopOf(seat).menu?.entries.find((each) => each.ref === ref);
-            return entry ? { line: { role: 'menuitem', name: entry.name, ref }, rect: entry.rect, window: null } : null;
-        }
-        const [, mod] = /^dock\.(.+)$/.exec(ref) ?? [];
-        if (mod !== undefined) {
-            const items = desk.dock().items();
-            const item = desktopOf(seat).dock.find(({ id }) => id === mod);
-            if (!item) return null;
-            const bar = desk.barOf(seat);
-            const button = DOCK_MODEL.buttonOf(bar);
-            const by = { x: button.x + button.width / 2, y: button.y + button.height / 2 };
-            const states = ['running', 'active', 'attention'].filter((state) => item[state]);
-            const line = { role: 'item', name: item.name, states, ref };
-            return { line, rect: DOCK_MODEL.tileOf(bar, items, mod), window: null, by };
-        }
+    // A part the shell draws, by its ref, with `rect` on the desktop and the window it is of; or null for a ref that
+    // names none.
+    function partOf(ref) {
         const [, window, name, edge] =
             /^w(\d+)\.(close|minimize|zoom|bar|dialog\.[a-z]+|edge\.([a-z-]+))$/.exec(ref) ?? [];
         const id = Number(window);
@@ -524,10 +481,10 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
         return { page: kept.page, ref: inPage, window: window.id, rect: rect ?? null, typing: typing ?? [] };
     }
 
-    // Where what `ref` names is on the desktop, `{ rect, window, by }`, what shows of an element in its page; with
+    // Where what `ref` names is on the desktop, `{ rect, window }`, what shows of an element in its page; with
     // `scrolls`, once it is scrolled into view.
-    async function placeOf(seat, ref, { scrolls }) {
-        const part = partOf(seat, ref);
+    async function placeOf(ref, { scrolls }) {
+        const part = partOf(ref);
         if (part) return part;
         const { page, ref: named, window, rect: on } = pageOf(ref);
         if (!on) throw refusal('REFUSED', 'where a web page lies on the desktop is not told yet');
@@ -540,7 +497,7 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
     }
 
     async function nodeOf(seat, ref, knobs) {
-        const part = partOf(seat, ref);
+        const part = partOf(ref);
         if (part) return { node: part.line, rect: part.rect };
         const { page, ref: named, rect: on, typing } = pageOf(ref);
         const answer = await asked(READ.node(page, named, knobs));

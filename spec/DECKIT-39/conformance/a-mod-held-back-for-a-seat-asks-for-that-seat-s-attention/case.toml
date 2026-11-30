@@ -1,6 +1,6 @@
 case = 26
 name = "a-mod-held-back-for-a-seat-asks-for-that-seat-s-attention"
-note = "A mod held back for a seat asks for that seat's attention, and the Dock marks its item for that seat alone. A party's seat presses mod-a's window, its key window, and mod-b, which no input of the seat reached, brings its own window in front as the key window: for that seat the Dock marks mod-a active and mod-b for attention; for the local seat, whose desktop has no key window, it marks neither."
+note = "A mod held back for a seat asks for that seat's attention alone. A party's seat presses mod-a's window, its key window, and mod-b, which no input of the seat reached, brings its own window in front as the key window: for that seat mod-a is active and mod-b asks for attention; the local seat, whose desktop has no key window, has no active mod and none asks for its attention."
 
 [host]
 base = "shell"
@@ -43,14 +43,15 @@ member = "events.emit"
 args = ["do", "main", "makeKeyAndOrderFront"]
 
 [[step]]
-look = "dock"
+look = "desktop"
 seat = "s1"
 
 [step.expect]
-answers = [{ mod = "mod-a", pinned = true, running = true, attention = false, active = true }, { mod = "mod-b", pinned = true, running = true, attention = true, active = false }]
+answers = { active = "mod-a", attention = ["mod-b"] }
 
 [[step]]
-look = "dock"
+look = "desktop"
+seat = "local"
 
 [step.expect]
-answers = [{ mod = "mod-a", pinned = true, running = true, attention = false, active = false }, { mod = "mod-b", pinned = true, running = true, attention = false, active = false }]
+answers = { attention = [] }

@@ -3,7 +3,7 @@ const NO_VALUE = '–';
 
 // What each layer of this app keeps of a mod, by the layer's name in `kept`. A name not here is shown as it is.
 const KEPT_TEXT = new Map([
-    ['shell', 'window frames and Dock place'],
+    ['shell', 'window frames'],
     ['web', 'site data and downloads'],
 ]);
 

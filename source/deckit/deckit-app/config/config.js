@@ -1,8 +1,7 @@
 // Deckit.app's configuration of deckit, handed to connect.
 const path = require('path');
 
-// The mods Deckit ships, in the order they take until the person changes it: the Dock keeps those with a view from
-// the first start, until the person changes it. Each is a system mod.
+// The mods Deckit ships, in the order they take until the person changes it. Each is a system mod.
 const SHIPS = [
     'editor',
     'finder',

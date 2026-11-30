@@ -8,7 +8,7 @@ import { createKeys } from '../key/renderer.js';
 import { filesOf } from '../files/renderer.js';
 import * as PAGE from '../page/renderer.js';
 import { createRegion, viewProblem } from '../region/renderer.js';
-import { createDock } from '../dock/renderer.js';
+import { createApps } from '../apps/renderer.js';
 import { createSeats } from '../seats/renderer.js';
 import { createDrop } from '../drop/renderer.js';
 import { createWindows } from '../window/renderer.js';
@@ -24,12 +24,12 @@ const UNREGISTERED = Object.freeze({
 // MARK: - Public
 // The shell as a layer on deckit in a mod's page (deckit/runner/renderer.js), stacked with what the layers under it
 // offer (`under`), over deckit's (`under.deckit`): the lifecycle it calls, attach(shell, deckit, frameworks) and
-// detach(), the instance's reopen() as its Dock item is clicked with no window open, and the handle `shell`, every
+// detach(), the instance's reopen() as the person opens its app with no window open, and the handle `shell`, every
 // member on it whatever the mod is granted: the theme, the kit, `windows`, `region(element, interface)`, `children`,
 // `dropDestination(element, options)`, `web`, `keys`, which takes a chord for the mod with the permission its scope
 // picks, records the keys pressed in the page and with deckit.shell-keys changes the shell's own, `active()`, whether
 // the app is in front, `dialogs`, which asks the person for folders, `reveal(path)`, which shows a path where it lies,
-// `fonts`, whose `set` deckit.fonts guards, the Dock on `mods`, which deckit.mods guards, `seats`, who sits at the
+// `fonts`, whose `set` deckit.fonts guards, the apps on `mods`, which deckit.mods guards but for `icon`, `seats`, who sits at the
 // desktop, which deckit.seats guards, `view.register()`, which
 // registers a view for a mod whose manifest fields give its view a parent, and `styles.register()`, which registers
 // styles for a mod granted deckit.styles. A request is refused as deckit's handle refuses one (deckit/request), a
@@ -52,6 +52,7 @@ function shellOf({ channels, drags }) {
         const DROP = createDrop({ deliver, channels });
         const KEYS = createKeys({ channels });
         const SEATS = createSeats({ mod: running.id, granted, channels, deliver });
+        const APPS = createApps({ mod: running.id, granted, channels, deliver });
         // What it tells of the run: nothing until its lifecycle has joined, nothing on screen once it has ended.
         const ENDED = Object.freeze({
             summary: { view: false, styles: [] },
@@ -165,7 +166,7 @@ function shellOf({ channels, drags }) {
                     scope,
                 }),
                 fonts: FONTS.tool({ channels, request: live }),
-                mods: createDock({ channels, request: live }).mods,
+                mods: APPS.forScope(scope, { request: live }),
                 seats: SEATS.forScope(scope, { request: live }),
                 keys: KEYS.forScope(scope, { request: live }),
                 active: KEYS.activeOf({ request: live }),

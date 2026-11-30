@@ -66,7 +66,7 @@ function scaled(rect, scale = SCALE) {
     return { x: rect.x + (rect.width - width) / 2, y: rect.y + (rect.height - height) / 2, width, height };
 }
 
-// What is drawn of a window going into its Dock tile, or coming out of it, at `opacity` of the way from the tile: it
+// What is drawn of a window minimized, or coming back, at `opacity` of the way from where it goes: it
 // shows whole until the last third of its way in, and fades through that third.
 function lateOpacity(opacity) {
     return Math.min(1, Math.max(0, 3 * opacity));

@@ -1,8 +1,9 @@
 // The Switcher's list (mods/switcher/src/switcher/switcher.js) over a stand-in for deckit, the shell and the list it
 // draws: the actions mods declare to switcher/actions are listed under their mods beside those a run set, one with a
 // command runs it through deckit/commands and one with none is read only, an action with no icon that runs leads with
-// the Switcher's action glyph, and none is listed while the switcher does not own the interface; and the apps gone
-// through on Option-Tab, as their model (apps/model.js) picks them. Exits 1 with a line for each check that failed.
+// the Switcher's action glyph, and none is listed while the switcher does not own the interface; the row of apps over
+// the list, as its view model (list/view-model.js) lays and picks it; and the apps gone through on Option-Tab, as their
+// model (apps/model.js) picks them. Exits 1 with a line for each check that failed.
 const path = require('path');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -55,9 +56,15 @@ async function main() {
     global.document = { createElement: () => ({}) };
     const shell = {
         ui: {},
-        theme: {},
+        theme: { float: { room: 32 } },
         iconOf: () => '',
-        mods: { list: () => [], icon: async () => '', open: async () => {} },
+        mods: {
+            list: async () => [],
+            recent: async () => [],
+            icon: async () => '',
+            open: async () => {},
+            onChange: () => () => {},
+        },
         windows: { open: () => ({ close: () => {} }) },
     };
     const connection = { mod: { name: 'A' }, credential: { mod: 'a', permissions: [] } };
@@ -130,6 +137,53 @@ async function main() {
     const gaveUp = apps.cancel();
     check('given up, none opens', gaveUp?.open === null && apps.state() === null, gaveUp);
     check('with no switch under way, a release ends none', apps.release() === null, null);
+
+    // The row of apps: those that run first, by when they were last in front, then the rest in the shell's order.
+    const VIEW_MODEL = require(path.join(source, 'list', 'view-model.js'));
+    const app = (id, name, running = false) => ({ id, name, icon: '', keywords: [], running, attention: false });
+    const every = [app('c', 'Calendar', true), app('a', 'Notes', true)].concat(
+        ['Editor', 'Browser', 'Finder', 'Settings', 'Mods'].map((name) => app(name.toLowerCase(), name))
+    );
+    const opens = [];
+    const row = VIEW_MODEL.make({
+        placeholder: '',
+        items: [{ id: 'x', label: 'Set', keywords: '', run: () => {} }],
+        now: [],
+        apps: every,
+        onOpen: (id) => opens.push(id),
+    });
+    const cellsOf = () => row.state().apps.cells.map((each) => (each.turns ? '+' : each.app.id));
+    check(
+        'the row shows five apps and the cell that turns it',
+        cellsOf().join() === 'c,a,editor,browser,finder,+',
+        cellsOf()
+    );
+    check(
+        'with nothing typed the list holds the pick',
+        row.state().apps.at === -1 && row.state().active === 0,
+        row.state()
+    );
+    row.move(-1);
+    row.across(1);
+    check('Up from the list picks a cell, Right moves along the row', row.state().apps.at === 1, row.state().apps.at);
+    row.confirm();
+    check('Return on a cell opens its app', opens.join() === 'a', opens);
+    row.chooseCell(5);
+    const grid = row.state();
+    check(
+        'the turning cell turns the row to every app, and the list goes',
+        grid.apps.grid && cellsOf().length === every.length + 1 && grid.rows.length === 0,
+        cellsOf()
+    );
+    check('Escape turns the grid back to the row', row.back() && !row.state().apps.grid, row.state().apps);
+    row.type('note');
+    check(
+        'typed, the apps that match come first and the first is picked',
+        cellsOf().join() === 'a' && row.state().apps.at === 0 && row.state().active === -1,
+        row.state().apps
+    );
+    row.setApps(every.map((each) => (each.id === 'a' ? { ...each, running: false } : each)));
+    check('the row follows the apps as they change', row.state().apps.cells[0].app.running === false, cellsOf());
 
     for (const line of failed) console.error(line);
     if (failed.length) {

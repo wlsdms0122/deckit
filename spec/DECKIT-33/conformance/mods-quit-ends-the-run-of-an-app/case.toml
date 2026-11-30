@@ -1,0 +1,40 @@
+case = 15
+name = "mods-quit-ends-the-run-of-an-app"
+note = "Each mod is a background mod, so each launches as the host app starts, in the order the host ships it. mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-c quits mod-b with mods.quit, and mod-b's run ends; mod-c opens it with mods.open, and it launches again."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-b", "mod-c"]
+system = ["mod-c"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.quit"
+handle = "shell"
+args = ["mod-b"]
+
+[[step]]
+look = "run"
+mod = "mod-b"
+
+[step.expect]
+answers = "notRunning"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.open"
+handle = "shell"
+args = ["mod-b"]
+
+[[step]]
+look = "run"
+mod = "mod-b"
+
+[step.expect]
+answers = "running"

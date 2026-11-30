@@ -1,9 +1,9 @@
 // A mod with a window, which asks a main process module of its own whether it finds the window its page is shown in,
-// installs the folder the test hands it as a person would, by a press in its window, opens the mods the test names as
-// a person opens one the Dock does not keep, opens the file the test names through deckit/urls, and takes files
-// dropped on it, and draws one of each part of the kit in its window while the test asks for them. It is a system
-// mod, which the test ships with the app: it opens the switcher by its command and binds another mod's key again
-// through the system's services.
+// installs the folder the test hands it as a person would, by a press in its window, opens the mods the test names,
+// marks the apps as the shell lists them, opens the file the test names through deckit/urls, and takes files dropped
+// on it, and draws one of each part of the kit in its window while the test asks for them. It is a system mod, which
+// the test ships with the app: it opens the switcher by its command and binds another mod's key again through the
+// system's services.
 class WindowProbe {
     attach(shell, deckit, { mainProcess }) {
         const marks = document.documentElement.dataset;
@@ -35,6 +35,10 @@ class WindowProbe {
                 (error) => (marks.loaded = 'failed: ' + error.message)
             )
         );
+        document.addEventListener('test-apps', async () => {
+            const apps = await shell.mods.list();
+            marks.apps = JSON.stringify(apps.map(({ id, running, attention }) => ({ id, running, attention })));
+        });
         let commands = null;
         let keys = null;
         let urls = null;

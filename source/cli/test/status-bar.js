@@ -19,6 +19,8 @@ const INTERFACE = 'status-bar/items';
 const GLYPHS = ['star', 'bell'];
 // A character of a label or of a count as the stand-in document measures it.
 const LETTER = 6;
+// How wide the stand-in document draws a character now: LETTER, until a check stands in for another font.
+let letter = LETTER;
 
 // An element as the frame uses one: what it was given, its children, and its listeners by type.
 function element(tag) {
@@ -53,7 +55,7 @@ function element(tag) {
             for (const listener of listeners[type] ?? []) listener(event);
         },
         getBoundingClientRect() {
-            return { width: this.textContent.length * LETTER };
+            return { width: this.textContent.length * letter };
         },
         click: () => Promise.all((listeners.click ?? []).map((listener) => listener())),
     };
@@ -64,10 +66,18 @@ function element(tag) {
 function shellStandIn() {
     const windows = [];
     const menus = []; // each menu as the frame asked for it
+    const dressed = new Set(); // what hears the theme change
     return {
         windows,
         menus,
+        dress: () => dressed.forEach((listener) => listener()),
         handle: {
+            theme: {
+                onChange(listener) {
+                    dressed.add(listener);
+                    return () => dressed.delete(listener);
+                },
+            },
             ui: {
                 addStyle() {},
                 menu: (given) => menus.push(given),
@@ -267,8 +277,8 @@ async function main() {
         item('f', { label: 'x'.repeat(24), count: 250 }),
     ].map((each) => BAR.widthOf(each, { ['x'.repeat(24)]: 900, '99+': 25 }));
     check(
-        "a glyph is 32 wide, a count adds its text's width and a label its own, measured or not, a label 160 at most",
-        widths.join() === '32,43,61,44,196,205',
+        "a glyph is 32 wide, a count adds its text's width and a label its own, measured or not",
+        widths.join() === '32,43,61,44,936,945',
         widths
     );
 
@@ -308,7 +318,7 @@ async function main() {
             ]
         ) &&
             same(listed.fixed, rect(38, 143)) &&
-            BAR.FIXED.join() === 'clock,notifications',
+            BAR.FIXED.join() === 'clock,notifications,switcher',
         listed
     );
     const shown = ['fixed', 'scrolled'].map((region) =>
@@ -537,6 +547,17 @@ async function modChecks(check) {
             regionOf('fixed').children[0]?.dataset.item === 'clock',
         { size: band.size, measured }
     );
+    // The theme changes to a font that draws wider, and back.
+    letter = LETTER + 3;
+    shell.dress();
+    const wider = band.size[0];
+    letter = LETTER;
+    shell.dress();
+    check(
+        'as the theme changes a label is measured again, and laid as wide as the new font draws it',
+        wider === measured.width + 3 * label.length && band.size[0] === measured.width,
+        { wider, back: band.size[0], measured: measured.width }
+    );
     // A mod with no declared item gives one from a lifecycle of its own screen, sets it anew, and takes it back.
     let item = null;
     world.handle('star', 'Star', 1).dependencies.onConnect(INTERFACE, (connected) => (item = connected));
@@ -654,8 +675,8 @@ async function modChecks(check) {
     const kept = frame.items.fixed();
     delete world.kept.fixed;
     check(
-        'what is fixed is the list the frame keeps, and the clock and the notifications item where it keeps none',
-        kept.join() === 'star' && frame.items.fixed().join() === 'clock,notifications',
+        'what is fixed is the list the frame keeps, and the clock, the notifications item and the Switcher item where it keeps none',
+        kept.join() === 'star' && frame.items.fixed().join() === 'clock,notifications,switcher',
         kept
     );
     // A context press on the item in the strip, and its menu's entry taken: the item is fixed, left of the clock.
@@ -695,7 +716,7 @@ async function modChecks(check) {
             fixed.point.y === BAR.CAPSULE.height + BAR.CAPSULE.gap &&
             fixed.strip === '' &&
             fixed.fixed === 'star,clock' &&
-            fixed.kept.join() === 'clock,notifications,star' &&
+            fixed.kept.join() === 'clock,notifications,switcher,star' &&
             fixed.width === alone + STAR + BAR.CAPSULE.gap &&
             fixed.right,
         { nowhere, loose, fixed }
@@ -725,14 +746,14 @@ async function modChecks(check) {
         'an item fixed while its mod gives nothing keeps its place in the list and stands fixed again as it is given; ' +
             "Don't Keep in Bar on a fixed item lets it scroll with the others again",
         away.fixed === 'clock' &&
-            away.kept === 'clock,notifications,star' &&
+            away.kept === 'clock,notifications,switcher,star' &&
             away.width === alone &&
             given.fixed === 'star,clock' &&
             given.strip === '' &&
             freed.label === "Don't Keep in Bar" &&
             freed.strip === 'star' &&
             freed.fixed === 'clock' &&
-            freed.kept === 'clock,notifications',
+            freed.kept === 'clock,notifications,switcher',
         { away, given, freed }
     );
     await star().click();

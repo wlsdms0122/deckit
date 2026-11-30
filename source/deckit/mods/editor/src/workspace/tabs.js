@@ -9,7 +9,7 @@ const TABS_STYLE = `
         display: flex;
         align-items: stretch;
         gap: 2px;
-        height: 32px;
+        height: var(--deckit-control);
         box-sizing: border-box;
         border-radius: var(--deckit-radius-medium);
     }

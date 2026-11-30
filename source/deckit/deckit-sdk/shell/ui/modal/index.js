@@ -1,5 +1,6 @@
 import * as LAYER from '../layer/index.js';
 import * as PRESENTATION from '../presentation/index.js';
+import * as MOTION from '../motion/index.js';
 
 // MARK: - Property
 const STYLE = `
@@ -44,11 +45,28 @@ const STYLE = `
         border-radius: 0;
         box-shadow: none;
     }
+    .deckit-modal[data-floats] { align-items: flex-start; padding: var(--deckit-float-room); }
+    .deckit-modal[data-floats] .deckit-modal-card {
+        overflow: hidden;
+        border-radius: var(--deckit-radius-float);
+        background: var(--deckit-elevated);
+        box-shadow: var(--deckit-rim), var(--deckit-shadow-float);
+        transform-origin: top center;
+        transition:
+            background-color var(--deckit-press-fade) var(--deckit-press-curve),
+            height var(--deckit-move) var(--deckit-move-curve);
+    }
+    .deckit-modal[data-floats] .deckit-modal-card[data-material] {
+        background: color-mix(in srgb, var(--deckit-elevated) var(--deckit-modal-glass), transparent);
+    }
     .deckit-modal[data-drags] .deckit-modal-card { --app-region: drag; }
     .deckit-modal[data-drags] :is(input, textarea, select, button, a) { --app-region: no-drag; }
     .deckit-modal-title { font: 600 var(--deckit-type-heading); margin-bottom: 12px; }
     .deckit-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 `;
+
+// Where a floating card comes from and goes to: a little smaller, from its top.
+const AWAY = Object.freeze({ scale: 0.96 });
 
 // MARK: - Initializer
 // MARK: - Public
@@ -61,8 +79,11 @@ function make(theme, ui) {
 // focus. With `chrome`, a title and Cancel and confirm buttons, a label of null leaving its button out; Enter in a
 // text field confirms. `onKey` has a key first and returns whether it took it. `align` is `center`, `top`, or
 // `fill`, the card all the page draws, filling it, its edge the page's, which comes and goes at once, as its window
-// does. With `drags` the card drags the window it is in where nothing in it is pressed. With `glass` its colour is
-// laid at that strength, for a page over what blurs, and its text is in the glass inks. With `clear` the
+// does. With `drags` the card drags the window it is in where nothing in it is pressed. With `glass`, a strength, the
+// card floats in the page as glass: FLOAT's room in from its edges, at the radius `float`, casting its shadow, its text
+// in the glass inks; open and still, a material is laid under it and its colour at that strength over it. It comes as a
+// window does, a key's or not: growing a little from its top as it fades in by `enter`, and goes the same way by the
+// quicker `exit`, and `close()` answers once it has gone. With `clear` the
 // page shows through undimmed, the card still holding every press, and it comes and goes at once, as a palette a key
 // opens does.
 function modal(
@@ -100,18 +121,22 @@ function modal(
     card.setAttribute('aria-modal', 'true');
     if (title) card.setAttribute('aria-label', title);
     if (align !== 'fill') card.style.width = width;
-    if (glass !== null) {
-        card.style.background = `color-mix(in srgb, var(--deckit-elevated) ${glass * 100}%, transparent)`;
-        card.dataset.deckitGlass = '';
+    const floats = glass !== null;
+    if (floats) {
+        scrim.dataset.floats = '';
+        card.style.setProperty('--deckit-modal-glass', `${glass * 100}%`);
+        card.dataset.deckitGlass = 'popover';
     }
     scrim.append(card);
-    let closed = false;
+    let gone = null;
     const close = () => {
-        if (closed) return;
-        closed = true;
-        presented.close();
-        if (before?.isConnected) before.focus({ preventScroll: true });
+        if (gone) return gone;
+        gone = (floats ? MOTION.go(card, AWAY).finished : Promise.resolve()).then(() => {
+            presented.close();
+            if (before?.isConnected) before.focus({ preventScroll: true });
+        });
         onClose?.();
+        return gone;
     };
     const submit = () => {
         close();
@@ -165,6 +190,7 @@ function modal(
         onKey,
         onDismiss: close,
     });
+    if (floats) MOTION.come(card, AWAY);
     (focus || confirm || lone || card).focus();
     focus?.select?.();
     return { close };

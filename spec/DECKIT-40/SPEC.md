@@ -70,24 +70,15 @@ A `point` is a point of the desktop, as [windows](../DECKIT-31/SPEC.md) sets `x`
 ### The desktop
 
 ```
-desktop      = desktop-line *( LF seat-line ) LF dock-line *( LF "  " item-line )
-               [ LF "  " menu-line *( LF "  " entry-line ) ]
-               *( LF window-line ) *( LF panel-line )
+desktop      = desktop-line *( LF seat-line ) *( LF window-line ) *( LF panel-line )
 desktop-line = "desktop at " point " " size " mark " count
 seat-line    = "seat " seat-id " " quoted " " colour [ " at " point ] [ " key " window-id ] [ " (you)" ]
-dock-line    = "dock (" count " items)"
-item-line    = "item " quoted [ " [" item-state *( ", " item-state ) "]" ] " " ref
-item-state   = "running" / "active" / "attention"
-menu-line    = "menu " quoted
-entry-line   = "menuitem " quoted " " ref
 window-line  = "window " window-id " " quoted " " mod-id " at " point " " size [ " " states ]
 panel-line   = "panel " window-id " " quoted " " mod-id [ " top" ] " at " point " " size [ " " states ]
 ```
 
 - **`desktop-line`**: where the top left of the camera of the seat that asks is, and the camera's size, as [seats at the desktop](../DECKIT-39/SPEC.md) gives each seat one; and the mark.
 - **`seat-line`**, one for each seat at the desktop, in the order they opened: the seat's id, its user's name, its colour's name as [seats at the desktop](../DECKIT-39/SPEC.md) gives a seat one, `at` and where its pointer is once an event of it had a place, `key` and its key window where it has one, and `(you)` on the line of the seat that asks.
-- **`dock-line`**: how many items the Dock has, then a line for each in [the Dock](../DECKIT-33/SPEC.md)'s order: its name, which is its mod's name, or its id where the mod has none; its marks in the order `running`, `active`, `attention`, those that are so for the seat that asks; and its ref.
-- **`menu-line`**, while the menu of an item of the Dock is open for the seat that asks: the name of that item, then a line for each choice of the menu in its order, with the words the menu shows for it and its ref.
 - **`window-line`**, one for each normal window whose frame meets the camera of the seat that asks, and for each that seat minimized, front to back in its order: the window's id; its title where its title bar is `titled` and it has one, and its mod's name otherwise, or its mod's id where the mod has no name; its mod's id; where its frame's top left is on the desktop and its frame's size; and its states, in this order: `key` and the id of each seat whose keyboard it holds, in the order the seats opened, a space before each, where it holds any; `minimized`, where the seat that asks minimized it; `zoomed`; `tile` and the name of the tile it has.
 - **`panel-line`**, one for each panel window on the screen of the seat that asks, in the order they opened, after every normal window: as a window's line, with its mod's name for the title, `top` where it stands at that edge, as [windows](../DECKIT-31/SPEC.md) fixes a panel window's `edge`, and for states only `key` and the seats whose keyboard it holds.
 
@@ -132,7 +123,7 @@ Under an element of a document come the elements it holds, as in a window's read
 
 `selection` is written for a field: `selection 4` where its caret is at the offset 4 of its value, `selection 4 to 9` where that much is selected, and for editable content that holds its document's selection `selection 2:7 (5 selected)`, the line of text the selection ends in, counted from 1, how far into it, and how many characters are selected where any are.
 
-A part the shell draws reads as its one line and its place: a part of a window as *A window* lists it; `w<id>.edge.<name>` as `edge` named by the edge; an item of the Dock as `item` with its name and its marks as states; and a choice of the Dock's menu as `menuitem`.
+A part the shell draws reads as its one line and its place: a part of a window as *A window* lists it, and `w<id>.edge.<name>` as `edge` named by the edge.
 
 ### What an element reads as
 
@@ -189,8 +180,6 @@ An element that names a node and has no role reads as `generic`.
 
 ```
 ref        = window-id "." ( "close" / "minimize" / "zoom" / "bar" / "edge." edge / "dialog." dialog-part )
-           / "dock." mod-id
-           / "dock-menu." ( "open" / "keep" / "quit" )
            / count "." count
 dialog-part = "from" / "message" / "field" / "ok" / "cancel" / "leave" / "stay"
 edge       = "top" / "bottom" / "left" / "right" / "top-left" / "top-right" / "bottom-left" / "bottom-right"
@@ -204,11 +193,9 @@ A **ref** names one thing a seat can point at, and is the same string for every 
 | `w<id>.bar` | the title bar of that window |
 | `w<id>.dialog.<part>` | that part of the dialog up in that window, as *A window* lists it |
 | `w<id>.edge.<edge>` | the edge or the corner of that window a drag resizes it by, as [windows](../DECKIT-31/SPEC.md) names them; no reading lists it |
-| `dock.<mod>` | the item of the Dock of the mod `<mod>` |
-| `dock-menu.open`, `.keep`, `.quit` | a choice of the menu of an item of the Dock, while that menu is open for the seat: the one that opens or shows the app, the one that keeps it in the Dock or takes it out, and the one that quits it |
 | `<document>.<n>` | an element of the document of that number; `n` counts up from 1 in the document as an element is first listed |
 
-A ref names what it names while that is there: a part of a window while the window is open and has that part, an item while the Dock has it, a choice while its menu is open for the seat, and an element while it is in its document and its page shows that document. A ref an element had is never another element's.
+A ref names what it names while that is there: a part of a window while the window is open and has that part, and an element while it is in its document and its page shows that document. A ref an element had is never another element's.
 
 A ref **names nothing** where it is of none of these forms, or names what is not there or is there no more. `seat/read` of such a `node` and [a pointer event](../DECKIT-39/SPEC.md) at such a `ref` are refused at `call` with kind `GONE`.
 
@@ -226,12 +213,12 @@ Every reading and every answer of `changes` carries the mark as it was made.
 ```
 changes    = "changes " count " to " count *( LF change )
 change     = "+ " line / "~ " line / "- " gone
-line       = "desktop at " point " " size / seat-line / item-line / entry-line / window-line / panel-line
+line       = "desktop at " point " " size / seat-line / window-line / panel-line
            / document-line " in " window-id / element
 gone       = "desktop" / seat-id / window-id / ref / "document " count
 ```
 
-The first line holds `since` and the mark now. `+` is a line that was not there at `since`, `~` a line that was and changed after it, each as it reads now, and `-` what was there and is gone, by its ref, a seat by its id, a window by its `window-id`, and by its number a document that had one whose page loaded another. A window that closed is told gone, and its documents with it by no line. The Dock's line is never told: it changes only as an item comes or goes, which is told. They come in this order: the lines of the desktop's reading that are new or changed, in its order, the parts of a window's dialog after that window's line; what is gone of the desktop; then, for each window on the seat's screen and each panel window on it, the documents first read since, each with the window it is in, and the elements that changed, came or went in the others.
+The first line holds `since` and the mark now. `+` is a line that was not there at `since`, `~` a line that was and changed after it, each as it reads now, and `-` what was there and is gone, by its ref, a seat by its id, a window by its `window-id`, and by its number a document that had one whose page loaded another. A window that closed is told gone, and its documents with it by no line. They come in this order: the lines of the desktop's reading that are new or changed, in its order, the parts of a window's dialog after that window's line; what is gone of the desktop; then, for each window on the seat's screen and each panel window on it, the documents first read since, each with the window it is in, and the elements that changed, came or went in the others.
 
 With no `since`, the answer is `changes <mark> to <mark>` alone. A `since` above the mark now is a mark the desktop never had, and is refused at `call` with kind `STALE`.
 
@@ -262,8 +249,6 @@ With `format` `json` a reading answers `{ data, mark }`, `data` a table that hol
 |---|---|
 | `desktop` | table `{ x, y, width, height }`: the camera |
 | `seats` | array of `{ id, name, colour, at, key, you }`: `at` table `{ x, y }` or null, `key` a `window-id` or null, `you` a boolean |
-| `dock` | array of `{ id, name, running, active, attention, ref }`, the three marks booleans |
-| `menu` | null, or table `{ name, entries }`, `entries` an array of `{ id, name, ref, rect }` |
 | `windows` | array of a window's table, in the order of its lines |
 | `panels` | array of a panel window's table, in the order of its lines |
 | `mark` | an integer |
@@ -282,7 +267,7 @@ An element's table is `{ depth, role, name, length, states, items, inView, below
 
 - `seat/read`, the outputs a layer names, watching, `seat/output` and the refusal of `params`: [users and seats](../DECKIT-38/SPEC.md). The shell is the layer that serves a reading.
 - Each seat's camera, order, key window, minimized windows and marks, the focus and the seats whose keyboard a window holds, a seat's colour, and the event that points at a `ref`: [seats at the desktop](../DECKIT-39/SPEC.md).
-- A window's id, frame, title, title bar and its buttons, tiles, panel windows and their edges: [windows](../DECKIT-31/SPEC.md). The Dock's items, their order and marks, and its menu: [the Dock](../DECKIT-33/SPEC.md). The key window and the active mod: [activation](../DECKIT-32/SPEC.md).
+- A window's id, frame, title, title bar and its buttons, tiles, panel windows and their edges: [windows](../DECKIT-31/SPEC.md). The key window and the active mod: [activation](../DECKIT-32/SPEC.md).
 - A region and the page laid into it: [regions and drops](../DECKIT-36/SPEC.md). A web page: [web pages](../DECKIT-25/SPEC.md).
 
 ## Alternatives considered
@@ -297,4 +282,4 @@ An element's table is `{ depth, role, name, length, states, items, inView, below
 
 **Note.** What this costs an implementation: it keeps for each seat the lines of its desktop and the mark each last changed at, and what went with the mark it went at; numbers each document and each element it lists and keeps the numbers while they stand; hears each document tell that it changed; and reads a document by its elements' roles, names and states, not by how it is drawn: where a motion of how an element is drawn is under way, it measures where that motion ends, and moves nothing to read it.
 
-**Note.** No case holds these, each for its reason. A picture's bytes: a case holds a value whole and no two machines draw the same pixels, so the cases hold a picture's width and its refusals. The lines of the Dock's menu, and a choice of it as a node: a case holds a text whole, and the words of the menu are fixed by no DECKIT, as [the Dock](../DECKIT-33/SPEC.md) leaves them; its refs are held by the cases of [seats at the desktop](../DECKIT-39/SPEC.md) that press them. The mark at 0: a party reads only once it sits, and a seat that opens raised the mark. A `scale` or a member of `rect` that holds a fraction or is no finite number, and a fraction where a key takes an integer: a case writes no number but an integer. `caret` and `selected`, and a selection after a press in a field that holds text: where text is drawn is each machine's fonts. A `web` document, an element of one read as a node with its size alone, and `REFUSED` for a picture of such an element: the base `shell` of [the case format](../DECKIT-1/SPEC.md) shows no web page inside a window's content. `- document <n>`: no page a case lays in a window loads another document while it is shown, as a window's content and a child are each their mod's own page, which loads none while the mod runs. Every element and attribute a row of the tables of roles and states names: a row reads each of them by one rule, so a case holds one of a row for the row. How many times one input raises the mark: a page that presents over itself or changes in steps raises it as the moment has it, so a case writes a stand-in, as [the case format](../DECKIT-1/SPEC.md) gives one, for the mark after an input that raises it, and holds its number only after an input that raises none. What a seat that watches `changes` is told: a case holds what a party was told whole, one input of a case may raise the mark more than once, and whether two raises close together are told once or twice is the moment's, so the same case would be told one message on one run and two on the next.
+**Note.** No case holds these, each for its reason. A picture's bytes: a case holds a value whole and no two machines draw the same pixels, so the cases hold a picture's width and its refusals. The mark at 0: a party reads only once it sits, and a seat that opens raised the mark. A `scale` or a member of `rect` that holds a fraction or is no finite number, and a fraction where a key takes an integer: a case writes no number but an integer. `caret` and `selected`, and a selection after a press in a field that holds text: where text is drawn is each machine's fonts. A `web` document, an element of one read as a node with its size alone, and `REFUSED` for a picture of such an element: the base `shell` of [the case format](../DECKIT-1/SPEC.md) shows no web page inside a window's content. `- document <n>`: no page a case lays in a window loads another document while it is shown, as a window's content and a child are each their mod's own page, which loads none while the mod runs. Every element and attribute a row of the tables of roles and states names: a row reads each of them by one rule, so a case holds one of a row for the row. How many times one input raises the mark: a page that presents over itself or changes in steps raises it as the moment has it, so a case writes a stand-in, as [the case format](../DECKIT-1/SPEC.md) gives one, for the mark after an input that raises it, and holds its number only after an input that raises none. What a seat that watches `changes` is told: a case holds what a party was told whole, one input of a case may raise the mark more than once, and whether two raises close together are told once or twice is the moment's, so the same case would be told one message on one run and two on the next.

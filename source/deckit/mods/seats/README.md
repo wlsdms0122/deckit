@@ -6,7 +6,7 @@ A press on the item opens the view under it, and a press again puts it away. It 
 
 A user that asks to sit, while asking is on (`deckit seat asking`), has no row: the app asks the person at the machine, as the machine shows its own questions.
 
-It runs in the background from the start and is no app: it has no Dock item and no window but its view. It knows the seats by what the shell tells it (`shell.seats`, MOD.md): plain data, with nothing that says which seat is the machine's or which seat pressed.
+It runs in the background from the start and is no app: it is not listed among the apps and has no window but its view. It knows the seats by what the shell tells it (`shell.seats`, MOD.md): plain data, with nothing that says which seat is the machine's or which seat pressed.
 
 ## Commands
 

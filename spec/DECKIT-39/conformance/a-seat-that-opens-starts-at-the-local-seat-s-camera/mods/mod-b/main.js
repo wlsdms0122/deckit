@@ -1,9 +1,5 @@
 const CALLBACKS = ['didAppear', 'didDisappear', 'didBecomeKey', 'didResignKey', 'didResize', 'didClose'];
 module.exports = class {
-    reopen() {
-        this.say('reopen/mod-b');
-        for (const options of [{"name": "again"}]) this.open(options);
-    }
     attach(shell, deckit, frameworks) {
         const say = (what) => deckit.openExternal('https://said.test/' + what).catch(() => {});
         this.say = say;

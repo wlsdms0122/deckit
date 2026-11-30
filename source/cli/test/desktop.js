@@ -12,7 +12,7 @@
 // window brought forward in front and key, the host window coming up, only by a mod that may activate, and right behind
 // the key window, its mod asking for attention, by one that may not, a window ordered front or opened without taking
 // the keyboard, the shell's keys, a frame restored and remembered by the window's name, a mod's windows brought in
-// front for a seat from the Dock, the Dock's pointer room, a zoomed window taking the tile area again and any other
+// front for a seat, the desktop's pointer room, a zoomed window taking the tile area again and any other
 // keeping its frame as the host window changes size, and a titled window's content under the title bar the shell draws,
 // its title told and its drag, and the panel windows in the host's bar: placed right to left in the order they opened,
 // laid over the desktop's page, told no title bar, never key, pressed with the key window left key, whatever edge it
@@ -29,7 +29,6 @@ async function main() {
     const ACTIVATION = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'activation.js'));
     const LAYOUT = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'layout.js'));
     const CAMERA = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'camera.js'));
-    const DOCK = await import(url('deckit-shell', 'shell', 'dock', 'model', 'dock.js'));
     const { createDesktop } = await import(url('deckit-shell', 'shell', 'desktop', 'main.js'));
     const failed = [];
     let count = 0;
@@ -500,6 +499,24 @@ async function main() {
             parts.buttons.width === 78,
         parts
     );
+    const sized = { width: 300, height: 200 };
+    const outline = LAYOUT.outlineOf(sized);
+    const quarter = (outline.length - 2 * (268 + 168)) / 4;
+    const along = (edge, x, y) => LAYOUT.alongOf(sized, edge, { x, y });
+    const near = (one, other) => Math.abs(one - other) < 1e-9;
+    check(
+        "a window's handles run along its outline 2.5 out from it, round by 18.5 at a corner: abreast of the pointer on a " +
+            "side, kept on the side's straight part, and at the middle of a corner's rounding",
+        outline.path.startsWith('M64 45.5h268a18.5 18.5 0 0 1 18.5 18.5v168') &&
+            near(quarter, (Math.PI * 18.5) / 2) &&
+            along('top', 100, -4) === 84 &&
+            along('top', 2, -4) === 0 &&
+            near(along('right', 304, 50), 268 + quarter + 34) &&
+            near(along('bottom', 100, 204), 268 + 168 + 2 * quarter + 184) &&
+            near(along('left', -4, 190), 2 * 268 + 168 + 3 * quarter) &&
+            near(along('top-left', -2, -2), outline.length - quarter / 2),
+        { outline, quarter }
+    );
     const bar = LAYOUT.DEFAULT_BAR;
     const close = LAYOUT.buttonsOf(bar)[0];
     check(
@@ -553,9 +570,8 @@ async function main() {
     const three = windowOf(3, 'b', 'main');
     desk.desktop.control.present({ titleBar: { height: 28, controlsWidth: 70 } });
     desk.desktop.control.show();
-    const stacked = () => desk.laid().map(({ page }) => page.name);
-    // What is laid up to the desktop's page, the Dock's surface over it left out.
-    const names = () => stacked().filter((name) => name !== 'dock');
+    // What is laid, from the bottom.
+    const names = () => desk.laid().map(({ page }) => page.name);
     desk.desktop.open(one);
     desk.openSurfaces(1);
     check(
@@ -565,14 +581,14 @@ async function main() {
             !desk.desktop.isKey(one) &&
             !desk.focused.some(({ name }) => name === 'content-1') &&
             desk.hostShown() === 0 &&
-            !desk.page().dock.attention.length,
-        { names: names(), shown: desk.hostShown(), dock: desk.page().dock }
+            !desk.desktop.control.attention().length,
+        { names: names(), shown: desk.hostShown(), attention: desk.desktop.control.attention() }
     );
     desk.pagePress(1);
     check(
         'a press on a window makes it key, its mod the active mod, which asks for no attention',
-        desk.desktop.isKey(one) && desk.page().dock.active === 'a' && !desk.page().dock.attention.length,
-        desk.page().dock
+        desk.desktop.isKey(one) && desk.desktop.control.active() === 'a' && !desk.desktop.control.attention().length,
+        { active: desk.desktop.control.active(), attention: desk.desktop.control.attention() }
     );
     desk.desktop.open(two);
     desk.openSurfaces(2);
@@ -581,17 +597,16 @@ async function main() {
     desk.openSurfaces(3);
     check(
         "the pages are laid in the local seat's order: the mods' pages, the backdrop, each window's frame, content and " +
-            "buttons, then the desktop's page, then the Dock's surface",
-        stacked().join() ===
+            "buttons, then the desktop's page",
+        names().join() ===
             [
                 'page-a',
                 'page-b',
                 'backdrop',
                 ...[1, 2, 3].flatMap((id) => [`frame-${id}`, `content-${id}`, `buttons-${id}`]),
                 'desktop',
-                'dock',
             ].join(),
-        stacked()
+        names()
     );
     check(
         'a window opens where its mod left the window of its name, and cascades from the key window when it left none',
@@ -615,7 +630,7 @@ async function main() {
         "a press on a window's frame makes it key, in front",
         desk.focused.at(-1)?.name === 'content-2' &&
             desk.titles.at(-1) === 'A' &&
-            desk.page().dock.active === 'a' &&
+            desk.desktop.control.active() === 'a' &&
             names().at(-2) === 'buttons-2',
         { focused: desk.focused.at(-1), titles: desk.titles, names: names() }
     );
@@ -634,8 +649,8 @@ async function main() {
             desk.desktop.isKey(two) &&
             desk.focused.length === keyboardBefore &&
             desk.hostShown() === hostBefore &&
-            JSON.stringify(desk.page().dock.attention) === '["b"]',
-        { names: names(), shown: desk.hostShown(), dock: desk.page().dock }
+            JSON.stringify(desk.desktop.control.attention()) === '["b"]',
+        { names: names(), shown: desk.hostShown(), attention: desk.desktop.control.attention() }
     );
     const quiet = windowOf(7, 'c', 'quiet');
     desk.desktop.open(quiet, { activates: false });
@@ -644,8 +659,8 @@ async function main() {
         'a window such a mod opens without activating goes right behind the key window, its mod asking for no attention',
         names().at(-5) === 'buttons-7' &&
             desk.desktop.isKey(two) &&
-            JSON.stringify(desk.page().dock.attention) === '["b"]',
-        { names: names(), dock: desk.page().dock }
+            JSON.stringify(desk.desktop.control.attention()) === '["b"]',
+        { names: names(), attention: desk.desktop.control.attention() }
     );
     desk.desktop.close(quiet);
     desk.desktop.orderFront(three);
@@ -660,8 +675,8 @@ async function main() {
     desk.desktop.close(reminder);
     check(
         'a mod asks for attention until it has no window open',
-        JSON.stringify(desk.page().dock.attention) === '["b"]',
-        desk.page().dock
+        JSON.stringify(desk.desktop.control.attention()) === '["b"]',
+        desk.desktop.control.attention()
     );
     desk.chord('b');
     desk.key(two.surface, 'ControlLeft');
@@ -672,8 +687,8 @@ async function main() {
         names().at(-2) === 'buttons-3' &&
             desk.desktop.isKey(three) &&
             desk.hostShown() === hostBefore + 1 &&
-            !desk.page().dock.attention.length,
-        { names: names(), dock: desk.page().dock }
+            !desk.desktop.control.attention().length,
+        { names: names(), attention: desk.desktop.control.attention() }
     );
     desk.key(three.surface);
     desk.desktop.orderFront(two);
@@ -755,31 +770,15 @@ async function main() {
 
     const inputOf = (name) => desk.laid().find(({ page }) => page?.name === name).input;
     const strip = inputOf('desktop');
-    const atRest = inputOf('dock');
-    desk.fromPage('dock', { out: true });
-    const out = inputOf('dock');
-    const dockButton = { x: 70 + DOCK.EDGE, y: 0, width: DOCK.BUTTON.width, height: DOCK.BUTTON.height };
     check(
-        "the desktop's page takes the pointer at the host's bar, and the Dock's surface at the Dock's button in it " +
-            "past the host's controls, and while the Dock is out at the room under the button and the card under " +
-            'the bar, never the rest of its row',
-        strip.length === 1 &&
-            strip[0].height === 28 &&
-            atRest.length === 1 &&
-            JSON.stringify(atRest[0]) === JSON.stringify(dockButton) &&
-            out.length === 3 &&
-            JSON.stringify(out[0]) === JSON.stringify(dockButton) &&
-            JSON.stringify(out[1]) ===
-                JSON.stringify({ x: dockButton.x, y: 28, width: dockButton.width, height: DOCK.EDGE }) &&
-            out[2].x === dockButton.x &&
-            out[2].y === 28 + DOCK.EDGE &&
-            out[2].height === 2 * DOCK.CARD.padding + DOCK.CARD.item,
-        { strip, atRest, out }
+        "the desktop's page takes the pointer at the host's bar, across the host window, and nowhere else",
+        JSON.stringify(strip) === JSON.stringify([{ x: 0, y: 0, width: 1200, height: 28 }]),
+        strip
     );
 
     const materials = () => desk.laid().filter(({ material }) => material);
     const card = { material: 'popover', x: -20, y: 300, width: 84, height: 200, cornerRadius: 20 };
-    desk.fromPage('glass', { materials: [card, { material: 'menu', x: 'left' }], dock: [] });
+    desk.fromPage('glass', { materials: [card, { material: 'menu', x: 'left' }] });
     const desktopAt = desk.laid().findIndex(({ page }) => page === desk.desktopPage);
     check(
         "a material the desktop's page tells is laid just under it at its rect and radius, one that is no rect dropped",
@@ -792,7 +791,7 @@ async function main() {
                 }),
         materials()
     );
-    desk.fromPage('glass', { materials: [], dock: [] });
+    desk.fromPage('glass', { materials: [] });
     check("the desktop's page telling no material takes them off", materials().length === 0, materials());
 
     desk.desktop.zoom(two);
@@ -1057,9 +1056,7 @@ async function main() {
     const { createOverlay } = await import(url('deckit-shell', 'shell', 'overlay', 'main.js'));
     overlayChecks(createOverlay, check);
 
-    seatChecks({ LAYOUT, DOCK, createDesktop }, check);
-    await dockChecks({ LAYOUT, DOCK, createDesktop }, check);
-    dockOverChecks({ LAYOUT, DOCK, createDesktop }, check);
+    seatChecks({ LAYOUT, createDesktop }, check);
     await readingChecks({ LAYOUT, createDesktop }, check);
     await numberingChecks({ LAYOUT, createDesktop }, check);
     const COLOURS = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'colours.js'));
@@ -1082,10 +1079,10 @@ async function main() {
     await cameraChecks({ LAYOUT, createDesktop }, check);
     const MARKS = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'marks.js'));
     await typingChecks({ MARKS, LAYOUT, createDesktop }, check);
-    await marksChecks({ MARKS, LAYOUT, DOCK, createDesktop }, check);
+    await marksChecks({ MARKS, LAYOUT, createDesktop }, check);
 
     const MOTION = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'motion.js'));
-    tilingChecks({ WM, LAYOUT, DOCK, MOTION, createDesktop }, check);
+    tilingChecks({ WM, LAYOUT, MOTION, createDesktop }, check);
 
     if (failed.length) {
         for (const line of failed) console.error(line);
@@ -1193,7 +1190,7 @@ function overlayChecks(createOverlay, check) {
 // Tiles, edge snapping, the drop a drag shows and the motion a window's frame is drawn by.
 // Two seats attached beside the local one at a desktop with three windows, each seat's devices entering as deckit
 // hands them: presses read against what is laid for the seat, keys put in the seat's key window, a window held.
-function seatChecks({ LAYOUT, DOCK, createDesktop }, check) {
+function seatChecks({ LAYOUT, createDesktop }, check) {
     const desk = desktopOver(createDesktop, {});
     const page = { name: 'page-a', mod: 'a' };
     const windowOf = (id, x) => ({
@@ -1257,7 +1254,8 @@ function seatChecks({ LAYOUT, DOCK, createDesktop }, check) {
         desk
             .page()
             .windows.find((one) => one.id === id)
-            ?.handles.join();
+            ?.handles.map(({ edge }) => edge)
+            .join();
     hover(you, reached.x + reached.width + 4, reached.y + 100);
     hover(me, reached.x - 4, reached.y - 4);
     const handlesBoth = handlesOf(2);
@@ -1403,32 +1401,14 @@ function seatChecks({ LAYOUT, DOCK, createDesktop }, check) {
         moved.over === 'desktop' && nowhere.over === 'desktop',
         JSON.stringify({ moved, nowhere })
     );
-    desk.dock.items = [{ id: 'a', pinned: true, running: true }];
-    const dockBar = { x: 0, y: 0, width: 1200, height: 28, controls: 70 };
-    const tile = DOCK.tileOf(dockBar, desk.dock.items, 'a');
-    const item = { x: tile.x + tile.width / 2, y: tile.y + tile.height / 2 };
-    const dockButton = DOCK.buttonOf(dockBar);
-    desk.enter(me, pointer('move', { x: 600, y: 700 }));
-    const under = desk.enter(me, pointer('down', item));
-    desk.enter(me, pointer('up', item));
-    desk.enter(me, pointer('move', { x: dockButton.x + 20, y: dockButton.y + 14 }));
-    const onItem = desk.enter(me, pointer('down', item));
-    desk.enter(me, pointer('up', item));
-    desk.enter(me, pointer('down', item));
-    desk.enter(me, pointer('up', { x: 600, y: 700 }));
-    const left = desk.enter(me, pointer('down', item));
-    desk.enter(me, pointer('up', item));
+    const inBar = desk.enter(me, pointer('down', { x: 200, y: 14 }));
+    desk.enter(me, pointer('up', { x: 200, y: 14 }));
     check(
-        "the Dock comes out for a seat as its pointer reaches the Dock's button, a click on an item there is that " +
-            "seat's, and the Dock goes back in as its pointer leaves",
-        under.over !== 'dock' &&
-            onItem.over === 'dock' &&
-            left.over !== 'dock' &&
-            JSON.stringify(desk.dock.clicked) === '[["a","s1"]]',
-        JSON.stringify({ under, onItem, left, clicked: desk.dock.clicked })
+        "a seat's press on the host's bar, where no panel window stands, reaches the desktop",
+        inBar.over === 'desktop',
+        JSON.stringify(inBar)
     );
 
-    desk.dock.items = [];
     const refusedOf = (enter) => {
         try {
             return enter();
@@ -1515,255 +1495,7 @@ function seatChecks({ LAYOUT, DOCK, createDesktop }, check) {
     );
 }
 
-// The one recognizer of the Dock: an attached seat's pointer and the page's forward of the local seat's.
-// The Dock over a window whose page presents something over itself that takes the pointer everywhere, as a toolbar
-// drawn as glass does where it draws: the Dock's surface is laid over that overlay, its glass just under it, and a
-// seat's press on an item reaches the Dock.
-function dockOverChecks({ LAYOUT, DOCK, createDesktop }, check) {
-    const full = { x: 0, y: 0, width: 1200, height: 800 };
-    const over = { name: 'over' };
-    const page = { name: 'page-a', mod: 'a' };
-    const overlays = (layers) =>
-        layers.some(({ page: laid }) => laid?.name === 'content-1') ? [{ page: over, rect: full, input: [full] }] : [];
-    const desk = desktopOver(createDesktop, { overlays, ownerOf: (one) => (one === over ? page : one) });
-    desk.desktop.control.present({ titleBar: { height: 28, controlsWidth: 70 } });
-    desk.desktop.control.show();
-    desk.dock.items = [{ id: 'a', pinned: true, running: true }];
-    desk.desktop.open({
-        id: 1,
-        mod: 'a',
-        name: 'w1',
-        level: 'normal',
-        page,
-        surface: { name: 'content-1', of: page },
-        size: { width: 600, height: 400 },
-        minimum: { width: 0, height: 0 },
-        bar: LAYOUT.barOf({ style: 'unified' }),
-    });
-    desk.openSurfaces(1);
-    const bar = { x: 0, y: 0, width: 1200, height: 28, controls: 70 };
-    const card = DOCK.cardOf(bar, desk.dock.items);
-    desk.fromPage('glass', { materials: [], dock: [{ material: 'popover', ...card, cornerRadius: DOCK.RADIUS }] });
-    const names = desk.laid().map(({ page: laid, material }) => laid?.name ?? material);
-    const me = desk.sit('s1');
-    const pointer = (type, at) => ({ event: 'pointer', type, ...at, button: 0, count: 1 });
-    const button = DOCK.buttonOf(bar);
-    const tile = DOCK.tileOf(bar, desk.dock.items, 'a');
-    const onItem = { x: tile.x + tile.width / 2, y: tile.y + tile.height / 2 };
-    desk.dock.clicked.length = 0;
-    desk.enter(me, pointer('move', { x: button.x + button.width / 2, y: button.y + button.height / 2 }));
-    const pressed = desk.enter(me, pointer('down', onItem));
-    desk.enter(me, pointer('up', onItem));
-    check(
-        "the Dock's surface lies over what a window's page presents over itself, its glass just under it, and a " +
-            "seat's press on an item there reaches the Dock",
-        names.indexOf('over') > -1 &&
-            names.indexOf('popover') === names.indexOf('dock') - 1 &&
-            names.indexOf('popover') > names.indexOf('over') &&
-            pressed.over === 'dock' &&
-            JSON.stringify(desk.dock.clicked) === '[["a","s1"]]',
-        JSON.stringify({ names, pressed, clicked: desk.dock.clicked })
-    );
-}
-
-async function dockChecks({ LAYOUT, DOCK, createDesktop }, check) {
-    const desk = desktopOver(createDesktop, {});
-    desk.desktop.control.present({ titleBar: { height: 28, controlsWidth: 70 } });
-    desk.desktop.control.show();
-    const me = desk.sit('s1');
-    const pointer = (type, at, more = {}) => ({ event: 'pointer', type, ...at, button: 0, count: 1, ...more });
-    desk.dock.items = [
-        { id: 'a', pinned: true, running: true },
-        { id: 'b', pinned: true, running: false },
-        { id: 'c', pinned: false, running: true },
-    ];
-    const bar = { x: 0, y: 0, width: 1200, height: 28, controls: 70 };
-    const on = (id) => {
-        const { x, y, width, height } = DOCK.tileOf(bar, desk.dock.items, id);
-        return { x: x + width / 2, y: y + height / 2 };
-    };
-    const button = DOCK.buttonOf(bar);
-    const onButton = { x: button.x + button.width / 2, y: button.y + button.height / 2 };
-    const local = (type, at, more = {}) => desk.fromPage('pointer', { part: 'dock', type, ...at, button: 0, ...more });
-    const key = (part, item, button = 0) =>
-        ['down', 'up'].forEach((type) => desk.fromPage('pointer', { part, item, type, x: 0, y: 0, button }));
-    desk.dock.clicked.length = 0;
-    desk.enter(me, pointer('move', onButton));
-    desk.enter(me, pointer('down', on('a')));
-    desk.enter(me, pointer('move', { x: on('a').x + 3, y: on('a').y + 3 }, { buttons: [0] }));
-    const short = desk.dock.shown.length;
-    desk.enter(me, pointer('move', on('b'), { buttons: [0] }));
-    const dragging = { shown: desk.dock.shown.at(-1), held: desk.page().dock.held };
-    const dropped = desk.enter(me, pointer('up', on('b')));
-    check(
-        "a seat's drag of a kept item past the slop shows the kept items in the order of its pointer, on the page " +
-            'too, and its up leaves them so, with no click',
-        short === 0 &&
-            JSON.stringify(dragging) === '{"shown":["a",["b","a"]],"held":"a"}' &&
-            dropped.over === 'dock' &&
-            JSON.stringify(desk.dock.reordered) === '[["b","a"]]' &&
-            desk.page().dock.held === null &&
-            !desk.dock.clicked.length,
-        JSON.stringify({ short, dragging, dropped, reordered: desk.dock.reordered, clicked: desk.dock.clicked })
-    );
-    local('down', on('a'), { count: 1 });
-    local('move', on('b'));
-    const localDragging = desk.page().dock.held;
-    local('up', on('b'));
-    check(
-        "the local seat's drag, forwarded by the page, gives the same order",
-        localDragging === 'a' && JSON.stringify(desk.dock.reordered) === '[["b","a"],["b","a"]]',
-        JSON.stringify({ localDragging, reordered: desk.dock.reordered })
-    );
-    desk.enter(me, pointer('down', on('a')));
-    desk.enter(me, pointer('move', on('b'), { buttons: [0] }));
-    desk.enter(me, pointer('down', on('c')));
-    desk.enter(me, pointer('move', { x: on('c').x + 9, y: on('c').y + 9 }, { buttons: [0] }));
-    desk.enter(me, pointer('up', { x: on('c').x + 9, y: on('c').y + 9 }));
-    check(
-        'a drag a new press cuts short is given up, and an item that is not kept is not dragged: its press let go ' +
-            'on it is a click',
-        desk.dock.reordered.length === 2 &&
-            JSON.stringify(desk.dock.shown.at(-1)) === '[null,[]]' &&
-            desk.page().dock.held === null &&
-            JSON.stringify(desk.dock.clicked) === '[["c","s1"]]',
-        JSON.stringify({ shown: desk.dock.shown, clicked: desk.dock.clicked })
-    );
-    local('down', on('c'), { count: 1 });
-    local('up', on('c'));
-    key('dock', 'b');
-    check(
-        "the local seat's press on an item, and its keyboard's press of one, are its clicks",
-        JSON.stringify(desk.dock.clicked.slice(1)) === '[["c","local"],["b","local"]]',
-        JSON.stringify(desk.dock.clicked)
-    );
-    const menuOfC = DOCK.menuOf(bar, desk.dock.items, 'c');
-    const entry = (id) => {
-        const { x, y, width, height } = menuOfC.entries.find((each) => each.id === id).rect;
-        return { x: x + width / 2, y: y + height / 2 };
-    };
-    desk.enter(me, pointer('down', on('c'), { button: 2 }));
-    desk.enter(me, pointer('up', on('c'), { button: 2 }));
-    const mine = desk.page().dock.menu;
-    const read = (await desk.seats.served.read(me, { of: 'desktop' })).text;
-    const offMenu = desk.enter(me, pointer('move', entry('keep')));
-    const chose = desk.enter(me, pointer('down', entry('keep')));
-    desk.enter(me, pointer('up', entry('keep')));
-    const after = (await desk.seats.served.read(me, { of: 'desktop' })).text;
-    check(
-        "a seat's press of the second button on an item opens its menu for that seat alone, the Dock staying out " +
-            'for it; the seat reads it, and its press on an entry chooses it and puts the menu away',
-        mine === null &&
-            read.includes('  menu "c"\n  menuitem "Show" dock-menu.open\n  menuitem "Keep in Dock" dock-menu.keep') &&
-            offMenu.over === 'dock' &&
-            chose.over === 'dock' &&
-            JSON.stringify(desk.dock.chosen) === '[["c","keep","s1"]]' &&
-            !after.includes('menu'),
-        JSON.stringify({ mine, read, offMenu, chose, chosen: desk.dock.chosen })
-    );
-    desk.enter(me, pointer('down', on('c'), { button: 2 }));
-    desk.enter(me, pointer('up', on('c'), { button: 2 }));
-    const away = desk.enter(me, pointer('down', { x: 600, y: 700 }));
-    desk.enter(me, pointer('up', { x: 600, y: 700 }));
-    const late = desk.enter(me, pointer('down', entry('quit')));
-    desk.enter(me, pointer('up', entry('quit')));
-    check(
-        'a press off the menu puts it away: a press where an entry stood then chooses nothing',
-        away.over === 'desktop' && late.over !== 'dock' && desk.dock.chosen.length === 1,
-        JSON.stringify({ away, late, chosen: desk.dock.chosen })
-    );
-    local('down', on('c'), { button: 2 });
-    local('up', on('c'), { button: 2 });
-    const drawn = desk.page().dock.menu;
-    const docks = desk.laid().find(({ page: each }) => each?.name === 'dock');
-    const takes = docks.input;
-    // The machine's press is carried too, in the Dock's surface, as the page forwards it.
-    const machine = async (type, at) => {
-        desk.carried({ page: docks.page, event: 'pointer', type, ...at, button: 0, carried: true });
-        await new Promise((resolve) => setTimeout(resolve));
-    };
-    await machine('down', entry('quit'));
-    const held = desk.page().dock.menu?.item;
-    local('down', entry('quit'), { count: 1 });
-    await machine('up', entry('quit'));
-    local('up', entry('quit'));
-    const gone = desk.page().dock.menu;
-    key('dock', 'a', 2);
-    const byKey = desk.page().dock.menu?.item;
-    key('dock-menu', 'open');
-    const opened = [desk.page().dock.menu, desk.dock.chosen.at(-1)];
-    key('dock', 'a', 2);
-    key('dock', '');
-    const putAway = desk.page().dock.menu;
-    key('dock', 'a', 2);
-    desk.carried({
-        page: { name: 'another' },
-        event: 'pointer',
-        type: 'down',
-        x: 600,
-        y: 500,
-        button: 0,
-        carried: true,
-    });
-    await new Promise((resolve) => setTimeout(resolve));
-    check(
-        "the local seat's context press on an item opens its menu on the page, as the Dock's model lays it, and the " +
-            "Dock's surface takes the pointer there; its press on an entry chooses it; the keyboard's presses open " +
-            "the menu, choose an entry and put it away, and so does the machine's press in another page",
-        JSON.stringify(drawn) === JSON.stringify(menuOfC) &&
-            takes.some((rect) => JSON.stringify(rect) === JSON.stringify(menuOfC.frame)) &&
-            held === 'c' &&
-            gone === null &&
-            byKey === 'a' &&
-            JSON.stringify(opened) === '[null,["a","open","local"]]' &&
-            putAway === null &&
-            desk.page().dock.menu === null &&
-            JSON.stringify(desk.dock.chosen[1]) === '["c","quit","local"]',
-        JSON.stringify({ drawn, takes, held, gone, byKey, opened, chosen: desk.dock.chosen })
-    );
-    key('dock', 'a', 2);
-    const open = desk.page().dock.menu?.item;
-    await machine('down', { x: 600, y: 10 });
-    const afterBar = desk.page().dock.menu;
-    await machine('up', { x: 600, y: 10 });
-    check(
-        "the machine's press on the host's bar, in the desktop's page and on no part of the Dock, puts the menu away",
-        open === 'a' && afterBar === null,
-        JSON.stringify({ open, afterBar })
-    );
-    desk.enter(me, pointer('move', onButton));
-    const second = [
-        desk.enter(me, pointer('down', on('b'), { button: 2 })),
-        desk.enter(me, pointer('move', { x: on('b').x + 9, y: on('b').y }, { buttons: [2] })),
-        desk.enter(me, pointer('up', on('b'), { button: 2 })),
-        desk.enter(me, pointer('up', on('b'), { button: 2 })),
-    ].map(({ over }) => over);
-    const clicks = desk.dock.clicked.length;
-    check(
-        "a seat's up of the second button on an item answers the Dock its down reached, and is no click or drag",
-        JSON.stringify(second) === '["dock","dock","dock",null]' &&
-            clicks === desk.dock.clicked.length &&
-            desk.page().dock.held === null,
-        JSON.stringify({ second, clicked: desk.dock.clicked })
-    );
-    desk.enter(me, pointer('down', { x: 600, y: 700 }));
-    desk.enter(me, pointer('up', { x: 600, y: 700 }));
-    desk.enter(me, pointer('move', { x: 600, y: 700 }));
-    const byRef = (type) => desk.enter(me, { event: 'pointer', type, ref: 'dock.b', button: 0, count: 1 });
-    const pressed = await byRef('down');
-    const letGo = await byRef('up');
-    check(
-        "a seat's down and up at the ref of an item, the Dock in before them, are its click on the item",
-        pressed.over === 'dock' &&
-            letGo.over === 'dock' &&
-            JSON.stringify(pressed.at) === JSON.stringify(on('b')) &&
-            JSON.stringify(desk.dock.clicked.at(-1)) === '["b","s1"]' &&
-            desk.dock.clicked.length === clicks + 1,
-        JSON.stringify({ pressed, letGo, clicked: desk.dock.clicked })
-    );
-}
-
-function tilingChecks({ WM, LAYOUT, DOCK, MOTION, createDesktop }, check) {
+function tilingChecks({ WM, LAYOUT, MOTION, createDesktop }, check) {
     const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
     const area = { x: 6, y: 28, width: 1195, height: 773 };
     const tiles = Object.fromEntries(LAYOUT.TILES.map((name) => [name, LAYOUT.tileOf(name, area)]));
@@ -1911,28 +1643,6 @@ function tilingChecks({ WM, LAYOUT, DOCK, MOTION, createDesktop }, check) {
         same(intoTile, { by: 0.12, x: 8, y: 429 }) && MOTION.scaleInto(from, from) === null,
         intoTile
     );
-    const items = [
-        { id: 'a', pinned: true, running: true },
-        { id: 'b', pinned: false, running: true },
-    ];
-    const dockBar = { x: 0, y: 0, width: 1200, height: 28, controls: 70 };
-    const tileAt = DOCK.tileOf(dockBar, items, 'b');
-    const cardAt = DOCK.cardOf(dockBar, items);
-    const narrow = DOCK.cardOf({ ...dockBar, width: 200 }, items);
-    check(
-        "the Dock's card stands where its view lays it, under the host's bar from the button's left edge, no wider " +
-            'than the room left in the camera',
-        same(cardAt, { x: 70 + DOCK.EDGE, y: 28 + DOCK.EDGE, width: 129, height: 64 }) &&
-            same(narrow, { x: 70 + DOCK.EDGE, y: 28 + DOCK.EDGE, width: 200 - DOCK.EDGE - 78, height: 64 }),
-        { cardAt, narrow }
-    );
-    check(
-        "a mod's Dock tile stands where the Dock's view lays it out, past the divider after the items kept",
-        same(tileAt, { x: 78 + 8 + 48 + 4 + 13, y: 28 + DOCK.EDGE + 8, width: 48, height: 48 }) &&
-            DOCK.tileOf(dockBar, items, 'c') === null,
-        tileAt
-    );
-
     // The desktop over a clock of its own, the desktop's page telling it the system asks for no reduced motion.
     let now = 0;
     const due = [];
@@ -2050,9 +1760,13 @@ function tilingChecks({ WM, LAYOUT, DOCK, MOTION, createDesktop }, check) {
     const goingContent = contentLayer();
     run(400);
     check(
-        "a window minimized goes on drawn into its mod's Dock tile, or where it is with none, laid whole at its " +
-            'frame, until it is there, then is laid no more',
-        !!going && same(goingContent?.scale, going.scale) && same(goingContent.rect, leftTile) && !frameLayer(),
+        'a window minimized goes on drawn scaled about its middle, its content and frame alike, laid whole at its ' +
+            'frame, until it is gone, then is laid no more',
+        !!going &&
+            going.scale?.by < 1 &&
+            same(goingContent?.scale, going.scale) &&
+            same(goingContent.rect, leftTile) &&
+            !frameLayer(),
         { going, goingContent }
     );
 }
@@ -2129,7 +1843,6 @@ function levelChecks(LEVELS, check) {
     const named = (layers) => layers.map(({ page }) => page).join();
     const parts = {
         cursors: [{ page: 'cursors', input: [] }],
-        dock: [{ material: 'popover' }, { page: 'dock', input: [{ x: 0, y: 0, width: 4, height: 4 }] }],
         views: [{ page: 'view' }],
         panels: [{ page: 'panel' }, { page: 'child', input: [{ x: 1, y: 1, width: 2, height: 2 }] }],
         desktop: [{ page: 'desktop', input: [{ x: 0, y: 0, width: 9, height: 3 }] }],
@@ -2140,18 +1853,17 @@ function levelChecks(LEVELS, check) {
     };
     check(
         "the stage's levels are, from the bottom, the mods' pages, the backdrop, the windows, the glass, the desktop's " +
-            "page, the panel windows at an edge, those under an anchor, the pages' overlays, the Dock and the cursors",
-        ORDER.join() === 'pages,backdrop,windows,glass,desktop,panels,views,overlays,dock,cursors' &&
-            Object.isFrozen(ORDER),
+            "page, the panel windows at an edge, those under an anchor, the pages' overlays and the cursors",
+        ORDER.join() === 'pages,backdrop,windows,glass,desktop,panels,views,overlays,cursors' && Object.isFrozen(ORDER),
         ORDER
     );
     check(
         "what lies under the pages' overlays is each level under them in order, a level's own layers as given, and " +
-            "what lies over them is the Dock's glass, the Dock, then the cursors",
+            'what lies over them is the cursors',
         named(under(parts)) === 'mod,backdrop,frame,content,buttons,,desktop,panel,child,view' &&
             under(parts)[5] === parts.glass[0] &&
-            named(over(parts)) === ',dock,cursors' &&
-            over(parts)[0] === parts.dock[0],
+            named(over(parts)) === 'cursors' &&
+            over(parts)[0] === parts.cursors[0],
         { under: named(under(parts)), over: named(over(parts)) }
     );
     check(
@@ -2175,7 +1887,7 @@ function levelChecks(LEVELS, check) {
     check(
         'a level held takes the pointer over the whole rect, every level over it nowhere, those under it as they did',
         JSON.stringify([...under(held), ...over(held)].map(({ input }) => input ?? null)) ===
-            JSON.stringify([[], null, null, null, null, null, [full], [], [], [], [], [], []]) &&
+            JSON.stringify([[], null, null, null, null, null, [full], [], [], [], []]) &&
             held.windows === parts.windows &&
             JSON.stringify(parts.desktop[0].input) === JSON.stringify([{ x: 0, y: 0, width: 9, height: 3 }]),
         held
@@ -3614,8 +3326,8 @@ async function cursorChecks({ LAYOUT, createDesktop }, check) {
     );
     check(
         "the cursors' surface covers the stage over every window, the desktop's page, the panel windows, what a " +
-            "page presents over itself and the Dock's surface, and takes the pointer nowhere",
-        names().slice(-5).join() === 'desktop,content-2,menu,dock,cursors' &&
+            'page presents over itself, and takes the pointer nowhere',
+        names().slice(-4).join() === 'desktop,content-2,menu,cursors' &&
             JSON.stringify(laid.at(-1).rect) === JSON.stringify(full) &&
             JSON.stringify(laid.at(-1).input) === '[]',
         { laid: names(), cursors: laid.at(-1) }
@@ -3690,12 +3402,13 @@ async function followChecks({ LAYOUT, createDesktop }, check) {
     // The host window shows the view of `seat`, as the seats' member asks it for whichever seat pressed.
     const follow = (seat) => desk.desktop.seats.follow(seat);
     const view = () => {
-        const { windows, seats, dock, following } = desk.page();
+        const { windows, seats, following } = desk.page();
+        const key = windows.find((one) => one.key)?.id;
         return [
             following?.id ?? '',
             windows.map(({ id, key }) => id + (key ? '*' : '')).join(),
             seats.find(({ shown }) => shown).id,
-            dock.active,
+            all.find(({ id }) => id === key)?.mod,
         ].join(' ');
     };
     const own = view();
@@ -3703,7 +3416,7 @@ async function followChecks({ LAYOUT, createDesktop }, check) {
     const full = { x: 0, y: 0, width: 1200, height: 800 };
     const takes = desk.laid().filter(({ page, input }) => page && (!input || input.length));
     check(
-        "following a seat shows that seat's view in the host window: its order, its key window, its active mod",
+        "following a seat shows that seat's view in the host window: its order, its key window and that window's mod",
         began === true &&
             own === ' 1,2* local b' &&
             view() === 's1 2,1* s1 a' &&
@@ -3759,16 +3472,15 @@ async function followChecks({ LAYOUT, createDesktop }, check) {
     desk.enter(third, pointer('move', { x: 900, y: 150 }));
     follow('s1');
     const bar = desk.page().strip.height;
-    const [band, dock] = desk
+    const band = desk
         .page()
         .seats.find(({ id }) => id === 's2')
-        .under.slice(-2);
+        .under.at(-1);
     check(
-        "while it follows a seat whose screen is smaller, the band and the Dock a cursor is cut against are of the host's " +
-            "camera centred on that seat's: across the host window's top, the Dock's button in it past the controls",
-        JSON.stringify(band) === JSON.stringify({ x: 0, y: 0, width: 1200, height: bar, radius: 0 }) &&
-            JSON.stringify(dock) === JSON.stringify({ x: 70 + 8, y: 0, width: 40, height: bar, radius: bar / 2 }),
-        [band, dock]
+        "while it follows a seat whose screen is smaller, the band a cursor is cut against last is of the host's " +
+            "camera centred on that seat's: across the host window's top",
+        JSON.stringify(band) === JSON.stringify({ x: 0, y: 0, width: 1200, height: bar, radius: 0 }),
+        band
     );
     desk.leave(other);
     check('a key ends it, and so does the seat it follows leaving', byKey === own && view() === own, [byKey, view()]);
@@ -3875,7 +3587,7 @@ function drawnChecks({ COLOURS, LAYOUT, createDesktop }, check) {
 }
 
 // What marks a seat on the viewer's screen: the model's answers, and what the desktop's page is told of them.
-async function marksChecks({ MARKS, LAYOUT, DOCK, createDesktop }, check) {
+async function marksChecks({ MARKS, LAYOUT, createDesktop }, check) {
     check(
         'the marks that tell seats apart are drawn while more than one seat sits',
         !MARKS.apart(0) && !MARKS.apart(1) && MARKS.apart(2) && MARKS.apart(3)
@@ -4044,47 +3756,10 @@ async function marksChecks({ MARKS, LAYOUT, DOCK, createDesktop }, check) {
     const stage = desk.page().seats.find(({ id }) => id === 's1').under;
     check(
         "what covers a cursor on a window holds what the desktop's page draws over the windows: the band of the " +
-            "host's bar, square, and the Dock at rest, its button in the bar, a capsule",
+            "host's bar, square, and nothing else in the bar",
         stage.some(({ x, y, height, radius }) => x === 0 && y === 0 && height === 28 && radius === 0) &&
-            stage.some(
-                ({ x, y, width, height, radius }) =>
-                    x === 70 + DOCK.EDGE && y === 0 && width === 40 && height === 28 && radius === 14
-            ),
+            stage.filter(({ y }) => y < 28).length === 1,
         stage
-    );
-    // The local seat opens the menu of an item; the other seat points at its middle, then again once it is shut.
-    desk.dock.items = [{ id: 'a', pinned: true, running: true }];
-    const dockPress = (item) =>
-        ['down', 'up'].forEach((type) =>
-            desk.fromPage('pointer', { part: 'dock', item, type, x: 0, y: 0, button: item ? 2 : 0 })
-        );
-    dockPress('a');
-    const menu = desk.page().dock.menu;
-    const middle = menu && { x: menu.frame.x + menu.frame.width / 2, y: menu.frame.y + menu.frame.height / 2 };
-    desk.enter(other, pointer('move', middle ?? { x: 0, y: 0 }));
-    const overMenu = [desk.told().at(-1), of('s1')];
-    dockPress('');
-    desk.enter(other, pointer('move', { x: (middle?.x ?? 0) + 1, y: middle?.y ?? 0 }));
-    const menuShut = [desk.told().at(-1), of('s1')];
-    check(
-        "a seat's cursor over the menu of an item open for the seat the page shows is drawn over that menu, cut by " +
-            'what covers it with the menu shut and nothing more',
-        menu !== null &&
-            desk.page().dock.menu === null &&
-            overMenu.every((told) => told.under !== null && covering(told, middle).length === 0) &&
-            JSON.stringify(overMenu.map((told) => covering(told, middle))) ===
-                JSON.stringify(menuShut.map((told) => covering(told, middle))),
-        { menu, overMenu, menuShut }
-    );
-    const coverBar = { x: 0, y: 0, width: 800, height: 28, controls: 70 };
-    const card = DOCK.cardOf(coverBar, []);
-    const [out, drawnIn] = [DOCK.coverOf(coverBar, true, []), DOCK.coverOf(coverBar, false, [])];
-    check(
-        'the Dock covers its card while it is out, every corner rounded, and its button, a capsule, while it is in',
-        out.radius === DOCK.RADIUS &&
-            JSON.stringify(out.frame) === JSON.stringify(card) &&
-            JSON.stringify(drawnIn) === JSON.stringify({ frame: DOCK.buttonOf(coverBar), radius: 14 }),
-        { card, out, drawnIn }
     );
 
     // The rules the desktop's page writes for a seat's cursor, each by its selector.
@@ -4435,10 +4110,6 @@ async function readingChecks({ LAYOUT, createDesktop }, check) {
         bar,
         ...more,
     });
-    desk.dock.items = [
-        { id: 'a', name: 'A', pinned: true, running: true },
-        { id: 'b', name: 'B', pinned: true, running: false },
-    ];
     desk.desktop.control.present({ titleBar: { height: 28, controlsWidth: 70 } });
     desk.desktop.control.show();
     const all = [windowOf(1), windowOf(2, { title: 'Second', bar: { ...bar, style: 'titled' } })];
@@ -4464,24 +4135,16 @@ async function readingChecks({ LAYOUT, createDesktop }, check) {
         `desktop at 0,0 1200x800 mark ${first.mark}`,
         'seat local "Local" blue key w2',
         'seat s1 "s1" green at 200,400 key w1 (you)',
-        'dock (2 items)',
-        '  item "A" [running, active] dock.a',
-        '  item "B" dock.b',
         'window w1 "A" a at 100,300 200x200 [key s1]',
         'window w2 "Second" a at 500,252 200x200 [key local]',
     ].join('\n');
-    check(
-        'a seat reads the desktop: the seats, the Dock and the windows in its order',
-        first.text === golden,
-        first.text
-    );
+    check('a seat reads the desktop: the seats and the windows in its order', first.text === golden, first.text);
     const asData = await served.read(me, { of: 'desktop', format: 'json' });
     check(
         'the desktop as data is what its lines say',
         asData.mark === first.mark &&
             asData.data.windows.map(({ id, key }) => [id, key]).join() === 'w1,s1,w2,local' &&
-            asData.data.seats[1].you === true &&
-            asData.data.dock[0].ref === 'dock.a',
+            asData.data.seats[1].you === true,
         JSON.stringify(asData)
     );
 
@@ -4633,13 +4296,6 @@ async function readingChecks({ LAYOUT, createDesktop }, check) {
         "a seat's events keep their order: one that enters while one at a ref is placed waits its turn",
         desk.puts.map(({ event }) => event.type).join() === 'down,up' && order[1].over === 1,
         JSON.stringify({ order, puts: desk.puts })
-    );
-    const onDock = await byRef('down', 'dock.b');
-    await desk.enter(me, pointer('up', onDock.at));
-    check(
-        'a press at an item of the Dock, by its ref, is the click of the seat on it',
-        onDock.over === 'dock' && desk.dock.clicked.map(String).join(' ') === 'b,s1',
-        JSON.stringify({ onDock, clicked: desk.dock.clicked })
     );
     desk.puts.length = 0;
     const hovering = await byRef('move', '1.2');
@@ -4819,9 +4475,6 @@ function desktopOver(
     const seats = { open: [local], opened: null, closed: null, served: null, idle: new Set(), told: [] };
     const machine = [];
     const puts = [];
-    // The Dock's items, the item dragged, and what the desktop handed it: each click on an item and each entry chosen
-    // with the seat it is of, each order shown while an item is dragged, and each order the items were let go in.
-    const dock = { items: [], held: null, clicked: [], chosen: [], shown: [], reordered: [] };
     const keyed = []; // each key of a seat's keyboard the desktop told the keys of the app
     const KEY = {
         start: (press) => (heard.press = press),
@@ -4970,29 +4623,9 @@ function desktopOver(
             keyOverlay: () => null,
             pageOf: (page) => page.of ?? page,
         },
-        DOCK: {
-            items: () => dock.items,
-            dragged: () => dock.held,
-            hand: {
-                click: (id, seat) => dock.clicked.push([id, seat]),
-                choose: (id, entry, seat) => dock.chosen.push([id, entry, seat]),
-                // The Dock has the desktop drawn again as what it shows changes.
-                drag: (id = null, ids = []) => {
-                    dock.held = id;
-                    dock.shown.push([id, ids]);
-                    desktop.update();
-                },
-                reorder: (ids) => {
-                    dock.held = null;
-                    dock.reordered.push(ids);
-                    desktop.update();
-                },
-            },
-        },
     });
     const backdrop = { name: 'backdrop' };
     allowed.get('backdrop')(backdrop);
-    allowed.get('dock')({ name: 'dock' });
     const frameOf = (id) => laid.find(({ page }) => page.name === `content-${id}`)?.rect ?? null;
     const fromPage = (name, payload) => handlers[`deckit-shell:desktop-${name}`](payload, desktopPage);
     const pagePointer = (id, part, type, { x, y }, more = {}) =>
@@ -5063,7 +4696,6 @@ function desktopOver(
         told: () => sent.filter(({ channel }) => channel === 'deckit-shell:desktop-seat').map(({ payload }) => payload),
         states: () => sent.filter(({ channel }) => channel === 'deckit-shell:desktop-state').length,
         pictures,
-        dock,
         request: (from, to) => heard.requests({ from, to }),
         key: (page, code = 'KeyA') => heard.monitor(page, { code }),
         chord: (mod) => heard.chords(mod),

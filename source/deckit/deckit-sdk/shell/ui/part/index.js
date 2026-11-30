@@ -3,8 +3,10 @@ import * as SCROLL from '../scroll/index.js';
 // MARK: - Property
 // A title bar's height, in px, the window's title bar's: its contents centre on the window's buttons over it.
 const TITLE_BAR = 48;
-// The focus ring every part draws, at no weight, so a part or a view that draws its own keeps it: outside the edge, or
-// inside it for what is typed into.
+// A control's height in a title bar, in px.
+const TITLE_BAR_CONTROL = 28;
+// A medium control's height is `--deckit-control`, the bar's own in a title bar. The focus ring every part draws, at
+// no weight, so a part or a view that draws its own keeps it: outside the edge, or inside it for what is typed into.
 const STYLE = `
     :where(
         :focus-visible,
@@ -18,6 +20,7 @@ const STYLE = `
     ::placeholder { color: var(--deckit-placeholder); opacity: 1; }
     ::selection { background: color-mix(in srgb, var(--deckit-accent) 24%, transparent); }
     :root {
+        --deckit-control: 32px;
         caret-color: var(--deckit-accent);
         scrollbar-color: color-mix(in srgb, var(--deckit-muted) 60%, transparent) transparent;
         overscroll-behavior: none;
@@ -32,6 +35,7 @@ const STYLE = `
         gap: 8px;
         flex: 0 0 auto;
         box-sizing: border-box;
+        --deckit-control: ${TITLE_BAR_CONTROL}px;
         min-height: ${TITLE_BAR}px;
         padding: 0 calc(12px + var(--deckit-safe-area-inset-right, 0px)) 0
             calc(12px + var(--deckit-title-bar-area-x, 0px) + var(--deckit-safe-area-inset-left, 0px));
@@ -136,4 +140,4 @@ function titleBar({ leading = [], title = '', trailing = [], scroller = null, ha
 }
 
 // MARK: - Private
-export { STYLE, TITLE_BAR, element, pressable, selectable, titleBar };
+export { STYLE, TITLE_BAR, TITLE_BAR_CONTROL, element, pressable, selectable, titleBar };

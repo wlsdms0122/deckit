@@ -6,3 +6,4 @@ background = "Runs."
 
 [permissions]
 "deckit.shell-keys" = "Changes the shell's keys."
+"deckit.mods" = "Quits the mods."
