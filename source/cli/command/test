@@ -150,6 +150,6 @@ const main = async () => {
 };
 
 main().catch((error) => {
-    console.error('[test] ' + error.message);
+    console.error('[test] ' + error.stack);
     process.exit(1);
 });
