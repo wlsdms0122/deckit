@@ -141,14 +141,18 @@ const STYLE = `
         border: 0;
         border-radius: var(--deckit-radius-round);
         background: var(--deckit-disabled);
-        box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.15);
+        box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
         color: rgba(0, 0, 0, 0.5);
     }
     .deckit-window-button[data-button='close'] { --deckit-window-light: #ff5f57; }
     .deckit-window-button[data-button='minimize'] { --deckit-window-light: #febc2e; }
     .deckit-window-button[data-button='zoom'] { --deckit-window-light: #28c840; }
+    /* A lit button is lighter at its top and a little darker at its bottom, as a bead is. */
+    .deckit-window-button {
+        --deckit-window-shine: linear-gradient(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.1));
+    }
     :is([data-key], .deckit-window-buttons:hover) > .deckit-window-button:enabled {
-        background: var(--deckit-window-light);
+        background: var(--deckit-window-shine), var(--deckit-window-light);
     }
     .deckit-window-button:enabled:active { filter: brightness(0.85); }
     .deckit-window-button svg { width: 8px; height: 8px; opacity: 0; }
