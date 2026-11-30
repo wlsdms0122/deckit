@@ -2,7 +2,7 @@
 // draws: the actions mods declare to switcher/actions are listed under their mods beside those a run set, one with a
 // command runs it through deckit/commands and one with none is read only, an action with no icon that runs leads with
 // the Switcher's action glyph, and none is listed while the switcher does not own the interface; and the apps gone
-// through on Control-Tab, as their model (apps/model.js) picks them. Exits 1 with a line for each check that failed.
+// through on Option-Tab, as their model (apps/model.js) picks them. Exits 1 with a line for each check that failed.
 const path = require('path');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));

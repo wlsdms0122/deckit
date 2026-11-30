@@ -1,3 +1,4 @@
+import * as PART from '../part/index.js';
 import * as SCROLL from '../scroll/index.js';
 import * as TOKEN from '../token/index.js';
 
@@ -6,16 +7,22 @@ import * as TOKEN from '../token/index.js';
 const MIN = 240;
 const MAX = 720;
 const CONTENT_MIN = 360;
-// The card's inset from the window's edges and from the content. The divider's handle stands in the gap between them;
-// folded, it stays at the window's edge, this far in. The card's corner is the window's (16) less this inset. Its list
-// pads its sides by GUTTER, so the rows start under the window's buttons, as far in as they stand from the card's top.
+// The card's inset from the window's edges. The card's corner is the window's (16) less this inset. Its list pads its
+// sides by GUTTER, so the rows start under the window's buttons, as far in as they stand from the card's top.
 const INSET = 8;
 const GUTTER = 10;
-const HANDLE = Object.freeze({ width: 16, height: 64, folded: 3 });
+// The divider's handle, as wide and as tall as it takes the pointer, and its grip, `gap` from the card and from the
+// content: the room between the two is the grip and its gap on each side.
+const HANDLE = Object.freeze({ width: 16, height: 64, grip: 4, gap: 3 });
+const BETWEEN = HANDLE.grip + 2 * HANDLE.gap;
+// The button that folds the sidebar, this far past the window's buttons and centred on the title bar.
+const TOGGLE = Object.freeze({ size: 32, gap: 4 });
+const BAR = `max(${PART.TITLE_BAR}px, var(--deckit-title-bar-area-height, 0px))`;
 // The sidebar's material is drawn over the window's background material, which shows through the split view
 // everywhere it draws nothing.
 const STYLE = `
     .deckit-split {
+        --deckit-split-area-x: var(--deckit-title-bar-area-x, 0px);
         --deckit-split-drawn: min(var(--deckit-split-width), max(${MIN}px, 100cqw - ${CONTENT_MIN}px));
         position: relative;
         display: flex;
@@ -27,7 +34,7 @@ const STYLE = `
     .deckit-split-sidebar {
         position: relative;
         flex: 0 0 auto;
-        width: calc(var(--deckit-split-drawn) + ${2 * INSET}px);
+        width: calc(var(--deckit-split-drawn) + ${INSET + BETWEEN}px);
         overflow: hidden;
     }
     .deckit-split-card {
@@ -48,7 +55,7 @@ const STYLE = `
         height: 100%;
         overflow-y: auto;
         box-sizing: border-box;
-        padding: max(0px, var(--deckit-safe-area-inset-top, 0px) - ${INSET}px) ${GUTTER}px 0;
+        padding: calc(max(${BAR}, var(--deckit-safe-area-inset-top, 0px)) - ${INSET}px) ${GUTTER}px 0;
     }
     .deckit-split-list > * { flex-shrink: 0; --deckit-safe-area-inset-top: 0px; }
     .deckit-split-content {
@@ -60,35 +67,38 @@ const STYLE = `
         min-height: 0;
     }
     .deckit-split:not([data-collapsed]) > .deckit-split-content { --deckit-title-bar-area-x: 0px; }
+    .deckit-split[data-collapsed] > .deckit-split-content {
+        --deckit-title-bar-area-x: calc(var(--deckit-split-area-x) + ${TOGGLE.gap + TOGGLE.size}px);
+    }
+    .deckit-split-toggle {
+        position: absolute;
+        top: calc((${BAR} - ${TOGGLE.size}px) / 2);
+        left: calc(var(--deckit-split-area-x) + ${TOGGLE.gap}px);
+    }
     .deckit-split-content > * { flex: 1 1 auto; min-height: 0; }
     .deckit-split-handle {
         position: absolute;
         top: calc(50% - ${HANDLE.height / 2}px);
-        left: calc(var(--deckit-split-drawn) + ${1.5 * INSET - HANDLE.width / 2}px);
+        left: calc(var(--deckit-split-drawn) + ${INSET + BETWEEN / 2 - HANDLE.width / 2}px);
         display: flex;
         align-items: center;
         justify-content: center;
         width: ${HANDLE.width}px;
         height: ${HANDLE.height}px;
-        padding: 0;
-        border: 0;
-        background: transparent;
         cursor: col-resize;
     }
     .deckit-split-handle::before {
         content: '';
-        width: 4px;
+        width: ${HANDLE.grip}px;
         height: 36px;
         border-radius: var(--deckit-radius-round);
         background: var(--deckit-muted);
         opacity: 0;
         transition: opacity var(--deckit-press-fade) var(--deckit-press-curve);
     }
-    :is(.deckit-split-handle:hover, .deckit-split-handle:focus-visible, .deckit-split[data-dragging] .deckit-split-handle)::before {
-        opacity: 1;
-    }
+    :is(.deckit-split-handle:hover, .deckit-split[data-dragging] .deckit-split-handle)::before { opacity: 1; }
     .deckit-split[data-collapsed] > .deckit-split-sidebar { width: 0; }
-    .deckit-split[data-collapsed] > .deckit-split-handle { left: ${HANDLE.folded}px; cursor: pointer; }
+    .deckit-split[data-collapsed] > .deckit-split-handle { display: none; }
 `;
 
 // MARK: - Initializer
@@ -99,11 +109,12 @@ function make(_theme, ui) {
 
 // MARK: - Private
 // A sidebar beside the content, as a window's content or a part of it: `sidebar` in a card on the sidebar's material
-// at the start, scrolling when it is taller than its card and holding what it lists from the safe area's top, the
+// at the start, scrolling when it is taller than its card and holding what it lists from under the title bar, the
 // window's buttons over the card, and `content` in the rest, told its own title bar area: from its start while the
-// sidebar is open, past the buttons while it is folded. The divider's handle
-// sizes the sidebar by its drag, between MIN and MAX and leaving the content CONTENT_MIN, and folds or unfolds it by a
-// click. `width` and `collapsed` are how it starts; `onChange({ width, collapsed })` hears each change the person
+// sidebar is open, past the buttons and the toggle while it is folded. The toggle, a button past the window's buttons
+// that stays where it is, folds the sidebar and unfolds it. The divider's handle, there while the sidebar is open,
+// sizes it by its drag, between MIN and MAX and leaving the content CONTENT_MIN. `width` and `collapsed` are how it
+// starts; `onChange({ width, collapsed })` hears each change the person
 // makes, for the mod to keep. Answers `{ element, isCollapsed(), setCollapsed(collapsed), toggleSidebar(), width() }`.
 function splitView(
     ui,
@@ -117,10 +128,21 @@ function splitView(
     const card = tag('div', 'deckit-split-card');
     const list = tag('div', 'deckit-split-list');
     const room = tag('div', 'deckit-split-content');
-    const handle = tag('button', 'deckit-split-handle');
-    handle.type = 'button';
+    const handle = tag('div', 'deckit-split-handle');
     handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'vertical');
     handle.setAttribute('aria-label', name);
+    handle.title = 'Drag to resize';
+    // A click of the pointer slides the sidebar; Enter or Space on the toggle folds it at once.
+    const toggle = ui.iconButton({
+        icon: ui.icon('panelLeft', { size: 16 }),
+        title: `Hide ${name}`,
+        onClick: (event) => {
+            fold(!collapsed, { slides: event.detail > 0 });
+            onChange?.({ width, collapsed });
+        },
+    });
+    toggle.element.classList.add('deckit-split-toggle');
     column.setAttribute('role', 'complementary');
     column.setAttribute('aria-label', name);
     room.setAttribute('role', 'main');
@@ -128,7 +150,7 @@ function splitView(
     card.append(list);
     column.append(card);
     room.append(content);
-    element.append(column, room, handle);
+    element.append(column, room, handle, toggle.element);
     SCROLL.edgeFade(list);
     ui.resizer(handle, {
         axis: 'x',
@@ -142,11 +164,6 @@ function splitView(
             draw(width);
             onChange?.({ width, collapsed });
         },
-        // A click of the pointer slides the sidebar; Enter or Space on the handle folds it at once.
-        onClick: (event) => {
-            fold(!collapsed, { slides: event.detail > 0 });
-            onChange?.({ width, collapsed });
-        },
         onDrag: (on) => element.toggleAttribute('data-dragging', on),
     });
     draw(width);
@@ -154,8 +171,9 @@ function splitView(
     function draw(px) {
         element.style.setProperty('--deckit-split-width', px + 'px');
         element.toggleAttribute('data-collapsed', collapsed);
-        handle.setAttribute('aria-expanded', String(!collapsed));
-        handle.title = collapsed ? 'Show Sidebar' : 'Hide Sidebar. Drag to resize.';
+        toggle.element.setAttribute('aria-expanded', String(!collapsed));
+        toggle.element.title = collapsed ? `Show ${name}` : `Hide ${name}`;
+        toggle.element.setAttribute('aria-label', toggle.element.title);
         // Folded, what it holds is out of the keyboard's reach too.
         column.inert = collapsed;
     }
@@ -164,13 +182,13 @@ function splitView(
     // beside it; the content keeps the wider of its two widths until it is still, so no gap opens at its far edge.
     // Without, as for what a key does, it changes at once.
     function fold(on, { slides = false } = {}) {
-        const moving = [card, room, handle, ...room.querySelectorAll('.deckit-title-bar')];
+        const moving = [card, room, ...room.querySelectorAll('.deckit-title-bar')];
         const before = new Map(moving.map((part) => [part, part.getBoundingClientRect().left]));
         settle();
         collapsed = !!on;
         draw(width);
         if (!slides || !TOKEN.MOTION.move.length) return;
-        const span = card.offsetWidth + 2 * INSET;
+        const span = card.offsetWidth + INSET + BETWEEN;
         const { length, easing } = TOKEN.MOTION.over('move', span);
         if (!collapsed) room.style.marginRight = -span + 'px';
         column.style.overflow = 'visible';
@@ -180,7 +198,7 @@ function splitView(
         const across = (from, to) => [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }];
         sliding = moving.map((part) => {
             if (part === card) return part.animate(across(by.get(card), collapsed ? -span : 0), timing);
-            const own = by.get(part) - (part === room || part === handle ? 0 : by.get(room));
+            const own = by.get(part) - (part === room ? 0 : by.get(room));
             return part.animate(across(own, 0), timing);
         });
         sliding[0].finished.then(settle, () => {});

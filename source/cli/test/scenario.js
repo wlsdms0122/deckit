@@ -692,11 +692,11 @@ async function walk({
             await until(async () => (await switcher.evaluate(rows)) === 0, 3000);
         }
 
-        // Control-Tab, the Switcher's, goes through the apps by when they were last in front. Each key is the app's
-        // own, sent to the page that has the keyboard: Tab with Control held, then Control let go, its own key.
+        // Option-Tab, the Switcher's, goes through the apps by when they were last in front. Each key is the app's
+        // own, sent to the page that has the keyboard: Tab with Option held, then Option let go, its own key.
         {
-            const tab = (shift) => ({ code: 'Tab', key: 'Tab', ctrl: true, shift: !!shift });
-            const letGo = { code: 'ControlLeft', key: '' };
+            const tab = (shift) => ({ code: 'Tab', key: 'Tab', alt: true, shift: !!shift });
+            const letGo = { code: 'AltLeft', key: '' };
             const sent = (id, keys) =>
                 main(keys.map((each) => `webkit.sendKey(${Number(id)}, ${JSON.stringify(each)});`).join(' '));
             const keyPage = async () => (await windowOf(await until(keyMod, 3000)))?.id;
@@ -708,9 +708,9 @@ async function walk({
             };
             const front = await keyMod();
             const before = await tapped();
-            check('a tap of Control-Tab goes to the app before', before && before !== front, `${front} -> ${before}`);
+            check('a tap of Option-Tab goes to the app before', before && before !== front, `${front} -> ${before}`);
             const again = await tapped();
-            check('a second tap of Control-Tab comes back', again === front, `${before} -> ${again}`);
+            check('a second tap of Option-Tab comes back', again === front, `${before} -> ${again}`);
 
             const row = async () => overlayOf(await page('deckit://switcher.mod'));
             const pick = `(() => { const cells = [...document.querySelectorAll('.switcher-app')]; return cells.length > 1 ? cells.findIndex((cell) => cell.hasAttribute('data-active')) + ' ' + cells.map((cell) => cell.dataset.modId).join() : null; })()`;
@@ -724,9 +724,26 @@ async function walk({
             const first = await picked(overlay);
             await overlay?.shot('switcher-apps');
             check(
-                'Control-Tab held brings the row of apps, the app before marked',
+                'Option-Tab held brings the row of apps, the app before marked',
                 held && first === before,
                 `${held} ${first}`
+            );
+            const fits = await overlay?.evaluate(`(() => {
+                const list = document.querySelector('.switcher-apps');
+                const cells = [...list.querySelectorAll('.switcher-app')].map((cell) => cell.getBoundingClientRect());
+                const most = Math.min(cells.length, 9);
+                return {
+                    left: Math.round(cells[0].left),
+                    right: Math.round(window.innerWidth - cells[most - 1].right),
+                    scrolls: list.scrollWidth - list.clientWidth,
+                    past: Math.round(cells.at(-1).right - cells[most - 1].right),
+                };
+            })()`);
+            check(
+                'the row is as wide as its apps, nine at most, as far from its left edge as from its right, and ' +
+                    'scrolls by the apps past them alone',
+                fits && fits.left === fits.right && fits.scrolls === fits.past,
+                JSON.stringify(fits)
             );
             await sent(overlay?.id, [tab()]);
             const second = await until(async () => {
@@ -746,11 +763,11 @@ async function walk({
             await sent(overlay?.id, [letGo]);
             const opened = await until(async () => (await keyMod()) === first, 3000);
             const gone = await until(async () => !(await overlay?.evaluate(pick)), 3000);
-            check('Control let go opens the pick and the row goes', opened && gone, `${await keyMod()} ${first}`);
+            check('Option let go opens the pick and the row goes', opened && gone, `${await keyMod()} ${first}`);
 
             await sent(await keyPage(), [tab()]);
             const shown = await until(async () => (await row())?.evaluate(pick), 3000);
-            await sent((await row())?.id, [{ code: 'Escape', key: 'Escape', ctrl: true }]);
+            await sent((await row())?.id, [{ code: 'Escape', key: 'Escape', alt: true }]);
             const away = await until(async () => !(await (await row())?.evaluate(pick)), 3000);
             await sent(await keyPage(), [letGo]);
             await sleep(300);
@@ -914,6 +931,39 @@ async function walk({
         const sizeBefore = await editor.evaluate(codeSize);
         await settings?.evaluate(`${less}.scrollIntoView({ block: 'center' })`);
         await sleep(200);
+        // The sidebar's toggle stands past the window's buttons and stays there as it folds the sidebar away and brings
+        // it back; folded, the content's title bar starts past it.
+        const sidebarNow = `(() => {
+            const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+            const toggle = rect('.deckit-split-toggle');
+            const bar = getComputedStyle(document.querySelector('.deckit-split-content .deckit-title-bar'));
+            return {
+                folded: document.querySelector('.deckit-split').hasAttribute('data-collapsed'),
+                toggle: Math.round(toggle.left),
+                past: Math.round(toggle.right),
+                bar: parseFloat(bar.paddingLeft),
+                handle: !!rect('.deckit-split-handle')?.width,
+            };
+        })()`;
+        const sidebarOpen = await settings?.evaluate(sidebarNow);
+        await settings?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
+        const sidebarFolded = await settings?.evaluate(sidebarNow);
+        await settings?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
+        const sidebarBack = await settings?.evaluate(sidebarNow);
+        check(
+            "a sidebar's toggle stays past the window's buttons, folds the sidebar and brings it back, and the " +
+                "content's title bar starts past it while the sidebar is folded, with no handle to size it by",
+            sidebarOpen &&
+                !sidebarOpen.folded &&
+                sidebarOpen.handle &&
+                sidebarFolded.folded &&
+                !sidebarFolded.handle &&
+                sidebarFolded.toggle === sidebarOpen.toggle &&
+                sidebarFolded.bar >= sidebarFolded.past &&
+                !sidebarBack.folded &&
+                sidebarBack.toggle === sidebarOpen.toggle,
+            JSON.stringify({ sidebarOpen, sidebarFolded, sidebarBack })
+        );
         await settings?.shot('settings-general');
         check('the text size starts at the default, 14', (await settings?.evaluate(sizeShown)) === '14 px', '');
         await settings?.evaluate(`${less}.click()`);

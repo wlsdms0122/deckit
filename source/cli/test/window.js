@@ -157,7 +157,17 @@ async function main() {
     shown.control.place({ name: 'host-window' });
     const stage = shell.stages.at(-1);
     const floatContent = { name: 'content-b' };
+    shown.control.focus();
     shell.openSurface(float.surface, floatContent);
+    shown.control.didResignKey();
+    shown.control.focus();
+    shown.control.didResignKey();
+    check(
+        'an overlay window that took the keyboard before its content opened hands it on, as it does each time it ' +
+            'takes it after',
+        shell.focused.length === 2 && shell.focused.every((page) => page === floatContent),
+        shell.focused
+    );
     const names = () => stage.laid.map(({ page }) => page.name).join();
     check(
         'the page of a mod with no normal window is laid in its overlay window, under the content',
@@ -419,6 +429,7 @@ function windowsOver(createWindows) {
     const endListeners = new Map(); // a page -> what hears its document end
     const listenedAs = new Map(); // a page whose keys reach the keys of the app -> the page they are of
     const pagesClosed = [];
+    const focused = []; // each page given the keyboard, in order
     const webOf = new Map();
     const stages = [];
     const pages = { a: { name: 'page-a' }, b: { name: 'page-b' }, c: { name: 'page-c' } };
@@ -472,6 +483,7 @@ function windowsOver(createWindows) {
         whenFocused: (page, listener) => focusListeners.set(page, listener),
         close: (page) => pagesClosed.push(page),
         isAlive: (page) => !pagesClosed.includes(page),
+        focus: (page) => focused.push(page),
     };
     const overlayListeners = [];
     const OVERLAY = {
@@ -564,6 +576,7 @@ function windowsOver(createWindows) {
         shown,
         listenedAs,
         pagesClosed,
+        focused,
         webOf,
         fromPage: (name, page, payload) => handlers[`deckit-shell:window-${name}`]?.(payload, page),
         openSurface: (name, surface) => allowed.get(name)(surface),

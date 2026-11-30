@@ -13,8 +13,8 @@ import WebKit
 // keeps the files of the drop last performed on it, undoes and redoes its own edits and no other page's, takes the
 // pointer only inside its `inputRegion` while it has one, and hears the pointer only where it is the page under it, in
 // a key window of an app that is not active too (PointerRelay). WebKit tracks the pointer through tracking areas of its
-// own, which each page is given behind a gate (TrackingGate), so a page under another does not answer the moves too and
-// set its own cursor.
+// own, whose owner hears every move, which each page is given behind a gate (TrackingGate), so a page under another
+// does not answer the moves too and set its own cursor.
 @MainActor
 final class WebPageView: WKWebView {
     // MARK: - Property
@@ -115,12 +115,6 @@ final class WebPageView: WKWebView {
         }
     }
 
-    // A page under another hears the pointer only where it is the one under it, so the two do not each set the cursor.
-    override func mouseMoved(with event: NSEvent) {
-        guard hears(event) else { return }
-        super.mouseMoved(with: event)
-    }
-
     override func cursorUpdate(with event: NSEvent) {
         guard isUnderPointer(event) else { return }
         super.cursorUpdate(with: event)
@@ -151,7 +145,13 @@ final class WebPageView: WKWebView {
     // A move put into it for a seat, whose pointer is not the one the window hit tests for.
     func moved(put event: NSEvent) {
         covered = false
-        super.mouseMoved(with: event)
+        track(event)
+    }
+
+    // A move of the machine's pointer the page's tracking did not hear, handed to it where it is the page under it.
+    func moved(relayed event: NSEvent) {
+        guard hears(event) else { return }
+        track(event)
     }
 
     // Whether a move of the pointer is this page's, the one under it; once it is not, the pointer has left it.
@@ -204,7 +204,32 @@ final class WebPageView: WKWebView {
         ) else {
             return
         }
-        super.mouseMoved(with: outside)
+        track(outside)
+    }
+
+    // A move handed to WebKit, by the owner of its tracking areas: one on the page as a move, one off it as the
+    // pointer leaving, which WebKit takes at any point.
+    private func track(_ move: NSEvent) {
+        let inside = bounds.contains(convert(move.locationInWindow, from: nil))
+        let selector = inside ? #selector(NSResponder.mouseMoved(with:)) : #selector(NSResponder.mouseExited(with:))
+        guard let event = inside ? move : NSEvent.enterExitEvent(
+            with: .mouseExited,
+            location: move.locationInWindow,
+            modifierFlags: move.modifierFlags,
+            timestamp: move.timestamp,
+            windowNumber: move.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            trackingNumber: 0,
+            userData: nil
+        ) else {
+            return
+        }
+        var gates: [ObjectIdentifier: TrackingGate] = [:]
+        for (_, gate) in gated.values {
+            if let owner = gate.owner { gates[ObjectIdentifier(owner)] = gate }
+        }
+        for gate in gates.values { gate.hand(selector, event) }
     }
 }
 
@@ -214,7 +239,7 @@ final class WebPageView: WKWebView {
 final class TrackingGate: NSObject {
     // MARK: - Property
     private weak var view: WebPageView?
-    private weak var owner: AnyObject?
+    private(set) weak var owner: AnyObject?
 
     // MARK: - Initializer
     init(view: WebPageView, owner: AnyObject) {
@@ -248,9 +273,10 @@ final class TrackingGate: NSObject {
     }
 
     // MARK: - Public
-    // MARK: - Private
-    private func hand(_ selector: Selector, _ event: NSEvent) {
+    func hand(_ selector: Selector, _ event: NSEvent) {
         guard let owner = owner as? NSObject, owner.responds(to: selector) else { return }
         owner.perform(selector, with: event)
     }
+
+    // MARK: - Private
 }

@@ -13,10 +13,10 @@ import AppKit
 @MainActor
 final class PointerRelay: NSResponder {
     // MARK: - Property
-    private weak var view: NSView?
+    private weak var view: WebPageView?
 
     // MARK: - Initializer
-    init(view: NSView) {
+    init(view: WebPageView) {
         self.view = view
         super.init()
     }
@@ -26,7 +26,7 @@ final class PointerRelay: NSResponder {
     // MARK: - Lifecycle
     override func mouseMoved(with event: NSEvent) {
         guard !NSApp.isActive, let view, view.window?.isKeyWindow == true else { return }
-        view.mouseMoved(with: event)
+        view.moved(relayed: event)
     }
 
     // MARK: - Public
