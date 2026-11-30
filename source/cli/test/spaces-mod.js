@@ -49,10 +49,10 @@ function modelChecks() {
         same(MODEL.desktopOf(spaces), MODEL.DESKTOP) &&
             same(MODEL.desktopOf(wide), { width: 2560, height: 800 }) &&
             same(MODEL.outlinesOf(spaces[0], MODEL.DESKTOP), [
-                { id: 3, mod: 'editor', x: 0, y: 0, width: 80, height: 50 },
+                { id: 3, mod: 'editor', x: 0, y: 0, width: 72, height: 45 },
             ]) &&
             same(MODEL.outlinesOf(wide[0], MODEL.desktopOf(wide)), [
-                { id: 1, mod: 'm', x: 100, y: 25, width: 60, height: 50 },
+                { id: 1, mod: 'm', x: 90, y: 23, width: 54, height: 45 },
             ]) &&
             MODEL.outlinesOf(space('1', '', { windows: [{ id: 1, mod: 'm', frame: frame(0, 0, 8, 8) }] }), {
                 width: 1280,
@@ -75,7 +75,7 @@ function modelChecks() {
     );
     const { MINI, NAME, GAP, PADDING } = MODEL;
     check(
-        'the map lays three cells to a row and is as large as its rows',
+        'the map lays three cells to a row, as large as its rows and no wider than a view is',
         same(MODEL.sizeOf(2), {
             width: 2 * PADDING + 2 * MINI.width + GAP,
             height: 2 * PADDING + MINI.height + NAME,
@@ -83,7 +83,8 @@ function modelChecks() {
             same(MODEL.sizeOf(4), {
                 width: 2 * PADDING + 3 * MINI.width + 2 * GAP,
                 height: 2 * PADDING + 2 * (MINI.height + NAME) + GAP,
-            }),
+            }) &&
+            MODEL.sizeOf(3).width <= 480,
         [MODEL.sizeOf(2), MODEL.sizeOf(4)]
     );
     check(
@@ -291,7 +292,7 @@ async function modChecks() {
             'data-here' in second.attributes &&
             !('data-here' in first.attributes) &&
             outline.dataset.window === '2' &&
-            same([outline.style.left, outline.style.width, outline.style.height], ['0px', '80px', '50px']) &&
+            same([outline.style.left, outline.style.width, outline.style.height], ['0px', '72px', '45px']) &&
             outline.children[0].className === 'icon icon-of-editor' &&
             mini.children[1].children[0].style['--spaces-seat'] === 'var(--deckit-seat-green)' &&
             first.children[1].textContent === 'Desktop' &&

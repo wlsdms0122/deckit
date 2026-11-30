@@ -5,8 +5,8 @@ const ITEM = Object.freeze({ name: 'Spaces', icon: 'columns', command: 'toggle' 
 // The most characters a label of the status bar holds.
 const LETTERS = 24;
 // A cell of the map: the miniature, then the name under it. The map lays COLUMNS cells in a row at most, GAP apart and
-// PADDING in from its edges.
-const MINI = Object.freeze({ width: 160, height: 100 });
+// PADDING in from its edges: a row of COLUMNS is no wider than the widest a view under an item is, 480.
+const MINI = Object.freeze({ width: 144, height: 90 });
 const NAME = 24;
 const COLUMNS = 3;
 const GAP = 8;
