@@ -107,7 +107,8 @@ export function createDesktop({
     // On which seats' screens each view is, and the seats whose keyboard it holds.
     const SHOWING = SHOWING_MODEL.createShowing();
     // What each of the shell's keys does, by its id, to the key window of the seat that pressed it. Close Window puts
-    // away the view shown for that seat where there is one, and closes nothing then.
+    // away the view shown for that seat where there is one, and closes nothing then. The spaces' keys take the seat to
+    // the space beside its own in the order, that way, and the move ones its key window with it.
     const KEY_ACTIONS = Object.freeze({
         closeWindow: (seat) => putAway(seat) || (keyWindow(seat) && clicked(seat, keyWindow(seat), 'close')),
         minimizeWindow: (seat) => keyWindow(seat) && clicked(seat, keyWindow(seat), 'minimize'),
@@ -120,6 +121,10 @@ export function createDesktop({
         tileBottomLeft: (seat) => tileKey(seat, 'bottom-left'),
         tileBottomRight: (seat) => tileKey(seat, 'bottom-right'),
         restoreWindow: (seat) => keyWindow(seat) && restore(seat, keyWindow(seat)),
+        nextSpace: (seat) => toSpace(seat, 1),
+        previousSpace: (seat) => toSpace(seat, -1),
+        moveWindowToNextSpace: (seat) => keyWindow(seat) && toSpace(seat, 1, keyWindow(seat)),
+        moveWindowToPreviousSpace: (seat) => keyWindow(seat) && toSpace(seat, -1, keyWindow(seat)),
     });
     // Which mods may activate for a seat, as its input and the requests mods make of one another hand it on, the
     // order the mods were last in front for it, and those that ask for its attention.
@@ -2225,6 +2230,17 @@ export function createDesktop({
         if (seat === LOCAL && unfollowed('down')) return true;
         KEY_ACTIONS[id](seat);
         return true;
+    }
+
+    // `seat` goes to the space `step` from its own in the order, where there is one, with `window` there, its key
+    // window still.
+    function toSpace(seat, step, window = null) {
+        const to = SPACES.beside(MANAGER.spaceOfSeat(seat), step);
+        if (to === null) return;
+        if (window) MANAGER.moveWindow(window.id, to);
+        if (window) MANAGER.makeKey(seat, window.id);
+        else MANAGER.go(seat, to);
+        update();
     }
 
     // The back-most of the windows of `seat`'s active mod on its screen comes in front.

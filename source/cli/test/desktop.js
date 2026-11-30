@@ -1097,7 +1097,8 @@ async function spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check) {
         { added, heard, now: SPACE.now() }
     );
     SPACE.go('a', '2');
-    desk.desktop.open(windowOf(2, 'b'));
+    const second = windowOf(2, 'b');
+    desk.desktop.open(second);
     desk.openSurfaces(2);
     const other = desk.sit('s1');
     const ids = (seat) =>
@@ -1162,6 +1163,19 @@ async function spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check) {
             JSON.stringify(SPACE.now().spaces.map(({ seats }) => seats)) === '[["local","s1"]]' &&
             SPACE.remove('1') === false,
         SPACE.now()
+    );
+    SPACE.add('Next');
+    const keyed = () => desk.desktop.control.windows().map(({ id, key }) => `${id}${key ? '*' : ''}`);
+    desk.press('moveWindowToNextSpace', second.surface, local.source);
+    const carried = keyed();
+    desk.press('previousSpace', second.surface, local.source);
+    const back = keyed();
+    desk.press('previousSpace', second.surface, local.source);
+    check(
+        "the spaces' keys carry the key window to the next space with the seat, and take the seat to the one before " +
+            'where there is one',
+        carried.join() === '2*' && back.join() === '1*' && keyed().join() === '1*',
+        { carried, back, last: keyed() }
     );
 }
 

@@ -26,7 +26,7 @@ args = ["Work"]
 
 [[step]]
 input = "key"
-keystroke = { code = "ArrowRight", control = true, alt = true, meta = true }
+keystroke = { code = "ArrowRight", control = true }
 
 [[step]]
 input = "call"

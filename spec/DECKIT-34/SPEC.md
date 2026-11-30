@@ -78,12 +78,12 @@ The shell has these keys, in this order:
 | `tileBottomLeft` | `Tile Window to Bottom Left Quarter` | `{ code = "KeyJ", control = true, alt = true }` | as `tileLeft` does, the tile `bottom-left` |
 | `tileBottomRight` | `Tile Window to Bottom Right Quarter` | `{ code = "KeyK", control = true, alt = true }` | as `tileLeft` does, the tile `bottom-right` |
 | `restoreWindow` | `Restore Window` | `{ code = "ArrowDown", control = true, alt = true }` | sets the desktop's key window, where it is tiled, back at its frame before, as *Tiles* says, tiled no more |
-| `nextSpace` | `Next Space` | `{ code = "ArrowRight", control = true, alt = true, meta = true }` | takes the seat that pressed to the space after the one it is in, in the order of [spaces](../DECKIT-45/SPEC.md), where there is one |
-| `previousSpace` | `Previous Space` | `{ code = "ArrowLeft", control = true, alt = true, meta = true }` | as `nextSpace` does, the space before |
-| `moveWindowToNextSpace` | `Move Window to Next Space` | `{ code = "ArrowRight", control = true, alt = true, meta = true, shift = true }` | puts the desktop's key window in the space after the one it is in, where there is one, and takes the seat that pressed there with it, the window its key window still |
-| `moveWindowToPreviousSpace` | `Move Window to Previous Space` | `{ code = "ArrowLeft", control = true, alt = true, meta = true, shift = true }` | as `moveWindowToNextSpace` does, the space before |
+| `nextSpace` | `Next Space` | `{ code = "ArrowRight", control = true }` | takes the seat that pressed to the space after the one it is in, in the order of [spaces](../DECKIT-45/SPEC.md), where there is one |
+| `previousSpace` | `Previous Space` | `{ code = "ArrowLeft", control = true }` | as `nextSpace` does, the space before |
+| `moveWindowToNextSpace` | `Move Window to Next Space` | `{ code = "ArrowRight", control = true, shift = true }` | puts the desktop's key window in the space after the one it is in, where there is one, and takes the seat that pressed there with it, the window its key window still |
+| `moveWindowToPreviousSpace` | `Move Window to Previous Space` | `{ code = "ArrowLeft", control = true, shift = true }` | as `moveWindowToNextSpace` does, the space before |
 
-The keys that tile hold Control and Option, under one hand: an arrow for a half, the whole tile area and the way back, and for a quarter the letter at that corner of the square the keys U, I, J and K make. The keys of spaces hold Control, Option and Meta, an arrow to the space that way, and Shift besides to carry the key window there.
+The keys that tile hold Control and Option, under one hand: an arrow for a half, the whole tile area and the way back, and for a quarter the letter at that corner of the square the keys U, I, J and K make. The keys of spaces hold Control alone, an arrow to the space that way, and Shift besides to carry the key window there.
 
 Each is bound to the keystroke a mod set it to, or to none where one set none, and else to its default. As the host app starts, the shell holds the chord of each key bound to one in the table before any mod's run starts. A shell key **runs** where its chord is pressed while the keyboard is on the desktop, as [activation](../DECKIT-32/SPEC.md) fixes where the keyboard is, and the page it was pressed in did not handle the key; it does what the table says, and nothing where the desktop has no key window, but `nextSpace` and `previousSpace`, which need none. A shell key pressed in an overlay window that holds the keyboard does nothing.
 
