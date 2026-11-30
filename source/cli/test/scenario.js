@@ -3249,6 +3249,42 @@ async function walk({
                 await barPage()
             )?.evaluate(`document.querySelector('.status-bar-item[data-item="clock"]').disabled`);
             check('the clock takes no press', clockTakes === true, JSON.stringify({ clockTakes }));
+            // Spaces: the map's last cell adds a space, a press on its miniature goes there, which puts the map away and
+            // has the item name it, and the shell's key goes back to the first.
+            const spacesSays = async () =>
+                (await barPage())?.evaluate(
+                    `document.querySelector('.status-bar-item[data-item="spaces"]')?.getAttribute('aria-label')`
+                );
+            const mapNow = async () =>
+                ((await desktopLaid())?.pages || []).some(
+                    ({ opener, name }) => opener.startsWith('deckit://spaces.mod') && /^deckit-window-/.test(name)
+                );
+            const mapPage = async () => {
+                for (const each of await pages('about:blank'))
+                    if (await each.evaluate(`!!document.querySelector('.spaces-add')`)) return each;
+                return null;
+            };
+            const first = await spacesSays();
+            await pressItem('spaces');
+            const mapShown = await until(mapNow, 4000);
+            const map = await mapPage();
+            await map?.press('.spaces-add');
+            const added = await until(
+                () => map?.evaluate(`document.querySelector('.spaces-cell[data-space]:not([data-here])')?.textContent`),
+                3000
+            );
+            await map?.press('.spaces-cell[data-space]:not([data-here])');
+            const went = await until(
+                async () => !(await mapNow()) && (await spacesSays()) === `Spaces, ${added}`,
+                3000
+            );
+            await desktop.key('ArrowLeft', 'ArrowLeft', CTRL, 37);
+            const back = await until(async () => (await spacesSays()) === first, 3000);
+            check(
+                'the map of spaces adds one, a press on its miniature goes there and the item names it, the key comes back',
+                mapShown && added && went && back,
+                JSON.stringify({ first, mapShown, added, went, back, now: await spacesSays(), map: await mapNow() })
+            );
             // A post of the joining mod's stands as a toast at the top right of the stage, 8 inside its right side and
             // 8 under the bar, 360 wide, in a view that takes no keyboard, while the app is not in front; the item
             // counts it. A press on it runs the command it names on its sender and takes it away, its view with it.
