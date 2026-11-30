@@ -914,6 +914,39 @@ async function walk({
         const sizeBefore = await editor.evaluate(codeSize);
         await settings?.evaluate(`${less}.scrollIntoView({ block: 'center' })`);
         await sleep(200);
+        // The sidebar's toggle stands past the window's buttons and stays there as it folds the sidebar away and brings
+        // it back; folded, the content's title bar starts past it.
+        const sidebarNow = `(() => {
+            const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+            const toggle = rect('.deckit-split-toggle');
+            const bar = getComputedStyle(document.querySelector('.deckit-split-content .deckit-title-bar'));
+            return {
+                folded: document.querySelector('.deckit-split').hasAttribute('data-collapsed'),
+                toggle: Math.round(toggle.left),
+                past: Math.round(toggle.right),
+                bar: parseFloat(bar.paddingLeft),
+                handle: !!rect('.deckit-split-handle')?.width,
+            };
+        })()`;
+        const sidebarOpen = await settings?.evaluate(sidebarNow);
+        await settings?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
+        const sidebarFolded = await settings?.evaluate(sidebarNow);
+        await settings?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
+        const sidebarBack = await settings?.evaluate(sidebarNow);
+        check(
+            "a sidebar's toggle stays past the window's buttons, folds the sidebar and brings it back, and the " +
+                "content's title bar starts past it while the sidebar is folded, with no handle to size it by",
+            sidebarOpen &&
+                !sidebarOpen.folded &&
+                sidebarOpen.handle &&
+                sidebarFolded.folded &&
+                !sidebarFolded.handle &&
+                sidebarFolded.toggle === sidebarOpen.toggle &&
+                sidebarFolded.bar >= sidebarFolded.past &&
+                !sidebarBack.folded &&
+                sidebarBack.toggle === sidebarOpen.toggle,
+            JSON.stringify({ sidebarOpen, sidebarFolded, sidebarBack })
+        );
         await settings?.shot('settings-general');
         check('the text size starts at the default, 14', (await settings?.evaluate(sizeShown)) === '14 px', '');
         await settings?.evaluate(`${less}.click()`);

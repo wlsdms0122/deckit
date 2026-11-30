@@ -33,7 +33,8 @@ main
     button "View"
     textbox "Filter this folder"
   tree "Files"
-separator "Sidebar"`,
+separator "Sidebar"
+button "Hide Sidebar"`,
     note: `complementary "Sidebar"
   group "All Notes"
     button "All Notes"
@@ -48,13 +49,15 @@ main
     textbox "Search all notes"
   list "Folders"
   list "Notes"
-separator "Sidebar"`,
+separator "Sidebar"
+button "Hide Sidebar"`,
     calendar: `complementary "Sidebar"
   group "Calendars"
     button "Calendars"
     button "Add Account…"
 main
-separator "Sidebar"`,
+separator "Sidebar"
+button "Hide Sidebar"`,
     bot: `complementary "Sidebar"
   group "Forge"
     button "Forge"
@@ -65,7 +68,8 @@ separator "Sidebar"`,
 main
   toolbar "Services"
     combobox "Forge instance"
-separator "Sidebar"`,
+separator "Sidebar"
+button "Hide Sidebar"`,
 };
 const CENTER = 'region "Notifications"';
 // The status bar's band, read left to right as it stands: the Notifications item with its count and its attention,

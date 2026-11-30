@@ -53,7 +53,8 @@ const EDITOR = `window "Editor" editor
         button "source"
         button "other.js" [current=page]
       textbox "other.js" [focused, text N]
-    separator "Sidebar" [expanded]
+    separator "Sidebar"
+    button "Hide Sidebar" [expanded]
     textbox [value "*"]`;
 // What is in view under the General section's rows is other sections', which is not held here.
 const SETTINGS = `window "Settings" settings

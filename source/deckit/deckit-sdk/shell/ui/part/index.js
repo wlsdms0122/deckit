@@ -136,4 +136,4 @@ function titleBar({ leading = [], title = '', trailing = [], scroller = null, ha
 }
 
 // MARK: - Private
-export { STYLE, element, pressable, selectable, titleBar };
+export { STYLE, TITLE_BAR, element, pressable, selectable, titleBar };
