@@ -3665,6 +3665,8 @@ async function run(app, named = []) {
                 answer,
                 allowed,
                 seatsView: local.seatsView,
+                laidOf: local.laidOf,
+                pressIn: local.pressIn,
                 reads: runs('reading'),
                 anchors,
                 bar: runs('desktop')
