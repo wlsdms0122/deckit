@@ -98,9 +98,8 @@ function make(_theme, ui) {
 // window's buttons over the card, and `content` in the rest, told its own title bar area: from its start while the
 // sidebar is open, past the buttons and the toggle while it is folded. The toggle, a button past the window's buttons
 // that stays where it is, folds the sidebar and unfolds it. The divider, the room between the card and the content
-// while the sidebar is open, sizes it by its drag, between MIN and MAX and leaving the content CONTENT_MIN, and no
-// further. `width` and `collapsed` are how it starts; `onChange({ width, collapsed })` hears each change the person
-// makes, for the mod to keep. Answers `{ element, isCollapsed(), setCollapsed(collapsed), toggleSidebar(), width() }`.
+// while the sidebar is open, sizes it by its drag, between MIN and MAX and leaving the content CONTENT_MIN. `width` and `collapsed` are how it
+// starts; `onChange({ width, collapsed })` hears each change the person makes, for the mod to keep. Answers `{ element, isCollapsed(), setCollapsed(collapsed), toggleSidebar(), width() }`.
 function splitView(
     ui,
     { sidebar, content, name = 'Sidebar', width: given = MIN, collapsed: folded = false, onChange = null }
@@ -136,14 +135,13 @@ function splitView(
     room.append(content);
     element.append(column, room, divider, toggle.element);
     SCROLL.edgeFade(list);
-    const widest = () => Math.max(MIN, Math.min(MAX, element.clientWidth - CONTENT_MIN));
     ui.resizer(divider, {
         axis: 'x',
         size: () => card.getBoundingClientRect().width,
         min: MIN,
-        max: widest,
+        max: () => Math.max(MIN, Math.min(MAX, element.clientWidth - CONTENT_MIN)),
         resizable: () => !collapsed,
-        onResize: (px) => draw(Math.min(widest(), Math.max(MIN, px))),
+        onResize: (px) => draw(px),
         onCommit: (px) => {
             width = clamped(px);
             draw(width);

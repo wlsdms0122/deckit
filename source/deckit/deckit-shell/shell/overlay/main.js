@@ -104,10 +104,11 @@ export function createOverlay({ deckit, web, PAGES, KEY }) {
         giveBack(page, held);
     }
 
-    // The keyboard `page` has, or a web page in it, goes to its overlay, for an element focused there.
+    // The keyboard `page` has, or a web page in it, or the content of its window that holds it, goes to its overlay,
+    // for an element focused there.
     function take(page) {
         const held = overlays.get(page);
-        if (held?.shows && web.holdsKeyboard(page)) focusOverlay(held);
+        if (held?.shows && [page, keyboardOf(page)].some(web.holdsKeyboard)) focusOverlay(held);
     }
 
     // The overlay to lay over `page`, while it shows anything, or null.

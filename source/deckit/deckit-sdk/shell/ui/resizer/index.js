@@ -113,8 +113,8 @@ function springTo(resize, from, to, page, then) {
         then();
         return null;
     }
-    const start = performance.now();
     const view = page.defaultView;
+    const start = view.performance.now(); // on the clock its frames are told by
     let frame = 0;
     const step = (now) => {
         const since = now - start;
