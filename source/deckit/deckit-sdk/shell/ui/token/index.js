@@ -141,9 +141,9 @@ const TYPE = Object.freeze({
     label: { size: 12, line: 1.4, weight: 600 },
 });
 // The sizes in px an app icon is drawn at, one per role: in a menu, a bar or a sidebar heading; in a row; leading the
-// top match or a mod's own head; in the Dock; in a launcher's grid.
-const APP_ICON = Object.freeze({ small: 16, row: 20, lead: 32, dock: 40, grid: 56 });
-// A floating surface over the desktop (the Dock, the status bar's capsule): how far in px it stands from the edge of the
+// top match or a mod's own head; in a launcher's grid.
+const APP_ICON = Object.freeze({ small: 16, row: 20, lead: 32, grid: 56 });
+// A floating surface over the desktop (the status bar's capsule): how far in px it stands from the edge of the
 // camera nearest it.
 const FLOAT = Object.freeze({ margin: 8 });
 // A neutral grey over any background, light or dark.
@@ -204,7 +204,7 @@ function tokenOf(theme, fonts = {}) {
             background,
             surface: toward(0.06),
             lifted: toward(0.1),
-            // What floats over the content: a menu, a popover, a dialog's card, a toast, the Dock.
+            // What floats over the content: a menu, a popover, a dialog's card, a toast.
             elevated,
             // The thumb of a control on a filled track, the chosen part lifted off it: lighter than the track in both
             // looks, so it clears the track's `fill` where `elevated` does not.

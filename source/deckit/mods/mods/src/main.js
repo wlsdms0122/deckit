@@ -1,7 +1,7 @@
 const { search } = require('./search/search.js');
 
-// Every app mod, found by its name and keywords, in a grid in Mods' window: picking one opens it, and its menu keeps
-// it in the Dock or takes it out. `shell.mods` is the shell's Dock, which says which mods there are to open.
+// Every app mod, found by its name and keywords, in a grid in Mods' window: picking one opens it, and so does its
+// menu. `shell.mods` is the shell's apps, which says which mods there are to open.
 class Mods {
     // Opens Mods' window, or orders it front where it is open, while Mods is attached.
     openWindow = null;
@@ -27,10 +27,10 @@ class Mods {
 
     attach(shell, deckit) {
         const { ui } = shell;
-        const dock = shell.mods;
+        const apps = shell.mods;
         let query = '';
-        let listed = []; // the app mods as the Dock last answered them
-        let asked = 0; // the last time the Dock was asked, so an answer that came late is not drawn
+        let listed = []; // the app mods as the shell last answered them
+        let asked = 0; // the last time the shell was asked, so an answer that came late is not drawn
 
         ui.addStyle(`
             .mods-page {
@@ -135,12 +135,12 @@ class Mods {
             return search(listed, query);
         }
 
-        // The Dock asked again, then shown.
+        // The shell asked again, then shown.
         async function draw() {
             const now = ++asked;
             let answered;
             try {
-                answered = await dock.list();
+                answered = await apps.list();
             } catch (error) {
                 if (now !== asked) return;
                 grid.replaceChildren();
@@ -159,7 +159,7 @@ class Mods {
         }
 
         // A mod's cell is the same element while the mod is listed by the same name and icon, and the grid is left
-        // as it is where it holds the same cells, so what a reader named in it stands as the Dock is asked again.
+        // as it is where it holds the same cells, so what a reader named in it stands as the shell is asked again.
         function show() {
             const mods = shown();
             failure.element.style.display = 'none';
@@ -197,7 +197,6 @@ class Mods {
             item.dataset.modId = mod.id;
             item.title = mod.name;
             const icon = ui.appIcon(mod.icon, { size: 'grid' });
-            // Whether it runs, the Dock shows.
             const name = ui.element('span', { className: 'mods-name', text: mod.name });
             item.append(icon, name);
             item.addEventListener('click', () => open(mod.id));
@@ -205,25 +204,15 @@ class Mods {
         }
 
         function menuOf(mod) {
-            return [
-                { label: 'Open', run: () => open(mod.id) },
-                '-',
-                mod.pinned
-                    ? { label: 'Remove from Dock', run: () => keep(mod.id, false) }
-                    : { label: 'Keep in Dock', run: () => keep(mod.id, true) },
-            ];
+            return [{ label: 'Open', run: () => open(mod.id) }];
         }
 
         function open(id) {
-            dock.open(id).catch((error) => ui.toast(`Could not open it: ${error.message}`, { kind: 'failure' }));
-        }
-
-        function keep(id, pinned) {
-            dock.setPinned(id, pinned).then(draw, (error) => ui.toast(error.message, { kind: 'failure' }));
+            apps.open(id).catch((error) => ui.toast(`Could not open it: ${error.message}`, { kind: 'failure' }));
         }
     }
 
-    // Its Dock item pressed while its window is closed.
+    // Opened as the person opens it while its window is closed.
     reopen() {
         this.openWindow?.();
     }

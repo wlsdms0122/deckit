@@ -15,20 +15,17 @@ const { restartNotice } = require('./restart-notice.js');
 const { section } = require('../section/section.js');
 
 // The Mods section: every mod found in their order, what each contributes, and installing and removing them. `onChange`
-// hears that a mod was installed, removed, restarted or pinned here. A mod installed is shown by its row, lit; what
+// hears that a mod was installed, removed or restarted here. A mod installed is shown by its row, lit; what
 // failed on a row is said on it; a folder whose dependencies are not installed is said in a notice over the list; a
 // refusal of what was picked, and a mod removed, are told in a toast. `mods` is deckit.mods; `mainProcess` what the
 // mods' main process modules come to, or nothing under a host that runs none; `packages()`, deckit/packages while it
-// is connected, which installs, dry run too; `pins`, the Dock's pins (shell.mods), or nothing under a shell that has
-// none; `dropDestination`, `dialogs` and `reveal` the shell's;
-// `tildify(path)` a path as it is shown; `icons` the mods' app icons, each drawn before its name.
+// is connected, which installs, dry run too; `dropDestination`, `dialogs` and `reveal` the shell's; `tildify(path)` a path as it is shown; `icons` the mods' app icons, each drawn before its name.
 function modsSection({
     ui,
     icons,
     mods,
     mainProcess,
     packages,
-    pins,
     dropDestination,
     dialogs,
     reveal,
@@ -220,10 +217,8 @@ function modsSection({
         render();
     }
 
-    // Under a shell that has no Dock, or one that does not answer, no mod is kept in one.
-    async function render() {
-        const kept = pins ? await pins.pinned().catch(() => []) : [];
-        rows.set(modRowsOf({ ...listed, pinned: new Set(kept) }));
+    function render() {
+        rows.set(modRowsOf(listed));
         for (const id of lighting) {
             const row = rowsById.get(id);
             if (!row?.isConnected) continue;
@@ -269,7 +264,7 @@ function modsSection({
         const failure = ui.element('div', { className: 'settings-mod-failure' });
         // An interface it uses that reaches no one stops nothing, so it is said quietly, not as a fault.
         const note = ui.element('div', { className: 'settings-mod-note' });
-        const details = modDetails({ ui, mods, pins, tildify, onPinnedChange: onChange });
+        const details = modDetails({ ui, mods, tildify });
 
         row.element.classList.add('settings-mod-columns', 'settings-mod-row');
         caret.innerHTML = ui.icon('chevronRight', { size: 13 });
@@ -594,7 +589,7 @@ function modsSection({
     // them, `schemes` the schemes as the URL Schemes section did, `refused` what the services of the interfaces left
     // out of what the mods declare, `[{ interface, mod, entry, problem }]`, and `failures` why the main process modules
     // of a mod that did not start did not, by its id.
-    function modRowsOf({ list, runs, interfaces, shortcuts, schemes, refused, failures, pinned }) {
+    function modRowsOf({ list, runs, interfaces, shortcuts, schemes, refused, failures }) {
         return list.map((entry) => {
             const manifest = entry.mod ?? {};
             const run = runs.find((each) => each.id === entry.id) ?? null;
@@ -619,7 +614,6 @@ function modsSection({
                 refused: refused
                     .filter((one) => one.mod.id === entry.id)
                     .map((one) => `${one.interface}: ${one.problem}`),
-                pinned: pinned.has(entry.id),
                 restarting: restarting.has(entry.id),
             };
             if (live)

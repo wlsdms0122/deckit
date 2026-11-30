@@ -79,7 +79,6 @@ class Settings {
             mods: deckit.mods,
             mainProcess,
             packages: () => services.packages,
-            pins: shell.mods,
             dropDestination: shell.dropDestination,
             dialogs: shell.dialogs,
             reveal: shell.reveal,
@@ -302,7 +301,7 @@ class Settings {
         }
     }
 
-    // Its Dock item pressed while its window is closed.
+    // Opened as the person opens it while its window is closed.
     reopen() {
         this.screen?.openWindow();
     }

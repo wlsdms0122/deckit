@@ -42,8 +42,6 @@ class TooOld extends Error {}
 
 // What a person's hand does on a window, format 17, and the edges a drag of one takes.
 const ACTIONS = ['press', 'close', 'minimize', 'zoom', 'move', 'resize', 'doubleClick'];
-// What a person does to a Dock item: format 19.
-const DOCK_ACTIONS = ['click', 'quit', 'keep', 'remove', 'drag'];
 // The looks of the host app, light or dark: format 21.
 const APPEARANCES = ['light', 'dark'];
 // A custom property of a page's root, as a look worn names one: format 21.
@@ -170,11 +168,6 @@ const INPUTS = {
         edge: [(value) => EDGES.includes(value), false],
         by: [is.offset, false],
     },
-    dock: {
-        mod: [is.string, true],
-        action: [(value) => DOCK_ACTIONS.includes(value), true],
-        to: [is.string, false],
-    },
     appearance: { appearance: [(value) => APPEARANCES.includes(value), true] },
     drop: {
         mod: [is.string, true],
@@ -211,7 +204,6 @@ const LOOKS = {
     revealed: {},
     windows: { seat: [is.string, false] },
     desktop: { seat: [is.string, false] },
-    dock: { seat: [is.string, false] },
     regions: {},
     told: { party: [is.name, true], part: [is.string, false] },
     admitted: { party: [is.name, true], part: [is.string, false] },
@@ -253,7 +245,6 @@ const ADDED = {
     windows: 17,
     key: 18,
     desktop: 18,
-    dock: 19,
     appearance: 21,
     worn: 21,
     drop: 22,
@@ -290,7 +281,6 @@ const HOST_KEYS_ADDED = {
     delegate: 10,
     apps: 12,
     chosen: 16,
-    dock: 19,
     unavailable: 20,
     appearance: 21,
     bar: 23,
@@ -309,7 +299,6 @@ const ANSWERLESS = [
     'activate',
     'window',
     'key',
-    'dock',
     'appearance',
     'drop',
     'desktop',
@@ -324,7 +313,6 @@ const WHILE_STARTED = [
     'activate',
     'window',
     'key',
-    'dock',
     'appearance',
     'drop',
     'desktop',
@@ -461,7 +449,6 @@ function hostOf(host, format, refuse) {
             system: is.bundles,
             sources: is.bundles,
             chosen: is.bundles,
-            dock: is.strings,
             unavailable: (value) => Array.isArray(value) && value.every(is.keystroke),
             appearance: (value) => APPEARANCES.includes(value),
             bar: (value) => is.integer(value) && value >= 0,
@@ -519,7 +506,6 @@ function hostOf(host, format, refuse) {
         delegate: host.delegate ?? {},
         apps: host.apps ?? {},
         chosen: host.chosen ?? [],
-        dock: host.dock ?? null,
         unavailable: host.unavailable ?? [],
         appearance: host.appearance ?? 'dark',
         bar: host.bar ?? 0,
@@ -572,8 +558,7 @@ function stepOf(step, number, format, refuse) {
 // started, nothing after a start that is refused, a call's `of` an earlier call or show of its mod, an activate's an
 // earlier show of it, a call's `answered` an earlier call, no `of` beside `handed`, nor `handle` beside either,
 // `delegated` beside none of the three, at most one of `site`, `url` and `file`, a hand's `edge` beside a resize alone
-// and `by` beside a move or a resize alone, a Dock's `to` beside a drag alone, an attach's `party` one no earlier
-// attach wrote, any other step's `party` one an earlier attach wrote, no `part` beside an attach that waits, and an
+// and `by` beside a move or a resize alone, an attach's `party` one no earlier attach wrote, any other step's `party` one an earlier attach wrote, no `part` beside an attach that waits, and an
 // admitted's and an answer's `party` one of an attach that waits.
 function order(steps, refuse) {
     let up = false;
@@ -598,8 +583,6 @@ function order(steps, refuse) {
             refuse(`step ${step.number}: edge is written beside a resize, and only there`);
         if (step.what === 'window' && 'by' in step && !['move', 'resize'].includes(step.action))
             refuse(`step ${step.number}: by is written beside a move or a resize only`);
-        if (step.what === 'dock' && (step.action === 'drag') !== 'to' in step)
-            refuse(`step ${step.number}: to is written beside a drag, and only there`);
         if (step.what === 'attach' && parties.has(step.party))
             refuse(`step ${step.number}: party names the party of an earlier attach`);
         if (step.what !== 'attach' && 'party' in step && !parties.has(step.party))

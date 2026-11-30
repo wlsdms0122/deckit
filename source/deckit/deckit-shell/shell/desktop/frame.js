@@ -8,7 +8,6 @@ import * as MARKS from './model/marks.js';
 import * as MOTION from './model/motion.js';
 import * as PAGE from './model/page-name.js';
 import * as CHANNEL from '../../../deckit-sdk/deckit/channel/index.js';
-import * as DOCK from '../dock/view.js';
 import * as DECLARED from './protocol.js';
 
 // MARK: - Property
@@ -314,14 +313,12 @@ const SVG = 'http://www.w3.org/2000/svg';
 // MARK: - Initializer
 // MARK: - Public
 // The desktop, in the desktop's own page: the backdrop under every window, each window's frame under its content and
-// its buttons over it, the Dock over every window, and the seats' cursors over everything on the stage, each a document
-// this page opens beside itself and main lays where it belongs. The page itself is laid over the whole desktop, with
-// the host window's bar at its top, an empty strip that drags the host window, its controls and the Dock's button over
-// it, the backdrop showing through. Under each panel window in that strip it draws the panel's material: the backdrop
+// its buttons over it, and the seats' cursors over everything on the stage, each a document this page opens beside
+// itself and main lays where it belongs. The page itself is laid over the whole desktop, with the host window's bar at
+// its top, an empty strip that drags the host window, its controls over it, the backdrop showing through. Under each panel window in that strip it draws the panel's material: the backdrop
 // is cut away there, so the host window's own material shows through the panel's tint, opaque where the person asks for
 // less transparency. Main lays a material where the page draws glass: under the page at each panel's material at its
-// frame, and under the Dock's surface at the Dock's button or card while it is still, so what lies under them in the
-// host window is blurred too, none where the person asks for less transparency. It takes the pointer only in the strip,
+// frame, so what lies under it in the host window is blurred too, none where the person asks for less transparency. It takes the pointer only in the strip,
 // or over all of it once deckit's core is down, with a note that asks for a restart. `channels` binds the desktop's
 // channels in the page.
 function boot(theme, channels) {
@@ -331,7 +328,7 @@ function boot(theme, channels) {
     let { state } = PROTOCOL.setup.invoke();
     const drawn = new Map(); // a window's id -> { material, buttons, off }, its frame's parts as drawn
     const materials = new Map(); // a panel window's id -> { element }, the material drawn under it
-    const glass = { dock: [], panels: [] }; // where the page draws glass: the Dock's, the panels'
+    let glass = []; // where the page draws glass: the panels'
     let toldGlass = '';
 
     const backdrop = surface(PAGE.BACKDROP);
@@ -339,17 +336,6 @@ function boot(theme, channels) {
     backdropRoot.style.background = 'color-mix(in srgb, var(--deckit-background) var(--deckit-glass), transparent)';
     backdrop.document.body.append(backdropRoot);
 
-    const dock = DOCK.make({
-        ui,
-        onPointer: (event) => PROTOCOL.pointer.send(event),
-        onOut: (out) => PROTOCOL.dock.send({ out }),
-        onGlass: (found) => {
-            glass.dock = found;
-            tellGlass();
-        },
-    });
-    // The Dock is drawn in a document of its own, laid over every window and what a page presents over itself.
-    surface(PAGE.DOCK).document.body.append(dock.element);
     const strip = element(document, 'div', 'deckit-desktop-strip');
     const down = element(document, 'div', 'deckit-desktop-down');
     const downNote = ui.emptyState({
@@ -412,7 +398,6 @@ function boot(theme, channels) {
             followingBar.style.top = Math.max(8, Math.round((state.strip.height - FOLLOWING) / 2)) + 'px';
             followingName.textContent = `Following ${state.following.name}`;
         }
-        dock.update(state.dock);
         // The page of a desktop down fades in, a rare sign of the system's own; it goes at once once it is back.
         if (state.down && down.hidden) ui.motion.appear(down);
         down.hidden = !state.down;
@@ -553,7 +538,7 @@ function boot(theme, channels) {
                 `<rect width="${width}" height="${height}" rx="${radius}"/></svg>`;
             return { image: `url("data:image/svg+xml,${encodeURIComponent(shape)}")`, at: `${x}px ${y}px` };
         });
-        glass.panels = panels.map(({ frame, radius }) => ({ material: 'popover', ...frame, cornerRadius: radius }));
+        glass = panels.map(({ frame, radius }) => ({ material: 'popover', ...frame, cornerRadius: radius }));
         tellGlass();
         const masked = holes.length > 0;
         const { style } = backdropRoot;
@@ -778,7 +763,7 @@ function boot(theme, channels) {
 
     // Main hears where the page draws glass as it changes, none where the person asks for less transparency.
     function tellGlass() {
-        const told = TOKEN.opaque() ? { materials: [], dock: [] } : { materials: glass.panels, dock: glass.dock };
+        const told = { materials: TOKEN.opaque() ? [] : glass };
         const written = JSON.stringify(told);
         if (written === toldGlass) return;
         toldGlass = written;

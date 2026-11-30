@@ -1,4 +1,4 @@
-import { answered, refuseUnknown } from '../../deckit/connect/main.js';
+import { answered } from '../../deckit/connect/main.js';
 import { checked } from '../../deckit/environment/index.js';
 import * as STYLE_PERMISSION from '../../../deckit-sdk/shell/style/model/permission.js';
 import * as FONTS_PERMISSION from '../../../deckit-sdk/shell/fonts/model/permission.js';
@@ -11,7 +11,7 @@ import { createPage } from '../page/main.js';
 import * as SHELL_LAYER from '../../../deckit-sdk/shell/mod/model/layer.js';
 import { createRegion } from '../region/main.js';
 import { createDesktop } from '../desktop/main.js';
-import { createDock } from '../dock/main.js';
+import { createApps } from '../apps/main.js';
 import { createSeats } from '../seats/main.js';
 import { createStyle } from '../style/main.js';
 import { createTheme } from '../theme/main.js';
@@ -24,7 +24,6 @@ import { createIcons } from '../mods/icon.js';
 import * as FIELD from '../../../deckit-sdk/shell/mods/field.js';
 
 // MARK: - Property
-const SHELL_CONFIG = { dock: null };
 // What the host app answers the UI: where it is shown.
 const ATTACH_ANSWERS = ['start', 'show', 'desktopTitled', 'showWindow', 'closeWindow'];
 // The permissions the UI defines, in the order a person reads them: the windows', the keys', the look's, then the
@@ -37,19 +36,16 @@ let attached = false;
 // How a host app puts deckit's UI on deckit, once, before it is ready: `deckit` is what connect answered,
 // `environment` what the environment gives the UI (environment: SHELL), `host` answers where the UI is shown, `web`
 // is what the web engine's attach answered, the UI laying the web pages mods show and taking the keys pressed in each
-// as the web engine adopts it, and `config` is the UI's configuration: `dock`, the ids of the mods the Dock keeps at
-// the first start, in order, or else the app mods the host app ships. The UI starts with deckit, before any mod
-// launches, and hands the host's `start` what the host drives of it: `setTheme`, `desktop`, `openWindow`, and
-// `untaken()`, how many changes of the seats it told a mod's page of its own accord and the page has not yet taken.
-function attach(deckit, environment, { host, web, config = {} } = {}) {
+// as the web engine adopts it. The UI starts with deckit, before any mod launches, and hands the host's `start` what
+// the host drives of it: `setTheme`, `desktop`, `openWindow`, and `untaken()`, how many changes of the seats it told a
+// mod's page of its own accord and the page has not yet taken.
+function attach(deckit, environment, { host, web } = {}) {
     if (attached) throw new Error('[deckit] attach is called once');
     if (!answered()) throw new Error('[deckit] attach comes after connect');
     if (deckit !== answered()) throw new Error('[deckit] attach takes what connect answered');
     const ENV = checked(environment, ENVIRONMENT.SHELL, 'the environment');
     const missing = ATTACH_ANSWERS.filter((name) => typeof host?.[name] !== 'function');
     if (missing.length) throw new Error(`[deckit] the host does not answer ${missing.join(', ')}`);
-    refuseUnknown('config', config, Object.keys(SHELL_CONFIG));
-    const { dock } = { ...SHELL_CONFIG, ...config };
     attached = true;
     for (const key of FIELD.KEYS) deckit.fields.define(key);
     for (const model of SHELL_PERMISSIONS)
@@ -91,12 +87,12 @@ function attach(deckit, environment, { host, web, config = {} } = {}) {
         showWindow: (control, options) => host.showWindow(control, options),
         closeWindow: (control) => host.closeWindow(control),
     });
-    const DOCK = createDock({ deckit, state: STATE, DESKTOP, WINDOWS, ICONS, host, dock });
-    // What the shell keeps of a mod: the frames its windows were left at, and its place in the Dock.
+    const APPS = createApps({ deckit, DESKTOP, WINDOWS, ICONS, host });
+    // What the shell keeps of a mod: the frames its windows were left at.
     deckit.stack(SHELL_LAYER.LAYER, {
         keeps: Object.freeze({
-            kept: (id) => DESKTOP.keepsFramesOf(id) || DOCK.keeps(id),
-            erase: (id) => Promise.all([DESKTOP.forgetFramesOf(id), DOCK.forget(id)]),
+            kept: (id) => DESKTOP.keepsFramesOf(id),
+            erase: (id) => DESKTOP.forgetFramesOf(id),
         }),
     });
     const STYLE = createStyle({ deckit });
@@ -112,10 +108,10 @@ function attach(deckit, environment, { host, web, config = {} } = {}) {
         OVERLAY.start({ keyboardOf: WINDOWS.keyboardOf });
         REGION.start();
         DROP.start();
-        DESKTOP.start({ WINDOWS, DOCK });
+        DESKTOP.start({ WINDOWS });
         SEATS.start();
         WINDOWS.start();
-        DOCK.start();
+        APPS.start();
         FILES.start();
         host.start({
             setTheme: THEME.set,

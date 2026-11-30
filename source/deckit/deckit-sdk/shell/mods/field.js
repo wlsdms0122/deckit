@@ -1,7 +1,7 @@
 // MARK: - Property
 // The manifest fields the shell reads of a mod, whether it runs or not, named to deckit before its core starts.
 const KEYS = Object.freeze(['activationPolicy', 'view', 'icon', 'keywords']);
-// What a mod is on the desktop: an app the Dock shows while it runs, or one it never shows.
+// What a mod is on the desktop: an app the person opens, or a mod that is no app.
 const REGULAR = 'regular';
 const ACCESSORY = 'accessory';
 // The most an icon's file holds, in bytes.

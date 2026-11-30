@@ -7,7 +7,7 @@ icon = "icon.svg"
 keywords = ["모드", "전체", "앱", "mods", "all", "apps", "launcher"]
 
 [permissions]
-"deckit.mods" = "Lists every mod you can open, opens the one you pick, and keeps one in the Dock or takes it out."
+"deckit.mods" = "Lists every mod you can open and opens the one you pick."
 
 [[contributes."deckit/commands"]]
 id = "show"

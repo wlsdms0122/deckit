@@ -17,7 +17,7 @@ function make() {
 }
 
 // A mod's app icon: `icon`, an SVG's text as deckit answers a mod's icon, drawn as an image, or the default icon where
-// it is empty. `size` names a size of the token's `appIcon` (`small`, `row`, `lead`, `dock`, `grid`). `alt` is the
+// it is empty. `size` names a size of the token's `appIcon` (`small`, `row`, `lead`, `grid`). `alt` is the
 // mod's name where nothing beside the icon names it, and empty where a visible name does. An image runs and loads
 // nothing, so what an icon holds stays inside it.
 function appIcon(icon, { size = 'row', alt = '' } = {}) {

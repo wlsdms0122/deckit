@@ -9,7 +9,7 @@
 // look opened. On the base web it shows a mod's page in a window of its own once its layer shows a web page there, and
 // presses a web page its layer showed with WebKit's input, as a person's press comes. On the base shell it shows the
 // desktop in a host window the size of a screen of its own, under the bar the case names across its top, floats each
-// overlay window over it and hands a person's hand on a window or on the Dock as a host app hands it, the drag of a
+// overlay window over it and hands a person's hand on a window as a host app hands it, the drag of a
 // window's title bar as the machine's pointer drags it, nothing of either on the person's screen, and presses a key in
 // the page the shell gave the keyboard to, the app in front, never the person's keyboard, or in another app, which
 // reaches the chords the shell holds outside the app, held by the host, never with the machine. It shows none of the
@@ -19,7 +19,7 @@
 // bases it takes none. It shows no path where it lies: it keeps each one, for the look revealed. It knows the app for
 // an address of a scheme only where the case names one. Its clipboard is a file of the run's, never the person's. A
 // request fetched through a web session reaches no address but on the loopback address. On the base shell it hands the
-// shell the mods the case keeps in the Dock at the first start, and the host app's look, light or dark, as the case
+// shell the host app's look, light or dark, as the case
 // names it, as it starts and as the look changes; it reads what a page of the shell's wears, its colour scheme and the
 // custom properties of its root. It keeps what the shell lays on the desktop and in each overlay window, for the
 // children's views laid over regions, and drops files from outside the app on the page laid at a point of a window,
@@ -394,8 +394,7 @@ try {
         webkit = { exports: {} };
         process.dlopen(webkit, path.join(path.dirname(path.join(LIBRARY, described.core)), 'deckit-web.node'));
         webkit = webkit.exports;
-        const config = setup.dock ? { dock: setup.dock } : {};
-        DECKIT.attach(deckit, given, { host: HOST, web: DECKIT.attachWeb(deckit, given), config });
+        DECKIT.attach(deckit, given, { host: HOST, web: DECKIT.attachWeb(deckit, given) });
         deckit.stack('conformance');
     }
     for (const field of setup.fields) deckit.fields.define(field);
@@ -430,21 +429,19 @@ socket.on('data', (chunk) => {
                           ? hand(asked)
                           : asked.input === 'key'
                             ? key(asked)
-                            : asked.input === 'dock'
-                              ? dockHand(asked)
-                              : asked.input === 'appearance'
-                                ? appear(asked)
-                                : asked.input === 'drop'
-                                  ? drop(asked)
-                                  : asked.input === 'desktop'
-                                    ? scroll(asked)
-                                    : asked.input === 'parties'
-                                      ? partiesSettled(asked)
-                                      : asked.input === 'asked'
-                                        ? namedAsk(asked)
-                                        : asked.input === 'answer'
-                                          ? answered(asked)
-                                          : told().then(() => (asked.look === 'worn' ? worn(asked) : look(asked)))
+                            : asked.input === 'appearance'
+                              ? appear(asked)
+                              : asked.input === 'drop'
+                                ? drop(asked)
+                                : asked.input === 'desktop'
+                                  ? scroll(asked)
+                                  : asked.input === 'parties'
+                                    ? partiesSettled(asked)
+                                    : asked.input === 'asked'
+                                      ? namedAsk(asked)
+                                      : asked.input === 'answer'
+                                        ? answered(asked)
+                                        : told().then(() => (asked.look === 'worn' ? worn(asked) : look(asked)))
             ).then(async (came) => {
                 // A run a page starts or ends as it takes what it was told is waited for too.
                 if (asked.input) {
@@ -581,36 +578,6 @@ function hand({ mod, name, action, edge, by = { x: 0, y: 0 } }) {
     return { none: `${mod} has no window ${name} on screen` };
 }
 
-// The Dock as the person sees it, its items in order, each `{ mod, pinned, running, attention, active }`. With `seat`,
-// as the user at that seat sees it.
-function dockSeen(seat) {
-    return controls.desktop.dock(seat).map(({ id, ...marks }) => ({ mod: id, ...marks }));
-}
-
-// What a person's hand on the Dock's item of `mod` comes to: `{}`, or `{ none }` where the Dock has no item of it, its
-// menu offers no such choice, or `to` names no item kept there beside it. The host window takes the keyboard from an
-// overlay window, then by `action`: `click` a click on the item, `quit`, `keep` and `remove` that choice of its menu,
-// Quit offered while the mod runs, Keep in Dock while the item is not kept and Remove from Dock while it is, and
-// `drag` a drag of a kept item onto the place of the kept item of `to`, let go; once what a click or Quit asked of the
-// system is done.
-async function dockHand({ mod, action, to }) {
-    const items = controls ? controls.desktop.dock() : [];
-    const item = items.find(({ id }) => id === mod);
-    if (!item) return { none: `the Dock has no item of ${mod}` };
-    const offered = { quit: item.running, keep: !item.pinned, remove: item.pinned }[action] ?? true;
-    if (!offered) return { none: `the menu of ${mod} offers no ${action}` };
-    if (action === 'drag' && !(item.pinned && items.some(({ id, pinned }) => id === to && pinned)))
-        return { none: `${mod} and ${to} are not both kept in the Dock` };
-    resignFloating();
-    controls.desktop.focus();
-    const { dock } = controls.desktop.hand;
-    if (action === 'click') await dock.click(mod);
-    else if (action === 'quit') await dock.quit(mod);
-    else if (action === 'keep' || action === 'remove') dock.keep(mod, action === 'keep');
-    else dock.drag(mod, to);
-    return {};
-}
-
 // What a key comes to: `keystroke` pressed in the page that has the keyboard, which handles none of it, `{}`, or
 // `{ none }` where no page has it. What hears it before the page does may take it; what hears it after, where nothing
 // took it. Pressed `outside`, in another app in front: the chord the machine gave the host app, if it gave it, `{}`.
@@ -743,7 +710,6 @@ function look({ look: what, mod, seat: named = null }) {
     if (what === 'revealed') return { answers: revealed };
     if (what === 'windows') return { answers: windowsSeen(seat) };
     if (what === 'desktop') return controls ? { answers: desktopSeen(seat) } : { none: 'no desktop is shown' };
-    if (what === 'dock') return controls ? { answers: dockSeen(seat) } : { none: 'no desktop is shown' };
     if (what === 'regions') return controls ? { answers: regionsSeen() } : { none: 'no desktop is shown' };
     if (what === 'heard' || what === 'delegated') {
         const running = runningOf(mod);
