@@ -2,7 +2,8 @@
 // outlines of a miniature, the cells of the map and its size, a new space's name and the keys' steps. Then the mod
 // itself over stand-ins for the handles, the kit and the document: its item names the space as the spaces change, its
 // command opens the map under its item and toggles it, a press on a miniature goes there and puts the map away, the
-// last cell adds a space, and the keys move along the cells. Exits 1 with a line for each check that failed.
+// last cell adds a space, the keys move along the cells, a space's menu renames, colours, orders and removes it, and
+// a window's outline dropped on another miniature moves it there. Exits 1 with a line for each check that failed.
 const path = require('path');
 
 const MODS = path.join(__dirname, '..', '..', 'deckit', 'mods');
@@ -117,8 +118,24 @@ function made(tag, { className = '', text = '' } = {}) {
         classList: { add: (name) => (one.className = `${one.className} ${name}`.trim()) },
         setAttribute: (name, value) => (one.attributes[name] = String(value)),
         toggleAttribute: (name, on) => (on ? (one.attributes[name] = '') : delete one.attributes[name]),
-        append: (...children) => one.children.push(...children),
-        replaceChildren: (...children) => (one.children = children),
+        append: (...children) => children.forEach((child) => one.children.push(Object.assign(child, { parent: one }))),
+        replaceChildren: (...children) => {
+            one.children = [];
+            one.append(...children);
+        },
+        // The selectors the map asks: a class, and a data attribute it has.
+        matches: (selector) => {
+            const [, name, data] = selector.match(/^\.([\w-]+)(?:\[data-([\w-]+)\])?$/);
+            return one.className.split(' ').includes(name) && (!data || data in one.dataset);
+        },
+        closest: (selector) => (one.matches(selector) ? one : (one.parent?.closest?.(selector) ?? null)),
+        querySelector: (selector) => {
+            for (const child of one.children) {
+                const found = child.matches?.(selector) ? child : child.querySelector?.(selector);
+                if (found) return found;
+            }
+            return null;
+        },
         addEventListener: (type, listener) => (listeners[type] ??= []).push(listener),
         fire: (type, event = {}) => (listeners[type] ?? []).forEach((listener) => listener(event)),
     };
@@ -133,8 +150,8 @@ function world() {
             space('1', 'Desktop', { seats: ['a'], windows: [{ id: 2, mod: 'editor', frame: frame(0, 0, 640, 400) }] }),
         ],
     };
-    const calls = { set: [], removed: 0, opened: [], toggled: 0, closed: 0, resized: [], go: [], add: [] };
-    const heard = { changes: [], connect: null, exports: null, keydown: null };
+    const calls = { set: [], removed: 0, opened: [], toggled: 0, closed: 0, resized: [], go: [], add: [], acts: [] };
+    const heard = { changes: [], connect: null, exports: null, keydown: null, menu: null, drag: null, drop: null };
     const document = { addEventListener: (type, listener) => (heard[type] = listener), removeEventListener() {} };
     let active = -1;
     const ui = {
@@ -157,6 +174,10 @@ function world() {
                 },
             };
         },
+        contextMenu: (area, given) => (heard.menu = given) && (() => {}),
+        dragSource: (area, given) => (heard.drag = given) && (() => {}),
+        dropTarget: (area, given) => (heard.drop = given) && (() => {}),
+        inlineEdit: (label, { onCommit }) => onCommit(`${label.textContent} Two`),
         listbox: () => ({
             set: (options, { active: wanted }) => (active = wanted),
             activate: (index) => (active = index),
@@ -176,8 +197,14 @@ function world() {
             onChange: (listener) => listened.push(listener) && (() => {}),
             go: async (id) => calls.go.push(id) && answer(),
             add: async (name) => calls.add.push(name) && answer(),
+            ...Object.fromEntries(
+                ['rename', 'setBackground', 'reorder', 'remove', 'moveWindow'].map((name) => [
+                    name,
+                    async (...args) => calls.acts.push([name, ...args]) && answer(),
+                ])
+            ),
         },
-        mods: { icon: async (id) => `icon-of-${id}` },
+        mods: { list: async () => [{ id: 'editor', name: 'Editor', icon: 'icon-of-editor' }] },
         windows: {
             open: (options) => {
                 calls.opened.push(options);
@@ -297,6 +324,74 @@ async function modChecks() {
             entered &&
             same(calls.add, ['Space 3', 'Space 3']),
         [moves, calls.add]
+    );
+    const items = (id) => heard.menu.items(cellOf(id));
+    const cellOf = (id) => cells().find((cell) => cell.dataset.space === id);
+    const labels = (list) => list.map((item) => (item === '-' ? item : [item.label, !!item.disabled]));
+    const first2 = items('1');
+    check(
+        "a space's menu renames it, colours it, moves it a step where it can and removes it, the add cell has none",
+        same(labels(first2), [
+            ['Rename…', false],
+            ['Background', false],
+            '-',
+            ['Move Left', true],
+            ['Move Right', false],
+            '-',
+            ['Remove', false],
+        ]) &&
+            same(
+                first2[1].items.map((item) => (item === '-' ? item : [item.label, !!item.checked])),
+                [['None', true], '-', ...MODEL.COLOURS.map((name) => [name[0].toUpperCase() + name.slice(1), false])]
+            ) &&
+            heard.menu.rowAt(add) === null &&
+            heard.menu.rowAt(outline) === first,
+        labels(first2)
+    );
+    first2[0].run();
+    first2[1].items[2].run();
+    first2[4].run();
+    first2[6].run();
+    check(
+        'its items rename it in place, set its background, reorder the spaces and remove it',
+        same(calls.acts, [
+            ['rename', '1', 'Desktop Two'],
+            ['setBackground', '1', MODEL.backgroundOf('blue')],
+            ['reorder', ['2', '1']],
+            ['remove', '1'],
+        ]),
+        calls.acts
+    );
+    await change({ spaces: [space('1', 'Desktop', { seats: ['a'] })] });
+    check(
+        'the only space is not offered for removal',
+        same(labels(items('1')).at(-1), ['Move Right', true]),
+        labels(items('1'))
+    );
+    await change({
+        spaces: [
+            space('1', 'Desktop', { windows: [{ id: 2, mod: 'editor', frame: frame(0, 0, 640, 400) }] }),
+            space('2', 'Work', { seats: ['a'] }),
+        ],
+    });
+    const held = heard.drag.itemAt(cellOf('1').children[0].children[0]);
+    const carried = heard.drag.describe(held);
+    const onOwn = heard.drop.placeAt(held, carried.payload);
+    const onOther = heard.drop.placeAt(cellOf('2').children[1], carried.payload);
+    heard.drop.onDrop(carried.payload, onOther);
+    check(
+        "a window's outline is carried as its window, named by its app, stays on its own space and moves to another",
+        held.dataset.window === '2' &&
+            held.attributes['aria-label'] === 'Editor' &&
+            carried.kind === heard.drop.kind &&
+            same(carried.payload, { window: 2, space: '1' }) &&
+            carried.text === 'Editor' &&
+            onOwn.stays === true &&
+            onOther.stays === false &&
+            onOther.mark === cellOf('2').children[0] &&
+            heard.drop.placeAt(add, carried.payload) === null &&
+            same(calls.acts.at(-1), ['moveWindow', 2, '2']),
+        [carried, onOther && { stays: onOther.stays, to: onOther.to }, calls.acts.at(-1)]
     );
     mod.detach();
     const offScreen = await run('toggle').then(

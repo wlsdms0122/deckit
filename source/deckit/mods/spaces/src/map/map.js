@@ -4,11 +4,15 @@ const MODEL = require('./model/map.js');
 // through `onItem`, and the map, a view under the mod's item that `toggle()` opens or puts away. The map is the spaces
 // in their order, each a miniature of its desktop in its background, each window an outline at its frame holding its
 // app's icon, a dot in the colour of each seat in it, and its name under it, the space the shown seat is in marked;
-// then a cell that adds a space. A press on a miniature goes there and puts the map away. The map holds the keyboard
-// of the one who opened it: the arrows move along the cells, Return presses the one they are on, and the shell puts it
-// away at Escape and at a press outside it. It is read anew as the spaces or the seats change.
+// then a cell that adds a space. A press on a miniature goes there and puts the map away; a window's outline dragged
+// onto another miniature moves the window there; a context press on a space opens its menu: Rename, Background, Move
+// Left, Move Right and Remove. The map holds the keyboard of the one who opened it: the arrows move along the cells,
+// Return presses the one they are on, Shift-F10 or the menu key opens its menu, and the shell puts the map away at
+// Escape and at a press outside it. It is read anew as the spaces or the seats change.
 // The item of the status bar the map stands under: the mod's own, which the bar names by the mod's id.
 const ANCHOR = Object.freeze({ mod: 'status-bar', id: 'spaces' });
+// What a window's outline is carried as.
+const KIND = 'spaces/window';
 
 const STYLE = `
     .spaces {
@@ -98,17 +102,24 @@ function map(shell, { onItem }) {
     let cells = []; // the cells drawn, in order
     let reads = 0; // the reads begun, so an answer a later one overtook is dropped
     let panel = null; // the map's view, while it stands
-    const icons = new Map(); // a mod's id -> its app icon, once read
+    let apps = new Map(); // an app mod's id -> { name, icon }
     const cellsList = ui.list({ key: ({ key }) => key, create, update: fill, animated: true });
     const content = cellsList.element;
     content.classList.add('spaces');
     content.setAttribute('aria-label', 'Spaces');
     // A cell is pressed as the press is let go, by its click, so a press can still become a drag.
     const choice = ui.listbox(content, { onPick: () => {} });
+    const spaceAt = (target) => target?.closest?.('.spaces-cell[data-space]') ?? null;
 
     // MARK: - Initializer
     ui.addStyle(STYLE);
-    const offs = [shell.spaces.onChange(read), shell.seats.onChange(read)];
+    const offs = [
+        shell.spaces.onChange(read),
+        shell.seats.onChange(read),
+        ui.contextMenu(content, { rowAt: spaceAt, items: (cell) => (cell ? menuOf(cell.dataset.space) : []) }),
+        ui.dragSource(content, { itemAt: (target) => target?.closest?.('.spaces-window') ?? null, describe: carried }),
+        ui.dropTarget(content, { kind: KIND, placeAt, onDrop: (payload, place) => moved(payload, place) }),
+    ];
     content.ownerDocument.addEventListener('keydown', keyed);
     read();
 
@@ -137,14 +148,17 @@ function map(shell, { onItem }) {
     }
 
     // MARK: - Private
-    // The spaces and the seats read anew, the icons of the mods of their windows with them.
+    // The spaces, the seats and the apps, whose names and icons the windows show, read anew.
     async function read() {
         const turn = ++reads;
         try {
-            const [spaces, seats] = await Promise.all([shell.spaces.list(), shell.seats.list()]);
-            const mods = new Set(spaces.flatMap((space) => space.windows.map(({ mod }) => mod)));
-            await Promise.all([...mods].map(iconRead));
+            const [spaces, seats, mods] = await Promise.all([
+                shell.spaces.list(),
+                shell.seats.list(),
+                shell.mods.list(),
+            ]);
             if (turn !== reads) return;
+            apps = new Map(mods.map(({ id, name, icon }) => [id, { name, icon }]));
             now = { spaces, seats };
             draw();
         } catch (error) {
@@ -165,13 +179,80 @@ function map(shell, { onItem }) {
     }
 
     function keyed(event) {
-        if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
         const at = choice.active();
-        const to = MODEL.steppedOf(at, cells.length, event.key);
+        const to = event.shiftKey ? null : MODEL.steppedOf(at, cells.length, event.key);
+        const menuKey = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
         if (to !== null) choice.activate(to);
-        else if (event.key === 'Enter' && cells[at]) press(cells[at]);
+        else if (event.key === 'Enter' && !event.shiftKey && cells[at]) press(cells[at]);
+        else if (menuKey && cells[at]?.id) menuAt(cells[at]);
         else return;
         event.preventDefault();
+    }
+
+    // The menu of a space opened by the keys, under its cell.
+    function menuAt(cell) {
+        const made = cellsList.elementOf(cell.key);
+        made.setAttribute('data-deckit-target', '');
+        ui.menu({ items: menuOf(cell.id), anchor: made, onClose: () => made.removeAttribute('data-deckit-target') });
+    }
+
+    // The menu of the space `id`: rename it in place, give it a background, move it a step, or remove it where it is
+    // not the only one.
+    function menuOf(id) {
+        const { spaces } = now;
+        const space = spaces.find((each) => each.id === id);
+        if (!space) return [];
+        const order = (step) => MODEL.movedOf(spaces, id, step);
+        const background = (label, value) => ({
+            label,
+            checked: space.background === value,
+            run: () => acted(shell.spaces.setBackground(id, value)),
+        });
+        const colours = MODEL.COLOURS.map((name) =>
+            background(name[0].toUpperCase() + name.slice(1), MODEL.backgroundOf(name))
+        );
+        return [
+            { label: 'Rename…', run: () => rename(id) },
+            { label: 'Background', items: [background('None', null), '-', ...colours] },
+            '-',
+            { label: 'Move Left', disabled: !order(-1), run: () => acted(shell.spaces.reorder(order(-1))) },
+            { label: 'Move Right', disabled: !order(1), run: () => acted(shell.spaces.reorder(order(1))) },
+            ...(spaces.length > 1 ? ['-', { label: 'Remove', run: () => acted(shell.spaces.remove(id)) }] : []),
+        ];
+    }
+
+    // The space's name edited in place, under its miniature.
+    function rename(id) {
+        const label = cellsList.elementOf(`space ${id}`)?.querySelector('.spaces-name');
+        if (!label) return;
+        ui.inlineEdit(label, { onCommit: (text) => acted(shell.spaces.rename(id, text)) });
+    }
+
+    // A window's outline is carried as the window, named by its app.
+    function carried(outline) {
+        const app = apps.get(outline.dataset.mod);
+        return {
+            kind: KIND,
+            payload: { window: Number(outline.dataset.window), space: spaceAt(outline).dataset.space },
+            text: app?.name ?? outline.dataset.mod,
+            icon: ui.icon('window'),
+        };
+    }
+
+    // A window lands on a space's miniature, and stays where it is on its own space's.
+    function placeAt(element, { space }) {
+        const cell = spaceAt(element);
+        if (!cell) return null;
+        return {
+            mark: cell.querySelector('.spaces-mini'),
+            stays: cell.dataset.space === space,
+            to: cell.dataset.space,
+        };
+    }
+
+    function moved({ window }, { to }) {
+        acted(shell.spaces.moveWindow(window, to));
     }
 
     // A press on a space goes there and puts the map away; one on the last cell adds a space.
@@ -226,14 +307,11 @@ function map(shell, { onItem }) {
     function outline({ id, mod, x, y, width, height }) {
         const made = ui.element('div', { className: 'spaces-window' });
         made.dataset.window = String(id);
+        made.dataset.mod = mod;
+        made.setAttribute('aria-label', apps.get(mod)?.name ?? mod);
         Object.assign(made.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
-        if (width >= 20 && height >= 20) made.append(ui.appIcon(icons.get(mod) ?? '', { size: 'small', alt: '' }));
+        if (width >= 20 && height >= 20) made.append(ui.appIcon(apps.get(mod)?.icon ?? '', { size: 'small', alt: '' }));
         return made;
-    }
-
-    // The app icon of the mod `id` read once, and kept: '' where it has none or it is not read.
-    async function iconRead(id) {
-        if (!icons.has(id)) icons.set(id, await shell.mods.icon(id).catch(() => ''));
     }
 
     function acted(done) {

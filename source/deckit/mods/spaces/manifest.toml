@@ -9,8 +9,9 @@ icon = "icon.svg"
 keywords = ["spaces", "desktops", "map", "공간"]
 
 [permissions]
-"deckit.spaces" = "Shows every space with its windows and who is in it, goes to one, and adds, names and orders them."
+"deckit.spaces" = "Shows every space with its windows and who is in it, goes to one, adds, names, colours, orders and removes them, and moves a window between them."
 "deckit.seats" = "Shows each seat in the space it is in, in its colour."
+"deckit.mods" = "Shows each window by its app's icon and name."
 "deckit.panel-windows" = "Shows the map of the spaces under its item in the status bar when you ask."
 
 [interfaces]
