@@ -10,6 +10,7 @@ import * as PAGE from '../page/renderer.js';
 import { createRegion, viewProblem } from '../region/renderer.js';
 import { createApps } from '../apps/renderer.js';
 import { createSeats } from '../seats/renderer.js';
+import { createSpaces } from '../spaces/renderer.js';
 import { createDrop } from '../drop/renderer.js';
 import { createWindows } from '../window/renderer.js';
 
@@ -30,7 +31,8 @@ const UNREGISTERED = Object.freeze({
 // picks, records the keys pressed in the page and with deckit.shell-keys changes the shell's own, `active()`, whether
 // the app is in front, `dialogs`, which asks the person for folders, `reveal(path)`, which shows a path where it lies,
 // `fonts`, whose `set` deckit.fonts guards, the apps on `mods`, which deckit.mods guards but for `icon`, `seats`, who sits at the
-// desktop, which deckit.seats guards, `view.register()`, which
+// desktop, which deckit.seats guards, `spaces`, the spaces and what is in each, which deckit.spaces guards,
+// `view.register()`, which
 // registers a view for a mod whose manifest fields give its view a parent, and `styles.register()`, which registers
 // styles for a mod granted deckit.styles. A request is refused as deckit's handle refuses one (deckit/request), a
 // member that answers at once throws its refusal, and a registration answers nothing and is never refused: one that
@@ -52,6 +54,7 @@ function shellOf({ channels, drags }) {
         const DROP = createDrop({ deliver, channels });
         const KEYS = createKeys({ channels });
         const SEATS = createSeats({ mod: running.id, granted, channels, deliver });
+        const SPACES = createSpaces({ mod: running.id, granted, channels, deliver });
         const APPS = createApps({ mod: running.id, granted, channels, deliver });
         // What it tells of the run: nothing until its lifecycle has joined, nothing on screen once it has ended.
         const ENDED = Object.freeze({
@@ -168,6 +171,7 @@ function shellOf({ channels, drags }) {
                 fonts: FONTS.tool({ channels, request: live }),
                 mods: APPS.forScope(scope, { request: live }),
                 seats: SEATS.forScope(scope, { request: live }),
+                spaces: SPACES.forScope(scope, { request: live }),
                 keys: KEYS.forScope(scope, { request: live }),
                 active: KEYS.activeOf({ request: live }),
                 ...filesOf({ channels, request: live }),

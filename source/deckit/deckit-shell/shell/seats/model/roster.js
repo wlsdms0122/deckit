@@ -24,6 +24,11 @@ function createRoster() {
         };
     }
 
+    // The id the seat of the shell's id `seat` is told under, or null for none that is told now.
+    function idOf(seat) {
+        return seatIds.get(seat) ?? null;
+    }
+
     // The shell's id of the seat told under `id`, or null for none that is told now.
     function seatOf(id) {
         return found(seatIds, id);
@@ -41,7 +46,7 @@ function createRoster() {
         return null;
     }
 
-    return Object.freeze({ told, seatOf });
+    return Object.freeze({ told, idOf, seatOf });
 }
 
 // MARK: - Private

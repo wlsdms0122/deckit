@@ -5,6 +5,7 @@ import * as FONTS_PERMISSION from '../../../deckit-sdk/shell/fonts/model/permiss
 import * as WINDOW_PERMISSION from '../../../deckit-sdk/shell/window/model/permission.js';
 import * as KEY_PERMISSION from '../../../deckit-sdk/shell/key/model/permission.js';
 import * as SEATS_PERMISSION from '../../../deckit-sdk/shell/seats/model/permission.js';
+import * as SPACES_PERMISSION from '../../../deckit-sdk/shell/spaces/model/permission.js';
 import * as ENVIRONMENT from '../environment/index.js';
 import { createDrop } from '../drop/main.js';
 import { createPage } from '../page/main.js';
@@ -13,6 +14,7 @@ import { createRegion } from '../region/main.js';
 import { createDesktop } from '../desktop/main.js';
 import { createApps } from '../apps/main.js';
 import { createSeats } from '../seats/main.js';
+import { createSpaces } from '../spaces/main.js';
 import { createStyle } from '../style/main.js';
 import { createTheme } from '../theme/main.js';
 import { createFonts } from '../fonts/main.js';
@@ -26,9 +28,16 @@ import * as FIELD from '../../../deckit-sdk/shell/mods/field.js';
 // MARK: - Property
 // What the host app answers the UI: where it is shown.
 const ATTACH_ANSWERS = ['start', 'show', 'desktopTitled', 'showWindow', 'closeWindow'];
-// The permissions the UI defines, in the order a person reads them: the windows', the keys', the look's, then the
-// seats'.
-const SHELL_PERMISSIONS = [WINDOW_PERMISSION, KEY_PERMISSION, STYLE_PERMISSION, FONTS_PERMISSION, SEATS_PERMISSION];
+// The permissions the UI defines, in the order a person reads them: the windows', the keys', the look's, the seats',
+// then the spaces'.
+const SHELL_PERMISSIONS = [
+    WINDOW_PERMISSION,
+    KEY_PERMISSION,
+    STYLE_PERMISSION,
+    FONTS_PERMISSION,
+    SEATS_PERMISSION,
+    SPACES_PERMISSION,
+];
 // The UI is attached once, to what connect answered.
 let attached = false;
 
@@ -37,8 +46,8 @@ let attached = false;
 // `environment` what the environment gives the UI (environment: SHELL), `host` answers where the UI is shown, `web`
 // is what the web engine's attach answered, the UI laying the web pages mods show and taking the keys pressed in each
 // as the web engine adopts it. The UI starts with deckit, before any mod launches, and hands the host's `start` what
-// the host drives of it: `setTheme`, `desktop`, `openWindow`, and `untaken()`, how many changes of the seats it told a
-// mod's page of its own accord and the page has not yet taken.
+// the host drives of it: `setTheme`, `desktop`, `openWindow`, and `untaken()`, how many changes of the seats and the
+// spaces it told a mod's page of its own accord and the page has not yet taken.
 function attach(deckit, environment, { host, web } = {}) {
     if (attached) throw new Error('[deckit] attach is called once');
     if (!answered()) throw new Error('[deckit] attach comes after connect');
@@ -100,6 +109,7 @@ function attach(deckit, environment, { host, web } = {}) {
     const FONTS = createFonts({ deckit, state: STATE, installed: ENV.fonts });
     const FILES = createFiles({ deckit, dialogs: ENV.dialogs, reveal: ENV.reveal });
     const SEATS = createSeats({ deckit, DESKTOP });
+    const SPACES = createSpaces({ deckit, DESKTOP, SEATS });
     deckit.onStart(() => {
         THEME.start({ draws: (sender) => !!deckit.mods.modOf(sender) || !!deckit.pages.nameOf(sender) });
         FONTS.start({ onChange: THEME.setFonts });
@@ -110,6 +120,7 @@ function attach(deckit, environment, { host, web } = {}) {
         DROP.start();
         DESKTOP.start({ WINDOWS });
         SEATS.start();
+        SPACES.start();
         WINDOWS.start();
         APPS.start();
         FILES.start();
@@ -117,7 +128,7 @@ function attach(deckit, environment, { host, web } = {}) {
             setTheme: THEME.set,
             desktop: DESKTOP.control,
             openWindow: WINDOWS.openWeb,
-            untaken: SEATS.untaken,
+            untaken: () => SEATS.untaken() + SPACES.untaken(),
         });
     });
 }

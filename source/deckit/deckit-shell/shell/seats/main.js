@@ -50,5 +50,10 @@ export function createSeats({ deckit, DESKTOP }) {
             .finally(() => untaken--);
     }
 
-    return { start, untaken: untakenChanges };
+    // The id the seat of the shell's id `seat` is told under to a mod, or null for none that sits.
+    function idOf(seat) {
+        return ROSTERED.idOf(seat);
+    }
+
+    return { start, untaken: untakenChanges, idOf };
 }

@@ -317,15 +317,16 @@ const SVG = 'http://www.w3.org/2000/svg';
 
 // MARK: - Initializer
 // MARK: - Public
-// The desktop, in the desktop's own page: the backdrop under every window, in the background of the space shown, each window's frame under its content and
-// its buttons over it, and the seats' cursors over everything on the stage, each a document this page opens beside
-// itself and main lays where it belongs. The page itself is laid over the whole desktop, with the host window's bar at
-// its top, an empty strip that drags the host window, its controls over it, the backdrop showing through. Under each panel window in that strip it draws the panel's material: the backdrop
-// is cut away there, so the host window's own material shows through the panel's tint, opaque where the person asks for
-// less transparency. Main lays a material where the page draws glass: under the page at each panel's material at its
-// frame, so what lies under it in the host window is blurred too, none where the person asks for less transparency. It takes the pointer only in the strip,
-// or over all of it once deckit's core is down, with a note that asks for a restart. `channels` binds the desktop's
-// channels in the page.
+// The desktop, in the desktop's own page: the backdrop under every window, in the background of the space shown, each
+// window's frame under its content and its buttons over it, and the seats' cursors over everything on the stage, each a
+// document this page opens beside itself and main lays where it belongs. The page itself is laid over the whole
+// desktop, with the host window's bar at its top, an empty strip that drags the host window, its controls over it, the
+// backdrop showing through. Under each panel window in that strip it draws the panel's material: the backdrop is cut
+// away there, so the host window's own material shows through the panel's tint, opaque where the person asks for less
+// transparency. Main lays a material where the page draws glass: under the page at each panel's material at its frame,
+// so what lies under it in the host window is blurred too, none where the person asks for less transparency. It takes
+// the pointer only in the strip, or over all of it once deckit's core is down, with a note that asks for a restart.
+// `channels` binds the desktop's channels in the page.
 function boot(theme, channels) {
     const PROTOCOL = CHANNEL.bindAll(channels, DECLARED);
     const ui = KIT.make(theme, { fonts: FONTS.installed({ channels }) });

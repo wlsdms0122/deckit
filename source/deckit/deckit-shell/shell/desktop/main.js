@@ -257,8 +257,8 @@ export function createDesktop({
     // A normal window opens in the space of the seat its mod acts for, the local seat's where none, where its mod last
     // left a normal window of its name, or cascaded from that seat's key window, or from its front window on screen
     // where none is key, where it left none or one of that name is open, placed at its size no smaller than its
-    // minimum, brought forward as orderFront brings it. Its `bar` is its title bar (LAYOUT.barOf): the shell draws the bar of a titled
-    // one, holding its `title`, over its content.
+    // minimum, brought forward as orderFront brings it. Its `bar` is its title bar (LAYOUT.barOf): the shell draws the
+    // bar of a titled one, holding its `title`, over its content.
     function open(window, { activates = true } = {}) {
         const seat = ACTIVATION.causeOf(window.mod) ?? LOCAL;
         const key = keyWindow(seat);

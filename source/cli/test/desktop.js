@@ -949,6 +949,8 @@ async function main() {
     tilingChecks({ WM, LAYOUT, MOTION, createDesktop }, check);
     const SPACES = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'spaces.js'));
     await spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check);
+    const { createSpaces } = await import(url('deckit-shell', 'shell', 'spaces', 'main.js'));
+    spaceMemberChecks({ createSeats, createSpaces, LAYOUT, createDesktop }, check);
 
     if (failed.length) {
         for (const line of failed) console.error(line);
@@ -1160,6 +1162,96 @@ async function spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check) {
             JSON.stringify(SPACE.now().spaces.map(({ seats }) => seats)) === '[["local","s1"]]' &&
             SPACE.remove('1') === false,
         SPACE.now()
+    );
+}
+
+// What a mod with deckit.spaces is answered and is refused (shell/spaces).
+function spaceMemberChecks({ createSeats, createSpaces, LAYOUT, createDesktop }, check) {
+    const desk = desktopOver(createDesktop, {});
+    desk.desktop.control.present({ titleBar: { height: 28, controlsWidth: 70 } });
+    desk.desktop.control.show();
+    const SEATS = createSeats({ deckit: desk.deckit, DESKTOP: desk.desktop });
+    const SPACES = createSpaces({ deckit: desk.deckit, DESKTOP: desk.desktop, SEATS });
+    SEATS.start();
+    SPACES.start();
+    const page = { name: 'page-spaces', mod: 'a' };
+    const asked = (channel, payload = {}) => desk.handlers[`deckit-shell:spaces-${channel}`](payload, page);
+    const refused = (channel, payload) => {
+        try {
+            asked(channel, payload);
+            return null;
+        } catch (error) {
+            return error.kind;
+        }
+    };
+    const changes = () => desk.sent.filter(({ channel }) => channel === 'deckit-shell:spaces-changed');
+    asked('watch');
+    desk.desktop.open({
+        id: 1,
+        mod: 'a',
+        name: 'w1',
+        level: 'normal',
+        page,
+        surface: { name: 'content-1', of: page },
+        size: { width: 200, height: 200 },
+        minimum: { width: 0, height: 0 },
+        bar: LAYOUT.barOf({ style: 'titled' }),
+    });
+    desk.openSurfaces(1);
+    const seatId = SEATS.idOf('local');
+    const first = asked('read');
+    const frame = desk.desktop.control.windows()[0].frame;
+    check(
+        'the member answers the spaces, a seat in each by the id it is told under, and each window by its id',
+        JSON.stringify(first) ===
+            JSON.stringify({
+                spaces: [
+                    {
+                        id: '1',
+                        name: 'Desktop',
+                        background: null,
+                        seats: [seatId],
+                        windows: [{ id: 1, mod: 'a', frame }],
+                    },
+                ],
+            }) &&
+            typeof seatId === 'string' &&
+            seatId !== 'local',
+        first
+    );
+    const told = changes().length;
+    const added = asked('add', { name: 'Work' });
+    check(
+        'a request answers the spaces once it is done, and a page that watches is told the change',
+        added.spaces.map(({ name }) => name).join() === 'Desktop,Work' &&
+            changes().length === told + 1 &&
+            changes().at(-1).page === page,
+        { added, told: changes().length }
+    );
+    const moved = asked('move-window', { window: 1, space: '2' });
+    const went = asked('go', { space: '2' });
+    check(
+        'a window is moved to a space, and the seat the mod acts for, the local one, goes there',
+        JSON.stringify(moved.spaces.map(({ windows }) => windows.length)) === '[0,1]' &&
+            JSON.stringify(went.spaces.map(({ seats }) => seats)) === JSON.stringify([[], [seatId]]),
+        { moved, went }
+    );
+    const refusals = [
+        refused('remove', { space: '9' }),
+        refused('rename', { space: '9', name: 'X' }),
+        refused('reorder', { spaces: ['2'] }),
+        refused('reorder', { spaces: ['2', '9'] }),
+        refused('move-window', { window: 7, space: '1' }),
+        refused('go', { space: '9' }),
+    ];
+    asked('reorder', { spaces: ['2', '1'] });
+    asked('remove', { space: '2' });
+    check(
+        'an id no space or no window has is refused NOT_FOUND, and the one space there is is not removed',
+        JSON.stringify(refusals) === JSON.stringify(Array(6).fill('NOT_FOUND')) &&
+            refused('remove', { space: '1' }) === 'REFUSED' &&
+            JSON.stringify(asked('read').spaces.map(({ id, windows }) => [id, windows.length])) === '[["1",1]]',
+        { refusals, now: asked('read') }
     );
 }
 
