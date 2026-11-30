@@ -115,7 +115,7 @@ function apps(shell, { busy }) {
         if (model.held()) show();
     }
 
-    // What the switch ended with: the app it picked opened, as the Dock opens it, and the row put away.
+    // What the switch ended with: the app it picked opened, as the person opens it, and the row put away.
     function go(ended) {
         if (!ended) return;
         if (ended.open)

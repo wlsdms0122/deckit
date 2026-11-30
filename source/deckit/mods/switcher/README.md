@@ -61,11 +61,11 @@ A declared action has the fields of one set over a connection but `value`, `open
 
 ## The mods to show
 
-The Show items are the mods the shell's Dock lists, every app mod (`shell.mods.list()`), and picking one puts it on screen as the person opens it (`shell.mods.open(id)`), which launches it if it does not run. Each section is named by its mod's name, its manifest's as `deckit.mods.list()` answers it, or by its id for one that does not load. All three are under `deckit.mods`.
+The Show items are the apps the shell lists, every app mod (`shell.mods.list()`), and picking one puts it on screen as the person opens it (`shell.mods.open(id)`), which launches it if it does not run. Each section is named by its mod's name, its manifest's as `deckit.mods.list()` answers it, or by its id for one that does not load. All three are under `deckit.mods`.
 
 ## Going to another app: Option-Tab
 
-Option-Tab, wherever the keyboard is in the app, goes to the next of the apps that run, in the order they were last in front (`shell.mods.recent()`), and Option-Shift-Tab to the one before; the first press picks the app you were in before the one in front, and a pick past either end comes round. Let go at once, the picked app opens as the Dock opens it (`shell.mods.open(id)`) and nothing is drawn. Held, a row comes over the app you are in, each app that runs by its icon and name, the picked one marked: each further press moves the pick, and letting go of Control opens it. A press on an app in the row opens that one; Escape, or the keyboard going elsewhere, puts the row away and opens none. With one app running, or none, or while the list is open, the chords do nothing.
+Option-Tab, wherever the keyboard is in the app, goes to the next of the apps that run, in the order they were last in front (`shell.mods.recent()`), and Option-Shift-Tab to the one before; the first press picks the app you were in before the one in front, and a pick past either end comes round. Let go at once, the picked app opens as the person opens it (`shell.mods.open(id)`) and nothing is drawn. Held, a row comes over the app you are in, each app that runs by its icon and name, the picked one marked: each further press moves the pick, and letting go of Control opens it. A press on an app in the row opens that one; Escape, or the keyboard going elsewhere, puts the row away and opens none. With one app running, or none, or while the list is open, the chords do nothing.
 
 The Switcher takes the chords itself in `attach` (`shell.keys.take`, scope `app`), not through `deckit/keys`, since a press must hear when it is let go (`released`).
 

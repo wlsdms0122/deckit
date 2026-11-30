@@ -605,7 +605,7 @@ class Finder {
         }
     }
 
-    // Its Dock item pressed while its window is closed.
+    // Opened as the person opens it while its window is closed.
     reopen() {
         this.screen?.openWindow();
     }
