@@ -162,6 +162,7 @@ export function createDesktop({
     let reduced = null;
     let ticking = false; // whether the next frame of a motion is due
     let atOnce = false; // whether what is laid now is drawn where it is at once, as the desktop changes size
+    let slid = { seat: null, space: null }; // the seat whose view was laid last, and the space it was in then
     let focused = null; // the key window the machine's keyboard was last given to
     let focusedContent = false; // whether the keyboard was given to its content, which may open after it
     let shown = false;
@@ -1748,7 +1749,7 @@ export function createDesktop({
             return;
         }
         const view = MANAGER.viewOf(shownSeat());
-        const { parts: own, children } = laidOf(view, drawnNow(view), shownSeat());
+        const { parts: own, children } = laidOf(view, drawnNow(view, slideOf()), shownSeat());
         // In another seat's order the desktop's page takes the machine's pointer everywhere, and what is laid over it
         // nowhere.
         const parts = followed === null ? own : LEVELS.heldAt(own, 'desktop', full);
@@ -1763,6 +1764,16 @@ export function createDesktop({
         for (const { page, rect } of laid) if (rect) onDesktop.set(page, rect);
         stage.lay(laid);
         REGION.show(stage, shown ? [...new Set(children.map(({ page }) => page))] : []);
+    }
+
+    // The way the windows slide as the seat whose view is laid goes to another space: -1 from the left, to a space
+    // before its own in the order, 1 from the right, or 0 where it stays.
+    function slideOf() {
+        const space = MANAGER.spaceOfSeat(shownSeat());
+        const at = (id) => SPACES.list().findIndex((each) => each.id === id);
+        const way = slid.seat === shownSeat() && slid.space !== space ? Math.sign(at(space) - at(slid.space)) || 1 : 0;
+        slid = { seat: shownSeat(), space };
+        return way;
     }
 
     // What is laid of the desktop for a seat, as layout() tells it: `view` the windows on its screen (MANAGER.viewOf),
@@ -1963,8 +1974,10 @@ export function createDesktop({
     // moving and its content at its own size. One opening, closing, minimized or coming back is laid whole at its
     // frame and drawn scaled, content and all: opening and coming back from a little smaller about its middle, faded
     // out, closing and minimized back so. While the system asks for reduced motion each rect is there at once, opening,
-    // closing, minimized and coming back fading alone.
-    function drawnNow(view) {
+    // closing, minimized and coming back fading alone. As the seat goes to another space, `way` the way it goes
+    // (slideOf), the windows of the space left slide off the desktop's other side by the `move` spring, `leaving`
+    // 'away', and those of the space it comes to slide in from the side `way` names, reduced motion or not.
+    function drawnNow(view, way = 0) {
         const now = clock.now();
         const seen = [];
         const leaving = [];
@@ -1975,7 +1988,12 @@ export function createDesktop({
             if (!entry) {
                 entry = { window: windows.get(id), value: to, velocity: {}, motion: null, late: false, leaving: null };
                 drawn.set(id, entry);
-                go(entry, { ...MOTION.scaled(frame), opacity: 0 }, to, 'enter', now, { scales: true });
+                if (way) go(entry, slidOff(to, way), to, 'move', now, { slides: true });
+                else go(entry, { ...MOTION.scaled(frame), opacity: 0 }, to, 'enter', now, { scales: true });
+            } else if (entry.leaving === 'away') {
+                step(entry, now);
+                entry.leaving = null;
+                go(entry, entry.value, to, 'move', now, { slides: true });
             } else if (entry.leaving) {
                 step(entry, now);
                 entry.leaving = null;
@@ -1995,20 +2013,23 @@ export function createDesktop({
             if (shownNow.has(id)) continue;
             if (!entry.leaving) {
                 const closed = !windows.has(id);
-                entry.leaving = closed ? 'closed' : 'minimized';
+                const away = !closed && way !== 0 && !MANAGER.isMinimized(shownSeat(), id);
+                entry.leaving = closed ? 'closed' : away ? 'away' : 'minimized';
                 entry.content = entry.frame ?? { ...entry.value };
                 const tile = MOTION.scaled(entry.content);
                 const role = closed ? 'exit' : 'move';
-                go(entry, entry.value, { ...tile, opacity: 0 }, role, now, { late: !closed, scales: true });
+                if (away)
+                    go(entry, entry.value, slidOff({ ...entry.content, opacity: 1 }, -way), 'move', now, {
+                        slides: true,
+                    });
+                else go(entry, entry.value, { ...tile, opacity: 0 }, role, now, { late: !closed, scales: true });
             }
             if (!entry.motion) continue;
             step(entry, now);
             if (!entry.motion) {
                 entry.motion = null;
-                if (entry.leaving === 'closed') {
-                    drawn.delete(id);
-                    entry.gone?.();
-                }
+                if (entry.leaving === 'closed' || entry.leaving === 'away') drawn.delete(id);
+                if (entry.leaving === 'closed') entry.gone?.();
                 continue;
             }
             running = true;
@@ -2021,14 +2042,20 @@ export function createDesktop({
 
     // The motion of `entry` from `from` to `to` by the spring of `role`, from the speed it is drawn at now, its opacity
     // seen late (MOTION.lateOpacity) where `late`, the window laid at its frame and drawn scaled into the rect where it
-    // `scales`; with reduced motion its rect is at `to` at once and its opacity fades by the spring alone.
-    function go(entry, from, to, role, now, { late = false, scales = false } = {}) {
+    // `scales`; with reduced motion its rect is at `to` at once and its opacity fades by the spring alone, but where it
+    // `slides` between spaces.
+    function go(entry, from, to, role, now, { late = false, scales = false, slides = false } = {}) {
         if (reduced === null) return settle(entry, to);
-        const start = reduced ? { ...to, opacity: from.opacity } : from;
+        const start = reduced && !slides ? { ...to, opacity: from.opacity } : from;
         entry.late = late && !reduced;
         entry.scales = scales;
         entry.motion = MOTION.motionOf({ from: start, to, role, now, velocity: entry.velocity });
         if (same(start, to)) settle(entry, to);
+    }
+
+    // `rect` a desktop's width over to the side `way` names, -1 the left, 1 the right.
+    function slidOff(rect, way) {
+        return { ...rect, x: rect.x + way * desktopRect().width };
     }
 
     function settle(entry, to) {

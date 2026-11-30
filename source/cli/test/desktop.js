@@ -1177,6 +1177,41 @@ async function spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check) {
         carried.join() === '2*' && back.join() === '1*' && keyed().join() === '1*',
         { carried, back, last: keyed() }
     );
+
+    // The slide between spaces, over a clock of its own, the system asking for reduced motion.
+    let now = 0;
+    const due = [];
+    const slid = desktopOver(createDesktop, { clock: { now: () => now, later: (next) => due.push(next), after() {} } });
+    const run = (ms) => {
+        for (let t = 0; t < ms; t += 8) {
+            now += 8;
+            due.splice(0).forEach((next) => next());
+        }
+    };
+    slid.fromPage('motion', { reduced: true });
+    slid.desktop.control.show();
+    slid.desktop.open(windowOf(1, 'a'));
+    slid.openSurfaces(1);
+    const rest = { ...slid.frameOf(1) };
+    slid.desktop.spaces.add('Next');
+    slid.desktop.spaces.go('a', '2');
+    run(80);
+    const going = { ...slid.frameOf(1) };
+    run(2000);
+    const gone = slid.frameOf(1);
+    slid.desktop.spaces.go('a', '1');
+    run(80);
+    const coming = { ...slid.frameOf(1) };
+    check(
+        "a seat's windows slide off to the left as it goes to the next space, and back in from there as it comes " +
+            'back, under reduced motion too',
+        going.x < rest.x &&
+            going.width === rest.width &&
+            gone === null &&
+            coming.x < rest.x &&
+            coming.x > going.x - 1200,
+        { rest, going, gone, coming }
+    );
 }
 
 // What a mod with deckit.spaces is answered and is refused (shell/spaces).
