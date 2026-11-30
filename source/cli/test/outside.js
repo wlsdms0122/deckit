@@ -1226,6 +1226,30 @@ async function run({
             away && back && typed && Object.values(acts).every(({ failed }) => failed === undefined),
             JSON.stringify({ first, away, back, typed, before, now: await valueOf(window.content), acts })
         );
+        // The map stands for the local seat while another seat moves its window between the spaces.
+        await pressLaid(await bar(), ITEM);
+        const standing = await until(async () => (await laidOf('spaces'))[0], 3000);
+        const stands = async () => (await laidOf('spaces')).length > 0;
+        const seen = { opened: !!standing };
+        timed('key', 'Control+Alt+ArrowLeft');
+        await sleep(800);
+        seen.afterTile = await stands();
+        timed('key', 'Control+Alt+ArrowDown');
+        await sleep(800);
+        seen.afterRestore = await stands();
+        timed('key', 'Control+Shift+ArrowRight');
+        await sleep(1500);
+        seen.afterMove = await stands();
+        timed('key', 'Control+Shift+ArrowLeft');
+        await sleep(1500);
+        seen.afterBack = await stands();
+        if (await stands()) await pressLaid(await bar(), ITEM);
+        await until(async () => !(await stands()), 3000);
+        check(
+            'outside: the map of Spaces stands for the local seat while another seat moves its window between spaces',
+            Object.values(seen).every(Boolean),
+            JSON.stringify(seen)
+        );
     }
 
     // The Seats mod's item and its view, with two seats beside the local one: the item and its count, the view the
