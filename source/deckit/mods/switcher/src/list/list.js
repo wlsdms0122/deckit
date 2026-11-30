@@ -19,6 +19,8 @@ const TONE_LOOK = {
         peak: 'color-mix(in srgb, var(--deckit-alert) 24%, transparent)',
     },
 };
+// The cells across a line of the row of apps, as the view model lays them.
+const COLUMNS = 6;
 const STYLE =
     `
     .switcher-row[data-numbers] .switcher-number { display: inline; }
@@ -204,8 +206,6 @@ const BREATH = [
     { opacity: 0, offset: 1 },
 ];
 const BREATH_MS = 2700;
-// The cells across a line of the row of apps, as the view model lays them.
-const COLUMNS = 6;
 // The key of the row of apps among the list's entries.
 const APPS = '@apps';
 // MARK: - Initializer

@@ -453,18 +453,22 @@ async function draw(app, look, shots, origin) {
         for (const [nth, user] of users.entries()) {
             const at = all.findIndex(({ id }) => id === held[nth]);
             const above = at < 0 ? [] : all.slice(at + 1).map(({ rect }) => rect);
-            const cover = above.flatMap((rect) => shared(all[at].rect, rect) ?? [])[0];
-            if (!cover || !users[1 - nth]) continue;
+            if (!users[1 - nth]) continue;
+            // A point of the seat's window 9 px outside an edge of what covers it, where nothing else covers it, by the
+            // first window over it that has one.
+            const edgeOf = (cover) => {
+                const [across, down] = [Math.round(cover.x + 60), Math.round(cover.y + 100)];
+                return [
+                    { x: Math.round(cover.x) - 9, y: down },
+                    { x: Math.round(cover.x + cover.width) - 9, y: down },
+                    { x: across, y: Math.round(cover.y) - 9 },
+                    { x: across, y: Math.round(cover.y + cover.height) - 9 },
+                ].find((each) => within(all[at].rect, each) && !above.some((rect) => within(rect, each)));
+            };
+            const cover = above.flatMap((rect) => shared(all[at].rect, rect) ?? []).find(edgeOf);
+            if (!cover) continue;
             const covered = { x: Math.round(cover.x + 40), y: Math.round(cover.y + 40) };
-            // A point of the seat's window 9 px outside an edge of what covers it, where nothing else covers it.
-            const [across, down] = [Math.round(cover.x + 60), Math.round(cover.y + 100)];
-            const edge = [
-                { x: Math.round(cover.x) - 9, y: down },
-                { x: Math.round(cover.x + cover.width) - 9, y: down },
-                { x: across, y: Math.round(cover.y) - 9 },
-                { x: across, y: Math.round(cover.y + cover.height) - 9 },
-            ].find((each) => within(all[at].rect, each) && !above.some((rect) => within(rect, each)));
-            if (!edge) continue;
+            const edge = edgeOf(cover);
             const third = await attach('alan', 'Alan');
             const shown = await shownTo(third, [all[at]]);
             await third.point('down', shown.at, { button: 0, buttons: [0], count: 1 });
