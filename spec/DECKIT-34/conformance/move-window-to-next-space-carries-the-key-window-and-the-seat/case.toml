@@ -1,0 +1,44 @@
+case = 26
+name = "move-window-to-next-space-carries-the-key-window-and-the-seat"
+note = "mod-a's code opens the windows the case says in attach, and opens a window, or calls a member of one's handle, as the event mod-a:go tells it, on the desktop of the base shell, 1280 by 800, where main opens at 280, 107 and x at 304, 131, each 720 by 480, the windows of the ids 1 and 2. mod-a is a system mod granted deckit.spaces. mod-a opens main, the person presses it, mod-a adds Work, and the person presses Control-Option-Meta-Shift-Right: main and the local seat are in Work, main its key window still."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-a"]
+system = ["mod-a"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "window"
+mod = "mod-a"
+name = "main"
+action = "press"
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "spaces.add"
+handle = "shell"
+args = ["Work"]
+
+[[step]]
+input = "key"
+keystroke = { code = "ArrowRight", control = true, alt = true, meta = true, shift = true }
+
+[[step]]
+look = "windows"
+
+[step.expect]
+answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 280, y = 107, width = 720, height = 480 }, key = true, minimized = false }]
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "spaces.list"
+handle = "shell"
+
+[step.expect]
+answers = [{ id = "1", name = "Desktop", seats = [], windows = [] }, { id = "2", name = "Work", seats = ["1"], windows = [{ id = 1, mod = "mod-a", frame = { x = 280, y = 107, width = 720, height = 480 } }] }]

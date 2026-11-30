@@ -1,0 +1,44 @@
+case = 26
+name = "a-window-made-key-in-another-space-takes-the-seat-there"
+note = "mod-a's code opens the windows the case says in attach, and opens a window, or calls a member of one's handle, as the event mod-a:go tells it, on the desktop of the base shell, 1280 by 800, where main opens at 280, 107 and x at 304, 131, each 720 by 480, the windows of the ids 1 and 2. mod-a is a system mod granted deckit.spaces. mod-a opens main and x, and the person presses main, so that mod-a may activate for the local seat. mod-a adds Work, moves x to it, and makes x the key window: the local seat goes to Work, and sees x alone, its key window."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-a"]
+system = ["mod-a"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "window"
+mod = "mod-a"
+name = "main"
+action = "press"
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "spaces.add"
+handle = "shell"
+args = ["Work"]
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "spaces.moveWindow"
+handle = "shell"
+args = [2, "2"]
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "events.emit"
+args = ["go", { do = "makeKeyAndOrderFront", name = "x" }]
+
+[[step]]
+look = "windows"
+
+[step.expect]
+answers = [{ mod = "mod-a", name = "x", level = "normal", frame = { x = 304, y = 131, width = 720, height = 480 }, key = true, minimized = false }]

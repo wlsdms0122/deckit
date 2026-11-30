@@ -1,0 +1,23 @@
+case = 26
+name = "spaces-remove-of-the-only-space-is-refused"
+note = "mod-a's code opens the windows the case says in attach, and opens a window, or calls a member of one's handle, as the event mod-a:go tells it, on the desktop of the base shell, 1280 by 800, where main opens at 280, 107 and x at 304, 131, each 720 by 480, the windows of the ids 1 and 2. mod-a is a system mod granted deckit.spaces. mod-a opens main and removes Desktop, the one space there is: it is refused at call with kind REFUSED."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-a"]
+system = ["mod-a"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "spaces.remove"
+handle = "shell"
+args = ["1"]
+
+[step.expect]
+refuses = "call"
+kind = "REFUSED"

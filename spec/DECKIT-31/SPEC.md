@@ -259,6 +259,7 @@ As the shell's lifecycle ends, as [the shell](../DECKIT-29/SPEC.md) fixes it, ea
 ## Interactions
 
 - What of the desktop is each seat's own, whose hand, key or mod a rule speaks of, and what the host app's window shows while it follows a seat: [seats at the desktop](../DECKIT-39/SPEC.md).
+- The spaces, each a desktop, and the space a window is in: [spaces](../DECKIT-45/SPEC.md).
 - The handle `shell`, a member that answers at once, a cut handle and its `ENDED`, and the shell's lifecycle and its end: [the shell](../DECKIT-29/SPEC.md).
 - A member's refusal, `INVALID_ARGUMENT`, and a key of a table or an argument past those a member takes, which is not read: [the handle](../DECKIT-7/SPEC.md). `NOT_PERMITTED` and a permission a mod is granted: [the permissions](../DECKIT-3/SPEC.md).
 - What a layer keeps of a mod, which `mods.usage(id)` names under `kept`: [the embedding](../DECKIT-22/SPEC.md); `remove` and `erase`: [the catalog](../DECKIT-4/SPEC.md).
@@ -268,7 +269,7 @@ As the shell's lifecycle ends, as [the shell](../DECKIT-29/SPEC.md) fixes it, ea
 
 ## Alternatives considered
 
-- A desktop larger than the host app's window, seen through a camera each seat moves. A scroll that moves the camera and a drag in a window are told apart by what lies under the pointer alone, and a window outside the camera is out of reach until the camera goes to it; a desktop of one size is the same rect for every seat, and a screen of another size shows it scaled.
+- A desktop larger than the host app's window, seen through a camera each seat moves. A scroll that moves the camera and a drag in a window are told apart by what lies under the pointer alone, and a window outside the camera is out of reach until the camera goes to it; a desktop of one size is the same rect for every seat, a screen of another size shows it scaled, and more room is another space, as [spaces](../DECKIT-45/SPEC.md) fix it.
 - A tile, and a zoom, whose frame stays as the desktop changes size. A tile is where the window was put, not a frame: a split side by side would be left broken by a resize of the host app's window.
 - A frame a mod sets, its place among the rest. A mod sees none of the other mods' windows, so it would place its own over them; the size is the mod's, which knows its content, and the place the person's and the shell's, kept where the person left it.
 - Windows told apart by their handle alone, several of a name. The name is what a frame is kept by across runs, and what lets a lifecycle reach the window another lifecycle of the run opened.

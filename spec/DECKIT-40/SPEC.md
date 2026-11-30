@@ -78,8 +78,8 @@ panel-line   = "panel " window-id " " quoted " " mod-id [ " top" ] " at " point 
 ```
 
 - **`desktop-line`**: the desktop's size, as [windows](../DECKIT-31/SPEC.md) fixes it; and the mark.
-- **`seat-line`**, one for each seat at the desktop, in the order they opened: the seat's id, its user's name, its colour's name as [seats at the desktop](../DECKIT-39/SPEC.md) gives a seat one, `at` and where its pointer is once an event of it had a place, `key` and its key window where it has one, and `(you)` on the line of the seat that asks.
-- **`window-line`**, one for each normal window, front to back in the order of the seat that asks: the window's id; its title where its title bar is `titled` and it has one, and its mod's name otherwise, or its mod's id where the mod has no name; its mod's id; where its frame's top left is on the desktop and its frame's size; and its states, in this order: `key` and the id of each seat whose keyboard it holds, in the order the seats opened, a space before each, where it holds any; `minimized`, where the seat that asks minimized it; `zoomed`; `tile` and the name of the tile it has.
+- **`seat-line`**, one for each seat in the space of the seat that asks, as [spaces](../DECKIT-45/SPEC.md) fix it, in the order they opened: the seat's id, its user's name, its colour's name as [seats at the desktop](../DECKIT-39/SPEC.md) gives a seat one, `at` and where its pointer is once an event of it had a place, `key` and its key window where it has one, and `(you)` on the line of the seat that asks.
+- **`window-line`**, one for each normal window in the space of the seat that asks, front to back in its order: the window's id; its title where its title bar is `titled` and it has one, and its mod's name otherwise, or its mod's id where the mod has no name; its mod's id; where its frame's top left is on the desktop and its frame's size; and its states, in this order: `key` and the id of each seat whose keyboard it holds, in the order the seats opened, a space before each, where it holds any; `minimized`, where the seat that asks minimized it; `zoomed`; `tile` and the name of the tile it has.
 - **`panel-line`**, one for each panel window on the screen of the seat that asks, in the order they opened, after every normal window: as a window's line, with its mod's name for the title, `top` where it stands at that edge, as [windows](../DECKIT-31/SPEC.md) fixes a panel window's `edge`, and for states only `key` and the seats whose keyboard it holds.
 
 No other window is listed.
@@ -267,6 +267,7 @@ An element's table is `{ depth, role, name, length, states, items, inView, below
 
 - `seat/read`, the outputs a layer names, watching, `seat/output` and the refusal of `params`: [users and seats](../DECKIT-38/SPEC.md). The shell is the layer that serves a reading.
 - Each seat's order, key window, minimized windows and marks, the focus and the seats whose keyboard a window holds, a seat's colour, and the event that points at a `ref`: [seats at the desktop](../DECKIT-39/SPEC.md).
+- The space a seat is in, and the windows and seats in it: [spaces](../DECKIT-45/SPEC.md).
 - A window's id, frame, title, title bar and its buttons, tiles, panel windows and their edges: [windows](../DECKIT-31/SPEC.md). The key window and the active mod: [activation](../DECKIT-32/SPEC.md).
 - A region and the page laid into it: [regions and drops](../DECKIT-36/SPEC.md). A web page: [web pages](../DECKIT-25/SPEC.md).
 

@@ -29,6 +29,7 @@ Every rule of [windows](../DECKIT-31/SPEC.md), [activation](../DECKIT-32/SPEC.md
 | the key window, and with it the active mod | each mod's run |
 | which windows it minimized | where each page's pointer is |
 | which mods may activate, which are held back and which ask for attention | the desktop's size, a panel window's room and a view's size, by the host app's window |
+| the space it is in, as [spaces](../DECKIT-45/SPEC.md) fix it | the spaces, and the space each window is in |
 
 So a press of a seat brings a window in front in that seat's order and makes it that seat's key window, input of a seat lets a mod activate for that seat, a mod held back for a seat asks for that seat's attention, and a shell key a seat pressed closes, minimizes or cycles by that seat's order. No other seat's order, key window or attention changes by it. A window a seat closes is closed for every seat, and one a seat moves, sizes, zooms or tiles stands so for every seat.
 
@@ -42,7 +43,7 @@ A seat that opens has every open window in its order, in the order they opened, 
 
 What the content of a window asks of its own window where [windows](../DECKIT-31/SPEC.md) gives the content the person's hand, such as the drag of its bar, is done for the seat that pressed the window last, and for the local seat where none pressed it.
 
-The host app's window shows the local seat's desktop, but while it follows another seat, under *Following*.
+The host app's window shows the space the local seat is in, but while it follows another seat, under *Following*.
 
 An overlay window, which the host floats outside the desktop as [windows](../DECKIT-31/SPEC.md) fixes it, is on no seat's desktop: it stands in no seat's order, and only the machine's own devices reach it. A seat a transport connection opened neither reads it nor points at it.
 
@@ -165,7 +166,7 @@ A request is refused at `call` with kind `NOT_PERMITTED` for a mod not granted `
 
 ### Following
 
-The host app's window shows the local seat's desktop, or **follows** one other seat: it shows that seat's desktop, in that seat's order, in the local seat's place, and the local seat's desktop again as following ends. Following is a state of the host app's window, and of no seat: the seat followed is told nothing and nothing of its desktop changes.
+The host app's window shows the local seat's desktop, or **follows** one other seat: it shows the space that seat is in, in that seat's order, in the local seat's place, and goes along as that seat goes to another space; it shows the local seat's space again as following ends. Following is a state of the host app's window, and of no seat: the seat followed is told nothing and nothing of its desktop changes.
 
 `seats.follow(seat)` begins to follow the seat of that id and answers `true`. It answers `false` and changes nothing where no seat is told under that id. With null, or with the id of the local seat, the window shows the local seat's desktop again, and it answers `false`.
 
@@ -198,6 +199,7 @@ It guards every member of `shell.seats`.
 - A reading, a ref and when it names nothing, the mark and the output `changes`: [what a seat reads](../DECKIT-40/SPEC.md).
 - `HIDDEN` of an input, the focus and a seat's screen: here.
 - The desktop, its size and a scroll on it: [windows](../DECKIT-31/SPEC.md).
+- The spaces, the space a seat and a window are in, and what a seat sees of them: [spaces](../DECKIT-45/SPEC.md).
 
 ## Alternatives considered
 
