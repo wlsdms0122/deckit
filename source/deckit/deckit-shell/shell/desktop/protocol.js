@@ -19,9 +19,8 @@ export const setup = CHANNEL.pageToMain(
 // edge, 'top' in the strip, or with `edge` null as a view, as they lie from the bottom, the material drawn under each
 // at its frame, rounded by `radius`;
 // `seats`, `[{ id, name, colour, at, buttons, shown, under, named, typing }]`, every
-// seat at the desktop: its user's name, its colour's name, where its pointer is on the stage, or the mark at the
-// stage's edge toward it where it is outside the camera shown (model/marks.js cursorOn), or null before it was
-// anywhere, the buttons it holds, whether it is the one whose view
+// seat at the desktop: its user's name, its colour's name, where its pointer is on the stage (model/marks.js
+// cursorOn), or null before it was anywhere, the buttons it holds, whether it is the one whose view
 // the host window shows, what its cursor is drawn under, `[{ x, y, width, height, radius }]` on the stage, the rects
 // that cover it there, each with the radius of its corners, or null for a cursor that is not seen at all
 // (model/marks.js underOf), whether its name shows beside

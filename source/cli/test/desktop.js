@@ -5,15 +5,13 @@
 // mod its input reaches and those asked along the chain, until its next input, and the mods that ask for its attention;
 // and where windows go (model/layout): a new one cascaded from the key window or centred, a restored one kept
 // reachable, a resize held to the minimum, a drag kept under the host's strip as it goes, placement in the desktop and
-// zoom in the desktop but a side's reach, and the frame's parts; a seat's camera (model/camera):
-// where it opens, its size, a pan, the points it reaches, the move to a window made key and what is laid on its screen;
-// and the desktop (desktop/main) over stand-ins for what connect answers, the shell's pages and a stage: the pages laid
+// zoom in the desktop but a side's reach, and the frame's parts; and the desktop (desktop/main) over stand-ins for what connect answers, the shell's pages and a stage: the pages laid
 // in the local seat's order, no window key at start, the keyboard and the host's title following its key window, a
 // window brought forward in front and key, the host window coming up, only by a mod that may activate, and right behind
 // the key window, its mod asking for attention, by one that may not, a window ordered front or opened without taking
 // the keyboard, the shell's keys, a frame restored and remembered by the window's name, a mod's windows brought in
 // front for a seat, the desktop's pointer room, a zoomed window taking the tile area again and any other
-// keeping its frame as the host window changes size, and a titled window's content under the title bar the shell draws,
+// brought into reach as the host window changes size, and a titled window's content under the title bar the shell draws,
 // its title told and its drag, and the panel windows in the host's bar: placed right to left in the order they opened,
 // laid over the desktop's page, told no title bar, never key, pressed with the key window left key, whatever edge it
 // names; and the anchors a window's mod tells, with the panel windows that stand under them. Exits 1 with a line for
@@ -28,7 +26,6 @@ async function main() {
     const WM = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'window-manager.js'));
     const ACTIVATION = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'activation.js'));
     const LAYOUT = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'layout.js'));
-    const CAMERA = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'camera.js'));
     const { createDesktop } = await import(url('deckit-shell', 'shell', 'desktop', 'main.js'));
     const failed = [];
     let count = 0;
@@ -284,144 +281,13 @@ async function main() {
         JSON.stringify(desktop) === JSON.stringify({ x: 0, y: 40, width: 1000, height: 660 }),
         desktop
     );
-    const inCamera = LAYOUT.desktopOf({ x: 50, y: -200, width: 1000, height: 700 }, 40);
-    check(
-        "the desktop of a camera is the camera under the host's strip",
-        JSON.stringify(inCamera) === JSON.stringify({ x: 50, y: -160, width: 1000, height: 660 }),
-        inCamera
-    );
-
-    // A seat's camera, a rect of the desktop plane (model/camera).
-    const camera = { x: 0, y: 0, width: 1280, height: 800 };
-    const later = CAMERA.opened({ x: 30, y: 700, width: 1280, height: 800 });
-    check(
-        "a seat's camera opens at the local seat's camera's top left",
-        JSON.stringify(later) === JSON.stringify({ x: 30, y: 700 }),
-        later
-    );
-    const panned = CAMERA.panned(camera, 0, 100);
-    check(
-        'a scroll on the desktop moves the camera by its dx, dy',
-        JSON.stringify(panned) === JSON.stringify({ x: 0, y: 100, width: 1280, height: 800 }),
-        panned
-    );
-    const scrolls = [
-        CAMERA.scrolled(camera, { x: 100, y: 300 }, { dx: 20, dy: -40 }, 28),
-        CAMERA.scrolled(camera, { x: 100, y: 10 }, { dx: 20, dy: -40 }, 28),
-        CAMERA.scrolled(camera, { x: 100, y: 900 }, { dx: 20, dy: -40 }, 28),
-        CAMERA.scrolled(camera, { x: 100, y: 300 }, { dx: 0, dy: 0 }, 28),
-    ];
-    check(
-        "a scroll on the desktop pans the camera, and one in the bar's band, outside the camera or of nothing does not",
-        JSON.stringify(scrolls[0]) === JSON.stringify({ x: 20, y: -40, width: 1280, height: 800 }) &&
-            scrolls.slice(1).every((one) => one === camera),
-        scrolls
-    );
-    const resizedCamera = CAMERA.sized(panned, { width: 1000, height: 600 });
-    check(
-        "a screen's resize sizes its camera and keeps its top left",
-        JSON.stringify(resizedCamera) === JSON.stringify({ x: 0, y: 100, width: 1000, height: 600 }),
-        resizedCamera
-    );
-    check(
-        "a screen's size is whole numbers of 1 or more",
-        CAMERA.isScreen({ width: 1, height: 600 }) &&
-            ![{ width: 0, height: 600 }, { width: 10.5, height: 6 }, { width: 10 }, { width: '10', height: 6 }].some(
-                CAMERA.isScreen
-            ),
-        ''
-    );
-    check(
-        'a point outside a camera reaches nothing, one in it does',
-        CAMERA.reaches(panned, { x: 100, y: 150 }) &&
-            !CAMERA.reaches(panned, { x: 100, y: 50 }) &&
-            !CAMERA.reaches(panned, { x: 1280, y: 150 }),
-        ''
-    );
-    check(
-        'a frame meets a camera where some of it is in it',
-        CAMERA.meets(panned, { x: 283, y: 50, width: 720, height: 51 }) &&
-            !CAMERA.meets(panned, { x: 283, y: 900, width: 720, height: 480 }) &&
-            !CAMERA.meets(panned, { x: -720, y: 150, width: 720, height: 480 }),
-        ''
-    );
-    const away = { x: 0, y: 1000, width: 1280, height: 800 };
-    const areaOf = (one) => LAYOUT.desktopOf(one, 0);
-    const main = { x: 283, y: 107, width: 720, height: 480 };
-    const toMain = CAMERA.brought(away, main, areaOf(away));
-    check(
-        'a window made key out of reach moves the camera the least way that brings it whole into the desktop',
-        JSON.stringify(toMain) === JSON.stringify({ x: 0, y: 107, width: 1280, height: 800 }),
-        toMain
-    );
-    const below = CAMERA.brought(camera, { x: -100, y: 700, width: 300, height: 400 }, areaOf(camera));
-    check(
-        'the camera moves across and down each on its own, to the frame left of it and below it',
-        JSON.stringify(below) === JSON.stringify({ x: -100, y: 300, width: 1280, height: 800 }),
-        below
-    );
-    const longer = CAMERA.brought(camera, { x: 2000, y: 2000, width: 2000, height: 300 }, areaOf(camera));
-    check(
-        "along a way the frame is longer than the desktop, its left goes to the desktop's",
-        JSON.stringify(longer) === JSON.stringify({ x: 2000, y: 1500, width: 1280, height: 800 }),
-        longer
-    );
-    const still = CAMERA.brought(camera, main, areaOf(camera));
-    check('a frame whole in the desktop moves no camera', JSON.stringify(still) === JSON.stringify(camera), still);
-    const followed = CAMERA.centredOn({ x: 100, y: 100, width: 1000, height: 600 }, { width: 1280, height: 800 });
-    check(
-        "a camera of the host window's size is centred on the camera of the seat it follows",
-        JSON.stringify(followed) === JSON.stringify({ x: -40, y: 0, width: 1280, height: 800 }),
-        followed
-    );
-    const own = { seat: 'local', camera: { x: 5, y: 6, width: 1280, height: 800 } };
-    const other = { seat: 's1', camera: { x: 100, y: 100, width: 1000, height: 600 } };
-    const shownOwn = CAMERA.shownBy(own, null, { width: 1280, height: 800 });
-    const shownOther = CAMERA.shownBy(own, other, { width: 1280, height: 800 });
-    check(
-        "the host window shows the local seat's screen, and while it follows a seat that seat's order through a camera " +
-            "of the host window's size centred on that seat's camera",
-        JSON.stringify(shownOwn) === JSON.stringify(own) &&
-            JSON.stringify(shownOther) ===
-                JSON.stringify({ seat: 's1', camera: { x: -40, y: 0, width: 1280, height: 800 } }),
-        [shownOwn, shownOther]
-    );
-    const laid = CAMERA.laidOn(panned, [
-        { page: 1, rect: { x: 283, y: 107, width: 720, height: 480 }, clip: { x: 283, y: 107, width: 10, height: 10 } },
-        { page: 2, rect: { ...panned }, spread: { ...panned }, input: [{ x: 0, y: 0, width: 6, height: 800 }] },
-    ]);
-    check(
-        "what is laid at the plane's rects is laid on a screen less its camera's top left, input as it is",
-        JSON.stringify(laid) ===
-            JSON.stringify([
-                {
-                    page: 1,
-                    rect: { x: 283, y: 7, width: 720, height: 480 },
-                    clip: { x: 283, y: 7, width: 10, height: 10 },
-                },
-                {
-                    page: 2,
-                    rect: { x: 0, y: 0, width: 1280, height: 800 },
-                    spread: { x: 0, y: 0, width: 1280, height: 800 },
-                    input: [{ x: 0, y: 0, width: 6, height: 800 }],
-                },
-            ]),
-        laid
-    );
-    const onScreen = CAMERA.onScreen(panned, { x: 100, y: 150 });
-    const onPlane = CAMERA.onPlane(panned, onScreen);
-    check(
-        "a point of the plane is on a screen less its camera's top left, and back",
-        onScreen.y === 50 && onPlane.y === 150 && onPlane.x === 100,
-        [onScreen, onPlane]
-    );
     const further = LAYOUT.desktopOf({ x: 0, y: 500, width: 1280, height: 800 }, 28);
     const sizes = [
         LAYOUT.sizedIn({ x: 100, y: 300, width: 200, height: 200 }, { width: 300.5, height: 250 }, further, 28),
         LAYOUT.sizedIn({ x: 100, y: 700, width: 200, height: 200 }, { width: 300, height: 250 }, further, 28),
     ];
     check(
-        "a mod's resize keeps the top left, brought into reach of the camera of the seat it acts for, its size as given",
+        "a mod's resize keeps the top left, brought into reach of the desktop, its size as given",
         JSON.stringify(sizes) ===
             JSON.stringify([
                 { x: 100, y: 528, width: 300.5, height: 250 },
@@ -795,7 +661,7 @@ async function main() {
     desk.desktop.zoom(two);
     desk.resize({ width: 1400, height: 900 });
     check(
-        "a zoomed window takes the tile area again as the host window, the local seat's camera, changes size",
+        'a zoomed window takes the tile area again as the host window, the desktop, changes size',
         JSON.stringify(desk.frameOf(2)) === JSON.stringify({ x: 8, y: 36, width: 1384, height: 856 }),
         desk.frameOf(2)
     );
@@ -803,8 +669,8 @@ async function main() {
     desk.pageFrames(3, { x: 1300, y: 600, width: 300, height: 200 });
     desk.resize({ width: 800, height: 500 });
     check(
-        'as the host window shrinks, a frame out of reach stays where it is, and a zoomed one takes the tile area',
-        JSON.stringify(desk.frameOf(3)) === JSON.stringify({ x: 1300, y: 600, width: 300, height: 200 }) &&
+        'as the host window shrinks, a frame out of reach is brought into reach, and a zoomed one takes the tile area',
+        JSON.stringify(desk.frameOf(3)) === JSON.stringify({ x: 736, y: 452, width: 300, height: 200 }) &&
             JSON.stringify(desk.frameOf(2)) === JSON.stringify({ x: 8, y: 36, width: 784, height: 456 }),
         [desk.frameOf(3), desk.frameOf(2)]
     );
@@ -836,11 +702,11 @@ async function main() {
     );
     const before = desk.frameOf(4);
     desk.pagePointer(4, 'bar', 'down', { x: 0, y: 0 }, { grabX: 100, grabY: 10 });
-    desk.pagePointer(4, 'bar', 'move', { x: -10, y: 5 });
-    desk.pagePointer(4, 'bar', 'up', { x: -10, y: 5 });
+    desk.pagePointer(4, 'bar', 'move', { x: 40, y: 5 });
+    desk.pagePointer(4, 'bar', 'up', { x: 40, y: 5 });
     check(
         "a drag of a titled window's title bar moves it, and its frame is remembered by its name",
-        desk.frameOf(4).x === before.x - 10 &&
+        desk.frameOf(4).x === before.x + 40 &&
             desk.frameOf(4).y === before.y + 5 &&
             desk.state['window-frames'].b.web.y === before.y + 5 - LAYOUT.TITLE_BAR.height,
         { frame: desk.frameOf(4), kept: desk.state['window-frames'].b }
@@ -1074,7 +940,7 @@ async function main() {
     const { createSeats } = await import(url('deckit-shell', 'shell', 'seats', 'main.js'));
     await memberChecks({ ROSTER, createSeats, createDesktop }, check);
     await cursorChecks({ LAYOUT, createDesktop }, check);
-    await cameraChecks({ LAYOUT, createDesktop }, check);
+    await desktopChecks({ LAYOUT, createDesktop }, check);
     const MARKS = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'marks.js'));
     await typingChecks({ MARKS, LAYOUT, createDesktop }, check);
     await marksChecks({ MARKS, LAYOUT, createDesktop }, check);
@@ -1587,24 +1453,24 @@ function tilingChecks({ WM, LAYOUT, MOTION, createDesktop }, check) {
     );
     const wider = { ...area, width: 1395 };
     const wideTiles = Object.fromEntries(LAYOUT.TILES.map((name) => [name, LAYOUT.tileOf(name, wider)]));
-    manager.addSeat('you');
-    manager.retake('you', wider);
-    const others = manager.frameOf(1);
-    manager.retake('me', wider);
+    manager.open('me', 2, { frame: own, minimum: { width: 100, height: 50 } });
+    manager.retake(wider, (_id, frame) => ({ ...frame, x: frame.x + 1 }));
     const retaken = manager.frameOf(1);
+    const reached = manager.frameOf(2);
     manager.zoom('me', 1, area);
-    manager.retake('me', area);
+    manager.retake(area, (_id, frame) => frame);
     const zoomedBack = manager.frameOf(1);
     manager.zoom('me', 1, area);
+    manager.close('me', 2);
     check(
-        "a tiled window takes its tile again as the camera of the seat that tiled it changes size, not another's, " +
+        'a tiled window takes its tile again as the desktop changes size, any other brought into reach, and ' +
             'zoomed takes the area again and its tile there, and keeps its frame before',
-        same(others, tiles['top-right']) &&
+        same(reached, { ...own, x: 101 }) &&
             same(retaken, wideTiles['top-right']) &&
             same(zoomedBack, area) &&
             same(manager.frameOf(1), tiles['top-right']) &&
             same(manager.standardFrameOf(1), own),
-        { others, retaken, zoomedBack, back: manager.frameOf(1), kept: manager.standardFrameOf(1) }
+        { reached, retaken, zoomedBack, back: manager.frameOf(1), kept: manager.standardFrameOf(1) }
     );
     manager.untile('me', 1);
     check(
@@ -3226,14 +3092,15 @@ async function memberChecks({ ROSTER, createSeats, createDesktop }, check) {
 
 // The cursors' surface: laid over every level of the stage and over what the pages present, while more than one seat
 // is at the desktop, taking the pointer nowhere.
-// The camera at the desktop's edge: the machine's scroll, carried in the page it was delivered to.
-async function cameraChecks({ LAYOUT, createDesktop }, check) {
+// The desktop as large as the host window: the machine's scroll, carried in the page it was delivered to, moves
+// nothing, and another seat's pointer is told at its point.
+async function desktopChecks({ LAYOUT, createDesktop }, check) {
     const desk = desktopOver(createDesktop, {});
     desk.desktop.control.present({ titleBar: { height: 28, controlsWidth: 70 } });
     desk.desktop.control.show();
     const page = { name: 'page-a', mod: 'a' };
     const content = { name: 'content-1', of: page };
-    const opened = {
+    desk.desktop.open({
         id: 1,
         mod: 'a',
         name: 'w1',
@@ -3243,42 +3110,37 @@ async function cameraChecks({ LAYOUT, createDesktop }, check) {
         size: { width: 200, height: 200 },
         minimum: { width: 0, height: 0 },
         bar: LAYOUT.barOf({ style: 'unified' }),
-    };
-    desk.desktop.open(opened);
+    });
     desk.openSurfaces(1);
     const local = desk.seats.open[0];
-    const cameraNow = async () => (await desk.seats.served.read(local, { of: 'desktop', format: 'json' })).data.desktop;
-    const scroll = async (on, x, y) => {
-        desk.carried({ page: on, event: 'pointer', type: 'scroll', x, y, dx: 0, dy: 100, buttons: [], carried: true });
-        await new Promise((resolve) => setTimeout(resolve));
-        return cameraNow();
-    };
+    const desktopNow = async () =>
+        (await desk.seats.served.read(local, { of: 'desktop', format: 'json' })).data.desktop;
     const window = desk.frameOf(1);
-    const before = await cameraNow();
-    const onWindow = await scroll(content, 10, 10);
-    const onBar = await scroll(desk.desktopPage, 600, 10);
-    const onDesktop = await scroll(desk.backdrop, 5, 700);
+    desk.carried({
+        page: desk.backdrop,
+        event: 'pointer',
+        type: 'scroll',
+        x: 5,
+        y: 700,
+        dx: 0,
+        dy: 100,
+        buttons: [],
+        carried: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve));
+    const after = await desktopNow();
     check(
-        "the machine's scroll on the backdrop pans the local seat's camera, and one in a window's page or on the " +
-            "desktop's page does not",
-        before.y === 0 && onWindow.y === 0 && onBar.y === 0 && onDesktop.y === 100 && onDesktop.x === 0,
-        { before, onWindow, onBar, onDesktop, window }
-    );
-    for (let more = 0; more < 4; more++) await scroll(desk.backdrop, 5, 700);
-    const away = desk.desktop.control.windows().find(({ id }) => id === 1).frame;
-    desk.desktop.resize(opened, { width: 250, height: 220 });
-    const resized = desk.desktop.control.windows().find(({ id }) => id === 1).frame;
-    check(
-        "a mod's resize of a window out of the local seat's camera brings it into reach there, its left kept",
-        resized.x === away.x && resized.y === 528 && resized.width === 250 && resized.height === 220,
-        { away, resized, camera: await cameraNow() }
+        "the desktop is the host window's size, and the machine's scroll on the backdrop moves nothing",
+        JSON.stringify(after) === JSON.stringify({ width: 1200, height: 800 }) &&
+            JSON.stringify(desk.frameOf(1)) === JSON.stringify(window),
+        { after, window: desk.frameOf(1) }
     );
     const other = desk.sit('s1');
-    desk.enter(other, { event: 'pointer', type: 'move', x: 5000, y: 300, buttons: [] });
+    desk.enter(other, { event: 'pointer', type: 'move', x: 1100, y: 300, buttons: [] });
     const mark = desk.told().at(-1);
     check(
-        "another seat's pointer outside the camera shown is told as a mark at its edge toward it, under nothing",
-        mark.id === 's1' && mark.x === 1200 - 16 && mark.y === 0 && JSON.stringify(mark.under) === '[]',
+        "another seat's pointer is told at its point of the desktop",
+        mark.id === 's1' && mark.x === 1100 && mark.y === 300,
         mark
     );
 }
@@ -3467,7 +3329,6 @@ async function followChecks({ LAYOUT, createDesktop }, check) {
         toldKeys.join() === `of-local down KeyA,of-local up KeyA,${other.source} up ControlLeft`,
         toldKeys
     );
-    desk.enter(other, { event: 'screen', type: 'resize', width: 800, height: 600 });
     desk.enter(third, pointer('move', { x: 900, y: 150 }));
     follow('s1');
     const bar = desk.page().strip.height;
@@ -3476,8 +3337,7 @@ async function followChecks({ LAYOUT, createDesktop }, check) {
         .seats.find(({ id }) => id === 's2')
         .under.at(-1);
     check(
-        "while it follows a seat whose screen is smaller, the band a cursor is cut against last is of the host's " +
-            "camera centred on that seat's: across the host window's top",
+        "while it follows a seat, the band a cursor is cut against last is the host's bar across the desktop's top",
         JSON.stringify(band) === JSON.stringify({ x: 0, y: 0, width: 1200, height: bar, radius: 0 }),
         band
     );
@@ -3669,29 +3529,20 @@ async function marksChecks({ MARKS, LAYOUT, createDesktop }, check) {
             ]) && answers.plain[0].radius === 0,
         answers
     );
-    const seen = { x: 0, y: 100, width: 400, height: 300 };
     const marks = {
-        inside: MARKS.cursorOn(seen, { x: 60, y: 140 }, [lower, upper], [lower, upper]),
-        after: MARKS.cursorOn(seen, { x: 1000, y: 1000 }, [lower], [lower]),
-        before: MARKS.cursorOn(seen, { x: -50, y: 20 }, [lower], [lower]),
-        left: MARKS.cursorOn(seen, { x: -50, y: 250 }, [lower], [lower]),
-        nowhere: MARKS.cursorOn(seen, null, [lower], [lower]),
+        inside: MARKS.cursorOn({ x: 60, y: 140 }, [lower, upper], [lower, upper]),
+        nowhere: MARKS.cursorOn(null, [lower], [lower]),
     };
     check(
-        'a cursor in the camera shown is drawn at its point on that screen, under what covers it there, and one ' +
-            "outside it as a mark at the camera's edge toward it, room left for the mark, under nothing",
+        'a cursor is drawn at its point of the desktop, under what covers it there, and one nowhere yet at none',
         written(marks.inside) ===
             written({
-                at: { x: 60, y: 40 },
+                at: { x: 60, y: 140 },
                 under: [
-                    { x: 0, y: -100, width: 100, height: 100, radius: 16 },
-                    { x: 50, y: -100, width: 100, height: 100, radius: 16 },
+                    { x: 0, y: 0, width: 100, height: 100, radius: 16 },
+                    { x: 50, y: 0, width: 100, height: 100, radius: 16 },
                 ],
-            }) &&
-            written(marks.after) === written({ at: { x: 400 - MARKS.MARK, y: 300 - MARKS.MARK }, under: [] }) &&
-            written(marks.before) === written({ at: { x: 0, y: 0 }, under: [] }) &&
-            written(marks.left) === written({ at: { x: 0, y: 150 }, under: [] }) &&
-            written(marks.nowhere) === written({ at: null, under: [] }),
+            }) && written(marks.nowhere) === written({ at: null, under: [] }),
         marks
     );
 
@@ -4131,7 +3982,7 @@ async function readingChecks({ LAYOUT, createDesktop }, check) {
 
     const first = await served.read(me, { of: 'desktop' });
     const golden = [
-        `desktop at 0,0 1200x800 mark ${first.mark}`,
+        `desktop 1200x800 mark ${first.mark}`,
         'seat local "Local" blue key w2',
         'seat s1 "s1" green at 200,400 key w1 (you)',
         'window w1 "A" a at 100,300 200x200 [key s1]',

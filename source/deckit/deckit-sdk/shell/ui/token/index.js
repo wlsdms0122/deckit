@@ -144,7 +144,7 @@ const TYPE = Object.freeze({
 // top match or a mod's own head; in a launcher's grid.
 const APP_ICON = Object.freeze({ small: 16, row: 20, lead: 32, grid: 56 });
 // A floating surface over the desktop (the status bar's capsule): how far in px it stands from the edge of the
-// camera nearest it. `room`, the clear room a floating card leaves around it in the window it fills, for its shadow.
+// desktop nearest it. `room`, the clear room a floating card leaves around it in the window it fills, for its shadow.
 const FLOAT = Object.freeze({ margin: 8, room: 32 });
 // A neutral grey over any background, light or dark.
 const WASH = (amount) => `rgba(128,128,128,${amount})`;

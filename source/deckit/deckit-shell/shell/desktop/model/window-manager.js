@@ -9,8 +9,8 @@ import { tileOf } from './layout.js';
 // Frames are `{ x, y, width, height }`, never below the window's `minimum` `{ width, height }`.
 function createWindowManager() {
     // MARK: - Property
-    // id -> { frame, minimum, zoomed, tiled, of }: `zoomed` the frame zoom left, or null; `tiled` `{ name, before }`,
-    // the tile it is in and the frame it had before, or null; `of` the seat whose camera its tile or zoom is of
+    // id -> { frame, minimum, zoomed, tiled }: `zoomed` the frame zoom left, or null; `tiled` `{ name, before }`, the
+    // tile it is in and the frame it had before, or null
     const windows = new Map();
     const seats = new Map(); // seat -> { order, key, minimized }
 
@@ -28,7 +28,7 @@ function createWindowManager() {
     // A window opens, `by` a seat: right behind each seat's key window, or in front for a seat with none. A seat it is
     // brought forward for orders it front.
     function open(_by, id, { frame, minimum }) {
-        windows.set(id, { frame: fitted(frame, minimum), minimum, zoomed: null, tiled: null, of: null });
+        windows.set(id, { frame: fitted(frame, minimum), minimum, zoomed: null, tiled: null });
         for (const seat of seats.values()) seat.order = behindKey(seat, id);
     }
 
@@ -91,29 +91,25 @@ function createWindowManager() {
         window.frame = fitted(frame, window.minimum);
         window.zoomed = null;
         window.tiled = null;
-        window.of = null;
     }
 
     // Zoomed to `area`, or back to the frame it had before: a tiled window fills it and goes back to its tile.
-    function zoom(by, id, area) {
+    function zoom(_by, id, area) {
         const window = windows.get(id);
         if (!window) return;
         const back = window.zoomed;
         window.zoomed = back ? null : window.frame;
         window.frame = back ?? fitted(area, window.minimum);
-        if (!back) window.of = by;
-        else if (!window.tiled) window.of = null;
     }
 
     // In the tile `name` at `frame`, not zoomed: the frame it had before it took a tile is kept for its return.
-    function tile(by, id, name, frame) {
+    function tile(_by, id, name, frame) {
         const window = windows.get(id);
         if (!window) return;
         const before = window.tiled?.before ?? window.zoomed ?? window.frame;
         window.tiled = { name, before };
         window.zoomed = null;
         window.frame = fitted(frame, window.minimum);
-        window.of = by;
     }
 
     // Out of its tile, at the frame it had before it took one, or at `frame` where it is given.
@@ -123,15 +119,17 @@ function createWindowManager() {
         window.frame = fitted(frame ?? window.tiled.before, window.minimum);
         window.tiled = null;
         window.zoomed = null;
-        window.of = null;
     }
 
-    // `by`'s camera changed size: each window tiled or zoomed in it takes its tile of `area`, the tile area of that
-    // camera as it now stands, or `area` itself, again; a zoomed one that is tiled goes back to its tile there. The
-    // frame it had before is kept.
-    function retake(by, area) {
-        for (const window of windows.values()) {
-            if (window.of !== by) continue;
+    // The desktop changed size: each window tiled or zoomed takes its tile of `area`, the tile area as it now stands,
+    // or `area` itself, again, a zoomed one that is tiled going back, zoomed again, to its tile there, the frame it had
+    // before kept; any other is at `reach(id, frame)`, its frame brought into reach.
+    function retake(area, reach) {
+        for (const [id, window] of windows) {
+            if (!window.tiled && !window.zoomed) {
+                window.frame = fitted(reach(id, window.frame), window.minimum);
+                continue;
+            }
             const tile = window.tiled && fitted(tileOf(window.tiled.name, area), window.minimum);
             if (window.zoomed && tile) window.zoomed = tile;
             window.frame = window.zoomed ? fitted(area, window.minimum) : tile;

@@ -1,6 +1,5 @@
 import * as TEXT from './model/reading.js';
 import * as LAYOUT from './model/layout.js';
-import * as CAMERA from './model/camera.js';
 import * as DIALOG from './model/dialog.js';
 import { noCount } from './model/routes.js';
 import * as MODS from '../mods/index.js';
@@ -178,7 +177,7 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
         if (named.length > 1 || !(scale > 0 && scale <= SCALE))
             throw refusal('INVALID_ARGUMENT', `a picture is of one thing, at up to ${SCALE} pixels a point`);
         let laid = desk.laidFor(seat.id);
-        let of = desk.cameraOf(seat.id);
+        let of = desk.desktopRect();
         if (window !== undefined) {
             const id = idOf(window);
             of = factOf(seat.id, id).frame;
@@ -319,14 +318,12 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
         return seats.length ? seats : null;
     }
 
-    // The desktop as `seat` reads it, its camera, and the windows that meet the camera or that it minimized, front to
-    // back in its order.
+    // The desktop as `seat` reads it, its size, and the windows front to back in its order, those it minimized too.
     function desktopOf(seat) {
-        const camera = desk.cameraOf(seat);
-        const seen = (id) => desk.MANAGER.isMinimized(seat, id) || CAMERA.meets(camera, desk.MANAGER.frameOf(id));
+        const { width, height } = desk.desktopRect();
         const names = namesNow();
         return {
-            desktop: camera,
+            desktop: { width, height },
             seats: [...desk.hands].map(([id, { pointer }]) => ({
                 id,
                 name: desk.seated.get(id)?.user.name ?? id,
@@ -337,7 +334,6 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
             })),
             windows: desk.MANAGER.orderOf(seat)
                 .reverse()
-                .filter(seen)
                 .map((id) => factOf(seat, id, names)),
             panels: desk.panelFrames(seat).map(({ window }) => factOf(seat, window.id, names)),
         };
@@ -348,7 +344,7 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
     function linesOf({ desktop, seats, windows, panels }, { held = false } = {}) {
         const seat = (each) => TEXT.seatLine(held ? { ...each, at: null, you: false } : each);
         return new Map([
-            ['desktop', `desktop at ${desktop.x},${desktop.y} ${desktop.width}x${desktop.height}`],
+            ['desktop', `desktop ${desktop.width}x${desktop.height}`],
             ...seats.map((each) => [each.id, seat(each)]),
             ...[...windows, ...panels].flatMap((window) => [
                 [window.id, TEXT.windowLine(window)],
