@@ -994,12 +994,12 @@ async function run({
         const seatReadsFreed = seatFreed.asRead ? seatA.as('read', 'window', seatFreed.asRead) : '';
         // Fixed or not, the item stands just left of the fixed items, so a reading in the order on screen is the same.
         const beforeFixed =
-            /button "Star[^\n]*\n(?: +button "Switcher"[^\n]*\n)?(?: +button "Notifications[^\n]*\n)? +button "Clock, /;
+            /button "Star[^\n]*\n(?: +button "Switcher"[^\n]*\n)?(?: +button "Spaces[^\n]*\n)?(?: +button "Notifications[^\n]*\n)? +button "Clock, /;
         check(
             'outside: a seat fixes the item by button 2 on it as it reads it and the entry Keep in Bar as it reads ' +
                 "that, and lets it scroll again by Don't Keep in Bar: the bar the local seat sees has it so, and the " +
                 'seat reads the bar left to right as it stands either way: the item right before the Switcher, the ' +
-                'Notifications item and the clock',
+                'Spaces item, the Notifications item and the clock',
             !!seatKept.entry &&
                 fixedWhole(seatKept.now) &&
                 beforeFixed.test(seatReadsKept) &&

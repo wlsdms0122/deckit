@@ -338,8 +338,8 @@ async function walk({
         JSON.stringify({ windows: windowsAtLaunch.map(({ mod }) => mod), strip: await stripText() })
     );
     // The status bar: a capsule 28 high in the host's bar, 8 in from its right end and centred on it, one button an
-    // item in its document, 24 high, the Switcher's the leftmost and the clock's the rightmost, its label wider than a
-    // glyph's item.
+    // item in its document, 24 high, the Switcher's the leftmost, then the Spaces item named with the space it says, and
+    // the clock's the rightmost, its label wider than a glyph's item.
     const { barPage, capsuleNow, countedWide } = statusBar({ pages, desktopLaid });
     const screenWidth = (await desktopLaid())?.rect.width;
     const capsule =
@@ -358,9 +358,10 @@ async function walk({
             clock.height === 24 &&
             clock.y === 2 &&
             capsule.fixed?.x === 2 &&
-            capsule.items.map(({ id }) => id).join() === 'switcher,notifications,clock' &&
+            capsule.items.map(({ id }) => id).join() === 'switcher,spaces,notifications,clock' &&
             capsule.items[0].name === 'Switcher' &&
-            capsule.items[1].name === 'Notifications, 2' &&
+            capsule.items[1].name === 'Spaces, Desktop' &&
+            capsule.items[2].name === 'Notifications, 2' &&
             clock.x + clock.width === bar.width - 2)(capsule),
         JSON.stringify({ ...capsule, screenWidth })
     );
