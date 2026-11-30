@@ -38,4 +38,4 @@ params = { of = "desktop" }
 part = "text"
 
 [step.expect]
-answers = "desktop at 0,0 1280x800 mark \u001A\nseat local \"Deckit conformance\" blue\nseat s1 \"Ada Lovelace\" green at 344,131 key w1 (you)\nwindow w1 \"mod-a\" mod-a at 8,8 1264x784 [key s1, zoomed]"
+answers = "desktop 1280x800 mark \u001A\nseat local \"Deckit conformance\" blue\nseat s1 \"Ada Lovelace\" green at 344,131 key w1 (you)\nwindow w1 \"mod-a\" mod-a at 8,8 1264x784 [key s1, zoomed]"
