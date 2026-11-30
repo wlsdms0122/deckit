@@ -13,8 +13,8 @@ const INSET = 8;
 const GUTTER = 10;
 // The room between the card and the content, which is the divider.
 const BETWEEN = INSET;
-// The button that folds the sidebar, this far past the window's buttons and centred on the title bar.
-const TOGGLE = Object.freeze({ size: 24, gap: 8 });
+// The button that folds the sidebar, a title bar's control, this far past the window's buttons and centred on the bar.
+const TOGGLE = Object.freeze({ size: PART.TITLE_BAR_CONTROL, gap: 6 });
 const BAR = `max(${PART.TITLE_BAR}px, var(--deckit-title-bar-area-height, 0px))`;
 // The sidebar's material is drawn over the window's background material, which shows through the split view
 // everywhere it draws nothing.
@@ -69,6 +69,7 @@ const STYLE = `
         --deckit-title-bar-area-x: calc(var(--deckit-split-area-x) + ${TOGGLE.gap + TOGGLE.size}px);
     }
     .deckit-split-toggle {
+        --deckit-control: ${TOGGLE.size}px;
         position: absolute;
         top: calc((${BAR} - ${TOGGLE.size}px) / 2);
         left: calc(var(--deckit-split-area-x) + ${TOGGLE.gap}px);
@@ -98,8 +99,9 @@ function make(_theme, ui) {
 // window's buttons over the card, and `content` in the rest, told its own title bar area: from its start while the
 // sidebar is open, past the buttons and the toggle while it is folded. The toggle, a button past the window's buttons
 // that stays where it is, folds the sidebar and unfolds it. The divider, the room between the card and the content
-// while the sidebar is open, sizes it by its drag, between MIN and MAX and leaving the content CONTENT_MIN. `width` and `collapsed` are how it
-// starts; `onChange({ width, collapsed })` hears each change the person makes, for the mod to keep. Answers `{ element, isCollapsed(), setCollapsed(collapsed), toggleSidebar(), width() }`.
+// while the sidebar is open, sizes it by its drag, between MIN and MAX and leaving the content CONTENT_MIN. `width`
+// and `collapsed` are how it starts; `onChange({ width, collapsed })` hears each change the person makes, for the mod
+// to keep. Answers `{ element, isCollapsed(), setCollapsed(collapsed), toggleSidebar(), width() }`.
 function splitView(
     ui,
     { sidebar, content, name = 'Sidebar', width: given = MIN, collapsed: folded = false, onChange = null }
@@ -120,7 +122,6 @@ function splitView(
     const toggle = ui.iconButton({
         icon: ui.icon('panelLeft', { size: 16 }),
         title: `Hide ${name}`,
-        size: 'small',
         onClick: (event) => {
             fold(!collapsed, { slides: event.detail > 0 });
             onChange?.({ width, collapsed });

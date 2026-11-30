@@ -9,7 +9,7 @@ const STYLE = `
             flex: 1 1 auto;
             min-width: 0;
             box-sizing: border-box;
-            height: 32px;
+            height: var(--deckit-control);
             padding: 0 4px 0 12px;
             border-radius: var(--deckit-radius-round);
             background: var(--deckit-fill);
@@ -40,7 +40,7 @@ const STYLE = `
             align-items: center;
             flex: 0 0 auto;
             box-sizing: border-box;
-            height: 32px;
+            height: var(--deckit-control);
             padding: 0 4px;
             border-radius: var(--deckit-radius-round);
             background: var(--deckit-fill);
