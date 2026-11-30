@@ -28,7 +28,8 @@ function pairOf(privateKey) {
 // answers; `onMessage(listener({ method, params, request }))` hears each message the host sends that answers nothing
 // the party asked, `request` whether it is one the party answers, before its handler; `authenticate({ principal,
 // publicKey, privateKey })` proves the principal and resolves with what the host answers; `close()` closes it, and
-// `closed` settles once it is closed, by either end.
+// `closed` settles once it is closed, by either end. A request pending as it closes, or asked after, is refused with
+// the kind `CLOSED`: none waits on an end that is gone.
 function connect(file) {
     return new Promise((resolve, reject) => {
         const socket = net.createConnection(SOCKET.placeOf(file));
@@ -37,10 +38,12 @@ function connect(file) {
         const listeners = [];
         let sequence = 0;
         let rest = '';
+        let ended = false;
         const closed = new Promise((done) => socket.once('close', done));
         const send = (message) => socket.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
         const request = (method, params) =>
             new Promise((answered, refused) => {
+                if (ended) return refused(Object.assign(new Error('closed'), { kind: 'CLOSED' }));
                 pending.set(++sequence, { answered, refused });
                 send({ id: sequence, method, params });
             });
@@ -78,6 +81,7 @@ function connect(file) {
         });
         socket.once('error', reject);
         socket.once('close', () => {
+            ended = true;
             for (const { refused } of pending.values()) refused(Object.assign(new Error('closed'), { kind: 'CLOSED' }));
             pending.clear();
         });

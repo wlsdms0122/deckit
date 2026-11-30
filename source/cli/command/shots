@@ -329,6 +329,10 @@ async function draw(app, look, shots, origin) {
         });
         const party = await connect(path.join(app.home, 'deckit.sock'));
         await allowed(name, party.authenticate({ principal: id, ...readKey(fs.readFileSync(file, 'utf8')) }));
+        // Its run says it started, as `deckit seat attach` does: a run that does not is ended once its launch time is
+        // out, and its transport connection with it.
+        party.on('runner/stop', () => true);
+        await party.request('runner/started', { contributions: { exportedIn: {}, awaits: {} } });
         const point = (type, { x, y }, more = {}) =>
             party.request('seat/input', { event: 'pointer', type, x, y, ...more });
         // A key the seat presses with `modifiers`; the shell's key that tiles the seat's key window, by the arrow it is.
