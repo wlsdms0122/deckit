@@ -6,8 +6,9 @@ import * as TOKEN from '../token/index.js';
 // a document beside the page's own, laid over the page while it draws anything, at the page's rect or wider. Its
 // layers are the elements in its body, each over the page and the layers before it. Elements made in the page are
 // drawn there as they are, with the page's rules copied in. A layer marked `data-deckit-glass` with a material's name
-// (`menu`, `popover`) has that material laid under it once it is open and still, and is marked `data-material` while
-// it has, so it draws its colour as a tint over it.
+// (`menu`, `popover`), or an element in it marked so (a modal's floating card), has that material laid under it once
+// the layer is open and the element still, and is marked `data-material` while it has, so it draws its colour as a
+// tint over it.
 let overlay = null;
 let style = null; // what wears the copies in the overlay
 const worn = new Map(); // another document of the page's that wears its rules, by its window -> what wears them there
@@ -179,20 +180,25 @@ function report({ again = false } = {}) {
     overlay.tell(state);
 }
 
-// Each layer of `layers` drawn as glass, open and still (its tint easing in is no move): `{ material, x, y, width,
-// height, cornerRadius }`, marked `data-material` while it is one.
+// What each layer of `layers` draws as glass, open and still (its tint easing in is no move, and its height moving to
+// another is followed a frame at a time): `{ material, x, y, width, height, cornerRadius }`, marked `data-material`
+// while it is one.
 function materialsOf(layers) {
     const glass = !TOKEN.opaque();
     return layers.flatMap((layer) => {
-        const material = layer.dataset.deckitGlass;
-        const still = !layer
-            .getAnimations()
-            .some(({ transitionProperty }) => transitionProperty !== 'background-color');
-        const laid = glass && !!material && layer.dataset.state === 'open' && still;
-        layer.toggleAttribute('data-material', laid);
+        const drawn = layer.dataset.deckitGlass
+            ? layer
+            : layer.querySelector('[data-deckit-glass]:not([data-deckit-glass=""])');
+        if (!drawn) return [];
+        const material = drawn.dataset.deckitGlass;
+        const moving = drawn.getAnimations().map(({ transitionProperty }) => transitionProperty);
+        const still = moving.every((property) => property === 'background-color' || property === 'height');
+        if (moving.includes('height')) overlay.window.requestAnimationFrame(() => report());
+        const laid = glass && layer.dataset.state === 'open' && still;
+        drawn.toggleAttribute('data-material', laid);
         if (!laid) return [];
-        const { x, y, width, height } = layer.getBoundingClientRect();
-        const cornerRadius = parseFloat(overlay.window.getComputedStyle(layer).borderTopLeftRadius) || 0;
+        const { x, y, width, height } = drawn.getBoundingClientRect();
+        const cornerRadius = parseFloat(overlay.window.getComputedStyle(drawn).borderTopLeftRadius) || 0;
         return [{ material, x, y, width, height, cornerRadius }];
     });
 }

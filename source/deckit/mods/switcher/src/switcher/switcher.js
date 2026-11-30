@@ -9,7 +9,7 @@ const USE_KEPT = 60;
 const NOW_MAX = 3;
 // How long the list waits for slow Now actions before it opens; later ones arrive on their own.
 const NOW_WAIT_MS = 150;
-// The window's width, and the height it grows to with its list, which scrolls past that.
+// The card's width, and the height it grows to with its list, which scrolls past that.
 const WIDTH = 600;
 const TALLEST = 400;
 
@@ -33,12 +33,13 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
         show();
     }
 
-    // The window comes once the list is drawn over it, and goes with it: the two are one thing on screen. A window that
-    // closes or resigns key where the list did not ask takes the list with it. It is as tall as the list's content,
-    // TALLEST at most, and steps to a new height at once as the list changes, its top left staying where it is.
+    // The window comes once the list is drawn over it, and closes once the list has gone: the list's card is all it
+    // draws, with the room around it (theme.float.room). A window that closes or resigns key where the list did not ask
+    // takes the list with it. It is as tall as the page the list needs, its top left staying where it is.
     async function show() {
         if (open) return;
-        const current = { list: null, window: null, about: null, submenus: new Map(), height: TALLEST };
+        const room = shell.theme.float.room;
+        const current = { list: null, window: null, about: null, submenus: new Map(), height: TALLEST + 2 * room };
         open = current;
         let supplied;
         try {
@@ -53,9 +54,10 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
             items: supplied.items,
             now: supplied.now,
             onQuery: (raw, submenu) => search(current, raw, submenu),
+            tallest: TALLEST,
             onHeight: (height) => {
-                current.height = Math.min(height, TALLEST);
-                current.window?.resize(WIDTH, current.height);
+                current.height = height;
+                current.window?.resize(WIDTH + 2 * room, height);
             },
             onClose: () => open === current && putAway(),
         });
@@ -63,7 +65,7 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
             name: 'main',
             content: document.createElement('div'),
             level: 'overlay',
-            width: WIDTH,
+            width: WIDTH + 2 * room,
             height: current.height,
             didResignKey: () => open === current && putAway(),
             didClose: () => {
@@ -78,8 +80,7 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
         if (!open) return;
         const current = open;
         open = null;
-        current.list?.close();
-        current.window?.close();
+        Promise.resolve(current.list?.close()).then(() => current.window?.close());
     }
 
     function end() {

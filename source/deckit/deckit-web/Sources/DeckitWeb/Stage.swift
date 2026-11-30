@@ -219,9 +219,15 @@ private final class StageView: NSView {
 }
 
 // A material laid on the stage: it blends within the window, so it blurs what the window shows under it, rounded
-// at its corners and taking no clicks.
+// at its corners and taking no clicks; in a clear window, which shows nothing under it, it blurs what is behind the
+// window.
 private final class MaterialView: NSVisualEffectView {
     override var isFlipped: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        blendingMode = window?.isOpaque == false ? .behindWindow : .withinWindow
+    }
 
     var cornerRadius: CGFloat = 0 {
         didSet { layer?.cornerRadius = cornerRadius }

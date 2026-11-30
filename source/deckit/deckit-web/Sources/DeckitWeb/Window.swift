@@ -16,8 +16,8 @@ import Quartz
 final class Window: NSObject {
     // MARK: - Property
     // `titled`: the system's title bar, its buttons and its title, above what the window shows, or over it where the
-    // buttons are put. `floating`: no bar, over every app, on every workspace and over one in full screen, taking the
-    // keyboard without bringing the app forward.
+    // buttons are put. `floating`: no bar, edge or shadow, over every app, on every workspace and over one in full
+    // screen, taking the keyboard without bringing the app forward.
     enum Kind: String {
         case titled
         case floating
@@ -70,18 +70,15 @@ final class Window: NSObject {
         case .floating:
             let panel = KeyedPanel(
                 contentRect: rect,
-                styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
+                styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
             )
+            panel.hasShadow = false
             panel.level = .floating
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             panel.hidesOnDeactivate = false
             panel.becomesKeyOnlyIfNeeded = false
-            panel.titleVisibility = .hidden
-            for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                panel.standardWindowButton(button)?.isHidden = true
-            }
             window = panel
         }
         self.id = id
@@ -319,6 +316,9 @@ private final class KeyedWindow: NSWindow {
 // never be told as unhandled (InputMonitor): it passes the command on, and does nothing with it. It stands where it
 // is put, as a KeyedWindow does.
 private final class KeyedPanel: NSPanel {
+    // It has no bar, and takes the keyboard all the same.
+    override var canBecomeKey: Bool { true }
+
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         WebPageView.mayTake(responder) && super.makeFirstResponder(responder)
     }

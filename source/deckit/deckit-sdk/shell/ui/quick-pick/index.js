@@ -2,6 +2,7 @@ import * as ICON from '../icon/index.js';
 import * as APP_ICON from '../app-icon/index.js';
 import * as LIST from '../list/index.js';
 import * as LISTBOX from '../list/listbox.js';
+import * as TOKEN from '../token/index.js';
 
 // MARK: - Property
 const STYLE = `
@@ -26,14 +27,15 @@ const STYLE = `
         min-width: 0;
         width: 100%;
         box-sizing: border-box;
-        height: 40px;
+        height: 48px;
         padding: 0 12px;
         border: 0;
         border-radius: var(--deckit-radius-medium);
         outline: none;
         background: transparent;
         color: inherit;
-        font: var(--deckit-type-heading);
+        font: var(--deckit-type-title);
+        letter-spacing: var(--deckit-tracking-title);
     }
     .deckit-quick-pick-rule { margin: 2px 0 4px; border-top: var(--deckit-border); }
     .deckit-quick-pick-list { max-height: 44vh; overflow-y: auto; }
@@ -68,8 +70,10 @@ function make(theme, ui) {
 // it. `onActive(item, index, { pointer })` hears the active option move, and `onCommandKey(held)` the Command
 // key held down in it or let go. The field keeps the focus: a press anywhere else on the card leaves it there.
 // With `fills` it is all the page draws, filling it, and with `drags` it drags the window it is in from anywhere but
-// its list, the field too, which keeps the keyboard all the same, and `onHeight(px)` hears the height its content
-// takes, every row shown, as it changes, for a window to fit it. `glass` is the modal's.
+// its list, the field too, which keeps the keyboard all the same, and `onHeight(px)` hears the height the page needs, for
+// a window to fit it: the card as tall as its content with every row shown, `tallest` at most, past which the list
+// scrolls, and the room around it. The card's height moves to a new one by `move`: the page is told before the card
+// grows and once it has shrunk, so it moves inside it. `glass` is the modal's.
 function quickPick(
     ui,
     {
@@ -90,6 +94,7 @@ function quickPick(
         onActive = () => {},
         onCommandKey = () => {},
         onHeight = null,
+        tallest = Infinity,
         onClose,
     }
 ) {
@@ -184,14 +189,15 @@ function quickPick(
 
     // A row that changes size, as a face or an icon comes in, changes the height too: measured in a frame of its own,
     // as the window it tells changes the list's size again.
-    let told = 0;
+    let drawn = 0; // the card's height as it is set
+    let shrinking = null; // the page told its new height once the card has shrunk to it
     if (fills && onHeight) {
         const view = box.ownerDocument.defaultView;
         new view.ResizeObserver(() => view.requestAnimationFrame(measure)).observe(box);
     }
 
-    // What the card takes with every row shown: what is over the list and under it, and the rows in it; nothing while
-    // it is not drawn.
+    // What the card takes with every row shown, `tallest` at most: what is over the list and under it, and the rows in
+    // it; nothing while it is not drawn. The room around the card is as wide below it as above.
     function measure() {
         const card = box.parentElement;
         if (!fills || !onHeight || !card?.isConnected) return;
@@ -199,8 +205,15 @@ function quickPick(
         const list = box.getBoundingClientRect();
         const last = box.lastElementChild?.getBoundingClientRect();
         const rows = last ? last.bottom + box.scrollTop - list.top : 0;
-        const height = Math.ceil(list.top - outer.top + rows + outer.bottom - list.bottom);
-        if (height > 0 && height !== told) onHeight((told = height));
+        const height = Math.min(tallest, Math.ceil(list.top - outer.top + rows + outer.bottom - list.bottom));
+        if (!(height > 0) || height === drawn) return;
+        const page = height + 2 * Math.max(0, outer.top);
+        const grows = height > drawn;
+        drawn = height;
+        clearTimeout(shrinking);
+        if (grows) onHeight(page);
+        card.style.height = height + 'px';
+        if (!grows) shrinking = setTimeout(() => onHeight(page), TOKEN.MOTION.move.length);
     }
 
     // The text typed is the caller's to set too; one it sets is not heard as typed.

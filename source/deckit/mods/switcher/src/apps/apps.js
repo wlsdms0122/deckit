@@ -123,7 +123,8 @@ function apps(shell, { busy }) {
         putAway();
     }
 
-    // The row is a modal that fills an overlay window's page, on glass, as the quick list is.
+    // The row is a modal that fills an overlay window's page, a floating card on glass, as the quick list is, the window
+    // closing once it has gone.
     function show() {
         const { ids } = model.state();
         const list = ui.element('div', { className: 'switcher-apps' });
@@ -146,13 +147,14 @@ function apps(shell, { busy }) {
             },
             onClose: () => later(() => go(model.cancel())),
         });
+        const room = theme.float.room;
         const width = PADDING * 2 + Math.min(ids.length, SHOWN_MOST) * (CELL + GAP) - GAP;
         const window = shell.windows.open({
             name: 'apps',
             content: document.createElement('div'),
             level: 'overlay',
-            width,
-            height: HEIGHT,
+            width: width + 2 * room,
+            height: HEIGHT + 2 * room,
             didResignKey: () => later(() => go(model.cancel())),
             didClose: () => later(() => go(model.cancel())),
         });
@@ -186,8 +188,7 @@ function apps(shell, { busy }) {
         const { modal, window, listbox } = shown;
         shown = null;
         listbox.dispose();
-        modal.close();
-        window.close();
+        modal.close().then(() => window.close());
     }
 }
 

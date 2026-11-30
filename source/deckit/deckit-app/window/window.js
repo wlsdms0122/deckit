@@ -55,13 +55,14 @@ function createWindow({ CONFIG, THEME, windows }) {
     }
 
     // A window over every app, on every workspace and over an app in full screen, that takes the keyboard without
-    // bringing Deckit.app forward. It blurs what is behind it, the system draws its edge, and it has no bar, so what is
-    // laid in it, as glass, is all it draws, and it moves by what that marks to drag. `size` is its own.
+    // bringing Deckit.app forward. It is clear, with no edge, shadow or bar of its own, so what is laid in it is all it
+    // draws: its edge, its shadow and the material that blurs what is behind it are those of what it lays as glass, and
+    // it moves by what that marks to drag. `size` is its own.
     // `place(window)` puts a view in it, which fills it; `focus` hands the view the keyboard as the window takes it,
     // `blur` hears it lose it, and `didMove(frame)` hears each frame a move by the person leaves it at. It opens
     // hidden: `float(window, { activates, kept })` shows it, taking the keyboard unless `activates` is false.
     function openFloating({ size, place, focus, blur, didMove }) {
-        const window = windows().open({ kind: 'floating', size, material: 'popover' });
+        const window = windows().open({ kind: 'floating', size });
         place(window);
         keepMoves(window, didMove);
         window.on('key', () => setImmediate(() => window.isKey() && focus()));

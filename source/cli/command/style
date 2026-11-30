@@ -97,6 +97,12 @@ ALLOWED.push(
         why: 'an occurrence over fades as a whole, block and text with it, as data drawn in its own colour',
     },
     {
+        file: 'deckit-sdk/shell/ui/modal/index.js',
+        selector: /^\.deckit-modal\[data-floats\] \.deckit-modal-card$/,
+        rule: 'layout-motion',
+        why: "a floating card's height moves as its window's would: it is all its page draws, so it lays out itself alone",
+    },
+    {
         file: 'deckit-sdk/shell/ui/drag/index.js',
         selector: /^\(inline\)$/,
         rule: 'layout-motion',
