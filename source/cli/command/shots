@@ -529,10 +529,15 @@ async function draw(app, look, shots, origin) {
                 await step(`the last cell pressed (${JSON.stringify(map.rect)})`, pressIn(map, '.spaces-add'));
                 await until(async () => (await spacesCells(map)) === count, 3000);
             }
+            // The local seat's map goes as its key window changes, so the seat moves while the map is away.
+            await step('the map put away', pressIn((await laidOf('status-bar'))[0], spacesItem));
+            await until(async () => !(await spacesMap()), 3000);
             await step("a seat's window moved", users[0].press('ArrowRight', ['control', 'shift']));
             await sleep(1200);
-            const view = await spacesMap();
-            if (!view) throw new Error('the map of Spaces went away');
+            await step('the item pressed again', pressIn((await laidOf('status-bar'))[0], spacesItem));
+            const view = await until(spacesMap, 3000);
+            if (!view) throw new Error('the map of Spaces is not shown again');
+            await sleep(600);
             await desktopShot(name, { under, crop: underItem(view) });
         } finally {
             if (await spacesMap()) await pressIn((await laidOf('status-bar'))[0], spacesItem).catch(() => {});
