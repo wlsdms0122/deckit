@@ -3558,13 +3558,19 @@ async function run(app, named = []) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, open, desktopShot } = local;
     await sleep(9000);
     const desktop = await until(() => page('deckit://desktop'));
-    // The windows the seats sit at: one whose content is its only page, the region parent's, opened from the Mods mod
-    // or brought front where it stands, and the Editor's last, the local seat's key window where it has none or the region
-    // parent's, which a seat from outside is to press.
+    // The windows the seats sit at: one whose content is its only page, the region parent's, and the Editor's last, the
+    // local seat's key window where it has none or the region parent's, which a seat from outside is to press. A seat
+    // that sits sees the windows in the order they opened, so the region parent's opens after every window the walk
+    // left: opened from the Mods mod, or, where it stands, closed and opened again.
     const windowsStand = async () => {
         for (const id of ['settings', 'mods']) await open(id);
-        if (!(await windowOf('region-parent'))) await local.openFromMods('region-parent');
-        else await show('region-parent');
+        const parent = await windowOf('region-parent');
+        if (!parent) await local.openFromMods('region-parent');
+        else {
+            await parent.key('w', 'KeyW', META, 87);
+            await until(async () => !(await windowOf('region-parent')), 3000);
+            await show('region-parent');
+        }
         await until(async () => !!(await windowOf('region-parent')), 8000);
         await open('editor');
         if ([null, 'region-parent'].includes(await keyMod())) await show('editor');

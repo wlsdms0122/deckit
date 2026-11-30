@@ -82,7 +82,9 @@ async function run({ check, reader, other, window, editor, settings, showsFor, i
     const [, size] = /^desktop at -?\d+,-?\d+ (\d+x\d+) mark \d+$/.exec(desktop[0]) ?? [];
     const seats = desktop.filter((line) => line.startsWith('seat '));
     const windows = desktop.filter((line) => WINDOW.test(line));
-    const own = `window w${window.id} "[^"]*" ${window.mod} at -?\\d+,-?\\d+ (\\d+x\\d+) \\[key ${reader.seat}\\]`;
+    // The reader's window, among whatever other seats' key window it is.
+    const keyOf = `\\[key (?:\\S+ )*${reader.seat}(?: \\S+)*\\]`;
+    const own = `window w${window.id} "[^"]*" ${window.mod} at -?\\d+,-?\\d+ (\\d+x\\d+) ${keyOf}`;
     const [, frame] = new RegExp(`^${own}$`).exec(windows[0]) ?? [];
     check(
         'reading: the desktop reads as its seats and the windows, the asking seat marked and its window first',
