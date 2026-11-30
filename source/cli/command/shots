@@ -609,7 +609,7 @@ async function draw(app, look, shots, origin) {
     await until(async () => /Notes/.test((await switcher?.evaluate('document.body.innerText')) || ''));
     await sleep(300);
     await surface('switcher', (name) => floatingShot(name, switcher));
-    await switcher?.type('Show Notes');
+    await switcher?.type('Notes');
     await sleep(1200);
     await surface('switcher-typed', (name) => floatingShot(name, switcher));
     await escape(switcher);

@@ -193,7 +193,7 @@ function seat({ main, pageById, compose, desktop }) {
                     if (page.name === 'deckit-overlay' && page.opener.startsWith('deckit://switcher.mod')) {
                         const rows = await (
                             await pageById(page.id)
-                        )?.evaluate(`document.querySelectorAll('.switcher-row').length`);
+                        )?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
                         return rows ? page : null;
                     }
         return null;
@@ -206,19 +206,17 @@ function seat({ main, pageById, compose, desktop }) {
         await until(async () => !(await switcherLaid()), 2000);
     };
     // The mod `id` opened as the person opens it: the Switcher's list opened by the machine's press on its item in the
-    // status bar, its Show row for the mod, `Show` and the mod's name (NAMES), typed, which ranks it first, and that row
-    // pressed. The list draws only the rows in its view.
+    // status bar, the mod's name (NAMES) typed, which ranks its cell first in the row of apps, and that cell pressed.
     const pick = async (id) => {
         await switcherAway();
         const [bar] = await laidOf('status-bar');
         await pressIn(bar, '.status-bar-item[data-item="switcher"]');
         const list = await until(switcherLaid, 3000);
         const session = list && (await pageById(list.id));
-        const label = JSON.stringify(`Show ${NAMES[id] ?? id}`);
-        const row = `[...document.querySelectorAll('.switcher-row')].find((row) => row.querySelector('.switcher-label')?.textContent === ${label})`;
-        await session?.type(`Show ${NAMES[id] ?? id}`);
-        await until(() => session?.evaluate(`!!${row}?.hasAttribute('data-active')`), 3000);
-        await pressOn(list, row);
+        const cell = `document.querySelector('.switcher-cell[data-mod-id=${JSON.stringify(id)}]')`;
+        await session?.type(NAMES[id] ?? id);
+        await until(() => session?.evaluate(`!!${cell}?.hasAttribute('data-active')`), 3000);
+        await pressOn(list, cell);
     };
     // The mod `id` brought front as the person opens it, its window the key window.
     const show = async (id) => {

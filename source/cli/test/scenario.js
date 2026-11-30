@@ -500,7 +500,8 @@ async function walk({
             const where = holding(({ url }) => url.startsWith('deckit://desktop')).includes(key) ? 'desktop' : key;
             return {
                 at: new Date().toISOString(),
-                rows: (await list?.evaluate(`document.querySelectorAll('.switcher-row').length`)) ?? null,
+                rows:
+                    (await list?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`)) ?? null,
                 windows: own,
                 key: key === null ? 'none' : own.includes(key) ? 'switcher' : where,
                 mod: await keyMod(),
@@ -534,21 +535,20 @@ async function walk({
             );
             const items = await switcher.evaluate(`document.body.innerText`);
             check('switcher lists mods', /Notes/.test(items || ''), String(items).slice(0, 200));
-            // A Show row leads with its mod's app icon; an action that gives no icon, under its mod's heading, with
-            // the Switcher's own action glyph.
+            // An app's cell in the row over the list shows its app icon; an action that gives no icon, under its
+            // mod's heading, leads with the Switcher's own action glyph.
             const leads = await switcher.evaluate(`(() => {
                 const rows = [...document.querySelectorAll('.switcher-row')];
                 const bare = rows.find((row) => row.querySelector('.switcher-glyph[data-action] svg'));
-                const show = rows.find((row) => /^Show /.test(row.querySelector('.switcher-label')?.textContent));
                 const glyph = bare?.querySelector('.switcher-glyph');
                 return {
                     bare: !!bare && !glyph.querySelector('.deckit-app-icon'),
-                    show: !!show?.querySelector('.switcher-glyph .deckit-app-icon'),
+                    cell: !!document.querySelector('.switcher-cell[data-mod-id] .deckit-app-icon'),
                 };
             })()`);
             check(
-                "an action with no icon leads with the Switcher's action glyph, a Show row with its mod's app icon",
-                leads?.bare && leads.show,
+                "an action with no icon leads with the Switcher's action glyph, an app's cell with its app icon",
+                leads?.bare && leads.cell,
                 JSON.stringify(leads)
             );
             await switcher.shot('switcher');
@@ -566,12 +566,15 @@ async function walk({
                 `${first} -> ${second} -> ${third}`
             );
             const asOpen = await keyboardNow(switcher);
-            await switcher.type('Show Notes');
-            // The row of what was typed is the active one once the list ranked its rows by it.
-            const picked = await until(async () => {
-                const label = await switcher.evaluate(activeLabel);
-                return /^Show Notes/.test(label || '') && label;
-            }, 4000);
+            await switcher.type('Notes');
+            // The cell of the app typed is the one picked once the row ranked the apps by it.
+            const picked = await until(
+                () =>
+                    switcher.evaluate(
+                        `document.querySelector('.switcher-cell[data-active]')?.dataset.modId === 'note'`
+                    ),
+                4000
+            );
             const asTyped = picked ? null : await keyboardNow(switcher);
             await switcher.shot('switcher-typed');
             await switcher.key('Enter', 'Enter', 0, 13);
@@ -583,7 +586,7 @@ async function walk({
             );
             // It goes as the mod it showed takes the keyboard, which no page of an app in the background has: put
             // away by its key here.
-            const rows = `document.querySelectorAll('.switcher-row').length`;
+            const rows = `document.querySelectorAll('.switcher-row, .switcher-cell').length`;
             if (await switcher.evaluate(rows)) await switcher.key('Escape', 'Escape', 0, 27);
             await until(async () => (await switcher.evaluate(rows)) === 0, 3000);
         }
@@ -2323,7 +2326,7 @@ async function walk({
 
         // The switcher opens by its command too, run by the window probe, a system mod, through deckit/commands, and a
         // mod's own window holds its page at the size the mod gives.
-        const rowsOf = async () => query?.evaluate(`document.querySelectorAll('.switcher-row').length`);
+        const rowsOf = async () => query?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
         await query?.key('Escape', 'Escape', 0, 27);
         await until(async () => (await rowsOf()) === 0, 3000);
         const windowed = await page('deckit://window-user.mod');
@@ -3114,7 +3117,8 @@ async function walk({
         await show('editor');
         await (await windowOf('editor'))?.key(' ', 'Space', ALT, 32);
         const switcherOver = await until(async () => overlayOf(await page('deckit://switcher.mod')), 5000);
-        const switcherRows = () => switcherOver?.evaluate(`document.querySelectorAll('.switcher-row').length`);
+        const switcherRows = () =>
+            switcherOver?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
         const switcherListed = await until(async () => (await switcherRows()) > 0, 5000);
         await setItem({ name: 'Star', icon: 'star', command: 'show', count: 120, tone: 'attention' });
         const setAsItIs = await until(async () => (await mark(joinsPage, 'set')) === 'set', 4000);

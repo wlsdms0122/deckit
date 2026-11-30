@@ -1,6 +1,6 @@
 # Switcher
 
-A list over the app you are in, opened on its key from any app and by its item in the status bar: each mod the app can show, to show the one you pick, and what other mods add to it. It runs in the background from the start, so its key opens it as soon as the app opens.
+A card that floats over the app you are in, opened on its key from any app and by its item in the status bar: a field, the row of the apps, to open the one you pick, and under it what mods add to it. It runs in the background from the start, so its key opens it as soon as the app opens.
 
 ## Adding actions: `switcher/actions`
 
@@ -21,7 +21,7 @@ An action is data, and what it does is `run(value)`, given the `value` the mod k
 
 | Member | What it is |
 |---|---|
-| `list()` | the actions listed under the mod, after a Show item for each mod the shell can show |
+| `list()` | the actions listed under the mod |
 | `now()` | the actions on top until something is typed, three in all, taken a round at a time across mods |
 | `search(query, within)` | what is typed: `search(query, null)` answers the actions above the ranked list, and its `fallback` actions go below it. An action with `opens` opens a list of its own, which the switcher fills with `search(query, value)` as the person types, for the next arg. A `search` answers null when a newer one has taken its place, and nothing is drawn for it |
 | `run(value)` | runs the picked action. Text it answers shows under the switcher's list, and a throw says why it did not run there |
@@ -31,7 +31,7 @@ An action, as the first three answer it:
 | Field | What it is |
 |---|---|
 | `label`, `hint` | its text, and a line beside it. An action with no `label` is left out |
-| `icon` | a kit icon string. An action with none that runs leads with the Switcher's own action glyph, in `tertiary`, under its mod's heading: the app icon means the mod, as on its Show row. On the Now strip, which lists actions across mods under no heading, it shows its mod's app icon. Inside a list an action opened, a row with none shows no icon: it is a value, not an action. A mod changes nothing of this |
+| `icon` | a kit icon string. An action with none that runs leads with the Switcher's own action glyph, in `tertiary`, under its mod's heading: the app icon means the mod, as on its cell in the row of apps. On the Now strip, which lists actions across mods under no heading, it shows its mod's app icon. Inside a list an action opened, a row with none shows no icon: it is a value, not an action. A mod changes nothing of this |
 | `group` | the group it is listed in under the mod, whose name it is found by too |
 | `tone` | `info`, `ok`, `warn` or `alert` |
 | `attention` | asks for the eye once |
@@ -59,13 +59,21 @@ command = "show-log"
 
 A declared action has the fields of one set over a connection but `value`, `opens` and `fallback`: `label`, `hint`, `icon`, `group`, `tone`, `attention` and `keywords`, then `command` and `args`, a table that fits the command's `params` (`{}` left out). It is listed, and found as the list is, but is never among the Now actions or what `search` answers.
 
-## The mods to show
+## The row of apps
 
-The Show items are the apps the shell lists, every app mod (`shell.mods.list()`), and picking one puts it on screen as the person opens it (`shell.mods.open(id)`), which launches it if it does not run. Each section is named by its mod's name, its manifest's as `deckit.mods.list()` answers it, or by its id for one that does not load. All three are under `deckit.mods`.
+Over the list is a row of the apps the shell lists (`shell.mods.list()`), each a cell with its icon over its name: with nothing typed, the first five, those that run first by when they were last in front (`shell.mods.recent()`) and then the rest in the shell's order, and a last cell, More, that turns the row into a grid of every app, the same card growing to it, and Fewer, or Escape, turns it back. Typed, the five apps whose name or keywords match best come first, above the actions, the letters matched drawn heavier. A cell marks an app that runs with a dot under its icon, and one that asks for attention with a badge on its corner, kept current with `shell.mods.onChange` while the card is open.
+
+A press on a cell, or Return on the one picked, opens its app as the person opens it (`shell.mods.open(id)`), which launches it if it does not run. A context press on a running app's cell, or the context menu key or Shift-F10 on the one picked, opens a menu with Quit (`shell.mods.quit(id)`).
+
+The keys: the field keeps the keyboard. Up and Down move through the list, and Up from its first row goes into the row of apps; there Left and Right move along it, Up and Down go a line of the grid, and Down past the last line goes back to the list. As the card opens with nothing typed, the list's first row is picked; typed, the first app that matches is, or the list's first row where none does.
+
+Each section of actions is named by its mod's name, its manifest's as `deckit.mods.list()` answers it, or by its id for one that does not load. All of these are under `deckit.mods`.
+
+The card is the kit's quick pick drawn as glass (document/UI.md): it comes growing a little as it fades in, goes quicker, and its height moves to the new one as its rows change.
 
 ## Going to another app: Option-Tab
 
-Option-Tab, wherever the keyboard is in the app, goes to the next of the apps that run, in the order they were last in front (`shell.mods.recent()`), and Option-Shift-Tab to the one before; the first press picks the app you were in before the one in front, and a pick past either end comes round. Let go at once, the picked app opens as the person opens it (`shell.mods.open(id)`) and nothing is drawn. Held, a row comes over the app you are in, each app that runs by its icon and name, the picked one marked: each further press moves the pick, and letting go of Control opens it. A press on an app in the row opens that one; Escape, or the keyboard going elsewhere, puts the row away and opens none. With one app running, or none, or while the list is open, the chords do nothing.
+Option-Tab, wherever the keyboard is in the app, goes to the next of the apps that run, in the order they were last in front (`shell.mods.recent()`), and Option-Shift-Tab to the one before; the first press picks the app you were in before the one in front, and a pick past either end comes round. Let go at once, the picked app opens as the person opens it (`shell.mods.open(id)`) and nothing is drawn. Held, a row comes over the app you are in, on the same floating card as the list, each app that runs by its icon and name, the picked one marked: each further press moves the pick, and letting go of Control opens it. A press on an app in the row opens that one; Escape, or the keyboard going elsewhere, puts the row away and opens none. With one app running, or none, or while the list is open, the chords do nothing.
 
 The Switcher takes the chords itself in `attach` (`shell.keys.take`, scope `app`), not through `deckit/keys`, since a press must hear when it is let go (`released`).
 
@@ -85,7 +93,7 @@ The list is made in `attach`, and its window opens as it shows, so `show` opens 
 
 | Permission | Why |
 |---|---|
-| `deckit.mods` | lists each mod the app can show, and shows the one you pick |
+| `deckit.mods` | lists the apps, which run and which ask for attention, opens the one you pick and quits one you ask it to |
 | `deckit.app-keys` | Option-Tab goes to the app you were in before, and held lists the apps that run |
 | `deckit.system-services` | runs the command of an action a mod declares, which launches the mod if it does not run |
 | `system.overlay-windows` | its window floats over the app you are in |

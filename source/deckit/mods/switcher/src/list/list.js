@@ -114,6 +114,73 @@ const STYLE =
         border-top: var(--deckit-border);
     }
     .switcher-heading[data-first] { margin-top: 0; padding: 4px 12px 4px; border-top: 0; }
+    .switcher-apps-row {
+        display: grid;
+        grid-template-columns: repeat(${COLUMNS}, minmax(0, 1fr));
+        gap: 4px;
+        padding: 2px 0 6px;
+    }
+    .switcher-cell {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        padding: 10px 4px 8px;
+        border-radius: var(--deckit-radius-large);
+        cursor: pointer;
+        transition: background-color var(--deckit-press-fade) var(--deckit-press-curve);
+    }
+    .switcher-cell[data-active] { background: var(--deckit-selected); }
+    .switcher-cell:active .deckit-app-icon { filter: var(--deckit-shadow-icon) brightness(.85); }
+    .switcher-cell-icon {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: var(--deckit-app-icon-grid);
+        height: var(--deckit-app-icon-grid);
+        color: var(--deckit-muted);
+    }
+    .switcher-cell-turn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        height: 40px;
+        border-radius: var(--deckit-radius-round);
+        background: var(--deckit-fill);
+    }
+    .switcher-cell-name {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--deckit-text);
+        font: var(--deckit-type-small);
+    }
+    .switcher-cell-name b { font-weight: 600; }
+    /* Running: a dot under the icon. Asking for attention: a badge on its top right corner. */
+    .switcher-cell-running {
+        position: absolute;
+        bottom: -5px;
+        left: 50%;
+        width: 4px;
+        height: 4px;
+        margin-left: -2px;
+        border-radius: var(--deckit-radius-round);
+        background: var(--deckit-text);
+    }
+    .switcher-cell-attention {
+        position: absolute;
+        top: -2px;
+        right: -2px;
+        width: 12px;
+        height: 12px;
+        border-radius: var(--deckit-radius-round);
+        background: var(--deckit-alert);
+        box-shadow: 0 0 0 2px var(--deckit-elevated);
+    }
 ` +
     Object.entries(TONE_LOOK)
         .map(([tone, look]) => {
@@ -137,20 +204,28 @@ const BREATH = [
     { opacity: 0, offset: 1 },
 ];
 const BREATH_MS = 2700;
+// The cells across a line of the row of apps, as the view model lays them.
+const COLUMNS = 6;
+// The key of the row of apps among the list's entries.
+const APPS = '@apps';
 // MARK: - Initializer
 // MARK: - Public
 // The switcher on screen: the kit's quick pick, filling the window, drawn from its view model. `ui` and `theme` are the
-// shell's; `items` are what the list holds and `now` the rows of the Now strip, `onQuery(raw, submenuId)` asks for
-// answers, `onHeight(px)` hears the height its content takes, and `onClose()` hears it start to go.
-function open({ ui, theme }, { placeholder, items, now, onQuery, onHeight, tallest, onClose }) {
+// shell's; `items` are what the list holds and `now` the rows of the Now strip, `apps` the row of apps over it,
+// `onQuery(raw, submenuId)` asks for answers, `onOpen(id)` opens an app and `onQuit(id)` quits one, `onHeight(px)`
+// hears the height the page needs, `tallest` at most for the card, and `onClose()` hears it start to go.
+function open({ ui, theme }, { placeholder, items, now, apps, onQuery, onOpen, onQuit, onHeight, tallest, onClose }) {
     ui.addStyle(STYLE);
     const model = VIEW_MODEL.make({
         placeholder,
         items,
         now,
+        apps,
         onQuery,
         onPick: (item) => item.run(),
+        onOpen,
     });
+    let menu = null; // the Quit menu of a running app's cell, while it is open
     const rows = new Set(); // the rows made, which show their ⌘ numbers while Command is held
     let numbered = false;
     const numbers = (on) => {
@@ -165,6 +240,7 @@ function open({ ui, theme }, { placeholder, items, now, onQuery, onHeight, talle
         glass: theme.glass,
         key: (entry) => entry.key,
         create: (entry) => {
+            if (entry.apps) return appsRow(entry);
             if (entry.heading) return headingOf(ui, entry);
             const row = element('div', 'switcher-row');
             fillRow(ui, theme, row, entry);
@@ -173,8 +249,12 @@ function open({ ui, theme }, { placeholder, items, now, onQuery, onHeight, talle
             return row;
         },
         update: (made, entry) =>
-            entry.heading ? made.toggleAttribute('data-first', entry.first) : fillRow(ui, theme, made, entry),
-        optionOf: (entry) => (entry.heading ? null : { disabled: !entry.actionable }),
+            entry.apps
+                ? fillApps(made, entry.apps)
+                : entry.heading
+                  ? made.toggleAttribute('data-first', entry.first)
+                  : fillRow(ui, theme, made, entry),
+        optionOf: (entry) => (entry.heading || entry.apps ? null : { disabled: !entry.actionable }),
         onInput: (text) => model.type(text),
         onPick: (_entry, index) => model.choose(index),
         onActive: (_entry, index, { pointer }) => pointer && model.point(index),
@@ -189,16 +269,107 @@ function open({ ui, theme }, { placeholder, items, now, onQuery, onHeight, talle
     model.onChange(draw);
     return { model, close: () => picker.close() };
 
-    // The view model owns the active row, so the arrows, Enter and ⌘1 to ⌘9 are its. Escape, and Backspace in an
-    // empty field, leave a submenu before they close anything.
+    // The view model owns the pick, so the arrows, Enter and ⌘1 to ⌘9 are its: Left and Right move along the row of
+    // apps while a cell is picked, and are the field's otherwise. Escape, and Backspace in an empty field, turn the
+    // grid back to the row and leave a submenu before they close anything. The context menu key, or Shift-F10, opens a
+    // running app's Quit menu on its cell.
     function onKey(event) {
         const number = /^Digit([1-9])$/.exec(event.code);
         if (number && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey)
             model.takeNumber(Number(number[1]));
         else if (event.key === 'Escape' || (event.key === 'Backspace' && !picker.text())) return model.back();
         else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') model.move(event.key === 'ArrowDown' ? 1 : -1);
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+            return model.across(event.key === 'ArrowRight' ? 1 : -1);
+        else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) return quitMenu(null);
         else if (event.key === 'Enter') model.confirm();
         else return false;
+        return true;
+    }
+
+    // The row of apps, an entry of the list that is no option of it: its cells are its own to pick.
+    function appsRow(entry) {
+        const row = element('div', 'switcher-apps-row');
+        row.setAttribute('role', 'listbox');
+        row.setAttribute('aria-label', 'Apps');
+        row.made = new Map(); // a cell's key -> its element, kept so a cell the row turns keeps its place on screen
+        row.addEventListener('click', (event) => {
+            const at = cellIndex(row, event.target);
+            if (at >= 0) model.chooseCell(at);
+        });
+        row.addEventListener('pointermove', (event) => {
+            const at = cellIndex(row, event.target);
+            if (at >= 0) model.pointCell(at);
+        });
+        row.addEventListener('contextmenu', (event) => {
+            const at = cellIndex(row, event.target);
+            if (at < 0) return;
+            event.preventDefault();
+            model.pointCell(at);
+            quitMenu({ x: event.clientX, y: event.clientY });
+        });
+        fillApps(row, entry.apps);
+        return row;
+    }
+
+    // The cells laid again, each kept cell gliding from where it was to where it is drawn, as the row turns to the
+    // grid and back.
+    function fillApps(row, { cells, at, grid }) {
+        const drawn = JSON.stringify([cells, at, grid]);
+        if (row.dataset.drawn === drawn) return;
+        const turned = row.dataset.drawn !== undefined && JSON.parse(row.dataset.drawn)[2] !== grid;
+        row.dataset.drawn = drawn;
+        const lay = () => {
+            const made = cells.map((each, index) => {
+                const cell = row.made.get(each.key) || element('div', 'switcher-cell');
+                fillCell(cell, each, index === at, grid);
+                return [each.key, cell];
+            });
+            row.made = new Map(made);
+            row.replaceChildren(...made.map(([, cell]) => cell));
+        };
+        if (turned) ui.motion.glide([...row.made.values()], lay);
+        else lay();
+        row.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
+    }
+
+    function fillCell(cell, { app, turns, lit }, picked, grid) {
+        cell.setAttribute('role', 'option');
+        cell.toggleAttribute('data-active', picked);
+        cell.setAttribute('aria-selected', String(picked));
+        const name = element('span', 'switcher-cell-name');
+        const icon = element('span', 'switcher-cell-icon');
+        if (turns) {
+            delete cell.dataset.modId;
+            const turn = element('span', 'switcher-cell-turn');
+            turn.innerHTML = ui.icon(grid ? 'minus' : 'ellipsis', { size: 20 });
+            icon.append(turn);
+            name.textContent = grid ? 'Fewer' : 'More';
+        } else {
+            cell.dataset.modId = app.id;
+            cell.toggleAttribute('data-running', app.running);
+            cell.toggleAttribute('data-attention', app.attention);
+            icon.append(ui.appIcon(app.icon, { size: 'grid', alt: '' }));
+            if (app.running) icon.append(element('span', 'switcher-cell-running'));
+            if (app.attention) icon.append(element('span', 'switcher-cell-attention'));
+            name.append(...labelOf(app.name, lit));
+            cell.title = app.name;
+        }
+        cell.replaceChildren(icon, name);
+    }
+
+    // Quit, for the running app whose cell is picked, at `point` or under the cell.
+    function quitMenu(point) {
+        const { apps: row } = model.state();
+        const picked = row.cells[row.at];
+        if (!picked?.app?.running) return false;
+        menu?.close();
+        const anchor = point ? null : document.querySelector('.switcher-cell[data-active]');
+        menu = ui.menu({
+            items: [{ label: `Quit ${picked.app.name}`, run: () => onQuit?.(picked.app.id) }],
+            ...(point ? { point } : { anchor }),
+            onClose: () => (menu = null),
+        });
         return true;
     }
 
@@ -212,6 +383,7 @@ function open({ ui, theme }, { placeholder, items, now, onQuery, onHeight, talle
             picker.setScope(scope ? { icon: scope.icon, appIcon: scope.appIcon, label: scope.label } : null);
             picker.focus();
         }
+        const row = state.apps.cells.length ? [{ key: APPS, apps: state.apps }] : [];
         const entries = state.rows.flatMap((row, index) => [
             ...row.headings.map((heading, level) => ({
                 key: `${row.key}^${level}`,
@@ -220,12 +392,17 @@ function open({ ui, theme }, { placeholder, items, now, onQuery, onHeight, talle
             })),
             row,
         ]);
-        const message = state.said?.text || (state.rows.length ? '' : 'No match');
-        picker.set(entries, { active: state.active, message, alert: !!state.said?.alert });
+        const message = state.said?.text || (state.rows.length || row.length ? '' : 'No match');
+        picker.set([...row, ...entries], { active: state.active, message, alert: !!state.said?.alert });
     }
 }
 
 // MARK: - Private
+function cellIndex(row, target) {
+    const cell = target.closest?.('.switcher-cell');
+    return cell ? [...row.children].indexOf(cell) : -1;
+}
+
 function headingOf(ui, { heading, first }) {
     const made = element('div', 'switcher-heading');
     made.dataset.kind = heading.kind;

@@ -11,16 +11,17 @@ const NOW_MAX = 3;
 const NOW_WAIT_MS = 150;
 // The card's width, and the height it grows to with its list, which scrolls past that.
 const WIDTH = 600;
-const TALLEST = 400;
+const TALLEST = 480;
 
-// The list of a Show item for each mod the shell can show, the actions mods set, `given`, by the connection of each,
-// and the actions mods declare to `switcher/actions`, over an overlay window of its own: `show()` opens it, and
+// The row of the apps the shell lists over the list of the actions mods set, `given`, by the connection of each, and
+// the actions mods declare to `switcher/actions`, in an overlay window of its own: `show()` opens it, and
 // `toggle()` opens it or puts it away when it is open, and `isOpen()` answers whether it is open or on its way. Each
 // open reads the mods and their actions anew. It stays until the keyboard goes elsewhere: Escape, a mod coming on
 // screen, another app. `end()` drops the list.
 // `notifications()` and `commands()` are the owners of deckit/notifications and deckit/commands while one is
-// connected, or null. The mods to show, their names and icons are read with deckit.mods: `shell.mods.list()`,
-// `icon(id)` and `open(id)`, and `deckit.mods.list()`, whose bundles give each mod's name.
+// connected, or null. The apps, their names and icons, which run and which ask for attention are read with deckit.mods:
+// `shell.mods.list()`, `recent()` and `icon(id)`, kept current with `onChange` while the list is open, opened with
+// `open(id)` and quit with `quit(id)`; `deckit.mods.list()`, whose bundles give each mod's name.
 function switcher(shell, deckit, given, { notifications = () => null, commands = () => null } = {}) {
     const records = deckit.storage.records;
     const drawing = { ui: shell.ui, theme: shell.theme }; // what the list is drawn with
@@ -39,7 +40,14 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
     async function show() {
         if (open) return;
         const room = shell.theme.float.room;
-        const current = { list: null, window: null, about: null, submenus: new Map(), height: TALLEST + 2 * room };
+        const current = {
+            list: null,
+            window: null,
+            about: null,
+            submenus: new Map(),
+            height: TALLEST + 2 * room,
+            unheard: null,
+        };
         open = current;
         let supplied;
         try {
@@ -50,10 +58,13 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
         if (open !== current) return;
         if (!supplied) return putAway();
         current.list = LIST.open(drawing, {
-            placeholder: 'Run an action or show a mod…',
+            placeholder: 'Open an app or run an action…',
             items: supplied.items,
             now: supplied.now,
+            apps: supplied.apps,
             onQuery: (raw, submenu) => search(current, raw, submenu),
+            onOpen: (id) => shell.mods.open(id).catch((error) => console.error(`[switcher] ${id} did not open`, error)),
+            onQuit: (id) => shell.mods.quit(id).catch((error) => console.error(`[switcher] ${id} did not quit`, error)),
             tallest: TALLEST,
             onHeight: (height) => {
                 current.height = height;
@@ -74,12 +85,26 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
             },
         });
         supplied.later.then((items) => open === current && current.list.model.setNow(items));
+        current.unheard = shell.mods.onChange(() =>
+            appsNow()
+                .then((apps) => open === current && current.list.model.setApps(apps))
+                .catch((error) => console.error('[switcher] the apps could not be read', error))
+        );
+    }
+
+    // The apps in the order the row shows them: those that run, by when they were last in front, then the rest in the
+    // shell's order.
+    async function appsNow(listed = null) {
+        const [all, recent] = await Promise.all([listed ?? shell.mods.list(), shell.mods.recent()]);
+        const at = new Map(recent.map((id, index) => [id, index]));
+        return [...all].sort((left, right) => (at.get(left.id) ?? Infinity) - (at.get(right.id) ?? Infinity));
     }
 
     function putAway() {
         if (!open) return;
         const current = open;
         open = null;
+        Promise.resolve(current.unheard).then((off) => off?.());
         Promise.resolve(current.list?.close()).then(() => current.window?.close());
     }
 
@@ -87,14 +112,14 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
         open = null;
     }
 
-    // The listed actions with the Show items, and what is happening now. `later` is the Now strip as the slow mods
-    // land in it.
+    // The listed actions, the apps, and what is happening now. `later` is the Now strip as the slow mods land in it.
     async function supply(current) {
         const sources = currentSources();
         const listing = Promise.all(
             sources.map(async ([mod, source]) => [mod, (await actionsOf(mod, source, 'list')) || []])
         );
         const [shown, bundles] = await Promise.all([shell.mods.list(), deckit.mods.list()]);
+        const apps = await appsNow(shown);
         const actions = [...(await listing), ...(await declared())];
         const icons = new Map(shown.map(({ id, icon }) => [id, icon]));
         const others = [...new Set(actions.map(([mod]) => mod))].filter((mod) => !icons.has(mod));
@@ -116,7 +141,7 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
         await Promise.race([Promise.all(landed), new Promise((done) => setTimeout(done, NOW_WAIT_MS))]);
         const now = roundRobin(buckets);
         const later = Promise.all(landed).then(() => roundRobin(buckets));
-        return { items, now, later };
+        return { items, now, later, apps };
     }
 
     // What each mod finds for what is typed, or inside a submenu what its mod finds inside the action that opened it.
@@ -157,13 +182,12 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
                 submenu: { icon: item.icon, appIcon: item.appIcon },
             };
         }
-        if (item.shows || item.command || item.value !== null)
-            return { ...item, run: () => go(current, item, remembers) };
+        if (item.command || item.value !== null) return { ...item, run: () => go(current, item, remembers) };
         return { ...item, run: undefined };
     }
 
-    // Run as a person picked it: a Show item by the shell, an action by its mod, which asks to come on screen where it
-    // means to. Its row shows it running, then done or failed, with what it leaves for the person, or why it did not
+    // Run as a person picked it: an action by its mod, which asks to come on screen where it means to, or a declared
+    // one by its command. Its row shows it running, then done or failed, with what it leaves for the person, or why it did not
     // run, under the list. The list goes only as the keyboard does; an action that failed once it had gone says why
     // in a notification.
     async function go(current, item, remembers) {
@@ -171,11 +195,9 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
         current.list.model.mark(item, 'running');
         let said = null;
         try {
-            const left = item.shows
-                ? await shell.mods.open(item.shows)
-                : item.command
-                  ? await commandsOwner().run(item.mod, item.command, item.args)
-                  : await sourceOf(item.mod).run(item.value);
+            const left = item.command
+                ? await commandsOwner().run(item.mod, item.command, item.args)
+                : await sourceOf(item.mod).run(item.value);
             if (typeof left === 'string' && left) said = { text: left, alert: false };
         } catch (error) {
             said = { text: error?.message || String(error), alert: true };
@@ -259,8 +281,8 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
 
     // Keyed by what it runs, as an item is made fresh on every open: a mod gives an action the same value each time,
     // and a declared one names the same command and args.
-    function keyOf({ mod, value, command, args, shows }) {
-        return JSON.stringify(shows ? [ITEMS.SHOWN_BY, shows] : command ? [mod, { command, args }] : [mod, value]);
+    function keyOf({ mod, value, command, args }) {
+        return JSON.stringify(command ? [mod, { command, args }] : [mod, value]);
     }
 
     // Too small to outweigh a use, the time only breaks ties, the later first.

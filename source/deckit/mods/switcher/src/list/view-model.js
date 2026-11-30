@@ -4,6 +4,10 @@ const { TIER, matchFields } = require('deckit-sdk/match');
 const SEARCH_LIMIT = 60;
 const RECENT_SHOWN = 8;
 const NUMBERED = 9;
+// The apps shown in the row before it turns to every app, and the cells across a line of the grid it turns to, the
+// last one of every line the control that turns it.
+const ROW = 5;
+const COLUMNS = ROW + 1;
 
 // MARK: - Initializer
 // MARK: - Public
@@ -13,7 +17,12 @@ const NUMBERED = 9;
 // `mark(item, status)` shows on its row that it is `running`, `done` or `failed`, and `say(text, { alert })` puts what
 // came of it under the list; both until something is typed, a run under way past that. `state()` is what to
 // draw; `onChange` hears that it changed.
-function make({ placeholder, items, now, onQuery, onPick }) {
+// Over the list is the row of apps, `apps` as `setApps` gives them, `[{ id, name, icon, keywords, running,
+// attention }]`, the order they are shown in: with nothing typed the first ROW of them and a cell that turns the row to
+// a grid of every app and back, typed the apps whose name or keywords match, ranked. The pick is a cell of the row or a
+// row of the list: with nothing typed the list's first, typed the first app that matches, or the list's first where
+// none does. A cell picked opens its app, `onOpen(id)`; the turning cell turns.
+function make({ placeholder, items, now, apps: given = [], onQuery, onPick, onOpen }) {
     let nowItems = now.map((item) => ({ ...item, lead: true }));
     let shown = [];
     let headings = new Map(); // row index -> the headings over it, outermost first
@@ -36,9 +45,15 @@ function make({ placeholder, items, now, onQuery, onPick }) {
     let said = null; // { text, alert }
     const statuses = new Map(); // item id -> running, done or failed
     const listeners = new Set();
+    let apps = given;
+    let grid = false; // the row turned to every app
+    let cells = []; // what the row shows: `{ key, app }`, or `{ key, turns: true }` for the cell that turns it
+    let cell = -1; // the cell picked, or -1 where the pick is in the list
+    let matched = new Map(); // app id -> the letters of its name the query matched
 
     browse();
     active = firstActionable();
+    layCells();
 
     function state() {
         const seen = new Map();
@@ -61,10 +76,53 @@ function make({ placeholder, items, now, onQuery, onPick }) {
             placeholder: inside ? 'Search…' : placeholder,
             submenu: inside && { id: inside.id, label: inside.label, icon: inside.icon, appIcon: inside.appIcon },
             query: asked,
-            rows,
-            active,
+            rows: grid ? [] : rows,
+            active: cell >= 0 || grid ? -1 : active,
+            apps: { grid, at: cell, cells: cells.map((each) => ({ ...each, lit: matched.get(each.app?.id) || [] })) },
             said,
         };
+    }
+
+    // The apps changed, as running, attention or the order: the cell picked stays on its app.
+    function setApps(next) {
+        const picked = cells[cell]?.key;
+        apps = next;
+        layCells();
+        if (picked !== undefined)
+            cell = Math.max(
+                0,
+                cells.findIndex((each) => each.key === picked)
+            );
+        if (!cells.length) cell = -1;
+        changed();
+    }
+
+    // Left and Right along the row, or the grid's lines.
+    function across(by) {
+        if (cell < 0) return false;
+        cell = Math.min(cells.length - 1, Math.max(0, cell + by));
+        changed();
+        return true;
+    }
+
+    // A pointer that travels onto a cell picks it.
+    function pointCell(index) {
+        if (index === cell || !cells[index]) return;
+        touched = true;
+        aimed = true;
+        cell = index;
+        changed();
+    }
+
+    // A cell picked: its app opens, or the row turns.
+    function chooseCell(index) {
+        const chosen = cells[index];
+        if (!chosen) return;
+        if (!chosen.turns) return onOpen?.(chosen.app.id);
+        grid = !grid;
+        layCells();
+        cell = cells.length - 1;
+        changed();
     }
 
     function type(raw) {
@@ -79,9 +137,25 @@ function make({ placeholder, items, now, onQuery, onPick }) {
         apply();
     }
 
-    // Steps over the rows that cannot be chosen.
+    // Steps over the rows that cannot be chosen. Down a line of the row's cells and on into the list, and Up from the
+    // list's first row into the row.
     function move(by) {
         touched = true;
+        if (cell >= 0) {
+            aimed = true;
+            const to = cell + by * COLUMNS;
+            if (to >= 0 && to < cells.length) cell = to;
+            else if (by > 0 && !grid && firstActionable() >= 0) {
+                cell = -1;
+                active = firstActionable();
+            } else if (by > 0) cell = cells.length - 1;
+            return changed();
+        }
+        if (by < 0 && cells.length && active === firstActionable()) {
+            aimed = true;
+            cell = 0;
+            return changed();
+        }
         for (let offset = 1; offset <= shown.length; offset++) {
             const index = (((active + by * offset) % shown.length) + shown.length) % shown.length;
             if (!isActionable(shown[index])) continue;
@@ -93,15 +167,17 @@ function make({ placeholder, items, now, onQuery, onPick }) {
     }
 
     function point(index) {
-        if (index === active || !isActionable(shown[index])) return;
+        if ((index === active && cell < 0) || !isActionable(shown[index])) return;
         touched = true;
+        cell = -1;
         active = index;
         aim();
         changed();
     }
 
-    // Enter: the active row, or once the provisional list has its answer.
+    // Enter: the cell picked, the active row, or once the provisional list has its answer.
     function confirm() {
+        if (cell >= 0) return chooseCell(cell);
         chooseOrHold(null);
     }
 
@@ -119,8 +195,12 @@ function make({ placeholder, items, now, onQuery, onPick }) {
         enter(item);
     }
 
-    // Leaves the submenu searched in, if one is open. Whether it did.
+    // Turns the grid back to the row, or leaves the submenu searched in, if one is open. Whether it did.
     function back() {
+        if (grid) {
+            chooseCell(cells.length - 1);
+            return true;
+        }
         if (!inside) return false;
         inside = null;
         reset();
@@ -134,6 +214,27 @@ function make({ placeholder, items, now, onQuery, onPick }) {
         browse();
         active = firstActionable();
         changed();
+    }
+
+    // What the row shows, as `apps`, the query and the grid have it; typed, the first app that matches is picked.
+    function layCells() {
+        matched = new Map();
+        const query = asked.toLowerCase();
+        if (inside) cells = [];
+        else if (query) {
+            const found = apps
+                .map((app) => ({ app, found: matchFields(appFields(app), query) }))
+                .filter((candidate) => candidate.found)
+                .sort((left, right) => right.found.tier - left.found.tier || right.found.score - left.found.score)
+                .slice(0, ROW);
+            matched = new Map(found.map(({ app, found: { at } }) => [app.id, at]));
+            cells = found.map(({ app }) => ({ key: app.id, app }));
+        } else
+            cells = [
+                ...(grid ? apps : apps.slice(0, ROW)).map((app) => ({ key: app.id, app })),
+                ...(grid || apps.length > ROW ? [{ key: '', turns: true }] : []),
+            ];
+        if (query || inside) grid = false;
     }
 
     // Drawn only for the query it answers and only while nothing is aimed at: answers can go on top, and
@@ -203,6 +304,8 @@ function make({ placeholder, items, now, onQuery, onPick }) {
     }
 
     function apply() {
+        layCells();
+        cell = asked && !inside && cells.length ? 0 : -1;
         // Resolvers get the query as typed: lowercasing is for ranking and would break an id in a URL.
         const query = asked.toLowerCase();
         if (inside) {
@@ -238,6 +341,7 @@ function make({ placeholder, items, now, onQuery, onPick }) {
     }
 
     function chooseOrHold(number) {
+        if (number != null) cell = -1;
         if (isProvisional()) {
             held = { raw: asked, number };
             return;
@@ -318,7 +422,25 @@ function make({ placeholder, items, now, onQuery, onPick }) {
         return ranked.map((candidate) => candidate.item);
     }
 
-    return { state, type, move, point, confirm, takeNumber, choose, back, setNow, setResolved, mark, say, onChange };
+    return {
+        state,
+        type,
+        move,
+        across,
+        point,
+        pointCell,
+        chooseCell,
+        confirm,
+        takeNumber,
+        choose,
+        back,
+        setNow,
+        setApps,
+        setResolved,
+        mark,
+        say,
+        onChange,
+    };
 }
 
 // MARK: - Private
@@ -332,6 +454,14 @@ function isActionable(item) {
 
 function placeOf(item) {
     return [item.section?.name, item.group].filter(Boolean).join(' › ');
+}
+
+// An app is found by its name, and by its keywords, which never beat a match found in it.
+function appFields({ name, keywords }) {
+    return [
+        { text: name, name: true },
+        { text: keywords.join(' '), weight: 0.8, cap: TIER.INSIDE },
+    ];
 }
 
 // Its section and its group may fill a word but never beat a match found in a name.
