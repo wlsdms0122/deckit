@@ -1167,7 +1167,7 @@ async function run({
     // another space by a press on a cell of the Spaces map, one added where there is no other, and once the windows of
     // the first have slid away `seat`, whose key window `window` is there, presses in it, types in it, reads it, takes
     // its picture and tiles it by the shell's keys and back. Each answers within a time, and what it typed is in the
-    // window's page. The local seat comes back by the shell's key.
+    // window's page. The local seat comes back by the map.
     async function spaceChecks({ seat, window, at, valueOf }) {
         const ITEM = '.status-bar-item[data-item="spaces"]';
         const OTHER = '.spaces-cell[data-space]:not([data-here])';
@@ -1196,6 +1196,7 @@ async function run({
         await pressLaid(await bar(), ITEM);
         const map = await until(async () => (await laidOf('spaces'))[0], 3000);
         const other = () => inPage(map.id, `!!document.querySelector('${OTHER}')`);
+        const from = map && (await inPage(map.id, `document.querySelector('.spaces-cell[data-here]')?.dataset.space`));
         if (map && !(await other())) {
             await pressLaid(map, '.spaces-add');
             await until(other, 3000);
@@ -1216,9 +1217,9 @@ async function run({
             restore: timed('key', 'Control+Alt+ArrowDown'),
         };
         const typed = await until(async () => (await valueOf(window.content)) === `${before}xy`, 3000);
-        await main(
-            `return webkit.sendKey(${desk}, ${JSON.stringify({ code: 'ArrowLeft', key: 'ArrowLeft', ctrl: true })})`
-        );
+        await pressLaid(await bar(), ITEM);
+        const again = await until(async () => (await laidOf('spaces'))[0], 3000);
+        if (again) await pressLaid(again, `.spaces-cell[data-space="${from}"]`);
         const back = await until(async () => (await says()) === first, 3000);
         check(
             "outside: a seat presses, types, reads, takes a picture and uses the shell's keys in its space while the " +
