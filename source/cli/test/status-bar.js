@@ -19,6 +19,8 @@ const INTERFACE = 'status-bar/items';
 const GLYPHS = ['star', 'bell'];
 // A character of a label or of a count as the stand-in document measures it.
 const LETTER = 6;
+// How wide the stand-in document draws a character now: LETTER, until a check stands in for another font.
+let letter = LETTER;
 
 // An element as the frame uses one: what it was given, its children, and its listeners by type.
 function element(tag) {
@@ -53,7 +55,7 @@ function element(tag) {
             for (const listener of listeners[type] ?? []) listener(event);
         },
         getBoundingClientRect() {
-            return { width: this.textContent.length * LETTER };
+            return { width: this.textContent.length * letter };
         },
         click: () => Promise.all((listeners.click ?? []).map((listener) => listener())),
     };
@@ -64,10 +66,18 @@ function element(tag) {
 function shellStandIn() {
     const windows = [];
     const menus = []; // each menu as the frame asked for it
+    const dressed = new Set(); // what hears the theme change
     return {
         windows,
         menus,
+        dress: () => dressed.forEach((listener) => listener()),
         handle: {
+            theme: {
+                onChange(listener) {
+                    dressed.add(listener);
+                    return () => dressed.delete(listener);
+                },
+            },
             ui: {
                 addStyle() {},
                 menu: (given) => menus.push(given),
@@ -267,8 +277,8 @@ async function main() {
         item('f', { label: 'x'.repeat(24), count: 250 }),
     ].map((each) => BAR.widthOf(each, { ['x'.repeat(24)]: 900, '99+': 25 }));
     check(
-        "a glyph is 32 wide, a count adds its text's width and a label its own, measured or not, a label 160 at most",
-        widths.join() === '32,43,61,44,196,205',
+        "a glyph is 32 wide, a count adds its text's width and a label its own, measured or not",
+        widths.join() === '32,43,61,44,936,945',
         widths
     );
 
@@ -536,6 +546,17 @@ async function modChecks(check) {
             anchorOf('clock').rect.width === measured.items[0].rect.width &&
             regionOf('fixed').children[0]?.dataset.item === 'clock',
         { size: band.size, measured }
+    );
+    // The theme changes to a font that draws wider, and back.
+    letter = LETTER + 3;
+    shell.dress();
+    const wider = band.size[0];
+    letter = LETTER;
+    shell.dress();
+    check(
+        'as the theme changes a label is measured again, and laid as wide as the new font draws it',
+        wider === measured.width + 3 * label.length && band.size[0] === measured.width,
+        { wider, back: band.size[0], measured: measured.width }
     );
     // A mod with no declared item gives one from a lifecycle of its own screen, sets it anew, and takes it back.
     let item = null;

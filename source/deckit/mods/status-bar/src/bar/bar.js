@@ -53,8 +53,7 @@ const STYLE = `
     .status-bar-item:not(:disabled):hover { background: var(--deckit-hover); }
     .status-bar-item:not(:disabled):active { background: var(--deckit-pressed); }
     .status-bar-item[data-tone='attention'] { color: var(--deckit-accent); }
-    /* A label is as wide as it was measured, the widest a label is laid at most: it is cut past that alone. */
-    .status-bar-label { flex: none; max-width: ${ITEM.widest}px; overflow: hidden; text-overflow: ellipsis; }
+    .status-bar-label { flex: none; }
     .status-bar-measure { position: absolute; visibility: hidden; white-space: nowrap; }
 `;
 
@@ -72,7 +71,7 @@ function bar(shell, held, { commands = () => null } = {}) {
     regions.scrolled.addEventListener('wheel', turned, { passive: false });
     content.addEventListener('contextmenu', asked);
     shell.ui.addStyle(STYLE);
-    const widths = {}; // a label's or a count's text -> the width it was measured at
+    let widths = {}; // a label's or a count's text -> the width it was measured at, in the theme's font
     let window = null; // the panel window, while it is open
     let told = { size: '', anchors: '' }; // the size and the anchors the shell was last told of it
     let scroll = 0; // how far the strip is scrolled (BAR.barOf)
@@ -80,14 +79,14 @@ function bar(shell, held, { commands = () => null } = {}) {
     let last = null; // the capsule as it was last laid (BAR.barOf)
     const kept = new Map(); // item id -> { button, face, item }: its button, kept while the item is laid
     held.drawnBy(drawn);
-    const off = held.onChange(lay);
+    const off = [held.onChange(lay), shell.theme.onChange(dressed)];
 
     // MARK: - Initializer
     lay();
 
     // MARK: - Public
     function end() {
-        off();
+        for (const each of off) each();
         held.drawnBy(null);
         window?.close();
         window = null;
@@ -189,6 +188,12 @@ function bar(shell, held, { commands = () => null } = {}) {
         event.preventDefault();
         const { id, label, on, point } = menu;
         shell.ui.menu({ items: [{ label, run: () => held.fix(id, on) }], point });
+    }
+
+    // The theme changed, its font with it: every text is measured again.
+    function dressed() {
+        widths = {};
+        lay();
     }
 
     function measured(text) {
