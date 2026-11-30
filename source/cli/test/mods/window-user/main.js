@@ -1,5 +1,5 @@
 // A mod with windows of its own, which the test opens, resizes and closes by events it sends the page, each by its
-// name, and whose Dock item calls reopen(), which opens the first again. It marks on its page what its windows are
+// name, and whose reopen(), called as the app is opened with no window, opens the first again. It marks on its page what its windows are
 // told, in turn, the windows it has, the size a ResizeObserver of each window sees of its content, and the frames its
 // windows draw. A window opens with the title bar options the test gives, and takes the title it sets.
 const CALLBACKS = ['didAppear', 'didDisappear', 'didBecomeKey', 'didResignKey', 'didClose'];

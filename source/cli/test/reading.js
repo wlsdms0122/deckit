@@ -80,13 +80,12 @@ const SETTINGS = `window "Settings" settings
 async function run({ check, reader, other, window, editor, settings, showsFor, inPage, page, field, folder, watch }) {
     const desktop = reader.as('read', 'desktop').split('\n');
     const [, size] = /^desktop at -?\d+,-?\d+ (\d+x\d+) mark \d+$/.exec(desktop[0]) ?? [];
-    const items = Number(/^dock \((\d+) items\)$/.exec(desktop.find((line) => line.startsWith('dock ')))?.[1]);
     const seats = desktop.filter((line) => line.startsWith('seat '));
     const windows = desktop.filter((line) => WINDOW.test(line));
     const own = `window w${window.id} "[^"]*" ${window.mod} at -?\\d+,-?\\d+ (\\d+x\\d+) \\[key ${reader.seat}\\]`;
     const [, frame] = new RegExp(`^${own}$`).exec(windows[0]) ?? [];
     check(
-        'reading: the desktop reads as its seats, the Dock and the windows, the asking seat marked and its window first',
+        'reading: the desktop reads as its seats and the windows, the asking seat marked and its window first',
         size &&
             seats[0].startsWith('seat local "Deckit" blue') &&
             seats.some((line) =>
@@ -95,9 +94,8 @@ async function run({ check, reader, other, window, editor, settings, showsFor, i
             seats.some((line) =>
                 new RegExp(`^seat ${other.seat} "First" [a-z]+( at \\d+,\\d+)?( key w\\d+)?$`).test(line)
             ) &&
-            desktop.filter((line) => /^ {2}item "[^"]+"( \[[a-z, ]+\])? dock\.\S+$/.test(line)).length === items &&
             !!frame &&
-            desktop.length === 1 + seats.length + 1 + items + windows.length,
+            desktop.length === 1 + seats.length + windows.length,
         desktop.join('\n')
     );
 
@@ -310,12 +308,10 @@ async function run({ check, reader, other, window, editor, settings, showsFor, i
     );
 
     // The Editor and Settings as a seat reads them, each part by its role and its name. Settings is read once the
-    // seat brought it in front by the Dock and pressed one of its sections, so what is in view is that section's rows.
+    // seat pressed one of its sections, which brings it in front, so what is in view is that section's rows.
     const inAll = editor ? masked(reader.as('read', 'window', `w${editor.id}`)) : '';
     console.log(`[reading] the Editor\n${inAll}`);
     check('reading: the Editor reads as its sidebar, its tree, its tabs and its text by name', inAll === EDITOR, inAll);
-    const inFront = settings && reader.as('press', 'dock.settings');
-    await sleep(800);
     const sections = settings ? reader.as('read', 'window', `w${settings.id}`, '--roles', 'option') : '';
     const [, first] = /^ +option "General".* (\d+\.\d+)$/m.exec(sections) ?? [];
     if (first) reader.as('press', first);
@@ -327,7 +323,7 @@ async function run({ check, reader, other, window, editor, settings, showsFor, i
     check(
         'reading: Settings reads as its sections, a navigation, and each row by its control named as the row is',
         rows === SETTINGS || rows.startsWith(`${SETTINGS}\n`),
-        JSON.stringify({ inFront, first, rows })
+        JSON.stringify({ first, rows })
     );
 }
 

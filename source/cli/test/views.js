@@ -72,9 +72,10 @@ separator "Sidebar"
 button "Hide Sidebar"`,
 };
 const CENTER = 'region "Notifications"';
-// The status bar's band, read left to right as it stands: the Notifications item with its count and its attention,
-// then the clock at the right end, named with the time it says.
+// The status bar's band, read left to right as it stands: the Switcher's item, the Notifications item with its count
+// and its attention, then the clock at the right end, named with the time it says.
 const BAND = `toolbar "Status Bar"
+  button "Switcher"
   button "Notifications*"
   button "Clock, *"`;
 // Mods: the mods a named list, each an item.

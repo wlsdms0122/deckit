@@ -4144,8 +4144,7 @@ async function readingChecks({ LAYOUT, createDesktop }, check) {
         'the desktop as data is what its lines say',
         asData.mark === first.mark &&
             asData.data.windows.map(({ id, key }) => [id, key]).join() === 'w1,s1,w2,local' &&
-            asData.data.seats[1].you === true &&
-            !('dock' in asData.data),
+            asData.data.seats[1].you === true,
         JSON.stringify(asData)
     );
 

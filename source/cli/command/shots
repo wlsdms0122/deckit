@@ -32,6 +32,8 @@ const FILES = {
     'notes.txt': Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join('\n') + '\n',
 };
 const SHOWN = 'source/main.js';
+// The apps the app ships, each shot with its window the key one.
+const APPS = ['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', 'mods', 'note'];
 // The test mod whose window is drawn in the style `titled`, seeded among the mods.
 const USER = 'window-user';
 // How far the material blurs what is behind it, and around the switcher's floating window, how much of what is behind
@@ -216,7 +218,6 @@ async function draw(app, look, shots, origin) {
         windowsNow,
         keyMod,
         windowOf,
-        dockNow,
         show,
         desktopShot,
         stagePicture,
@@ -224,7 +225,6 @@ async function draw(app, look, shots, origin) {
         pressAt,
         seatsView,
         openFromMods,
-        inDock,
     } = seat({
         main,
         pageById,
@@ -285,38 +285,6 @@ async function draw(app, look, shots, origin) {
 
     await sleep(9000);
     const desktop = await until(() => page('deckit://desktop'));
-    // The Dock grown out of its button as the pointer comes, and back as it goes.
-    const dock = (event) =>
-        inDock(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('${event}'))`);
-    const dockOut = async () => {
-        await dock('pointerenter');
-        await until(() => inDock(`document.querySelector('.deckit-dock').hasAttribute('data-out')`), 2000);
-        await sleep(400);
-    };
-    // The menu of the Dock's first item, which the Dock's surface draws, opened by a context press on the item: its
-    // rect in the surface once it shows, or null after a few seconds. `dockMenuAway` puts it away by its key.
-    const dockMenu = async () => {
-        await inDock(`(() => {
-            const item = document.querySelector('.deckit-dock-item');
-            const { x, y } = item.getBoundingClientRect();
-            item.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x + 8, clientY: y + 8 }));
-        })()`);
-        return until(
-            () =>
-                inDock(`(() => {
-                    const menu = document.querySelector('.deckit-dock-menu:not([hidden])');
-                    if (!menu) return null;
-                    const { x, y, width, height } = menu.getBoundingClientRect();
-                    return width && height ? { x, y, width, height } : null;
-                })()`),
-            3000
-        );
-    };
-    const dockMenuAway = () =>
-        inDock(
-            `document.querySelector('.deckit-dock-menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`
-        );
-
     // The stand-in drawn once, in the desktop's page, and laid under each shot at the screen's size.
     const screen = (await until(desktopLaid)).rect;
     const backdrop = await desktop.evaluate(`(${wallpaper})(${screen.width}, ${screen.height}, ${BLUR})`);
@@ -337,18 +305,17 @@ async function draw(app, look, shots, origin) {
     await sleep(1500);
     await surface('desktop', backed);
 
-    // Each app in the Dock, its window the key one, then behind another's.
-    const apps = (await dockNow()).map(({ id }) => id);
-    for (const id of apps)
+    // Each app the app ships, its window the key one, then behind another's.
+    for (const id of APPS)
         await surface(id, async (name) => {
             await show(id);
             await sleep(800);
             await windowShot(name, id);
         });
-    for (const id of apps.slice(0, -1)) await surface(`${id}-inactive`, (name) => windowShot(name, id));
-    await show(apps[0]);
+    for (const id of APPS.slice(0, -1)) await surface(`${id}-inactive`, (name) => windowShot(name, id));
+    await show(APPS[0]);
     await sleep(400);
-    await surface(`${apps.at(-1)}-inactive`, (name) => windowShot(name, apps.at(-1)));
+    await surface(`${APPS.at(-1)}-inactive`, (name) => windowShot(name, APPS.at(-1)));
     await surface('desktop-windows', backed);
     // Two users sit beside the local seat, each at a transport connection of its own with a key of its own, let in by
     // whoever is at the machine where it is asked, and each presses a window where it shows for it, so it holds that
@@ -515,26 +482,21 @@ async function draw(app, look, shots, origin) {
         }
         throw new Error("no seat's window lies under another for the local seat with an edge of that one on it");
     });
-    // The two seats' cursors over what lies over the desktop's page: one on the status bar's panel window in the
-    // host's bar, the other on the menu of a Dock item, which the Dock's surface draws.
+    // The two seats' cursors over what lies over the desktop's page, the status bar's panel window in the host's bar:
+    // one at its left end, the other at its middle.
     await surface('seats-over', async (name) => {
         const [first, second] = users;
         if (!second) throw new Error('no two seats are at the desktop');
         const middle = ({ x, y, width, height }) => ({ x: Math.round(x + width / 2), y: Math.round(y + height / 2) });
+        const left = ({ x, y, height }) => ({ x: Math.round(x + 12), y: Math.round(y + height / 2) });
         const panel = ((await desktopLaid())?.pages || []).find(
             ({ opener, name: each }) => opener.startsWith('deckit://status-bar.mod') && /^deckit-window-/.test(each)
         );
         if (!panel) throw new Error('no panel window of the status bar is laid');
-        await dockOut();
-        const menu = await dockMenu();
-        if (!menu) throw new Error("the Dock's menu did not open");
-        await first.point('move', middle(menu));
+        await first.point('move', left(panel.rect));
         await second.point('move', middle(panel.rect));
         await sleep(600);
         await desktopShot(name, { under });
-        await dockMenuAway();
-        await dock('pointerleave');
-        await sleep(300);
     });
     for (const user of users) await user.tile('ArrowDown').catch(() => {});
     for (const user of users) user.leave();
@@ -546,15 +508,15 @@ async function draw(app, look, shots, origin) {
         await sleep(800);
     };
     await surface('windows-tiled', async (name) => {
-        await show(apps[0]);
+        await show(APPS[0]);
         await sleep(400);
         await tileKey('ArrowLeft');
-        await show(apps[1]);
+        await show(APPS[1]);
         await sleep(400);
         await tileKey('ArrowRight');
         await backed(name);
         await tileKey('ArrowDown');
-        await show(apps[0]);
+        await show(APPS[0]);
         await sleep(400);
         await tileKey('ArrowDown');
     });
@@ -633,25 +595,12 @@ async function draw(app, look, shots, origin) {
         await until(() => list?.evaluate(`!document.querySelector('.notifications-item')`), 2000);
         await sleep(400);
         if (list) await backed(name);
-        // The item's press lands before the Dock's: a Dock press first puts the center away, and the item's then
-        // shows it again.
+        // The item's press puts the center away.
         await bell.press();
         await until(async () => !(await centerOpen()), 4000);
-        await show(apps[0]);
+        await show(APPS[0]);
         await sleep(400);
     });
-
-    // The Dock at rest, its button; out; and the menu of one of its items.
-    await surface('dock-rest', backed);
-    await dockOut();
-    await surface('dock', backed);
-    await surface('dock-menu', async (name) => {
-        if (!(await dockMenu())) throw new Error("the Dock's menu did not open");
-        await sleep(300);
-        await backed(name);
-        await dockMenuAway();
-    });
-    await dock('pointerleave');
 
     // The switcher, on its chord, empty and with a search typed.
     const keyed = await windowOf(await keyMod());
@@ -844,7 +793,7 @@ async function draw(app, look, shots, origin) {
     await surface('open-quickly', quickPick('editor', 'p', 'KeyP', 'greet'));
     await surface('go-to-folder', quickPick('finder', 'l', 'KeyL'));
     // A window in the style `titled`, the bar the shell draws holding its title: the window user's, opened from the
-    // Mods mod's window, its window opened by the event it hears. Last, so no shot before has it in the Dock.
+    // Mods mod's window, its window opened by the event it hears. Last, so no shot before has it among the apps.
     await surface('window-titled', async (name) => {
         await show('mods');
         await openFromMods(USER);
