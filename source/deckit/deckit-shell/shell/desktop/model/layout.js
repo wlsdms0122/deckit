@@ -25,7 +25,7 @@ const CASCADE = 24;
 const KEPT = 64;
 // Where panel windows stand in the host's bar: in from its right end, a floating surface's margin, and apart.
 const PANEL = Object.freeze({ margin: TOKEN.FLOAT.margin, gap: 8 });
-// The tiles a window takes in the tile area: its halves, its quarters and the whole of it, which split it flush.
+// The tiles a window takes in the tile area: its halves, its quarters and the whole of it, which stand REACH apart.
 const TILES = Object.freeze(['left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right', 'fill']);
 // Where a window dragged by its title bar is let go to take a tile: the pointer this near a side of the tile area or
 // past it, a hand's slack, and a corner as far along a side as a title bar may be kept across.
@@ -232,20 +232,21 @@ function titleBarOf(frame, bar = DEFAULT_BAR) {
     return { x: SHADOW, y: SHADOW, width: frame.width, height: bar.height };
 }
 
-// The frame of the tile `name`, one of TILES, in the tile area `area`: the left half takes half its width rounded,
-// the right half what is left, the top quarters half its height rounded and the bottom ones what is left.
+// The frame of the tile `name`, one of TILES, in the tile area `area`: the tiles stand REACH apart, the left half
+// takes half the width the gap leaves rounded, the right half what is left, the top quarters half the height the gap
+// leaves rounded and the bottom ones what is left.
 function tileOf(name, area) {
     if (name === 'fill') return rounded(area);
     const sides = new Set(name.split('-'));
-    const half = { width: Math.round(area.width / 2), height: Math.round(area.height / 2) };
+    const half = { width: Math.round((area.width - REACH) / 2), height: Math.round((area.height - REACH) / 2) };
     const left = sides.has('left');
     const quarter = sides.has('top') || sides.has('bottom');
     const top = !sides.has('bottom');
     return rounded({
-        x: left ? area.x : area.x + half.width,
-        y: quarter && !top ? area.y + half.height : area.y,
-        width: left ? half.width : area.width - half.width,
-        height: quarter ? (top ? half.height : area.height - half.height) : area.height,
+        x: left ? area.x : area.x + half.width + REACH,
+        y: quarter && !top ? area.y + half.height + REACH : area.y,
+        width: left ? half.width : area.width - half.width - REACH,
+        height: quarter ? (top ? half.height : area.height - half.height - REACH) : area.height,
     });
 }
 

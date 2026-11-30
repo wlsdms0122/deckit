@@ -1498,12 +1498,13 @@ function tilingChecks({ WM, LAYOUT, MOTION, createDesktop }, check) {
     const area = { x: 6, y: 28, width: 1195, height: 773 };
     const tiles = Object.fromEntries(LAYOUT.TILES.map((name) => [name, LAYOUT.tileOf(name, area)]));
     check(
-        'the halves and the quarters split the tile area flush, the left and top taking half rounded, the rest the ' +
-            'other, and the whole tile is the tile area',
-        same(tiles.left, { x: 6, y: 28, width: 598, height: 773 }) &&
-            same(tiles.right, { x: 604, y: 28, width: 597, height: 773 }) &&
-            same(tiles['top-left'], { x: 6, y: 28, width: 598, height: 387 }) &&
-            same(tiles['bottom-right'], { x: 604, y: 415, width: 597, height: 386 }) &&
+        'the halves and the quarters stand LAYOUT.REACH apart, the left and top taking half of what the gap leaves ' +
+            'rounded, the rest the other, and the whole tile is the tile area',
+        LAYOUT.REACH === 8 &&
+            same(tiles.left, { x: 6, y: 28, width: 594, height: 773 }) &&
+            same(tiles.right, { x: 608, y: 28, width: 593, height: 773 }) &&
+            same(tiles['top-left'], { x: 6, y: 28, width: 594, height: 383 }) &&
+            same(tiles['bottom-right'], { x: 608, y: 419, width: 593, height: 382 }) &&
             tiles['top-right'].x === tiles.right.x &&
             tiles['bottom-left'].y + tiles['bottom-left'].height === area.y + area.height &&
             same(tiles.fill, area),

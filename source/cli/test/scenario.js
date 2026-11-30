@@ -2543,9 +2543,9 @@ async function walk({
                 unzoomed,
                 JSON.stringify((await userWindows()).at(-1)?.rect)
             );
-            // A shell key tiles the key window into the left half of the tile area, flush with it; the one that
+            // A shell key tiles the key window into the left half of the tile area; the one that
             // restores puts it back at its frame.
-            const leftHalf = { ...zoomedIn, width: Math.round(zoomedIn.width / 2) };
+            const leftHalf = { ...zoomedIn, width: Math.round((zoomedIn.width - 8) / 2) };
             await (await keyContent())?.key('ArrowLeft', 'ArrowLeft', CTRL | ALT, 37);
             const tiled = await until(async () => near((await userWindows()).at(-1)?.rect, leftHalf), 3000);
             await (await keyContent())?.key('ArrowDown', 'ArrowDown', CTRL | ALT, 40);
@@ -2699,13 +2699,13 @@ async function walk({
             await until(async () => !(await userWindows()).length, 3000);
         }
         // The Browser's window dragged by its toolbar with the pointer to the tile area's left side and let go there
-        // takes the left half of it, flush; the shell key that restores gives it back the size it had.
+        // takes the left half of it; the shell key that restores gives it back the size it had.
         if (dragFrom) {
             await show('browser');
             const laid = await desktopLaid();
             const top = await desktop.evaluate(`document.querySelector('.deckit-desktop-strip').offsetHeight`);
             const tileArea = { x: 8, y: top + 8, width: laid?.rect.width - 16, height: laid?.rect.height - top - 16 };
-            const leftHalf = { ...tileArea, width: Math.round(tileArea.width / 2) };
+            const leftHalf = { ...tileArea, width: Math.round((tileArea.width - 8) / 2) };
             const before = await atRest(browserFrame);
             const contentId = (await windowsNow()).find(({ mod }) => mod === 'browser')?.content;
             const mouse = (type, { x, y }) =>
