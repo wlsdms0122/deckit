@@ -627,6 +627,8 @@ async function walk({
                 held && first === before,
                 `${held} ${first}`
             );
+            // Measured once the card has come, as it grows into place.
+            await until(() => overlay?.evaluate('!document.getAnimations().length'), 2000);
             const fits = await overlay?.evaluate(`(() => {
                 const list = document.querySelector('.switcher-apps');
                 const cells = [...list.querySelectorAll('.switcher-app')].map((cell) => cell.getBoundingClientRect());
@@ -2320,6 +2322,10 @@ async function walk({
             async () => /Open User Probe/.test((await query?.evaluate('document.body.innerText')) || ''),
             4000
         );
+        // An app whose name matches what is typed holds the pick in the row over the list: Down goes to the list's first
+        // row, what the mod resolved.
+        if (await query?.evaluate(`!!document.querySelector('.switcher-cell[data-active]')`))
+            await query.key('ArrowDown', 'ArrowDown', 0, 40);
         await query?.key('Enter', 'Enter', 0, 13);
         const picked = await until(async () => (await mark(opener, 'ran')) === '1', 3000);
         check('what a mod resolves is in the switcher and runs', resolved && picked, `${resolved} ${picked}`);
