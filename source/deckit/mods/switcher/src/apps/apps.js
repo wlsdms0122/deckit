@@ -7,7 +7,8 @@ const CHORDS = [
     [{ code: 'Tab', control: true, shift: true }, true],
 ];
 // A cell of the row: its width, its padding, the icon's size (`grid`) and the gap under it, and the name's line; the
-// gap between cells, the row's padding, and the most cells shown before it scrolls.
+// gap between cells, the row's padding, which is all the padding its card has, and the most cells shown before it
+// scrolls.
 const CELL = 88;
 const CELL_PADDING = 8;
 const ICON = 56;
@@ -139,6 +140,7 @@ function apps(shell, { busy }) {
             clear: true,
             glass: theme.glass,
             fill: (card) => {
+                card.style.padding = '0';
                 card.append(list);
                 return list;
             },

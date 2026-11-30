@@ -728,6 +728,23 @@ async function walk({
                 held && first === before,
                 `${held} ${first}`
             );
+            const fits = await overlay?.evaluate(`(() => {
+                const list = document.querySelector('.switcher-apps');
+                const cells = [...list.querySelectorAll('.switcher-app')].map((cell) => cell.getBoundingClientRect());
+                const most = Math.min(cells.length, 9);
+                return {
+                    left: Math.round(cells[0].left),
+                    right: Math.round(window.innerWidth - cells[most - 1].right),
+                    scrolls: list.scrollWidth - list.clientWidth,
+                    past: Math.round(cells.at(-1).right - cells[most - 1].right),
+                };
+            })()`);
+            check(
+                'the row is as wide as its apps, nine at most, as far from its left edge as from its right, and ' +
+                    'scrolls by the apps past them alone',
+                fits && fits.left === fits.right && fits.scrolls === fits.past,
+                JSON.stringify(fits)
+            );
             await sent(overlay?.id, [tab()]);
             const second = await until(async () => {
                 const now = await picked(overlay);
