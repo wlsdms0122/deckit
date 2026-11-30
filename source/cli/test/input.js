@@ -295,9 +295,11 @@ async function run({ check, main, laidNow, desktopLaid, windowsNow, open }) {
         const widthIs = (width) => until(async () => (await keyNow())?.rect.width === width, 3000);
         await pointer('down', 0, { button: 0, buttons: [0], count: 1 });
         await pointer('move', 30, { buttons: [0] });
-        const wider = await widthIs(sized.rect.width + 30);
+        // The edge lands 30 out, or on an edge it meets near there.
+        const wider = await until(async () => (await keyNow())?.rect.width > sized.rect.width + 20, 3000);
         await pointer('up', 30, { button: 0, buttons: [] });
-        await pointer('down', 30, { button: 0, buttons: [0], count: 1 });
+        const grown = (await keyNow()).rect.width - sized.rect.width;
+        await pointer('down', grown, { button: 0, buttons: [0], count: 1 });
         await pointer('move', 0, { buttons: [0] });
         await pointer('up', 0, { button: 0, buttons: [] });
         const back = await widthIs(sized.rect.width);
