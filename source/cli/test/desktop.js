@@ -1156,6 +1156,15 @@ async function spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check) {
         desk.page()
     );
     desk.desktop.seats.follow(null);
+    SPACE.moveWindow(1, '2');
+    const laid = desk.laid().map(({ page, input }) => ({ name: page?.name, input }));
+    const under = laid.findIndex(({ name }) => name === 'content-1');
+    check(
+        "a window on a seat's screen in a space the host window does not show lies under the backdrop, taking no " +
+            "press of the machine's, so it takes that seat's input",
+        under >= 0 && under < laid.findIndex(({ name }) => name === 'backdrop') && laid[under].input?.length === 0,
+        laid
+    );
     const removed = SPACE.remove('2');
     check(
         'a space removed sends its windows and seats to the space before it, and the one space there is stays',

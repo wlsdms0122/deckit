@@ -1783,9 +1783,11 @@ export function createDesktop({
     function laidOf(view, seen, seat = null) {
         const full = desktopRect();
         const inBar = panelFrames(seat);
+        const away = awayFrom(seen);
         const children = childrenIn([
             ...seen.filter(({ leaving }) => !leaving),
             ...inBar.map(({ window, frame }) => ({ id: window.id, frame })),
+            ...away,
         ]);
         const laidChildren = new Set(children.map(({ page }) => page));
         for (const { window, page } of children) inWindows.set(page, window);
@@ -1817,11 +1819,20 @@ export function createDesktop({
                     .map(({ page, rect }) => ({ page, rect, clip })),
             ].filter(Boolean);
         };
-        // A view on another seat's screen alone lies under the backdrop at its frame, so its content has its size and
-        // takes that seat's input while this screen shows nothing of it.
-        const elsewhere = panelFrames().filter(
-            ({ window }) => window.surface && !inBar.some((one) => one.window === window)
-        );
+        // A view on another seat's screen alone lies under the backdrop at its frame, and a window there alone, as in
+        // a space this screen does not show, at its content, with the children it shows: each has its size and takes
+        // that seat's input while this screen shows nothing of it.
+        const elsewhere = [
+            ...panelFrames()
+                .filter(({ window }) => window.surface && !inBar.some((one) => one.window === window))
+                .map(({ window, frame }) => ({ page: window.surface, rect: frame })),
+            ...away.flatMap(({ id, frame }) => [
+                ...(windows.get(id).surface
+                    ? [{ page: windows.get(id).surface, rect: LAYOUT.contentOf(frame, windows.get(id).bar) }]
+                    : []),
+                ...children.filter(({ window }) => window === id).map(({ page, rect }) => ({ page, rect })),
+            ]),
+        ];
         const backdrop = surface(PAGE.BACKDROP);
         const cursors = MARKS.apart(hands.size) && surface(PAGE.CURSORS);
         // Where a mod's page lies: at its front window on screen, cut to that window's corners as its content is, so
@@ -1837,7 +1848,7 @@ export function createDesktop({
             parts: {
                 pages: [
                     ...[...pages].map((page) => ({ page, ...placeOf(page), input: [] })),
-                    ...elsewhere.map(({ window, frame }) => ({ page: window.surface, rect: frame, input: [] })),
+                    ...elsewhere.map(({ page, rect }) => ({ page, rect, input: [] })),
                 ],
                 backdrop: backdrop ? [{ page: backdrop, rect: full }] : [],
                 windows: seen.flatMap(({ id, window, frame, opacity, scale, content, leaving, surfaces }) => {
@@ -1910,6 +1921,15 @@ export function createDesktop({
                 cursors: cursors ? [{ page: cursors, rect: full, input: [] }] : [],
             },
         };
+    }
+
+    // The normal windows on the screen of some seat, each `{ id, frame }` where it rests, but those `seen` has: the
+    // space a seat is in is its own, and what it does there reaches its windows whichever space is shown.
+    function awayFrom(seen) {
+        const away = new Map(seen.map((one) => [one.id, null]));
+        for (const seat of hands.keys())
+            for (const one of MANAGER.viewOf(seat)) if (!away.has(one.id) && windows.has(one.id)) away.set(one.id, one);
+        return [...away.values()].filter(Boolean);
     }
 
     // The layers of `parts` as the stage takes them, bottom to top: the levels under the pages' overlays, the overlay
