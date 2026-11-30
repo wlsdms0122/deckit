@@ -30,7 +30,7 @@ const TILES = Object.freeze(['left', 'right', 'top-left', 'top-right', 'bottom-l
 // Where a window dragged by its title bar is let go to take a tile: the pointer this near a side of the tile area or
 // past it, a hand's slack, and a corner as far along a side as a title bar may be kept across.
 const DROP = Object.freeze({ edge: 8, corner: KEPT });
-// How near an edge of a window the hand moves or resizes comes to an edge it can meet before it lands there: as far as
+// How near an edge of a window the hand moves or resizes comes to a line it can meet before it lands there: as far as
 // a hand aiming at a line falls short or long of it, so it never holds a side the hand pulls on past that.
 const SNAP = 8;
 // How far out from a side of a window a press holds that side, a side's reach, and how wide the square about a
@@ -264,16 +264,24 @@ function dropAt({ x, y }, area) {
     return y <= area.y + DROP.edge ? 'fill' : null;
 }
 
-// The frame a hand moves or resizes with each of its `sides` that comes within SNAP of an edge it can meet landing on
-// the nearest: a side of the tile area `area`, or a side of a window in `others` beside it, one across a gap no wider
-// than SNAP, met by the side facing it or lined up with the side alike. A move names all four sides and moves the
-// frame whole; a resize moves the sides it names, never below `minimum`. Between the edges it follows as it is.
+// The frame a hand moves or resizes with each of its `sides` that comes within SNAP of a line it can meet landing on
+// the nearest: a side of the tile area `area`, or by a window in `others` beside it, one no further off than that, the
+// line REACH out from the side facing it, as tiles stand apart, and the line of the side alike. A move names all four
+// sides and moves the frame whole; a resize moves the sides it names, never below `minimum`. Between the lines it
+// follows as it is.
 function snapped(frame, sides, others, area, minimum = MINIMUM) {
-    const beside = (from, length, at, size) => from < at + size + SNAP && at < from + length + SNAP;
+    const off = REACH + SNAP;
+    const beside = (from, length, at, size) => from < at + size + off && at < from + length + off;
     const across = others.filter((other) => beside(frame.y, frame.height, other.y, other.height));
     const along = others.filter((other) => beside(frame.x, frame.width, other.x, other.width));
-    const xs = [area.x, area.x + area.width, ...across.flatMap(({ x, width }) => [x, x + width])];
-    const ys = [area.y, area.y + area.height, ...along.flatMap(({ y, height }) => [y, y + height])];
+    const [ends, starts] = [
+        [area.x, area.x + area.width],
+        [area.y, area.y + area.height],
+    ];
+    const lefts = [...ends, ...across.flatMap(({ x, width }) => [x, x + width + REACH])];
+    const rights = [...ends, ...across.flatMap(({ x, width }) => [x + width, x - REACH])];
+    const tops = [...starts, ...along.flatMap(({ y, height }) => [y, y + height + REACH])];
+    const bottoms = [...starts, ...along.flatMap(({ y, height }) => [y + height, y - REACH])];
     const nearest = (at, lines) =>
         lines.reduce((best, line) => (Math.abs(line - at) <= Math.abs(best - at) ? line : best), Infinity);
     const pull = (at, lines) => {
@@ -283,26 +291,26 @@ function snapped(frame, sides, others, area, minimum = MINIMUM) {
     const has = new Set(sides);
     let { x, y, width, height } = frame;
     if (has.size === 4) {
-        const dx = [pull(x, xs), pull(x + width, xs)].filter((d) => d !== null);
-        const dy = [pull(y, ys), pull(y + height, ys)].filter((d) => d !== null);
+        const dx = [pull(x, lefts), pull(x + width, rights)].filter((d) => d !== null);
+        const dy = [pull(y, tops), pull(y + height, bottoms)].filter((d) => d !== null);
         const least = (ds) => ds.reduce((best, d) => (Math.abs(d) < Math.abs(best) ? d : best), ds[0] ?? 0);
         return rounded({ x: x + least(dx), y: y + least(dy), width, height });
     }
     const right = x + width;
     const bottom = y + height;
     const fits = (size, least) => size >= least;
-    if (has.has('left') && pull(x, xs) !== null && fits(right - (x + pull(x, xs)), minimum.width)) {
-        x += pull(x, xs);
+    if (has.has('left') && pull(x, lefts) !== null && fits(right - (x + pull(x, lefts)), minimum.width)) {
+        x += pull(x, lefts);
         width = right - x;
     }
-    if (has.has('right') && pull(right, xs) !== null && fits(right + pull(right, xs) - x, minimum.width))
-        width = right + pull(right, xs) - x;
-    if (has.has('top') && pull(y, ys) !== null && fits(bottom - (y + pull(y, ys)), minimum.height)) {
-        y += pull(y, ys);
+    if (has.has('right') && pull(right, rights) !== null && fits(right + pull(right, rights) - x, minimum.width))
+        width = right + pull(right, rights) - x;
+    if (has.has('top') && pull(y, tops) !== null && fits(bottom - (y + pull(y, tops)), minimum.height)) {
+        y += pull(y, tops);
         height = bottom - y;
     }
-    if (has.has('bottom') && pull(bottom, ys) !== null && fits(bottom + pull(bottom, ys) - y, minimum.height))
-        height = bottom + pull(bottom, ys) - y;
+    if (has.has('bottom') && pull(bottom, bottoms) !== null && fits(bottom + pull(bottom, bottoms) - y, minimum.height))
+        height = bottom + pull(bottom, bottoms) - y;
     return rounded({ x, y, width, height });
 }
 

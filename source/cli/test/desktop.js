@@ -1755,21 +1755,21 @@ function tilingChecks({ WM, LAYOUT, MOTION, createDesktop }, check) {
     const all = ['top', 'bottom', 'left', 'right'];
     const other = { x: 400, y: 100, width: 300, height: 300 };
     const near = LAYOUT.snapped({ x: 95, y: 150, width: 300, height: 200 }, all, [other], area);
-    const far = LAYOUT.snapped({ x: 85, y: 150, width: 300, height: 200 }, all, [other], area);
-    const overlap = LAYOUT.snapped({ x: 106, y: 150, width: 300, height: 200 }, all, [other], area);
+    const far = LAYOUT.snapped({ x: 80, y: 150, width: 300, height: 200 }, all, [other], area);
+    const overlap = LAYOUT.snapped({ x: 98, y: 150, width: 300, height: 200 }, all, [other], area);
     check(
-        "a window moved within LAYOUT.SNAP of a neighbour's facing edge lands on it, from either side, and further " +
-            'away it follows as it is',
-        LAYOUT.SNAP === 8 && near.x === 100 && overlap.x === 100 && far.x === 85 && near.y === 150,
+        "a window moved within LAYOUT.SNAP of the line LAYOUT.REACH out from a neighbour's facing edge lands on it, " +
+            'from either side, and further away it follows as it is',
+        LAYOUT.SNAP === 8 && near.x === 92 && overlap.x === 92 && far.x === 80 && near.y === 150,
         { near, far, overlap }
     );
     const aligned = LAYOUT.snapped({ x: 404, y: 405, width: 200, height: 100 }, all, [other], area);
     const edge = LAYOUT.snapped({ x: 10, y: 33, width: 200, height: 100 }, all, [], area);
     const apart = LAYOUT.snapped({ x: 95, y: 600, width: 300, height: 100 }, all, [other], area);
     check(
-        "a window lines up with the side alike of one it meets across a gap, lands on the tile area's edges, and " +
+        "a window lines up with the side alike of one it stands apart from, lands on the tile area's edges, and " +
             'meets no window it is not beside',
-        same(aligned, { x: 400, y: 400, width: 200, height: 100 }) &&
+        same(aligned, { x: 400, y: 408, width: 200, height: 100 }) &&
             same(edge, { x: 6, y: 28, width: 200, height: 100 }) &&
             apart.x === 95,
         { aligned, edge, apart }
@@ -1783,7 +1783,7 @@ function tilingChecks({ WM, LAYOUT, MOTION, createDesktop }, check) {
     check(
         'a resize moves only the sides it drags onto an edge they come near, the others where they are, never below ' +
             'the minimum',
-        same(grown, { x: 100, y: 150, width: 300, height: 200 }) &&
+        same(grown, { x: 100, y: 150, width: 292, height: 200 }) &&
             same(held, { x: 100, y: 150, width: 296, height: 200 }) &&
             least.x === 395,
         { grown, held, least }
