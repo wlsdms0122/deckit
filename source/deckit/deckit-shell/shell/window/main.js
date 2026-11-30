@@ -87,8 +87,8 @@ export function createWindows({
         return [...windows.values()].find((window) => window.surface === page)?.page ?? page;
     }
 
-    // A web page in a window of the app's, as the environment asks the host app for one (`openWindow({ title, page })`):
-    // a normal window of the mod whose page shows the web page, titled, its content WEB_SIZE big under the title bar
+    // A web page in a window of the app's, as the environment asks the host app for one (`openWindow({ title,
+    // page })`): a normal window of the mod whose page shows the web page, titled, its content WEB_SIZE big under the title bar
     // the shell draws. Answers what the environment drives of it: `setTitle(text)`, `close()`, and
     // `on('close', listener)`, its off answered, heard once as the window closes, however it closes.
     function openWeb({ title = '', page: content }) {
@@ -220,14 +220,17 @@ export function createWindows({
     // The content, once the page opened it: its keys reach the keys of the app as the page's, and a press in it is the
     // person's on its window. Only a press takes the keyboard to a window that is not key, the shell giving it to the
     // key window's content alone; a press in a panel window in the bar leaves the key window key. A press in the
-    // normal key window takes the keyboard back from a panel window that holds it.
+    // normal key window takes the keyboard back from a panel window that holds it. An overlay window that took the
+    // keyboard before its content opened hands it on.
     function opened(window, surface) {
         if (windows.get(window.id) !== window) return PAGES.close(surface);
         window.surface = surface;
         KEY.listen(surface, window.page);
         PAGES.whenFocused(surface, () => focused(window));
-        if (window.level === OVERLAY_LEVEL) lay(window);
-        else DESKTOP.update();
+        if (window.level === OVERLAY_LEVEL) {
+            lay(window);
+            if (window.host.key) PAGES.focus(surface);
+        } else DESKTOP.update();
         tell();
     }
 
@@ -259,8 +262,8 @@ export function createWindows({
 
     // In front as the mod asks: the key window, the host window it is in coming up too, unless `activates` is false,
     // where the mod may activate for the local seat (DESKTOP.orderFront); an overlay window takes the keyboard only
-    // then. A panel window stands where it is: one in the bar never takes the keyboard, and a view, under an anchor or at a place, is shown for the seat its mod acts for
-    // (DESKTOP.orderFrontPanel).
+    // then. A panel window stands where it is: one in the bar never takes the keyboard, and a view, under an anchor or
+    // at a place, is shown for the seat its mod acts for (DESKTOP.orderFrontPanel).
     function orderFront(window, { activates = true } = {}) {
         if (window.level === PANEL) {
             if (window.edge !== 'top') DESKTOP.orderFrontPanel(window, { activates });
