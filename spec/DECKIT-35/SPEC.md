@@ -91,7 +91,7 @@ A **style** is a text of CSS. A mod granted `deckit.styles` lays styles over the
 | **declared** | the manifest field `styles`, which the shell adds | a table, each key a target, bound to a string, a `path` of a file in the bundle, as [the bundle](../DECKIT-2/SPEC.md) writes one, whose text is the style | the system holds the bundle taken, the mod's run running or not |
 | **registered** | `styles.register(styles)`, a registration of the handle `shell` | `styles`, a table, each key a target, bound to a string, the style | the mod's run runs |
 
-The shell reads the field `styles` of a mod the system took, as [the Dock](../DECKIT-33/SPEC.md) reads the fields the shell adds: the system judges no value of it. A key that is no target, a key bound to no string, and a path that names no file of the bundle are each read as left out, and the rest is read. A mod not granted `deckit.styles` declares nothing.
+The shell reads the field `styles` of a mod the system took, as [the apps](../DECKIT-33/SPEC.md) read the fields the shell adds: the system judges no value of it. A key that is no target, a key bound to no string, and a path that names no file of the bundle are each read as left out, and the rest is read. A mod not granted `deckit.styles` declares nothing.
 
 `styles.register` is a registration, as [the shell](../DECKIT-29/SPEC.md) fixes the shape: it answers nothing and is never refused. It registers only on the handle handed to `attach`, from the call of `attach` until the shell's lifecycle has started, once: a call after it registers nothing, and so does one by a mod not granted `deckit.styles` and one handed what does not fit what it takes.
 
@@ -121,7 +121,7 @@ The shell defines these permissions, as [the permissions](../DECKIT-3/SPEC.md) d
 ## Interactions
 
 - The handle `shell`, the shapes of its members, a registration, a value, a cut handle and `ENDED`: [the shell](../DECKIT-29/SPEC.md). A request, a table it takes and a key past it, `INVALID_ARGUMENT`: [the handle](../DECKIT-7/SPEC.md). `NOT_PERMITTED` and how a permission is defined: [the permissions](../DECKIT-3/SPEC.md).
-- A field a layer adds, `id` and `path`: [the bundle](../DECKIT-2/SPEC.md). How the shell reads the fields it adds: [the Dock](../DECKIT-33/SPEC.md). The catalog's order, a bundle taken and removing it with `erase`: [the catalog](../DECKIT-4/SPEC.md).
+- A field a layer adds, `id` and `path`: [the bundle](../DECKIT-2/SPEC.md). How the shell reads the fields it adds: [the apps](../DECKIT-33/SPEC.md). The catalog's order, a bundle taken and removing it with `erase`: [the catalog](../DECKIT-4/SPEC.md).
 - What a layer keeps of a mod, which the person's fonts are not: [the embedding](../DECKIT-22/SPEC.md).
 - A mod's run and its end: [the lifecycle](../DECKIT-5/SPEC.md). A registration open while a start runs, as `exports.register` is: [the connections](../DECKIT-9/SPEC.md).
 - The desktop and a window's content: [windows](../DECKIT-31/SPEC.md).
