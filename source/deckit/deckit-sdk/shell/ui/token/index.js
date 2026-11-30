@@ -56,7 +56,7 @@ const LOOKS = Object.freeze({
         shadow: {
             float: '0 8px 24px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.1)',
             control: '0 1px 2px rgba(0,0,0,.3)',
-            sidebar: 'inset 0 1px 0 rgba(255,255,255,.8), 0 1px 2px rgba(0,0,0,.08)',
+            sidebar: 'inset 0 1px 0 rgba(255,255,255,.8), 0 0 0 1px rgba(0,0,0,.06), 0 1px 6px rgba(0,0,0,.14)',
             icon: 'drop-shadow(0 2px 3px rgba(0,0,0,.20))',
             key: '0 0 0 1px rgba(0,0,0,.12), 0 12px 36px rgba(0,0,0,.26), 0 2px 6px rgba(0,0,0,.1)',
             inactive: '0 0 0 1px rgba(0,0,0,.12), 0 1px 3px rgba(0,0,0,.08)',
@@ -74,7 +74,7 @@ const LOOKS = Object.freeze({
         shadow: {
             float: '0 8px 24px rgba(0,0,0,.4)',
             control: '0 1px 2px rgba(0,0,0,.5)',
-            sidebar: 'inset 0 1px 0 rgba(255,255,255,.09), 0 1px 2px rgba(0,0,0,.35)',
+            sidebar: 'inset 0 1px 0 rgba(255,255,255,.09), 0 0 0 1px rgba(0,0,0,.45), 0 1px 6px rgba(0,0,0,.5)',
             icon: 'drop-shadow(0 2px 3px rgba(0,0,0,.45))',
             key: '0 0 0 1px rgba(255,255,255,.14), 0 12px 36px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4)',
             inactive: '0 0 0 1px rgba(255,255,255,.14), 0 1px 3px rgba(0,0,0,.4)',
