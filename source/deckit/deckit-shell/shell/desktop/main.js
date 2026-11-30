@@ -938,7 +938,7 @@ export function createDesktop({
         if (event.type === 'down') pressedDown(seat, hand, event.page);
         if (event.type === 'scroll' && event.page && event.page === desktop.surfaces.get(PAGE.BACKDROP))
             scrolled(seat, hand, event);
-        const window = event.type === 'down' ? windowAt(event.page) : null;
+        const window = event.type === 'down' && event.page ? windowAt(event.page) : null;
         if (!window || !windows.has(window.id) || MANAGER.isMinimized(seat, window.id)) return { over: null };
         return reached(seat, window);
     }
