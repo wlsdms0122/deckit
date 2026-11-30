@@ -1,0 +1,41 @@
+case = 15
+name = "mods-quit-of-a-mod-that-is-no-app-is-refused-invalid-argument"
+note = "Each mod is a background mod, so each launches as the host app starts, in the order the host ships it. mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-d writes activationPolicy accessory, and mod-x names no mod: mod-c quits each with mods.quit, each is refused, and mod-d runs on."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-d", "mod-c"]
+system = ["mod-c"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.quit"
+handle = "shell"
+args = ["mod-d"]
+
+[step.expect]
+refuses = "call"
+kind = "INVALID_ARGUMENT"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.quit"
+handle = "shell"
+args = ["mod-x"]
+
+[step.expect]
+refuses = "call"
+kind = "INVALID_ARGUMENT"
+
+[[step]]
+look = "run"
+mod = "mod-d"
+
+[step.expect]
+answers = "running"

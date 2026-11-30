@@ -1,0 +1,40 @@
+case = 15
+name = "mods-onchange-calls-its-listener-as-an-app-launches"
+note = "mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-c installs mod-a once the host app started, so it does not run, then hands mods.onChange a listener and opens mod-a with mods.open: mod-a runs, so what mods.list and mods.recent answer changes, and the listener is called once, with no value."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-c"]
+system = ["mod-c"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.install"
+folders = ["mod-a"]
+part = "id"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.onChange"
+handle = "shell"
+listener = true
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.open"
+handle = "shell"
+args = ["mod-a"]
+
+[[step]]
+look = "heard"
+mod = "mod-c"
+
+[step.expect]
+answers = [[]]

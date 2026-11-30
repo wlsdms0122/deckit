@@ -1,0 +1,23 @@
+case = 15
+name = "mods-onchange-with-a-listener-that-is-no-function-is-refused-invalid-argument"
+note = "mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-c hands mods.onChange the listener 1, which is no function, and it throws."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-c"]
+system = ["mod-c"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.onChange"
+handle = "shell"
+args = [1]
+
+[step.expect]
+refuses = "call"
+kind = "INVALID_ARGUMENT"

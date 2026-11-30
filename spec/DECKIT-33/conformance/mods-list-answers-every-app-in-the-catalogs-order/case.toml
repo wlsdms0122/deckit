@@ -1,0 +1,28 @@
+case = 15
+name = "mods-list-answers-every-app-in-the-catalogs-order"
+note = "Each mod is a background mod, so each launches as the host app starts, in the order the host ships it. mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. The host ships mod-c, mod-b and mod-d, installed in that order, and mod-c installs mod-a once the host app started, so it is listed after them and does not run; mod-d writes activationPolicy accessory and is not listed."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-c", "mod-b", "mod-d"]
+system = ["mod-c"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.install"
+folders = ["mod-a"]
+part = "id"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.list"
+handle = "shell"
+
+[step.expect]
+answers = [{ id = "mod-c", name = "mod-c", icon = "", keywords = [], running = true, attention = false }, { id = "mod-b", name = "mod-b", icon = "", keywords = [], running = true, attention = false }, { id = "mod-a", name = "mod-a", icon = "", keywords = [], running = false, attention = false }]

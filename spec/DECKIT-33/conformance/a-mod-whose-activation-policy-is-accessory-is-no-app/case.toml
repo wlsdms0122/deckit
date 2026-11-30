@@ -1,0 +1,21 @@
+case = 15
+name = "a-mod-whose-activation-policy-is-accessory-is-no-app"
+note = "Each mod is a background mod, so each launches as the host app starts, in the order the host ships it. mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-b writes activationPolicy accessory, so it is no app: it runs and is not listed, and mod-a and mod-c, which write none, are apps."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-a", "mod-b", "mod-c"]
+system = ["mod-c"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.list"
+handle = "shell"
+
+[step.expect]
+answers = [{ id = "mod-a", name = "mod-a", icon = "", keywords = [], running = true, attention = false }, { id = "mod-c", name = "mod-c", icon = "", keywords = [], running = true, attention = false }]

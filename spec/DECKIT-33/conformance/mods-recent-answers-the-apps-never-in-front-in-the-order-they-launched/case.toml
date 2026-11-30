@@ -1,0 +1,53 @@
+case = 15
+name = "mods-recent-answers-the-apps-never-in-front-in-the-order-they-launched"
+note = "Each mod is a background mod, so each launches as the host app starts, in the order the host ships it. mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. No mod opens a window, so none is ever in front. mod-c quits mod-a with mods.quit, so it is not listed, and opens it with mods.open, so it launches after mod-b and mod-c."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-a", "mod-b", "mod-c"]
+system = ["mod-c"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.recent"
+handle = "shell"
+
+[step.expect]
+answers = ["mod-a", "mod-b", "mod-c"]
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.quit"
+handle = "shell"
+args = ["mod-a"]
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.recent"
+handle = "shell"
+
+[step.expect]
+answers = ["mod-b", "mod-c"]
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.open"
+handle = "shell"
+args = ["mod-a"]
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.recent"
+handle = "shell"
+
+[step.expect]
+answers = ["mod-b", "mod-c", "mod-a"]

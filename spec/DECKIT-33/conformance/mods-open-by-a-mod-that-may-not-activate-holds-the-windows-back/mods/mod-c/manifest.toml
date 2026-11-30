@@ -5,4 +5,4 @@ main = "main.js"
 background = "Runs."
 
 [permissions]
-"deckit.mods" = "Keeps the Dock."
+"deckit.mods" = "Reads and opens the apps."

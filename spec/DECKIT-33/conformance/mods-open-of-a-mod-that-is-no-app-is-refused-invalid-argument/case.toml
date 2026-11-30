@@ -1,6 +1,6 @@
 case = 15
 name = "mods-open-of-a-mod-that-is-no-app-is-refused-invalid-argument"
-note = "Each mod is a background mod, so each launches as the host app starts, in the order the host ships it. mod-c, marked system and granted deckit.mods, keeps the Dock through the handle shell. mod-d writes activationPolicy accessory, and mod-c opens it with mods.open."
+note = "Each mod is a background mod, so each launches as the host app starts, in the order the host ships it. mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-d writes activationPolicy accessory, and mod-x names no mod: mod-c opens each with mods.open, each is refused, and nothing of it is done."
 
 [host]
 base = "shell"
@@ -17,6 +17,17 @@ mod = "mod-c"
 member = "mods.open"
 handle = "shell"
 args = ["mod-d"]
+
+[step.expect]
+refuses = "call"
+kind = "INVALID_ARGUMENT"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.open"
+handle = "shell"
+args = ["mod-x"]
 
 [step.expect]
 refuses = "call"

@@ -1,17 +1,21 @@
-case = 19
+case = 15
 name = "an-activation-policy-that-is-not-accessory-is-regular"
-note = "Each mod is a background mod, so each launches as the host app starts, in the order the host ships it. mod-b writes activationPolicy acessory, which is not accessory, so it is regular and an app, kept in the Dock at the first start as the host ships it."
+note = "Each mod is a background mod, so each launches as the host app starts, in the order the host ships it. mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-b writes activationPolicy acessory, which is not accessory, so it is regular and an app, listed in the order the host ships it."
 
 [host]
 base = "shell"
 api = "1.0.0"
-ship = ["mod-a", "mod-b"]
+ship = ["mod-a", "mod-b", "mod-c"]
+system = ["mod-c"]
 
 [[step]]
 input = "start"
 
 [[step]]
-look = "dock"
+input = "call"
+mod = "mod-c"
+member = "mods.list"
+handle = "shell"
 
 [step.expect]
-answers = [{ mod = "mod-a", pinned = true, running = true, attention = false, active = false }, { mod = "mod-b", pinned = true, running = true, attention = false, active = false }]
+answers = [{ id = "mod-a", name = "mod-a", icon = "", keywords = [], running = true, attention = false }, { id = "mod-b", name = "mod-b", icon = "", keywords = [], running = true, attention = false }, { id = "mod-c", name = "mod-c", icon = "", keywords = [], running = true, attention = false }]
