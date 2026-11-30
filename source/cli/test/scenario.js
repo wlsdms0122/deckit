@@ -942,7 +942,7 @@ async function walk({
                 toggle: Math.round(toggle.left),
                 past: Math.round(toggle.right),
                 bar: parseFloat(bar.paddingLeft),
-                handle: !!rect('.deckit-split-handle')?.width,
+                divider: !!rect('.deckit-split-divider')?.width,
             };
         })()`;
         const sidebarOpen = await settings?.evaluate(sidebarNow);
@@ -952,12 +952,12 @@ async function walk({
         const sidebarBack = await settings?.evaluate(sidebarNow);
         check(
             "a sidebar's toggle stays past the window's buttons, folds the sidebar and brings it back, and the " +
-                "content's title bar starts past it while the sidebar is folded, with no handle to size it by",
+                "content's title bar starts past it while the sidebar is folded, with no divider to size it by",
             sidebarOpen &&
                 !sidebarOpen.folded &&
-                sidebarOpen.handle &&
+                sidebarOpen.divider &&
                 sidebarFolded.folded &&
-                !sidebarFolded.handle &&
+                !sidebarFolded.divider &&
                 sidebarFolded.toggle === sidebarOpen.toggle &&
                 sidebarFolded.bar >= sidebarFolded.past &&
                 !sidebarBack.folded &&
