@@ -84,7 +84,7 @@ const main = async () => {
         'page.js',
         'desktop.js',
         'window.js',
-        'dock.js',
+        'apps.js',
         'status-bar.js',
         'host.js',
         'seats.js',
