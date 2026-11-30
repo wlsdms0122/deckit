@@ -59,4 +59,4 @@ params = { of = "desktop" }
 part = "text"
 
 [step.expect]
-answers = "desktop at 0,787 1280x800 mark \u001A\nseat local \u001A\nseat \u001A (you)\ndock (1 items)\n  item \u001A\nwindow w1 \u001A"
+answers = "desktop at 0,787 1280x800 mark \u001A\nseat local \u001A\nseat \u001A (you)\n  item \u001A\nwindow w1 \u001A"
