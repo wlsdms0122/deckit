@@ -15,6 +15,7 @@ let told = '';
 let frame = null; // where the overlay is laid, from the page's top left, once main told
 const moved = new Set(); // listener(), told where the overlay is laid
 const awaited = new WeakSet(); // the animations in the overlay whose end is told
+let wanted = null; // the element in a layer the keyboard was last asked for, until a press anywhere in the page
 
 // MARK: - Initializer
 // MARK: - Public
@@ -40,6 +41,8 @@ function start(given) {
     for (const type of ['focusin', 'focusout']) overlay.document.addEventListener(type, () => setTimeout(report));
     for (const type of ['focus', 'blur']) overlay.window.addEventListener(type, () => setTimeout(report));
     overlay.window.addEventListener('pointerdown', () => setTimeout(() => report({ again: true })), true);
+    overlay.window.addEventListener('pointerdown', () => (wanted = null), true);
+    hear(window);
     TOKEN.whenOpaque(() => report());
     overlay.onFrame?.((next) => {
         frame = next;
@@ -57,7 +60,7 @@ function whenMoved(listener) {
 // `{ element, focus(target), remove() }`. The overlay takes presses where a layer draws what takes them, and has the
 // keyboard while an element in a layer holds the focus, once the person presses there or `focus(target)` gives it:
 // `target`, `element` unless given, an element or a control with `focus()`, takes the focus and the keyboard the page
-// has. A layer takes presses where it lies over a part of the page that drags the window too.
+// has, or the one the page is given next while the element still holds the focus and nothing was pressed. A layer takes presses where it lies over a part of the page that drags the window too.
 function add(element) {
     if (!overlay.document.body.childElementCount) dress();
     element.style.setProperty('--app-region', 'no-drag');
@@ -66,6 +69,7 @@ function add(element) {
         element,
         focus: (target = element) => {
             target.focus();
+            wanted = overlay.document.activeElement;
             take();
         },
         remove: () => element.remove(),
@@ -106,7 +110,18 @@ function wear(opened) {
     opened.document.head.prepend(sheet);
     worn.set(opened, sheet);
     dress();
+    hear(opened);
     return () => worn.get(opened) === sheet && worn.delete(opened);
+}
+
+// The keyboard given to a document of the page's goes on to the element in a layer it was asked for; a press in that
+// document leaves the keyboard where the press puts it.
+function hear(view) {
+    view.addEventListener('pointerdown', () => (wanted = null), true);
+    view.addEventListener('focus', () => {
+        if (wanted?.isConnected && overlay.document.activeElement === wanted) take();
+        else wanted = null;
+    });
 }
 
 // The overlay and the documents that wear the page's rules wear them as they are now.

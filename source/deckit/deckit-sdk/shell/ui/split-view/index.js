@@ -11,10 +11,8 @@ const CONTENT_MIN = 360;
 // sides by GUTTER, so the rows start under the window's buttons, as far in as they stand from the card's top.
 const INSET = 8;
 const GUTTER = 10;
-// The divider's handle, as wide and as tall as it takes the pointer, and its grip, `gap` from the card and from the
-// content: the room between the two is the grip and its gap on each side.
-const HANDLE = Object.freeze({ width: 16, height: 64, grip: 4, gap: 3 });
-const BETWEEN = HANDLE.grip + 2 * HANDLE.gap;
+// The room between the card and the content, which is the divider.
+const BETWEEN = INSET;
 // The button that folds the sidebar, this far past the window's buttons and centred on the title bar.
 const TOGGLE = Object.freeze({ size: 32, gap: 4 });
 const BAR = `max(${PART.TITLE_BAR}px, var(--deckit-title-bar-area-height, 0px))`;
@@ -76,29 +74,16 @@ const STYLE = `
         left: calc(var(--deckit-split-area-x) + ${TOGGLE.gap}px);
     }
     .deckit-split-content > * { flex: 1 1 auto; min-height: 0; }
-    .deckit-split-handle {
+    .deckit-split-divider {
         position: absolute;
-        top: calc(50% - ${HANDLE.height / 2}px);
-        left: calc(var(--deckit-split-drawn) + ${INSET + BETWEEN / 2 - HANDLE.width / 2}px);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: ${HANDLE.width}px;
-        height: ${HANDLE.height}px;
+        top: ${INSET}px;
+        bottom: ${INSET}px;
+        left: calc(var(--deckit-split-drawn) + ${INSET}px);
+        width: ${BETWEEN}px;
         cursor: col-resize;
     }
-    .deckit-split-handle::before {
-        content: '';
-        width: ${HANDLE.grip}px;
-        height: 36px;
-        border-radius: var(--deckit-radius-round);
-        background: var(--deckit-muted);
-        opacity: 0;
-        transition: opacity var(--deckit-press-fade) var(--deckit-press-curve);
-    }
-    :is(.deckit-split-handle:hover, .deckit-split[data-dragging] .deckit-split-handle)::before { opacity: 1; }
     .deckit-split[data-collapsed] > .deckit-split-sidebar { width: 0; }
-    .deckit-split[data-collapsed] > .deckit-split-handle { display: none; }
+    .deckit-split[data-collapsed] > .deckit-split-divider { display: none; }
 `;
 
 // MARK: - Initializer
@@ -112,9 +97,9 @@ function make(_theme, ui) {
 // at the start, scrolling when it is taller than its card and holding what it lists from under the title bar, the
 // window's buttons over the card, and `content` in the rest, told its own title bar area: from its start while the
 // sidebar is open, past the buttons and the toggle while it is folded. The toggle, a button past the window's buttons
-// that stays where it is, folds the sidebar and unfolds it. The divider's handle, there while the sidebar is open,
-// sizes it by its drag, between MIN and MAX and leaving the content CONTENT_MIN. `width` and `collapsed` are how it
-// starts; `onChange({ width, collapsed })` hears each change the person
+// that stays where it is, folds the sidebar and unfolds it. The divider, the room between the card and the content
+// while the sidebar is open, sizes it by its drag, between MIN and MAX and leaving the content CONTENT_MIN, and no
+// further. `width` and `collapsed` are how it starts; `onChange({ width, collapsed })` hears each change the person
 // makes, for the mod to keep. Answers `{ element, isCollapsed(), setCollapsed(collapsed), toggleSidebar(), width() }`.
 function splitView(
     ui,
@@ -128,11 +113,10 @@ function splitView(
     const card = tag('div', 'deckit-split-card');
     const list = tag('div', 'deckit-split-list');
     const room = tag('div', 'deckit-split-content');
-    const handle = tag('div', 'deckit-split-handle');
-    handle.setAttribute('role', 'separator');
-    handle.setAttribute('aria-orientation', 'vertical');
-    handle.setAttribute('aria-label', name);
-    handle.title = 'Drag to resize';
+    const divider = tag('div', 'deckit-split-divider');
+    divider.setAttribute('role', 'separator');
+    divider.setAttribute('aria-orientation', 'vertical');
+    divider.setAttribute('aria-label', name);
     // A click of the pointer slides the sidebar; Enter or Space on the toggle folds it at once.
     const toggle = ui.iconButton({
         icon: ui.icon('panelLeft', { size: 16 }),
@@ -150,21 +134,21 @@ function splitView(
     card.append(list);
     column.append(card);
     room.append(content);
-    element.append(column, room, handle, toggle.element);
+    element.append(column, room, divider, toggle.element);
     SCROLL.edgeFade(list);
-    ui.resizer(handle, {
+    const widest = () => Math.max(MIN, Math.min(MAX, element.clientWidth - CONTENT_MIN));
+    ui.resizer(divider, {
         axis: 'x',
         size: () => card.getBoundingClientRect().width,
         min: MIN,
-        max: () => Math.max(MIN, Math.min(MAX, element.clientWidth - CONTENT_MIN)),
+        max: widest,
         resizable: () => !collapsed,
-        onResize: (px) => draw(px),
+        onResize: (px) => draw(Math.min(widest(), Math.max(MIN, px))),
         onCommit: (px) => {
             width = clamped(px);
             draw(width);
             onChange?.({ width, collapsed });
         },
-        onDrag: (on) => element.toggleAttribute('data-dragging', on),
     });
     draw(width);
 
@@ -178,11 +162,11 @@ function splitView(
         column.inert = collapsed;
     }
 
-    // With `slides`, the card slides out of the window or into it, and the content, its title bars with it, slides
-    // beside it; the content keeps the wider of its two widths until it is still, so no gap opens at its far edge.
-    // Without, as for what a key does, it changes at once.
+    // With `slides`, the card slides out of the window or into it, and the content slides beside it, what its title
+    // bars hold going from where it stood to where the bar's area now puts it; the content keeps the wider of its two
+    // widths until it is still, so no gap opens at its far edge. Without, as for what a key does, it changes at once.
     function fold(on, { slides = false } = {}) {
-        const moving = [card, room, ...room.querySelectorAll('.deckit-title-bar')];
+        const moving = [card, room, ...room.querySelectorAll('.deckit-title-bar > *')];
         const before = new Map(moving.map((part) => [part, part.getBoundingClientRect().left]));
         settle();
         collapsed = !!on;
