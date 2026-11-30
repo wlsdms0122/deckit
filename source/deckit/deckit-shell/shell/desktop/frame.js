@@ -317,7 +317,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 
 // MARK: - Initializer
 // MARK: - Public
-// The desktop, in the desktop's own page: the backdrop under every window, each window's frame under its content and
+// The desktop, in the desktop's own page: the backdrop under every window, in the background of the space shown, each window's frame under its content and
 // its buttons over it, and the seats' cursors over everything on the stage, each a document this page opens beside
 // itself and main lays where it belongs. The page itself is laid over the whole desktop, with the host window's bar at
 // its top, an empty strip that drags the host window, its controls over it, the backdrop showing through. Under each panel window in that strip it draws the panel's material: the backdrop
@@ -338,7 +338,8 @@ function boot(theme, channels) {
 
     const backdrop = surface(PAGE.BACKDROP);
     const backdropRoot = element(backdrop.document, 'div', 'deckit-desktop-backdrop');
-    backdropRoot.style.background = 'color-mix(in srgb, var(--deckit-background) var(--deckit-glass), transparent)';
+    // The shell's own background, under a space whose background is null.
+    const OWN = 'color-mix(in srgb, var(--deckit-background) var(--deckit-glass), transparent)';
     backdrop.document.body.append(backdropRoot);
 
     const strip = element(document, 'div', 'deckit-desktop-strip');
@@ -394,6 +395,7 @@ function boot(theme, channels) {
 
     function draw() {
         strip.style.height = state.strip.height + 'px';
+        backdropRoot.style.background = state.background ?? OWN;
         drawDrop(state.drop);
         drawPanels(state.panels);
         drawSeats(state.seats);

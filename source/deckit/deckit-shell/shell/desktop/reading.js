@@ -286,11 +286,12 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
         return new Map(MODS.loaded(deckit.mods).map(({ id, name }) => [id, name]));
     }
 
-    // A window or a panel window as `seat` reads it, refused NOT_FOUND for an id none has and for a view that is not
-    // on its screen; `names` as namesNow has them.
+    // A window or a panel window as `seat` reads it, refused NOT_FOUND for an id none has, for a window of another
+    // space and for a view that is not on its screen; `names` as namesNow has them.
     function factOf(seat, id, names = namesNow()) {
         const nameOf = (mod) => names.get(mod) || mod;
-        const window = desk.windows.get(id);
+        const here = desk.MANAGER.spaceOf(id) === desk.MANAGER.spaceOfSeat(seat);
+        const window = here ? desk.windows.get(id) : undefined;
         if (window) {
             return {
                 kind: 'window',
@@ -318,20 +319,24 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
         return seats.length ? seats : null;
     }
 
-    // The desktop as `seat` reads it, its size, and the windows front to back in its order, those it minimized too.
+    // The desktop as `seat` reads it, its size, the seats in its space, and the windows there front to back in its
+    // order, those it minimized too.
     function desktopOf(seat) {
         const { width, height } = desk.desktopRect();
         const names = namesNow();
+        const space = desk.MANAGER.spaceOfSeat(seat);
         return {
             desktop: { width, height },
-            seats: [...desk.hands].map(([id, { pointer }]) => ({
-                id,
-                name: desk.seated.get(id)?.user.name ?? id,
-                colour: desk.colourOf(id),
-                at: pointer && { x: Math.round(pointer.x), y: Math.round(pointer.y) },
-                key: desk.MANAGER.keyOf(id) === null ? null : `w${desk.MANAGER.keyOf(id)}`,
-                you: id === seat,
-            })),
+            seats: [...desk.hands]
+                .filter(([id]) => desk.MANAGER.spaceOfSeat(id) === space)
+                .map(([id, { pointer }]) => ({
+                    id,
+                    name: desk.seated.get(id)?.user.name ?? id,
+                    colour: desk.colourOf(id),
+                    at: pointer && { x: Math.round(pointer.x), y: Math.round(pointer.y) },
+                    key: desk.MANAGER.keyOf(id) === null ? null : `w${desk.MANAGER.keyOf(id)}`,
+                    you: id === seat,
+                })),
             windows: desk.MANAGER.orderOf(seat)
                 .reverse()
                 .map((id) => factOf(seat, id, names)),

@@ -947,6 +947,8 @@ async function main() {
 
     const MOTION = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'motion.js'));
     tilingChecks({ WM, LAYOUT, MOTION, createDesktop }, check);
+    const SPACES = await import(url('deckit-shell', 'shell', 'desktop', 'model', 'spaces.js'));
+    await spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check);
 
     if (failed.length) {
         for (const line of failed) console.error(line);
@@ -954,6 +956,211 @@ async function main() {
     }
     console.log(`ok: ${count} desktop checks`);
     process.exit(0);
+}
+
+// The spaces: which there are, which space each window and each seat is in, and what a seat sees and holds of them.
+async function spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check) {
+    const manager = WM.createWindowManager();
+    manager.addSeat('me', 'a');
+    manager.addSeat('you', 'a');
+    const minimum = { width: 100, height: 50 };
+    const frame = { x: 0, y: 0, width: 300, height: 200 };
+    for (const [id, space] of [
+        [1, 'a'],
+        [2, 'a'],
+        [3, 'b'],
+    ])
+        manager.open('me', id, { frame, minimum, space });
+    const view = (seat) =>
+        manager
+            .viewOf(seat)
+            .map(({ id }) => id)
+            .join();
+    manager.orderFront('me', 2);
+    manager.orderFront('you', 1);
+    check(
+        "a seat's order holds every window, and it sees those of its space alone",
+        manager.orderOf('me', { every: true }).length === 3 && view('me') === '1,2' && manager.isShown(3) === false,
+        { me: view('me'), order: manager.orderOf('me', { every: true }) }
+    );
+    manager.orderFront('me', 3);
+    check(
+        'a window made key in another space takes the seat there, and no other seat',
+        manager.spaceOfSeat('me') === 'b' &&
+            view('me') === '3' &&
+            manager.keyOf('me') === 3 &&
+            manager.spaceOfSeat('you') === 'a' &&
+            manager.isShown(3),
+        { space: manager.spaceOfSeat('me'), view: view('me'), key: manager.keyOf('me') }
+    );
+    manager.go('me', 'a');
+    check(
+        'a seat that goes to another space has the front window there it did not minimize key',
+        manager.keyOf('me') === 2 && view('me') === '1,2',
+        { key: manager.keyOf('me') }
+    );
+    manager.moveWindow(1, 'b');
+    check(
+        "a window that leaves a seat's space gives its key to the front window there, its frame kept",
+        manager.keyOf('you') === 2 &&
+            manager.keyOf('me') === 2 &&
+            view('you') === '2' &&
+            JSON.stringify(manager.frameOf(1)) === JSON.stringify(frame),
+        { you: manager.keyOf('you'), view: view('you') }
+    );
+    manager.go('you', 'c');
+    check('a seat in a space with no window has no key window', manager.keyOf('you') === null, manager.keyOf('you'));
+    manager.moveSpace('b', 'a');
+    check(
+        'the windows and seats of a space removed go to another',
+        manager.windowsIn('a').join() === '1,2,3' && manager.seatsIn('a').join() === 'me' && manager.spaceOf(3) === 'a',
+        { windows: manager.windowsIn('a'), seats: manager.seatsIn('a') }
+    );
+
+    const spaces = SPACES.createSpaces(null);
+    const first = JSON.stringify(spaces.list());
+    const work = spaces.add('Work');
+    const play = spaces.add('Play');
+    check(
+        'there is one space at first, Desktop of the id 1, and one added is last, its id the count made',
+        first === JSON.stringify([{ id: '1', name: 'Desktop', background: null }]) &&
+            work === '2' &&
+            play === '3' &&
+            spaces.list().at(-1).name === 'Play' &&
+            spaces.beside('2', 1) === '3' &&
+            spaces.beside('3', 1) === null,
+        { first, list: spaces.list() }
+    );
+    const to = spaces.remove('1');
+    spaces.reorder(['3', '2']);
+    spaces.rename('2', 'Mail');
+    spaces.setBackground('3', '#123456');
+    const again = SPACES.createSpaces(spaces.kept());
+    check(
+        'a space removed sends what is in it to the one after it where it is first, and the spaces and the count of ' +
+            'their ids are kept',
+        to === '2' &&
+            JSON.stringify(again.list()) ===
+                JSON.stringify([
+                    { id: '3', name: 'Play', background: '#123456' },
+                    { id: '2', name: 'Mail', background: null },
+                ]) &&
+            again.add('Again') === '4',
+        { to, list: again.list() }
+    );
+    again.remove('3');
+    again.remove('2');
+    check(
+        'the one space there is is not removed',
+        again.remove('4') === null && again.list().length === 1,
+        again.list()
+    );
+
+    const desk = desktopOver(createDesktop, {});
+    desk.desktop.control.present({ titleBar: { height: 28, controlsWidth: 70 } });
+    desk.desktop.control.show();
+    const windowOf = (id, mod) => {
+        const page = { name: `page-${mod}`, mod };
+        return {
+            id,
+            mod,
+            name: `w${id}`,
+            level: 'normal',
+            page,
+            surface: { name: `content-${id}`, of: page },
+            size: { width: 200, height: 200 },
+            minimum: { width: 0, height: 0 },
+            bar: { ...LAYOUT.DEFAULT_BAR, style: 'titled', enabled: { close: true, minimize: true, zoom: true } },
+        };
+    };
+    const SPACE = desk.desktop.spaces;
+    let heard = 0;
+    SPACE.onChange(() => (heard += 1));
+    desk.desktop.open(windowOf(1, 'a'));
+    desk.openSurfaces(1);
+    const before = heard;
+    const added = SPACE.add('Work');
+    check(
+        'a space added is listed last and kept, its listeners told once',
+        added === '2' &&
+            heard === before + 1 &&
+            JSON.stringify(desk.state.spaces.spaces.map(({ name }) => name)) === '["Desktop","Work"]' &&
+            JSON.stringify(
+                SPACE.now().spaces.map(({ id, seats, windows }) => [id, seats, windows.map(({ id }) => id)])
+            ) ===
+                JSON.stringify([
+                    ['1', ['local'], [1]],
+                    ['2', [], []],
+                ]),
+        { added, heard, now: SPACE.now() }
+    );
+    SPACE.go('a', '2');
+    desk.desktop.open(windowOf(2, 'b'));
+    desk.openSurfaces(2);
+    const other = desk.sit('s1');
+    const ids = (seat) =>
+        desk.desktop.control
+            .windows(seat)
+            .map(({ id }) => id)
+            .join();
+    check(
+        'a mod that acts for no seat takes the local seat; a window opens in its space, and a seat that sits is there',
+        ids('local') === '2' &&
+            ids('s1') === '2' &&
+            desk
+                .page()
+                .windows.map(({ id }) => id)
+                .join() === '2' &&
+            JSON.stringify(SPACE.now().spaces.map(({ seats }) => seats)) === '[[],["local","s1"]]',
+        { local: ids('local'), s1: ids('s1'), now: SPACE.now() }
+    );
+    SPACE.setBackground('2', '#102030');
+    desk.enter(other, { event: 'pointer', type: 'move', x: 600, y: 400, buttons: [] });
+    desk.desktop.control.hand.press(2);
+    SPACE.moveWindow(2, '1');
+    check(
+        'a window moved to another space leaves the seats there with no key window, the background shown is that ' +
+            "space's, and the seats drawn are those in it",
+        ids('local') === '' &&
+            desk.desktop.control.windows().length === 0 &&
+            desk.page().background === '#102030' &&
+            desk
+                .page()
+                .seats.map(({ id }) => id)
+                .join() === 'local,s1',
+        { local: ids('local'), page: desk.page() }
+    );
+    const local = desk.seats.open[0];
+    desk.enter(other, { event: 'pointer', type: 'down', x: 600, y: 400, button: 0, count: 1, buttons: [0] });
+    desk.enter(other, { event: 'pointer', type: 'up', x: 600, y: 400, button: 0, count: 1, buttons: [] });
+    SPACE.go('a', '1');
+    const read = await desk.seats.served.read(local, { of: 'desktop', format: 'json' });
+    check(
+        'a seat reads the seats and windows of its space alone, and the pointers of another space are not drawn',
+        read.data.seats.map(({ id }) => id).join() === 'local' &&
+            read.data.windows.map(({ id }) => id).join() === 'w2,w1' &&
+            desk
+                .page()
+                .seats.map(({ id }) => id)
+                .join() === 'local' &&
+            desk.page().background === null,
+        { read: read.data, page: desk.page().seats }
+    );
+    desk.desktop.seats.follow('s1');
+    check(
+        'the host window following a seat shows the space it is in',
+        desk.page().windows.length === 0 && desk.page().background === '#102030',
+        desk.page()
+    );
+    desk.desktop.seats.follow(null);
+    const removed = SPACE.remove('2');
+    check(
+        'a space removed sends its windows and seats to the space before it, and the one space there is stays',
+        removed === true &&
+            JSON.stringify(SPACE.now().spaces.map(({ seats }) => seats)) === '[["local","s1"]]' &&
+            SPACE.remove('1') === false,
+        SPACE.now()
+    );
 }
 
 // The overlay (overlay/main) over stand-ins: a page's overlay laid over it at its rect with a material just under it

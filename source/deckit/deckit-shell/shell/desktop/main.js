@@ -9,6 +9,7 @@ import * as WM from './model/window-manager.js';
 import * as MOTION from './model/motion.js';
 import * as ACTIVATION_MODEL from './model/activation.js';
 import * as SHOWING_MODEL from './model/showing.js';
+import * as SPACES_MODEL from './model/spaces.js';
 import * as DIALOG_MODEL from './model/dialog.js';
 import * as KEY_MODEL from '../key/model/key.js';
 import * as MODS from '../mods/index.js';
@@ -63,6 +64,7 @@ export function createDesktop({
     // MARK: - Property
     const PROTOCOL = CHANNEL.bindAll(deckit.channels, DECLARED);
     const FRAMES = 'window-frames';
+    const SPACES_KEPT = 'spaces';
     // The seat at the host window, whose view it shows: `deckit.seats.local`, by its id, as every seat is named here.
     let LOCAL = 'local';
     const seated = new Map(); // seat id -> the seat as deckit tells it, while it is open
@@ -95,6 +97,11 @@ export function createDesktop({
     let ended = false; // whether the key that ended a follow is still down: what it would do is not done
     const seatListeners = new Set(); // what hears who sits and who is followed change
     let seatsTold = ''; // what they were told of last, written
+    // The spaces, their order, names and backgrounds (model/spaces.js), as kept between runs; the space each window and
+    // each seat is in is MANAGER's.
+    let SPACES = null;
+    const spaceListeners = new Set(); // what hears the spaces change
+    let spacesTold = ''; // what they were told of last, written
     const MANAGER = WM.createWindowManager();
     const ACTIVATION = ACTIVATION_MODEL.createActivation();
     // On which seats' screens each view is, and the seats whose keyboard it holds.
@@ -201,6 +208,7 @@ export function createDesktop({
     function start(given) {
         WINDOWS = given.WINDOWS;
         frames = STATE.read(FRAMES, {});
+        SPACES = SPACES_MODEL.createSpaces(STATE.read(SPACES_KEPT, null));
         LOCAL = deckit.seats.local?.id ?? LOCAL;
         sit({ id: LOCAL });
         for (const seat of deckit.seats.list()) sit(seat);
@@ -246,10 +254,10 @@ export function createDesktop({
         });
     }
 
-    // A normal window opens where its mod last left a normal window of its name, or cascaded from the key window of
-    // the seat its mod acts for, the local seat's where none, or from that seat's front window on screen where none is
-    // key, where it left none or one of that name is open, placed at its size no smaller than its minimum, brought
-    // forward as orderFront brings it. Its `bar` is its title bar (LAYOUT.barOf): the shell draws the bar of a titled
+    // A normal window opens in the space of the seat its mod acts for, the local seat's where none, where its mod last
+    // left a normal window of its name, or cascaded from that seat's key window, or from its front window on screen
+    // where none is key, where it left none or one of that name is open, placed at its size no smaller than its
+    // minimum, brought forward as orderFront brings it. Its `bar` is its title bar (LAYOUT.barOf): the shell draws the bar of a titled
     // one, holding its `title`, over its content.
     function open(window, { activates = true } = {}) {
         const seat = ACTIVATION.causeOf(window.mod) ?? LOCAL;
@@ -271,7 +279,7 @@ export function createDesktop({
             desktop.surfaces.set(PAGE.dialogOf(window.id), surface);
             update();
         });
-        MANAGER.open(null, window.id, { frame, minimum });
+        MANAGER.open(null, window.id, { frame, minimum, space: MANAGER.spaceOfSeat(seat) });
         orderFront(window, { activates });
     }
 
@@ -523,11 +531,11 @@ export function createDesktop({
         if (action === 'zoom' || action === 'minimize') clicked(seat, window, action);
     }
 
-    // Each of the mod's windows brought forward for `seat`, in the order it had them, those it minimized too, as
-    // orderFront brings one: in front, the front one key, where the mod may activate for the seat. Answers whether
-    // the mod has any.
+    // Each of the mod's windows brought forward for `seat`, in the order it had them, those it minimized and those of
+    // other spaces too, as orderFront brings one: in front, the front one key, which takes the seat to its space, where
+    // the mod may activate for the seat. Answers whether the mod has any.
     function activate(seat, mod) {
-        const ids = MANAGER.orderOf(seat).filter((id) => windows.get(id).mod === mod);
+        const ids = MANAGER.orderOf(seat, { every: true }).filter((id) => windows.get(id).mod === mod);
         if (!ids.length) return false;
         if (ACTIVATION.mayActivate(seat, mod)) {
             for (const id of ids) MANAGER.orderFront(seat, id);
@@ -613,6 +621,7 @@ export function createDesktop({
         layout();
         tellPage();
         tellSeats();
+        tellSpaces();
         const key = keyPanel() ?? keyWindow(LOCAL);
         // A panel window's content may open after it took the keyboard.
         if (key !== focused || (key && key === keyPanel() && !focusedContent && key.surface)) {
@@ -664,12 +673,13 @@ export function createDesktop({
     }
 
     // MARK: - Private
-    // A seat deckit opened sits at the desktop: it sees every window open and holds none.
+    // A seat deckit opened sits at the desktop, in the space the local seat is in, the first as the local seat sits:
+    // it holds no window.
     function sit(seat) {
         if (seat.user) seated.set(seat.id, seat);
         if (seat.source) sources.set(seat.source, seat.id);
         if (hands.has(seat.id)) return;
-        MANAGER.addSeat(seat.id);
+        MANAGER.addSeat(seat.id, MANAGER.spaceOfSeat(LOCAL) ?? SPACES.first());
         ACTIVATION.addSeat(seat.id);
         SHOWING.addSeat(seat.id);
         COLOURS.take(seat.id);
@@ -759,6 +769,46 @@ export function createDesktop({
         if (written === seatsTold) return;
         seatsTold = written;
         for (const listener of [...seatListeners]) listener();
+    }
+
+    // The spaces, as plain data: `spaces` in their order, each `{ id, name, background, seats, windows }`, `seats` the
+    // ids of the seats in it in the order they sat, `windows` the normal windows in it in the order they opened, each
+    // `{ id, mod, frame }`.
+    function spacesNow() {
+        return {
+            spaces: SPACES.list().map((space) => ({
+                ...space,
+                seats: MANAGER.seatsIn(space.id),
+                windows: MANAGER.windowsIn(space.id).map((id) => ({
+                    id,
+                    mod: windows.get(id).mod,
+                    frame: { ...MANAGER.frameOf(id) },
+                })),
+            })),
+        };
+    }
+
+    // Each listener hears that what spacesNow answers changed, once for a change.
+    function tellSpaces() {
+        const written = JSON.stringify(spacesNow());
+        if (written === spacesTold) return;
+        spacesTold = written;
+        for (const listener of [...spaceListeners]) listener();
+    }
+
+    // What a change of the spaces does: `change()` on the spaces or the windows and seats in them, then the spaces kept
+    // and the desktop laid again. Answers what `change()` did.
+    function spaced(change) {
+        const done = change();
+        keep(SPACES_KEPT, SPACES.kept());
+        update();
+        return done;
+    }
+
+    // The space the host window shows: the one the seat it shows is in, `{ id, name, background }`.
+    function shownSpace() {
+        const id = MANAGER.spaceOfSeat(shownSeat());
+        return SPACES.list().find((space) => space.id === id);
     }
 
     // A press down of `seat` in `page`, or in none: the view shown for it is put away unless the press spares it
@@ -1090,10 +1140,16 @@ export function createDesktop({
         tellSeat(seat, hand, type, { glide: MARKS.glides(how), ...(type === 'scroll' ? { dx, dy } : {}) });
     }
 
-    // Whether the desktop's page draws the cursor of `seat`: of any but the one whose view it shows, once its pointer
-    // is somewhere.
+    // Whether the desktop's page draws the cursor of `seat`: of any in the space it shows but the seat whose view it
+    // shows, once its pointer is somewhere.
     function isDrawn(seat, hand) {
-        return seat !== shownSeat() && !!hand.pointer && !!desktop.page && PAGES.isAlive(desktop.page);
+        return (
+            seat !== shownSeat() &&
+            MANAGER.spaceOfSeat(seat) === shownSpace().id &&
+            !!hand.pointer &&
+            !!desktop.page &&
+            PAGES.isAlive(desktop.page)
+        );
     }
 
     // The desktop's page is told what the pointer of `seat` did where it is, and how its cursor is drawn there, under
@@ -2051,8 +2107,9 @@ export function createDesktop({
         );
     }
 
-    // `{ windows, panels, seats, following, drop, strip, down }`, as the desktop's page draws it, of the seat the
-    // host window shows, each frame and point of the desktop. A window's frame is key while the window holds that
+    // `{ windows, panels, seats, following, drop, strip, down, background }`, as the desktop's page draws it, of the
+    // seat the host window shows and the seats in its space, each frame and point of the desktop, `background` that
+    // space's, or null for the shell's own. A window's frame is key while the window holds that
     // seat's keyboard: not while an overlay window or a view does, which update() tells as it takes or gives it back.
     // Its `rings` are of every seat whose key window it is, while seats are told apart (MARKS.apart), and its
     // `handles` each seat's pointer in a reach of it: the seat, the edge (LAYOUT.EDGES) and the pointer from the
@@ -2062,13 +2119,15 @@ export function createDesktop({
         const key = MANAGER.keyOf(seat);
         const { moving, dropping } = hands.get(seat) ?? {};
         const viewed = viewedStack();
+        const space = shownSpace();
+        const here = [...hands].filter(([id]) => MANAGER.spaceOfSeat(id) === space.id);
         return {
             windows: MANAGER.viewOf(seat).map(({ id, frame }) => ({
                 id,
                 frame,
                 key: id === key && !away(seat),
                 rings: MARKS.apart(hands.size) ? MANAGER.seatsOf(id).map((each) => COLOURS.of(each)) : [],
-                handles: [...hands]
+                handles: here
                     .filter(([, { reach }]) => reach?.id === id)
                     .map(([of, { reach, pointer, down }]) => {
                         const [at, from] = down?.frame ? [down.from, down.frame] : [pointer, frame];
@@ -2092,7 +2151,7 @@ export function createDesktop({
                 frame,
                 radius: radiusOf(window, frame),
             })),
-            seats: [...hands].map(([id, { pointer, buttons, acted }]) => ({
+            seats: here.map(([id, { pointer, buttons, acted }]) => ({
                 id,
                 name: seated.get(id)?.user.name ?? id,
                 colour: COLOURS.of(id),
@@ -2114,6 +2173,7 @@ export function createDesktop({
                 moving && dropping ? { tile: dropping, frame: LAYOUT.tileOf(dropping, LAYOUT.tiledIn(area())) } : null,
             strip,
             down: down && { name: deckit.config.name, why: down },
+            background: space.background,
         };
     }
 
@@ -2229,6 +2289,32 @@ export function createDesktop({
                 follow(seat);
                 return seat !== null && followed === seat;
             },
+        }),
+        // What the spaces' member reads and does (shell/spaces): `now()` answers the spaces (spacesNow), `has(id)`
+        // whether a space has that id, `onChange(listener)` hears them change and answers its off; `add(name)`,
+        // `remove(id)`, `rename(id, name)`, `setBackground(id, background)` and `reorder(ids)` change them as
+        // model/spaces.js does, `remove` answering false for the one space there is; `go(mod, id)` takes the seat
+        // `mod` acts for there, the local seat where it acts for none; `moveWindow(window, id)` puts the window of that
+        // id there, answering false for no normal window open.
+        spaces: Object.freeze({
+            now: spacesNow,
+            has: (id) => SPACES.has(id),
+            onChange: (listener) => {
+                spaceListeners.add(listener);
+                return () => spaceListeners.delete(listener);
+            },
+            add: (name) => spaced(() => SPACES.add(name)),
+            remove: (id) =>
+                spaced(() => {
+                    const to = SPACES.remove(id);
+                    if (to !== null) MANAGER.moveSpace(id, to);
+                    return to !== null;
+                }),
+            rename: (id, name) => spaced(() => SPACES.rename(id, name)),
+            setBackground: (id, background) => spaced(() => SPACES.setBackground(id, background)),
+            reorder: (ids) => spaced(() => SPACES.reorder(ids)),
+            go: (mod, id) => spaced(() => MANAGER.go(ACTIVATION.causeOf(mod) ?? LOCAL, id)),
+            moveWindow: (window, id) => spaced(() => windows.has(window) && (MANAGER.moveWindow(window, id), true)),
         }),
         open,
         close,
