@@ -98,7 +98,7 @@ const OWN = 'color-mix(in srgb, var(--deckit-background) var(--deckit-glass), tr
 function map(shell, { onItem }) {
     // MARK: - Property
     const { ui } = shell;
-    let now = { spaces: [], seats: [] }; // as last read
+    let now = { spaces: [], seats: [], size: { width: 1, height: 1 } }; // as last read
     let cells = []; // the cells drawn, in order
     let reads = 0; // the reads begun, so an answer a later one overtook is dropped
     let panel = null; // the map's view, while it stands
@@ -152,14 +152,15 @@ function map(shell, { onItem }) {
     async function read() {
         const turn = ++reads;
         try {
-            const [spaces, seats, mods] = await Promise.all([
+            const [spaces, size, seats, mods] = await Promise.all([
                 shell.spaces.list(),
+                shell.spaces.size(),
                 shell.seats.list(),
                 shell.mods.list(),
             ]);
             if (turn !== reads) return;
             apps = new Map(mods.map(({ id, name, icon }) => [id, { name, icon }]));
-            now = { spaces, seats };
+            now = { spaces, seats, size };
             draw();
         } catch (error) {
             console.error('[spaces] the spaces are not read', error);
@@ -168,7 +169,7 @@ function map(shell, { onItem }) {
 
     function draw() {
         onItem(MODEL.itemOf(now.spaces, now.seats));
-        cells = MODEL.cellsOf(now.spaces, now.seats);
+        cells = MODEL.cellsOf(now.spaces, now.seats, now.size);
         cellsList.set(cells);
         choice.set(
             cells.map(({ key }) => ({ element: cellsList.elementOf(key), disabled: false })),

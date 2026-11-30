@@ -63,8 +63,8 @@ export function createSpaces({ deckit, DESKTOP, SEATS }) {
     // MARK: - Private
     // The spaces as a mod is told them.
     function told() {
-        const { spaces } = DESKTOP.spaces.now();
-        return { spaces: spaces.map((space) => ({ ...space, seats: space.seats.map(SEATS.idOf) })) };
+        const { spaces, size } = DESKTOP.spaces.now();
+        return { spaces: spaces.map((space) => ({ ...space, seats: space.seats.map(SEATS.idOf) })), size };
     }
 
     // What `change()` does, then the spaces as a mod is told them.

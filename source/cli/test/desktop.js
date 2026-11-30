@@ -1260,7 +1260,7 @@ function spaceMemberChecks({ createSeats, createSpaces, LAYOUT, createDesktop },
     const first = asked('read');
     const frame = desk.desktop.control.windows()[0].frame;
     check(
-        'the member answers the spaces, a seat in each by the id it is told under, and each window by its id',
+        'the member answers the spaces, a seat in each by the id it is told under and each window by its id, and their size',
         JSON.stringify(first) ===
             JSON.stringify({
                 spaces: [
@@ -1272,6 +1272,7 @@ function spaceMemberChecks({ createSeats, createSpaces, LAYOUT, createDesktop },
                         windows: [{ id: 1, mod: 'a', frame }],
                     },
                 ],
+                size: { width: 1200, height: 800 },
             }) &&
             typeof seatId === 'string' &&
             seatId !== 'local',

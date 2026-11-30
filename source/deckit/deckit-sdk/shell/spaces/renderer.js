@@ -38,17 +38,18 @@ function createSpaces({ mod, granted, channels, deliver }) {
     // guards them, every member guarded by deckit.spaces (protocol.js). Each request resolves to the spaces once what it
     // does is done, `[{ id, name, background, seats, windows }]` in their order: `list()`; `add(name)`; `remove(space)`;
     // `rename(space, name)`; `setBackground(space, background)`; `reorder(spaces)`; `go(space)`, which takes the seat
-    // the mod acts for there; and `moveWindow(window, space)`. A request is refused NOT_PERMITTED, then INVALID_ARGUMENT
-    // for an argument that is not what it takes, then as main refuses it. `onChange(listener)` hears each change of the
-    // spaces, with nothing said of it, and answers its off, cut with `scope`; it throws its refusal: NOT_PERMITTED, then
+    // the mod acts for there; and `moveWindow(window, space)`. `size()` resolves to `{ width, height }` of the desktop
+    // each space is. A request is refused NOT_PERMITTED, then INVALID_ARGUMENT for an argument that is not what it
+    // takes, then as main refuses it. `onChange(listener)` hears each change of the spaces and of that size, with
+    // nothing said of it, and answers its off, cut with `scope`; it throws its refusal: NOT_PERMITTED, then
     // INVALID_ARGUMENT for a listener that is no function, then ENDED once `scope` is cut. No member says which seat a
     // press came from.
     function forScope(scope, { request }) {
-        const asked = (name, channel, names) => {
+        const asked = (name, channel, names, part = 'spaces') => {
             const sent = request(`spaces.${name}`, { guard: channel.guard }, (...args) =>
                 channel
                     .invoke(Object.fromEntries(names.map((each, at) => [each, args[at] ?? null])))
-                    .then(({ spaces }) => spaces)
+                    .then((answer) => answer[part])
             );
             return (...args) => {
                 const denied = REQUEST.deniedOf({ mod, granted, guard: channel.guard }, {});
@@ -59,6 +60,7 @@ function createSpaces({ mod, granted, channels, deliver }) {
         };
         return Object.freeze({
             list: asked('list', PROTOCOL.read, []),
+            size: asked('size', PROTOCOL.read, [], 'size'),
             add: asked('add', PROTOCOL.add, ['name']),
             remove: asked('remove', PROTOCOL.remove, ['space']),
             rename: asked('rename', PROTOCOL.rename, ['space', 'name']),

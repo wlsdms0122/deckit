@@ -779,9 +779,11 @@ export function createDesktop({
 
     // The spaces, as plain data: `spaces` in their order, each `{ id, name, background, seats, windows }`, `seats` the
     // ids of the seats in it in the order they sat, `windows` the normal windows in it in the order they opened, each
-    // `{ id, mod, frame }`.
+    // `{ id, mod, frame }`; and `size`, `{ width, height }` of the desktop each is.
     function spacesNow() {
+        const { width, height } = desktopRect();
         return {
+            size: { width, height },
             spaces: SPACES.list().map((space) => ({
                 ...space,
                 seats: MANAGER.seatsIn(space.id),

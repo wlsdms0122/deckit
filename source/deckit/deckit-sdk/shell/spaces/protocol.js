@@ -7,8 +7,8 @@ const guard = SPACES_PERMISSION.SPACES;
 
 // The spaces: `{ spaces }`, in their order, each `{ id, name, background, seats, windows }`: `background` a colour as
 // CSS writes one, or null for the shell's own; `seats` the ids of the seats in it, in the order they sat; `windows`
-// the normal windows in it, in the order they opened, each `{ id, mod, frame }`. Every other request answers the same
-// once what it does is done.
+// the normal windows in it, in the order they opened, each `{ id, mod, frame }`; and `{ size }`, `{ width, height }`
+// of the desktop each space is. Every other request answers the same once what it does is done.
 export const read = CHANNEL.pageToMain('deckit-shell:spaces-read', {}, { reply: true, guard });
 // The page is told each change of what `read` answers from now on.
 export const watch = CHANNEL.pageToMain('deckit-shell:spaces-watch', {}, { reply: true, guard });

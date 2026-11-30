@@ -43,24 +43,20 @@ function modelChecks() {
             MODEL.itemOf(long, seats).label.length === MODEL.LETTERS,
         [MODEL.itemOf(spaces, seats), MODEL.itemOf(long, seats)]
     );
+    const DESKTOP = { width: 1280, height: 800 };
+    const WIDE = { width: 2560, height: 800 };
     const wide = [space('1', 'One', { windows: [{ id: 1, mod: 'm', frame: frame(1600, 0, 960, 800) }] })];
     check(
-        'the desktop holds every window and is no smaller than the least; outlines scale by one factor, centred',
-        same(MODEL.desktopOf(spaces), MODEL.DESKTOP) &&
-            same(MODEL.desktopOf(wide), { width: 2560, height: 800 }) &&
-            same(MODEL.outlinesOf(spaces[0], MODEL.DESKTOP), [
-                { id: 3, mod: 'editor', x: 0, y: 0, width: 72, height: 45 },
-            ]) &&
-            same(MODEL.outlinesOf(wide[0], MODEL.desktopOf(wide)), [
-                { id: 1, mod: 'm', x: 90, y: 23, width: 54, height: 45 },
-            ]) &&
+        'outlines scale by the one factor the desktop fits the miniature by, centred',
+        same(MODEL.outlinesOf(spaces[0], DESKTOP), [{ id: 3, mod: 'editor', x: 0, y: 0, width: 72, height: 45 }]) &&
+            same(MODEL.outlinesOf(wide[0], WIDE), [{ id: 1, mod: 'm', x: 90, y: 23, width: 54, height: 45 }]) &&
             MODEL.outlinesOf(space('1', '', { windows: [{ id: 1, mod: 'm', frame: frame(0, 0, 8, 8) }] }), {
                 width: 1280,
                 height: 800,
             })[0].width === MODEL.LEAST,
-        [MODEL.outlinesOf(wide[0], MODEL.desktopOf(wide))]
+        [MODEL.outlinesOf(wide[0], WIDE)]
     );
-    const cells = MODEL.cellsOf(spaces, [...seats, seat('c', 'pink')]);
+    const cells = MODEL.cellsOf(spaces, [...seats, seat('c', 'pink')], DESKTOP);
     check(
         "the cells are every space with its seats' colours and whether it is here, then the one that adds",
         same(
@@ -195,6 +191,7 @@ function world() {
         },
         spaces: {
             list: answer,
+            size: async () => ({ width: 1280, height: 800 }),
             onChange: (listener) => listened.push(listener) && (() => {}),
             go: async (id) => calls.go.push(id) && answer(),
             add: async (name) => calls.add.push(name) && answer(),

@@ -11,9 +11,6 @@ const NAME = 24;
 const COLUMNS = 3;
 const GAP = 8;
 const PADDING = 8;
-// The least a desktop is taken to be: the windows are laid on a desktop as large as the app's window, which the mod
-// does not read, so the miniature holds every window of every space and is no smaller than this.
-const DESKTOP = Object.freeze({ width: 1280, height: 800 });
 // The least an outline is, so a small window can still be held.
 const LEAST = 12;
 // What a space's background can be: the kit's seat colours, laid over its background, or the shell's own.
@@ -41,18 +38,8 @@ function cut(text, most) {
     return text.length > most ? text.slice(0, most - 1) + '…' : text;
 }
 
-// The size every miniature stands for: the box from the desktop's origin that holds every window of every space.
-function desktopOf(spaces) {
-    let { width, height } = DESKTOP;
-    for (const { frame } of spaces.flatMap((space) => space.windows)) {
-        width = Math.max(width, frame.x + frame.width);
-        height = Math.max(height, frame.y + frame.height);
-    }
-    return { width, height };
-}
-
 // Each window of `space` as an outline in its miniature, `{ id, mod, x, y, width, height }` in px, scaled by one
-// factor so the desktop fits MINI and centred in it, at least LEAST on a side.
+// factor so the desktop, `desktop` its size, fits MINI and centred in it, at least LEAST on a side.
 function outlinesOf(space, desktop) {
     const scale = Math.min(MINI.width / desktop.width, MINI.height / desktop.height);
     const left = (MINI.width - desktop.width * scale) / 2;
@@ -68,10 +55,10 @@ function outlinesOf(space, desktop) {
 }
 
 // The cells of the map in order: each space's, `{ key, id, name, background, here, seats, outlines }`, `seats` the
-// colours of the seats in it in the order they sat, then the cell that adds one, `{ key: ADD }`.
-function cellsOf(spaces, seats) {
+// colours of the seats in it in the order they sat, then the cell that adds one, `{ key: ADD }`. `desktop` is the size
+// of the desktop each space is.
+function cellsOf(spaces, seats, desktop) {
     const here = hereOf(spaces, seats);
-    const desktop = desktopOf(spaces);
     const colours = new Map(seats.map(({ id, colour }) => [id, colour]));
     const cells = spaces.map((space) => ({
         key: `space ${space.id}`,
@@ -135,14 +122,12 @@ module.exports = {
     COLUMNS,
     GAP,
     PADDING,
-    DESKTOP,
     LEAST,
     COLOURS,
     ADD,
     shownOf,
     hereOf,
     itemOf,
-    desktopOf,
     outlinesOf,
     cellsOf,
     sizeOf,

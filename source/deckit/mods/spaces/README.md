@@ -19,7 +19,7 @@ command = "toggle"
 
 A view under the item, shown for the one who asked, that holds that one's keyboard while it stands. It lays the spaces in their order, three to a row, each a cell:
 
-- the miniature: the desktop drawn small in the space's background, or the shell's own where it has none. Each window in the space is an outline at its frame, scaled by one factor so the desktop fits, named by its app and holding its app's icon where the outline has room for it. The desktop is taken to be the box from its origin that holds every window of every space, 1280 by 800 at least;
+- the miniature: the desktop drawn small in the space's background, or the shell's own where it has none. Each window in the space is an outline at its frame, scaled by one factor so the desktop fits, named by its app and holding its app's icon where the outline has room for it. The desktop is as large as `shell.spaces.size()` answers;
 - a dot in the colour of each seat in the space, in the order they sat, at its bottom right;
 - its name under it.
 
