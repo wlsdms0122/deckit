@@ -17,7 +17,12 @@ keywords = ["switcher", "command", "palette"]
 
 [interfaces]
 provides = { "switcher/actions" = [1] }
-uses = { "deckit/commands" = 1, "deckit/notifications" = 1 }
+uses = { "deckit/commands" = 1, "deckit/notifications" = 1, "status-bar/items" = 2 }
+
+[[contributes."status-bar/items"]]
+name = "Switcher"
+icon = "grid"
+command = "show"
 
 [[contributes."deckit/commands"]]
 id = "show"

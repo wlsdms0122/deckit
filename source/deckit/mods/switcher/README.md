@@ -1,6 +1,6 @@
 # Switcher
 
-A list over the app you are in, opened on its key from any app: each mod the app can show, to show the one you pick, and what other mods add to it. It runs in the background from the start, so its key opens it as soon as the app opens.
+A list over the app you are in, opened on its key from any app and by its item in the status bar: each mod the app can show, to show the one you pick, and what other mods add to it. It runs in the background from the start, so its key opens it as soon as the app opens.
 
 ## Adding actions: `switcher/actions`
 
@@ -76,6 +76,8 @@ Declared in the manifest to `deckit/commands` and `deckit/keys` (see the Command
 | Command | Title | Key | What it does |
 |---|---|---|---|
 | `show` | Show Switcher | ⌥Space, in every app | opens the list, and leaves it open when it is |
+
+Its item in the status bar (the Status Bar mod's README), declared in the manifest to `status-bar/items` with the glyph `grid`, runs `show` as it is pressed, and is among the items fixed in the bar until the person names others.
 
 The list is made in `attach`, and its window opens as it shows, so `show` opens the list only once `attach` has run on the same run; run before that, or on a host with no shell, it fails, saying so.
 
