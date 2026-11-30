@@ -39,12 +39,12 @@ const REACH = 8;
 const CORNER = 24;
 // The sides and the corners a drag of which resizes a window, as partsOf names them.
 const EDGES = Object.freeze(['top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right']);
-// The handle a window shows where a pointer is in a reach, drawn in its shadow's margin: a stroke `length` long and
-// `thickness` thick along the window's outline, `gap` out from it, round at both ends.
-const HANDLE = Object.freeze({ length: 40, thickness: 3, gap: 1 });
-// How far out from a window its handles' middle line runs, and how round that line is at a corner.
-const HANDLE_OUT = HANDLE.gap + HANDLE.thickness / 2;
-const HANDLE_RADIUS = RADIUS + HANDLE_OUT;
+// The handle a window shows where a pointer is in a reach, drawn in the window over its content: a stroke `length`
+// long and `thickness` thick along the window's outline, `gap` in from it, round at both ends.
+const HANDLE = Object.freeze({ length: 40, thickness: 4, gap: 4 });
+// How far in from a window's outline its handles' middle line runs, and how round that line is at a corner.
+const HANDLE_IN = HANDLE.gap + HANDLE.thickness / 2;
+const HANDLE_RADIUS = RADIUS - HANDLE_IN;
 
 // MARK: - Initializer
 // MARK: - Public
@@ -175,12 +175,11 @@ function resized(from, edge, dx, dy, minimum) {
     return rounded({ x, y, width, height });
 }
 
-// The parts of a window's frame at `frame` with the title bar `bar`: `rect`, the frame's own surface, grown by its
-// shadow; `window`, the window in that surface; `edges`, the reaches that resize it, each `{ edge, rect }` in the
-// surface, the corners' first, as they win where they meet a side's, a corner's square partly in the window, where
-// the content, laid over the frame, takes a press first; and `buttons`, the room of the title bar's buttons, on the
-// desktop, the bar up to its area.
-function partsOf(frame, bar = DEFAULT_BAR) {
+// The parts of a window's frame at `frame`: `rect`, the frame's own surface, grown by its shadow; `window`, the
+// window in that surface; and `edges`, the reaches that resize it, each `{ edge, rect }` in the surface, the corners'
+// first, as they win where they meet a side's, a corner's square partly in the window, where the content, laid over
+// the frame, takes a press first.
+function partsOf(frame) {
     const rect = {
         x: frame.x - SHADOW,
         y: frame.y - SHADOW,
@@ -202,8 +201,7 @@ function partsOf(frame, bar = DEFAULT_BAR) {
         band('left', outer, SHADOW, REACH, frame.height),
         band('right', far.x, SHADOW, REACH, frame.height),
     ];
-    const buttons = { x: frame.x, y: frame.y, width: bar.areaX, height: bar.height };
-    return { rect, window, edges, buttons };
+    return { rect, window, edges };
 }
 
 // Each button's room in the buttons' surface, `{ name, x, y, width, height }`, in their order.
@@ -307,10 +305,10 @@ function snapped(frame, sides, others, area, minimum = MINIMUM) {
     return rounded({ x, y, width, height });
 }
 
-// The line a window's handles are drawn along, for a window `width` by `height`, in its frame's surface: `path`, closed,
+// The line a window's handles are drawn along, for a window `width` by `height`, from its top left: `path`, closed,
 // clockwise from the left end of its top side, and `length`, how long it is.
 function outlineOf({ width, height }) {
-    const [r, at] = [HANDLE_RADIUS, SHADOW - HANDLE_OUT];
+    const [r, at] = [HANDLE_RADIUS, HANDLE_IN];
     const [across, down] = sidesOf({ width, height });
     const arc = (x, y) => `a${r} ${r} 0 0 1 ${x} ${y}`;
     const path =
@@ -324,7 +322,7 @@ function outlineOf({ width, height }) {
 function alongOf({ width, height }, edge, point) {
     const [across, down] = sidesOf({ width, height });
     const quarter = (Math.PI * HANDLE_RADIUS) / 2;
-    const on = (from, side) => Math.min(side, Math.max(0, from + HANDLE_OUT - HANDLE_RADIUS));
+    const on = (from, side) => Math.min(side, Math.max(0, from - RADIUS));
     const starts = [0, across + quarter, across + down + 2 * quarter, 2 * across + down + 3 * quarter];
     const corner = ['top-right', 'bottom-right', 'bottom-left', 'top-left'].indexOf(edge);
     if (corner >= 0) return starts[corner] + [across, down][corner % 2] + quarter / 2;
@@ -336,7 +334,7 @@ function alongOf({ width, height }, edge, point) {
 // MARK: - Private
 // How long the straight parts of a window's outline are, across and down.
 function sidesOf({ width, height }) {
-    const straight = (side) => Math.max(0, side + 2 * HANDLE_OUT - 2 * HANDLE_RADIUS);
+    const straight = (side) => Math.max(0, side - 2 * RADIUS);
     return [straight(width), straight(height)];
 }
 

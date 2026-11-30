@@ -1011,7 +1011,8 @@ export function createDesktop({
         const hit =
             hand.pointer && CAMERA.reaches(cameraOf(seat), hand.pointer) && stage.hit(laidFor(seat), hand.pointer);
         const part = hit ? partAt(hit) : null;
-        const reach = LAYOUT.EDGES.includes(part?.part) ? { id: part.id, edge: part.part } : null;
+        const held = LAYOUT.EDGES.includes(hand.down?.part) ? { id: hand.down.id, edge: hand.down.part } : null;
+        const reach = held ?? (LAYOUT.EDGES.includes(part?.part) ? { id: part.id, edge: part.part } : null);
         if (reach?.id === hand.reach?.id && reach?.edge === hand.reach?.edge) {
             if (reach) tellPage();
             return;
@@ -1308,7 +1309,7 @@ export function createDesktop({
             if (page === desktop.surfaces.get(PAGE.buttonsOf(id)))
                 return { id, part: LAYOUT.buttonsOf(bar).find(holds)?.name ?? 'buttons' };
             if (page !== desktop.surfaces.get(PAGE.frameOf(id))) continue;
-            const edge = LAYOUT.partsOf(MANAGER.frameOf(id), bar).edges.find(({ rect }) => holds(rect));
+            const edge = LAYOUT.partsOf(MANAGER.frameOf(id)).edges.find(({ rect }) => holds(rect));
             return { id, part: edge?.edge ?? 'bar' };
         }
         return null;
@@ -1870,7 +1871,7 @@ export function createDesktop({
                 backdrop: backdrop ? [{ page: backdrop, rect: full }] : [],
                 windows: seen.flatMap(({ id, window, frame, opacity, scale, content, leaving, surfaces }) => {
                     const { bar } = window;
-                    const parts = LAYOUT.partsOf(frame, bar);
+                    const parts = LAYOUT.partsOf(frame);
                     const clip = { ...frame, cornerRadius: LAYOUT.RADIUS };
                     const [frameSurface, buttons, dialogSurface] = surfaces ?? [
                         surface(PAGE.frameOf(id)),
@@ -1916,8 +1917,8 @@ export function createDesktop({
                             },
                         buttons && {
                             page: buttons,
-                            rect: parts.buttons,
-                            ...(leaving ? { clip } : {}),
+                            rect: { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
+                            clip,
                             input: !resting
                                 ? []
                                 : LAYOUT.buttonsOf(bar).map(({ x, y, width, height }) => ({ x, y, width, height })),
@@ -2172,12 +2173,10 @@ export function createDesktop({
                 rings: MARKS.apart(hands.size) ? MANAGER.seatsOf(id).map((each) => COLOURS.of(each)) : [],
                 handles: [...hands]
                     .filter(([, { reach }]) => reach?.id === id)
-                    .map(([of, { reach, pointer }]) => ({
-                        seat: of,
-                        edge: reach.edge,
-                        x: pointer.x - frame.x,
-                        y: pointer.y - frame.y,
-                    })),
+                    .map(([of, { reach, pointer, down }]) => {
+                        const [at, from] = down?.frame ? [down.from, down.frame] : [pointer, frame];
+                        return { seat: of, edge: reach.edge, x: at.x - from.x, y: at.y - from.y };
+                    }),
                 bar: windows.get(id).bar,
                 title: isTitled(windows.get(id)) ? windows.get(id).title : null,
                 dialogs: DIALOGS.inWindow(id).map((dialog) => ({

@@ -487,16 +487,14 @@ async function main() {
     const corner = parts.edges.find(({ rect }) => holds(rect, { x: 345, y: 42 }));
     check(
         "a frame's surface takes the window and its shadow, its sides' reaches 8 outside the window, a corner's the " +
-            'square 24 about its point, which wins over a side, its buttons at its top left',
+            'square 24 about its point, which wins over a side',
         parts.rect.x === 100 - LAYOUT.SHADOW &&
             parts.rect.width === 300 + 2 * LAYOUT.SHADOW &&
             parts.edges.length === 8 &&
             right.x === LAYOUT.SHADOW + 300 &&
             right.width === 8 &&
             corner?.edge === 'top-right' &&
-            corner.rect.width === 24 &&
-            parts.buttons.x === 100 &&
-            parts.buttons.width === 78,
+            corner.rect.width === 24,
         parts
     );
     const sized = { width: 300, height: 200 };
@@ -505,10 +503,10 @@ async function main() {
     const along = (edge, x, y) => LAYOUT.alongOf(sized, edge, { x, y });
     const near = (one, other) => Math.abs(one - other) < 1e-9;
     check(
-        "a window's handles run along its outline 2.5 out from it, round by 18.5 at a corner: abreast of the pointer on a " +
+        "a window's handles run along its outline 6 in from it, round by 10 at a corner: abreast of the pointer on a " +
             "side, kept on the side's straight part, and at the middle of a corner's rounding",
-        outline.path.startsWith('M64 45.5h268a18.5 18.5 0 0 1 18.5 18.5v168') &&
-            near(quarter, (Math.PI * 18.5) / 2) &&
+        outline.path.startsWith('M16 6h268a10 10 0 0 1 10 10v168') &&
+            near(quarter, (Math.PI * 10) / 2) &&
             along('top', 100, -4) === 84 &&
             along('top', 2, -4) === 0 &&
             near(along('right', 304, 50), 268 + quarter + 34) &&

@@ -13,8 +13,9 @@ import * as DECLARED from './protocol.js';
 // MARK: - Property
 // Each frame's surface is the window grown by its shadow: the window's material at its middle, the title bar of a
 // titled window at its top, the reaches that resize it about its edges, as model/layout.js partsOf has them: the
-// corners drawn over the sides, so they win where they meet; and a handle where a seat's pointer is in a reach, a
-// stroke along the window's outline (model/layout.js outlineOf) that goes along it with the pointer.
+// corners drawn over the sides, so they win where they meet. Over the window's content lies the surface of its
+// buttons, as large as the window: the buttons, and a handle where a seat's pointer is in a reach, a stroke along
+// the window's outline (model/layout.js outlineOf) that goes along it with the pointer.
 const { SHADOW, REACH, CORNER, RADIUS, BUTTON, EDGES, HANDLE } = LAYOUT;
 // How wide a seat's colour is drawn round the title bar of its key window, its cursor, and the ring at its press, px.
 const STROKE = 2;
@@ -113,7 +114,7 @@ const STYLE = `
     /* A handle comes as it thickens, and goes along the outline to where it is told next. */
     .deckit-window-handle {
         fill: none;
-        stroke: var(--deckit-glass-muted);
+        stroke: var(--deckit-muted);
         stroke-width: 0;
         stroke-linecap: round;
         opacity: 0;
@@ -154,7 +155,7 @@ const STYLE = `
     :is(.deckit-window-buttons:hover .deckit-window-button, .deckit-window-button:focus-visible):enabled svg {
         opacity: 1;
     }
-    .deckit-window-buttons { position: fixed; inset: 0; }
+    .deckit-window-buttons { position: fixed; top: 0; left: 0; }
     .deckit-drop {
         position: fixed;
         box-sizing: border-box;
@@ -419,6 +420,7 @@ function boot(theme, channels) {
             bar.setAttribute('data-deckit-key', String(window.key));
             bar.hidden = window.title === null;
             bar.style.height = laid.height + 'px';
+            Object.assign(buttons.style, { width: laid.areaX + 'px', height: laid.height + 'px' });
             bar.style.setProperty('--deckit-title-bar-area-x', laid.areaX + 'px');
             title.set({ title: window.title ?? '' });
             drawDialogs(window.id, drawn.get(window.id), window.dialogs ?? [], window.key);
@@ -837,9 +839,7 @@ function boot(theme, channels) {
             forward(id, band, () => edge, { takes: true });
             return band;
         });
-        const box = frame.document.createElementNS(SVG, 'svg');
-        box.setAttribute('class', 'deckit-window-handles');
-        frame.document.body.append(material, bar, ...edges, box);
+        frame.document.body.append(material, bar, ...edges);
 
         const held = surface(PAGE.buttonsOf(id));
         const buttons = element(held.document, 'div', 'deckit-window-buttons');
@@ -863,7 +863,9 @@ function boot(theme, channels) {
             });
             buttons.append(button);
         });
-        held.document.body.append(buttons);
+        const box = held.document.createElementNS(SVG, 'svg');
+        box.setAttribute('class', 'deckit-window-handles');
+        held.document.body.append(buttons, box);
         const asks = surface(PAGE.dialogOf(id));
         const cards = new Map(); // a dialog's ask -> what is drawn of it
         return {

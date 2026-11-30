@@ -460,7 +460,7 @@ export function createReading({ READ, OVERLAY, web, deckit, desk }) {
         if (window === undefined || !desk.windows.has(id)) return null;
         const { rect: listed = null, ...line } = partsOf(id).find((part) => part.ref === ref) ?? {};
         if (listed) return { line, rect: listed, window: id };
-        const parts = LAYOUT.partsOf(desk.MANAGER.frameOf(id), desk.windows.get(id).bar);
+        const parts = LAYOUT.partsOf(desk.MANAGER.frameOf(id));
         const band = parts.edges.find((each) => each.edge === edge)?.rect;
         if (!band) return null;
         const rect = { ...band, x: parts.rect.x + band.x, y: parts.rect.y + band.y };
