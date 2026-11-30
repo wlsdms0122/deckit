@@ -14,12 +14,9 @@ import * as DECLARED from './protocol.js';
 // MARK: - Property
 // Each frame's surface is the window grown by its shadow: the window's material at its middle, the title bar of a
 // titled window at its top, the reaches that resize it about its edges, as model/layout.js partsOf has them: the
-// corners drawn over the sides, so they win where they meet; and the handle at each, shown where a seat's pointer is
-// in its reach.
+// corners drawn over the sides, so they win where they meet; and a handle where a seat's pointer is in a reach, a
+// stroke along the window's outline (model/layout.js outlineOf) that goes along it with the pointer.
 const { SHADOW, REACH, CORNER, RADIUS, BUTTON, EDGES, HANDLE } = LAYOUT;
-// How far in from the surface's edge a handle's outer side stands, and the outer radius of a corner's arc.
-const HANDLE_OUT = SHADOW - HANDLE.gap - HANDLE.thickness;
-const ARC = RADIUS + HANDLE.gap + HANDLE.thickness;
 // How wide a seat's colour is drawn round the title bar of its key window, its cursor, and the ring at its press, px.
 const STROKE = 2;
 const CURSOR = MARKS.MARK;
@@ -113,27 +110,26 @@ const STYLE = `
     .deckit-window-edge[data-edge*='-'] { width: ${CORNER}px; height: ${CORNER}px; }
     .deckit-window-edge[data-edge='top-left'], .deckit-window-edge[data-edge='bottom-right'] { cursor: nwse-resize; }
     .deckit-window-edge[data-edge='top-right'], .deckit-window-edge[data-edge='bottom-left'] { cursor: nesw-resize; }
+    .deckit-window-handles { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    /* A handle comes as it thickens, and goes along the outline to where it is told next. */
     .deckit-window-handle {
-        position: fixed;
-        box-sizing: border-box;
-        border: 0 solid var(--deckit-glass-tertiary);
+        fill: none;
+        stroke: var(--deckit-glass-muted);
+        stroke-width: 0;
+        stroke-linecap: round;
         opacity: 0;
-        pointer-events: none;
-        transition: opacity var(--deckit-press-fade) var(--deckit-press-curve);
+        transition:
+            opacity var(--deckit-press-fade) var(--deckit-press-curve),
+            stroke-width var(--deckit-press-fade) var(--deckit-press-curve);
     }
-    .deckit-window-handle[data-shown] { opacity: 1; }
-    .deckit-window-handle:not([data-edge*='-']) { background: var(--deckit-glass-tertiary); border-radius: ${HANDLE.thickness / 2}px; }
-    .deckit-window-handle:is([data-edge='top'], [data-edge='bottom']) { left: calc(50% - ${HANDLE.length / 2}px); width: ${HANDLE.length}px; height: ${HANDLE.thickness}px; }
-    .deckit-window-handle:is([data-edge='left'], [data-edge='right']) { top: calc(50% - ${HANDLE.length / 2}px); width: ${HANDLE.thickness}px; height: ${HANDLE.length}px; }
-    .deckit-window-handle[data-edge^='top'] { top: ${HANDLE_OUT}px; }
-    .deckit-window-handle[data-edge^='bottom'] { bottom: ${HANDLE_OUT}px; }
-    .deckit-window-handle[data-edge$='left'] { left: ${HANDLE_OUT}px; }
-    .deckit-window-handle[data-edge$='right'] { right: ${HANDLE_OUT}px; }
-    .deckit-window-handle[data-edge*='-'] { width: ${ARC}px; height: ${ARC}px; }
-    .deckit-window-handle[data-edge='top-left'] { border-width: ${HANDLE.thickness}px 0 0 ${HANDLE.thickness}px; border-top-left-radius: ${ARC}px; }
-    .deckit-window-handle[data-edge='top-right'] { border-width: ${HANDLE.thickness}px ${HANDLE.thickness}px 0 0; border-top-right-radius: ${ARC}px; }
-    .deckit-window-handle[data-edge='bottom-left'] { border-width: 0 0 ${HANDLE.thickness}px ${HANDLE.thickness}px; border-bottom-left-radius: ${ARC}px; }
-    .deckit-window-handle[data-edge='bottom-right'] { border-width: 0 ${HANDLE.thickness}px ${HANDLE.thickness}px 0; border-bottom-right-radius: ${ARC}px; }
+    .deckit-window-handle[data-shown] {
+        stroke-width: ${HANDLE.thickness}px;
+        opacity: 1;
+        transition:
+            opacity var(--deckit-press-fade) var(--deckit-press-curve),
+            stroke-width var(--deckit-press-fade) var(--deckit-press-curve),
+            stroke-dashoffset var(--deckit-press-fade) var(--deckit-press-curve);
+    }
     .deckit-window-button {
         position: fixed;
         display: flex;
@@ -430,7 +426,7 @@ function boot(theme, channels) {
         }
         for (const window of state.windows) {
             if (!drawn.has(window.id)) drawn.set(window.id, frameOf(window.id));
-            const { material, rings, bar, title, buttons, edges, handles } = drawn.get(window.id);
+            const { material, rings, bar, title, buttons, edges } = drawn.get(window.id);
             const laid = window.bar;
             ringed(material, rings, window.rings, laid.height);
             material.toggleAttribute('data-key', window.key);
@@ -442,8 +438,7 @@ function boot(theme, channels) {
             title.set({ title: window.title ?? '' });
             drawDialogs(window.id, drawn.get(window.id), window.dialogs ?? [], window.key);
             for (const edge of edges) edge.hidden = !laid.enabled.zoom;
-            for (const handle of handles)
-                handle.toggleAttribute('data-shown', window.handles.includes(handle.dataset.edge));
+            handled(drawn.get(window.id).handles, window);
             for (const { name, x, y } of LAYOUT.buttonsOf(laid)) {
                 const button = buttons.querySelector(`[data-button='${name}']`);
                 Object.assign(button.style, { left: x + 'px', top: y + 'px' });
@@ -807,6 +802,40 @@ function boot(theme, channels) {
         }
     }
 
+    // The handles of `window`, one for each seat whose pointer is in a reach of it, each a dash of the window's outline
+    // about where its seat's pointer is: one that comes is drawn there at once, and one shown goes there the short way
+    // round. A seat's handle is kept once it went, and shown again where the seat comes next.
+    function handled({ box, paths }, window) {
+        const outline = LAYOUT.outlineOf(window.frame);
+        const dash = `${HANDLE.length} ${outline.length - HANDLE.length}`;
+        const shown = new Map(window.handles.map((handle) => [handle.seat, handle]));
+        for (const seat of shown.keys()) {
+            if (paths.has(seat)) continue;
+            const path = box.ownerDocument.createElementNS(SVG, 'path');
+            path.setAttribute('class', 'deckit-window-handle');
+            box.append(path);
+            paths.set(seat, { path, along: 0 });
+        }
+        for (const [seat, drawn] of paths) {
+            const { path } = drawn;
+            const handle = shown.get(seat);
+            if (path.getAttribute('d') !== outline.path) path.setAttribute('d', outline.path);
+            if (!handle) {
+                path.removeAttribute('data-shown');
+                continue;
+            }
+            const along = LAYOUT.alongOf(window.frame, handle.edge, handle);
+            const comes = !path.hasAttribute('data-shown');
+            const turns = comes ? 0 : Math.round((drawn.along - along) / outline.length);
+            drawn.along = along + turns * outline.length;
+            path.style.strokeDasharray = dash;
+            path.style.strokeDashoffset = `${HANDLE.length / 2 - drawn.along}`;
+            // What it is drawn with before it shows is settled first, so it comes where it is and does not go there.
+            if (comes) path.getBoundingClientRect();
+            path.setAttribute('data-shown', '');
+        }
+    }
+
     // A window's frame and buttons, in the two documents main lets this page open for it: a titled window's frame has
     // its title bar too.
     function frameOf(id) {
@@ -823,12 +852,9 @@ function boot(theme, channels) {
             forward(id, band, () => edge, { takes: true });
             return band;
         });
-        const handles = EDGES.map((edge) => {
-            const handle = element(frame.document, 'div', 'deckit-window-handle');
-            handle.dataset.edge = edge;
-            return handle;
-        });
-        frame.document.body.append(material, bar, ...edges, ...handles);
+        const box = frame.document.createElementNS(SVG, 'svg');
+        box.setAttribute('class', 'deckit-window-handles');
+        frame.document.body.append(material, bar, ...edges, box);
 
         const held = surface(PAGE.buttonsOf(id));
         const buttons = element(held.document, 'div', 'deckit-window-buttons');
@@ -862,7 +888,7 @@ function boot(theme, channels) {
             title,
             buttons,
             edges,
-            handles,
+            handles: { box, paths: new Map() },
             asks,
             cards,
             off: [frame.off, held.off, asks.off],

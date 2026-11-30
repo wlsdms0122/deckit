@@ -1040,14 +1040,17 @@ export function createDesktop({
     }
 
     // The side or corner of a window whose reach the pointer of `seat` is in, as a press there takes it (partAt), kept
-    // as the hand's `reach`: the page is told anew as it changes, each window showing a handle at each reach a seat's
-    // pointer is in.
+    // as the hand's `reach`: the page is told anew as it changes and as the pointer moves in it, each window showing a
+    // handle where a seat's pointer is in a reach.
     function reaching(seat, hand) {
         const hit =
             hand.pointer && CAMERA.reaches(cameraOf(seat), hand.pointer) && stage.hit(laidFor(seat), hand.pointer);
         const part = hit ? partAt(hit, seat) : null;
         const reach = LAYOUT.EDGES.includes(part?.part) ? { id: part.id, edge: part.part } : null;
-        if (reach?.id === hand.reach?.id && reach?.edge === hand.reach?.edge) return;
+        if (reach?.id === hand.reach?.id && reach?.edge === hand.reach?.edge) {
+            if (reach) tellPage();
+            return;
+        }
         hand.reach = reach;
         update();
     }
@@ -2321,7 +2324,8 @@ export function createDesktop({
     // host window shows, each frame and point less the top left of the camera it shows (shownCamera). A window's frame
     // is key while the window holds that seat's keyboard: not while an overlay window or a view does, which update()
     // tells as it takes or gives it back. Its `rings` are of every seat whose key window it is, while seats are told
-    // apart (MARKS.apart), and its `handles` the edges (LAYOUT.EDGES) in whose reach a seat's pointer is.
+    // apart (MARKS.apart), and its `handles` each seat's pointer in a reach of it: the seat, the edge (LAYOUT.EDGES)
+    // and the pointer from the window's top left.
     function stateOfPage() {
         const seatScreen = shownScreen();
         const { seat, camera } = seatScreen;
@@ -2337,11 +2341,14 @@ export function createDesktop({
                 frame: onScreen(frame),
                 key: id === key && !away(seat),
                 rings: MARKS.apart(hands.size) ? MANAGER.seatsOf(id).map((each) => COLOURS.of(each)) : [],
-                handles: [
-                    ...new Set(
-                        [...hands.values()].filter(({ reach }) => reach?.id === id).map(({ reach }) => reach.edge)
-                    ),
-                ],
+                handles: [...hands]
+                    .filter(([, { reach }]) => reach?.id === id)
+                    .map(([of, { reach, pointer }]) => ({
+                        seat: of,
+                        edge: reach.edge,
+                        x: pointer.x - frame.x,
+                        y: pointer.y - frame.y,
+                    })),
                 bar: windows.get(id).bar,
                 title: isTitled(windows.get(id)) ? windows.get(id).title : null,
                 dialogs: DIALOGS.inWindow(id).map((dialog) => ({

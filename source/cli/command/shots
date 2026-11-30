@@ -286,7 +286,8 @@ async function draw(app, look, shots, origin) {
     await sleep(9000);
     const desktop = await until(() => page('deckit://desktop'));
     // The Dock grown out of its button as the pointer comes, and back as it goes.
-    const dock = (event) => inDock(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('${event}'))`);
+    const dock = (event) =>
+        inDock(`document.querySelector('.deckit-dock').dispatchEvent(new PointerEvent('${event}'))`);
     const dockOut = async () => {
         await dock('pointerenter');
         await until(() => inDock(`document.querySelector('.deckit-dock').hasAttribute('data-out')`), 2000);
@@ -455,6 +456,21 @@ async function draw(app, look, shots, origin) {
         await sleep(600);
         await desktopShot(name, { under, crop: around([from, to, other]) });
         await users[0].point('up', to, { button: 0, buttons: [] });
+    });
+    // A window's handle where a seat's pointer is in a reach of it: one on a side, abreast of the pointer, the other
+    // about a corner.
+    await surface('window-handles', async (name) => {
+        const rects = (await windowsNow()).filter(({ id }) => held.includes(id)).map(({ rect }) => rect);
+        if (rects.length < 2 || !users[1]) throw new Error('no two seats hold a window each');
+        const [side, corner] = rects;
+        await users[0].point('move', { x: Math.round(side.x + side.width / 3), y: Math.round(side.y) - 4 });
+        await users[1].point('move', {
+            x: Math.round(corner.x + corner.width) + 2,
+            y: Math.round(corner.y + corner.height) + 2,
+        });
+        await sleep(600);
+        await desktopShot(name, { under });
+        for (const [nth, user] of users.entries()) await user.point('move', rests[nth]);
     });
     // Three seats' cursors by what covers them for the local seat. One of the two is on its own window where the
     // local seat has another window in front, so it is not seen; a third user, who has that same window in front, is

@@ -500,6 +500,24 @@ async function main() {
             parts.buttons.width === 78,
         parts
     );
+    const sized = { width: 300, height: 200 };
+    const outline = LAYOUT.outlineOf(sized);
+    const quarter = (outline.length - 2 * (268 + 168)) / 4;
+    const along = (edge, x, y) => LAYOUT.alongOf(sized, edge, { x, y });
+    const near = (one, other) => Math.abs(one - other) < 1e-9;
+    check(
+        "a window's handles run along its outline 2.5 out from it, round by 18.5 at a corner: abreast of the pointer on a " +
+            "side, kept on the side's straight part, and at the middle of a corner's rounding",
+        outline.path.startsWith('M64 45.5h268a18.5 18.5 0 0 1 18.5 18.5v168') &&
+            near(quarter, (Math.PI * 18.5) / 2) &&
+            along('top', 100, -4) === 84 &&
+            along('top', 2, -4) === 0 &&
+            near(along('right', 304, 50), 268 + quarter + 34) &&
+            near(along('bottom', 100, 204), 268 + 168 + 2 * quarter + 184) &&
+            near(along('left', -4, 190), 2 * 268 + 168 + 3 * quarter) &&
+            near(along('top-left', -2, -2), outline.length - quarter / 2),
+        { outline, quarter }
+    );
     const bar = LAYOUT.DEFAULT_BAR;
     const close = LAYOUT.buttonsOf(bar)[0];
     check(
@@ -1257,7 +1275,8 @@ function seatChecks({ LAYOUT, DOCK, createDesktop }, check) {
         desk
             .page()
             .windows.find((one) => one.id === id)
-            ?.handles.join();
+            ?.handles.map(({ edge }) => edge)
+            .join();
     hover(you, reached.x + reached.width + 4, reached.y + 100);
     hover(me, reached.x - 4, reached.y - 4);
     const handlesBoth = handlesOf(2);
