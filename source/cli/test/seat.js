@@ -408,6 +408,8 @@ function seat({ main, pageById, compose, desktop }) {
         inDesktop,
         answer,
         allowed,
+        laidOf,
+        pressIn,
         seatsView: { item: seatsItem, shown: seatsShown, away: seatsAway, rows: seatsRows, pressIn },
     };
 }

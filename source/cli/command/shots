@@ -224,6 +224,8 @@ async function draw(app, look, shots, origin) {
         pressAt,
         seatsView,
         openFromMods,
+        laidOf,
+        pressIn,
     } = seat({
         main,
         pageById,
@@ -329,18 +331,13 @@ async function draw(app, look, shots, origin) {
         await allowed(name, party.authenticate({ principal: id, ...readKey(fs.readFileSync(file, 'utf8')) }));
         const point = (type, { x, y }, more = {}) =>
             party.request('seat/input', { event: 'pointer', type, x, y, ...more });
-        // The shell's key that tiles the seat's key window, by the arrow it is.
-        const tile = async (code) => {
+        // A key the seat presses with `modifiers`; the shell's key that tiles the seat's key window, by the arrow it is.
+        const press = async (code, modifiers) => {
             for (const type of ['down', 'up'])
-                await party.request('seat/input', {
-                    event: 'key',
-                    type,
-                    code,
-                    key: code,
-                    modifiers: ['control', 'alt'],
-                });
+                await party.request('seat/input', { event: 'key', type, code, key: code, modifiers });
         };
-        return { point, tile, leave: () => party.close() };
+        const tile = (code) => press(code, ['control', 'alt']);
+        return { point, tile, press, leave: () => party.close() };
     };
     // A point where one of `windows` shows for `user`, whose windows are in an order of its own, and that window.
     const shownTo = async (user, windows) => {
@@ -508,6 +505,41 @@ async function draw(app, look, shots, origin) {
         await sleep(600);
         await desktopShot(name, { under });
     });
+    // The map of Spaces under its item: three spaces, the two made by presses on its last cell, the first of the two
+    // seats gone to the second with its window by the shell's key, the local seat and the other left in the first with
+    // the rest of the windows, and the third empty. The window and the seat come back after, and the two spaces stay,
+    // empty.
+    const spacesItem = '.status-bar-item[data-item="spaces"]';
+    const spacesMap = async () => (await laidOf('spaces'))[0] ?? null;
+    const spacesCells = async (map) =>
+        (await pageById(map.id))?.evaluate(`document.querySelectorAll('.spaces-cell[data-space]').length`);
+    // Each step says which it was where it fails.
+    const step = (said, done) =>
+        done.catch((error) => {
+            throw new Error(`${said}: ${error.message}`);
+        });
+    await surface('spaces', async (name) => {
+        const [bar] = await laidOf('status-bar');
+        await step('the item pressed', pressIn(bar, spacesItem));
+        const map = await until(spacesMap, 3000);
+        if (!map) throw new Error('the map of Spaces is not shown');
+        try {
+            await sleep(600);
+            for (const count of [2, 3]) {
+                await step(`the last cell pressed (${JSON.stringify(map.rect)})`, pressIn(map, '.spaces-add'));
+                await until(async () => (await spacesCells(map)) === count, 3000);
+            }
+            await step("a seat's window moved", users[0].press('ArrowRight', ['control', 'shift']));
+            await sleep(1200);
+            const view = await spacesMap();
+            if (!view) throw new Error('the map of Spaces went away');
+            await desktopShot(name, { under, crop: underItem(view) });
+        } finally {
+            if (await spacesMap()) await pressIn((await laidOf('status-bar'))[0], spacesItem).catch(() => {});
+            await users[0].press('ArrowLeft', ['control', 'shift']).catch(() => {});
+            await sleep(800);
+        }
+    });
     for (const user of users) await user.tile('ArrowDown').catch(() => {});
     for (const user of users) user.leave();
     await sleep(1000);
@@ -571,7 +603,7 @@ async function draw(app, look, shots, origin) {
     // desktop with the notification center a press on that item shows under it, with the record's cards, then
     // cleared, with none.
     await surface('status-bar', (name) =>
-        desktopShot(name, { under, crop: { x: screen.width - 320, y: 0, width: 320, height: 52 } })
+        desktopShot(name, { under, crop: { x: screen.width - 440, y: 0, width: 440, height: 52 } })
     );
     // The Notifications item in the status bar's document: a press on it runs the mod's command.
     const bell = {
