@@ -91,6 +91,7 @@ const main = async () => {
         'socket.js',
         'outside-wire.js',
         'seats-mod.js',
+        'spaces-mod.js',
         'key.js',
         'style.js',
         'token.js',
