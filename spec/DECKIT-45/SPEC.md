@@ -48,6 +48,7 @@ A normal window opens in the space of the seat its mod acts for, under *The seat
 | member | takes | does |
 |---|---|---|
 | `spaces.list()` | nothing | nothing |
+| `spaces.size()` | nothing | nothing |
 | `spaces.add(name)` | a name | makes a space of that name, its background null, last in the order |
 | `spaces.remove(space)` | a space's `id` | removes the space; its windows and seats go to the space before it in the order, or after it where it is the first |
 | `spaces.rename(space, name)` | a space's `id`, and a name | names the space |
@@ -55,9 +56,9 @@ A normal window opens in the space of the seat its mod acts for, under *The seat
 | `spaces.reorder(spaces)` | an array of the spaces' ids, each once | puts the spaces in that order |
 | `spaces.go(space)` | a space's `id` | takes the seat the mod acts for to the space, the local seat where it acts for none |
 | `spaces.moveWindow(window, space)` | a window's id, and a space's `id` | puts the window in the space |
-| `spaces.onChange(listener)` | a function | answers a function that ends the registration; `listener` is called with nothing as what `list()` answers changes |
+| `spaces.onChange(listener)` | a function | answers a function that ends the registration; `listener` is called with nothing as what `list()` or `size()` answers changes |
 
-Each but `onChange` answers what `list()` answers once what it does is done: an array, the spaces in their order, each `{ id, name, background, seats, windows }`. `seats` is the seats in the space, in the order they opened, each by the id `seats.list()` gives it under [seats at the desktop](../DECKIT-39/SPEC.md). `windows` is the normal windows in the space, in the order they opened, each `{ id, mod, frame }`: `id` the window's id, a number, as a seat's pointer event answers one under `over`; `mod` its mod's id; and `frame` its frame. That is enough to draw a map of the spaces, and no picture of a window is in it.
+`spaces.size()` answers `{ width, height }`, the size of the desktop, which every space is. Each other but `onChange` answers what `list()` answers once what it does is done: an array, the spaces in their order, each `{ id, name, background, seats, windows }`. `seats` is the seats in the space, in the order they opened, each by the id `seats.list()` gives it under [seats at the desktop](../DECKIT-39/SPEC.md). `windows` is the normal windows in the space, in the order they opened, each `{ id, mod, frame }`: `id` the window's id, a number, as a seat's pointer event answers one under `over`; `mod` its mod's id; and `frame` its frame. That is enough to draw a map of the spaces, and no picture of a window is in it.
 
 `spaces.go` does the same whichever seat's press made the mod call it: no member is handed the seat that acts.
 
