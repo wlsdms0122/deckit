@@ -1400,6 +1400,18 @@ function overlayChecks(createOverlay, check) {
         none === 0 && focused.length === 2 && focused.every((each) => each === surface),
         { none, focused }
     );
+    const told = (state) => handlers['deckit-shell:overlay-state']({ regions: [], materials: [], ...state }, page);
+    keyboard = surface;
+    const before = focused.length;
+    told({ shows: true, focused: true });
+    const kept = focused.length === before;
+    told({ shows: true, focused: false });
+    check(
+        'an overlay with the keyboard keeps it while an element in it holds the focus, and gives it back to the ' +
+            "content of the page's window once none does",
+        kept && focused.length === before + 1 && focused.at(-1) === content,
+        { kept, focused }
+    );
     tell([]);
     const plain = OVERLAY.withOverlays([{ page, rect }]);
     check(

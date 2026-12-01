@@ -40,7 +40,6 @@ function start(given) {
     });
     overlay.window.addEventListener('resize', () => report());
     for (const type of ['focusin', 'focusout']) overlay.document.addEventListener(type, () => setTimeout(report));
-    for (const type of ['focus', 'blur']) overlay.window.addEventListener(type, () => setTimeout(report));
     overlay.window.addEventListener('pointerdown', () => setTimeout(() => report({ again: true })), true);
     overlay.window.addEventListener('pointerdown', () => (wanted = null), true);
     hear(window);
@@ -85,9 +84,7 @@ function take() {
 
 // The element in a layer that has the keyboard, or null.
 function focused() {
-    const { document } = overlay;
-    const active = document.activeElement;
-    return document.hasFocus() && active && active !== document.body && document.body.contains(active) ? active : null;
+    return overlay.document.hasFocus() ? active() : null;
 }
 
 // The page, its overlay and the documents that wear its rules, where the pointer and the keys are heard.
@@ -151,7 +148,14 @@ function viewportOf(view) {
 }
 
 // MARK: - Private
-// Told when it changed, or `again`: whether the overlay draws anything, whether an element in it has the keyboard,
+// The element in a layer that holds the focus of the overlay's document, wherever the keyboard is, or null.
+function active() {
+    const { document } = overlay;
+    const held = document.activeElement;
+    return held && held !== document.body && document.body.contains(held) ? held : null;
+}
+
+// Told when it changed, or `again`: whether the overlay draws anything, whether an element in it holds the focus,
 // where it draws what takes presses, and the materials laid under it: none while the system asks for less transparency
 // or more contrast.
 function report({ again = false } = {}) {
@@ -165,7 +169,7 @@ function report({ again = false } = {}) {
     }
     const state = {
         shows: draws(),
-        focused: !!focused(),
+        focused: !!active(),
         regions: [...overlay.document.body.children]
             .filter((child) => overlay.window.getComputedStyle(child).pointerEvents !== 'none')
             .map((child) => {

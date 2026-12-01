@@ -117,7 +117,7 @@ export function createOverlay({ deckit, web, PAGES, KEY }) {
         return held?.shows && held.surface && PAGES.isAlive(held.surface) ? held.surface : null;
     }
 
-    // Whether the overlay may keep the keyboard: an element drawn in it has the keyboard.
+    // Whether the overlay may keep the keyboard: an element drawn in it holds the focus.
     function mayHold({ shows, focused }) {
         return shows && focused;
     }
