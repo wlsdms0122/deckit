@@ -8,9 +8,10 @@ export const open = CHANNEL.pageToMain(
     { reply: true, sync: true, guard: CHANNEL.GUARD.ANY }
 );
 // What the overlay holds: `shows`, anything drawn, so it is laid over the page; `focused`, an element drawn in it
-// holding the focus of its document, the keyboard there or not; `regions`, the rects `{ x, y, width, height }` of what is drawn that takes presses, from the
-// overlay's top left; `materials`, `{ material, x, y, width, height, cornerRadius }`, where what is drawn is glass, a
-// material laid under the overlay there.
+// holding the focus of its document, the keyboard there or not; `regions`, the rects `{ x, y, width, height }` of what
+// is drawn that takes presses, from the overlay's top left; `materials`, `{ material, x, y, width, height,
+// cornerRadius, opacity }`, where what is drawn is glass, a material laid under the overlay there at `opacity`, 0 to 1,
+// 1 where it is left out.
 export const state = CHANNEL.pageToMain(
     'deckit-shell:overlay-state',
     {

@@ -6,9 +6,9 @@ import * as TOKEN from '../token/index.js';
 // a document beside the page's own, laid over the page while it draws anything, at the page's rect or wider. Its
 // layers are the elements in its body, each over the page and the layers before it. Elements made in the page are
 // drawn there as they are, with the page's rules copied in. A layer marked `data-deckit-glass` with a material's name
-// (`menu`, `popover`), or an element in it marked so (a modal's floating card), has that material laid under it once
-// the layer is open and the element still, and is marked `data-material` while it has, so it draws its colour as a
-// tint over it.
+// (`menu`, `popover`), or an element in it marked so (a modal's floating card), has that material laid under it from
+// the first frame it is drawn to the last, at its rect and its opacity as drawn, and is marked `data-material` from
+// the moment it is added, so it draws its colour as a tint over it.
 let overlay = null;
 let style = null; // what wears the copies in the overlay
 const worn = new Map(); // another document of the page's that wears its rules, by its window -> what wears them there
@@ -16,6 +16,7 @@ let told = '';
 let frame = null; // where the overlay is laid, from the page's top left, once main told
 const moved = new Set(); // listener(), told where the overlay is laid
 const awaited = new WeakSet(); // the animations in the overlay whose end is told
+let following = false; // whether a frame is asked for, to tell where glass that moves is drawn
 let wanted = null; // the element in a layer the keyboard was last asked for, until a press anywhere in the page
 
 // MARK: - Initializer
@@ -60,11 +61,13 @@ function whenMoved(listener) {
 // `{ element, focus(target), remove() }`. The overlay takes presses where a layer draws what takes them, and has the
 // keyboard while an element in a layer holds the focus, once the person presses there or `focus(target)` gives it:
 // `target`, `element` unless given, an element or a control with `focus()`, takes the focus and the keyboard the page
-// has, or the one the page is given next while the element still holds the focus and nothing was pressed. A layer takes presses where it lies over a part of the page that drags the window too.
+// has, or the one the page is given next while the element still holds the focus and nothing was pressed. A layer
+// takes presses where it lies over a part of the page that drags the window too.
 function add(element) {
     if (!overlay.document.body.childElementCount) dress();
     element.style.setProperty('--app-region', 'no-drag');
     overlay.document.body.append(element);
+    materialsOf([element]);
     return Object.freeze({
         element,
         focus: (target = element) => {
@@ -184,9 +187,9 @@ function report({ again = false } = {}) {
     overlay.tell(state);
 }
 
-// What each layer of `layers` draws as glass, open and still (its tint easing in is no move, and its height moving to
-// another is followed a frame at a time): `{ material, x, y, width, height, cornerRadius }`, marked `data-material`
-// while it is one.
+// What each layer of `layers` draws as glass, `{ material, x, y, width, height, cornerRadius, opacity }`, its rect as
+// drawn and its opacity, the product of those from it up to the layer, marked `data-material` while it is one. While
+// an animation runs on it or on what holds it in the layer, it is told again the next frame.
 function materialsOf(layers) {
     const glass = !TOKEN.opaque();
     return layers.flatMap((layer) => {
@@ -194,16 +197,22 @@ function materialsOf(layers) {
             ? layer
             : layer.querySelector('[data-deckit-glass]:not([data-deckit-glass=""])');
         if (!drawn) return [];
-        const material = drawn.dataset.deckitGlass;
-        const moving = drawn.getAnimations().map(({ transitionProperty }) => transitionProperty);
-        const still = moving.every((property) => property === 'background-color' || property === 'height');
-        if (moving.includes('height')) overlay.window.requestAnimationFrame(() => report());
-        const laid = glass && layer.dataset.state === 'open' && still;
-        drawn.toggleAttribute('data-material', laid);
-        if (!laid) return [];
+        drawn.toggleAttribute('data-material', glass);
+        if (!glass) return [];
+        const holders = [];
+        for (let at = drawn; at !== layer.parentElement; at = at.parentElement) holders.push(at);
+        if (!following && holders.some((each) => each.getAnimations().length)) {
+            following = true;
+            overlay.window.requestAnimationFrame(() => {
+                following = false;
+                report();
+            });
+        }
+        const styles = holders.map((each) => overlay.window.getComputedStyle(each));
+        const opacity = styles.reduce((product, style) => product * Number(style.opacity), 1);
         const { x, y, width, height } = drawn.getBoundingClientRect();
-        const cornerRadius = parseFloat(overlay.window.getComputedStyle(drawn).borderTopLeftRadius) || 0;
-        return [{ material, x, y, width, height, cornerRadius }];
+        const cornerRadius = parseFloat(styles[0].borderTopLeftRadius) || 0;
+        return [{ material: drawn.dataset.deckitGlass, x, y, width, height, cornerRadius, opacity }];
     });
 }
 
