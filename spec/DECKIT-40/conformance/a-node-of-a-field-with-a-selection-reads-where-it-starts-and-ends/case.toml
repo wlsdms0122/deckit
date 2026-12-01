@@ -26,7 +26,7 @@ params = { of = "window", window = "w1", all = true }
 part = "mark"
 
 [step.expect]
-answers = 7
+answers = 5
 
 [[step]]
 input = "ask"
@@ -35,4 +35,4 @@ method = "seat/read"
 params = { of = "node", ref = "1.3" }
 
 [step.expect]
-answers = { text = "textbox \"Span\" [value \"abcdef\"] 1.3 at 280,247 200x30\n  selection 1 to 4", mark = 7 }
+answers = { text = "textbox \"Span\" [value \"abcdef\"] 1.3 at 280,247 200x30\n  selection 1 to 4", mark = 5 }

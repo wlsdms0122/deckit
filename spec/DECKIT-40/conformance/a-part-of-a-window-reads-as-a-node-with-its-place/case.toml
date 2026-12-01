@@ -25,4 +25,4 @@ method = "seat/read"
 params = { of = "node", ref = "w1.bar" }
 
 [step.expect]
-answers = { text = "titlebar w1.bar at 280,107 720x48", mark = 7 }
+answers = { text = "titlebar w1.bar at 280,107 720x48", mark = 5 }

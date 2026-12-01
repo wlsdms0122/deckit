@@ -26,7 +26,7 @@ params = { of = "window", window = "w1" }
 part = "mark"
 
 [step.expect]
-answers = 7
+answers = 5
 
 [[step]]
 input = "ask"
@@ -35,4 +35,4 @@ method = "seat/read"
 params = { of = "node", ref = "1.10", all = true, lines = 1 }
 
 [step.expect]
-answers = { text = "region \"Log\" 1.10 at 280,487 200x60 scroll 0 of 120\n  text \"First line.\"\n  ... 2 more", mark = 7 }
+answers = { text = "region \"Log\" 1.10 at 280,487 200x60 scroll 0 of 120\n  text \"First line.\"\n  ... 2 more", mark = 5 }

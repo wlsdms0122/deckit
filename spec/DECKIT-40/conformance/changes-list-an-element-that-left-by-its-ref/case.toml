@@ -26,7 +26,7 @@ params = { of = "window", window = "w1" }
 part = "mark"
 
 [step.expect]
-answers = 7
+answers = 5
 
 [[step]]
 input = "call"
@@ -38,8 +38,8 @@ args = ["drop"]
 input = "ask"
 party = "p"
 method = "seat/read"
-params = { of = "changes", since = 7 }
+params = { of = "changes", since = 5 }
 part = "text"
 
 [step.expect]
-answers = "changes 7 to \u001A\n- 1.1"
+answers = "changes 5 to \u001A\n- 1.1"

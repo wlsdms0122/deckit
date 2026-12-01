@@ -165,7 +165,7 @@ A tile, and the tile area a window is zoomed to, are taken again as the desktop 
 
 ### Edges met
 
-As the person moves a window by a drag of its title bar, or resizes it by a drag of an edge or a corner, a side of its frame the drag moves that comes 8 or less from an edge it can **meet**, from either side, lands on the nearest one: a side of the tile area, or a side of another window on screen beside it, one whose extent across that side's way overlaps the frame's or is 8 or less from it, the side that faces the frame's or the side alike. A move moves the whole frame by the least way that lands a side, across and down each on its own; a resize moves the side alone, where the window keeps its minimum size. Past 8 from every edge it can meet, the frame follows the drag as it is.
+As the person moves a window by a drag of its title bar, or resizes it by a drag of an edge or a corner, a side of its frame the drag moves that comes 8 or less from a line it can **meet**, from either side, lands on the nearest one: a side of the tile area, or, of another window on screen beside it, one whose extent across that side's way overlaps the frame's or is 16 or less from it, the line 8 out from the side that faces the frame's, so the two stand apart as tiles do, or the line of the side alike. A move moves the whole frame by the least way that lands a side, across and down each on its own; a resize moves the side alone, where the window keeps its minimum size. Past 8 from every line it can meet, the frame follows the drag as it is.
 
 ### Frames kept
 

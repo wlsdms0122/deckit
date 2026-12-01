@@ -26,7 +26,7 @@ params = { of = "window", window = "w1" }
 part = "mark"
 
 [step.expect]
-answers = 7
+answers = 5
 
 [[step]]
 input = "ask"

@@ -28,7 +28,7 @@ params = { event = "pointer", type = "move", x = 100, y = 100 }
 input = "ask"
 party = "p"
 method = "seat/read"
-params = { of = "changes", since = 7 }
+params = { of = "changes", since = 5 }
 
 [step.expect]
-answers = { text = "changes 7 to 7", mark = 7 }
+answers = { text = "changes 5 to 5", mark = 5 }

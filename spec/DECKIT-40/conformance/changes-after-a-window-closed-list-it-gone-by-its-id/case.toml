@@ -28,8 +28,8 @@ action = "close"
 input = "ask"
 party = "p"
 method = "seat/read"
-params = { of = "changes", since = 7 }
+params = { of = "changes", since = 5 }
 part = "text"
 
 [step.expect]
-answers = "changes 7 to \u001A\n~ seat local \"Deckit conformance\" blue\n- w1"
+answers = "changes 5 to \u001A\n~ seat local \"Deckit conformance\" blue\n- w1"
