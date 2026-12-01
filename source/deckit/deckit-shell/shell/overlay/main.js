@@ -5,11 +5,11 @@ import * as SURFACE from './model/surface.js';
 // The overlay over each page the shell draws in, a mod's or its own: a document the page opens beside itself, where the
 // kit draws the page's layers, so they are over everything laid with the page, web pages too. It is the page's:
 // whatever lays the page lays its overlay at the same rect, or at a wider one it names, over all it lays, while the
-// overlay shows anything (`withOverlays`), with a material just under it where what it draws is glass, and what asks
-// whose a page is asks `ownerOf`. The page hears where its overlay is laid, from its own top left. It takes the
-// pointer where it draws what takes it. It has the keyboard while an element drawn in it has it, once the person
-// presses there or the page gives its keyboard for an element focused there; the page has it again once that is not
-// so. Its keys reach the keys of the app as the page's.
+// overlay shows anything (`withOverlays`), with a material just under it where what it draws is glass, at the opacity
+// that is drawn at, and what asks whose a page is asks `ownerOf`. The page hears where its overlay is laid, from its
+// own top left. It takes the pointer where it draws what takes it. It has the keyboard while an element drawn in it
+// has it, once the person presses there or the page gives its keyboard for an element focused there; the page has it
+// again once that is not so. Its keys reach the keys of the app as the page's.
 // `deckit` is what connect answered, `web` what the web engine answered (`holdsKeyboard`), `PAGES` the shell's pages,
 // and `KEY` the keys of the app.
 export function createOverlay({ deckit, web, PAGES, KEY }) {
@@ -32,7 +32,8 @@ export function createOverlay({ deckit, web, PAGES, KEY }) {
 
     // What is laid (STAGE.lay), and over it the overlay of each page laid that shows anything, at the page's rect and
     // cut to its clip, or at its `spread`, a wider rect on the stage, taking the pointer where it draws what takes it,
-    // each over the materials of what it draws as glass, cut to it. Each page laid with an overlay hears where that is.
+    // each over the materials of what it draws as glass, cut to it, each at the opacity it told. Each page laid with an
+    // overlay hears where that is.
     function withOverlays(laid) {
         const over = laid.flatMap(({ page, rect, clip, spread }) => {
             if (!page || !rect) return [];
@@ -151,23 +152,25 @@ export function createOverlay({ deckit, web, PAGES, KEY }) {
         return [x, y, width, height].every(Number.isFinite) ? [{ x, y, width, height }] : [];
     }
 
-    // A material a page told, as a material's name, a rect and a radius, or none.
+    // A material a page told, as a material's name, a rect, a radius and an opacity, 0 to 1, 1 where it told none, or
+    // none.
     function materialOf(told) {
         const radius = Number.isFinite(told?.cornerRadius) ? Math.max(0, told.cornerRadius) : 0;
+        const opacity = Number.isFinite(told?.opacity) ? Math.min(1, Math.max(0, told.opacity)) : 1;
         return typeof told?.material === 'string'
-            ? rectOf(told).map((rect) => ({ material: told.material, rect, cornerRadius: radius }))
+            ? rectOf(told).map((rect) => ({ material: told.material, rect, cornerRadius: radius, opacity }))
             : [];
     }
 
-    // The material `{ material, rect, cornerRadius }` from the top left of an overlay laid at `at`, on the stage and
-    // cut to `at`, or none where nothing of it is in it.
-    function materialIn(at, { material, rect, cornerRadius }) {
+    // The material `{ material, rect, cornerRadius, opacity }` from the top left of an overlay laid at `at`, on the
+    // stage and cut to `at`, or none where nothing of it is in it.
+    function materialIn(at, { material, rect, cornerRadius, opacity }) {
         const x = Math.max(at.x, at.x + rect.x);
         const y = Math.max(at.y, at.y + rect.y);
         const right = Math.min(at.x + at.width, at.x + rect.x + rect.width);
         const bottom = Math.min(at.y + at.height, at.y + rect.y + rect.height);
         if (right <= x || bottom <= y) return [];
-        return [{ material, rect: { x, y, width: right - x, height: bottom - y }, cornerRadius }];
+        return [{ material, rect: { x, y, width: right - x, height: bottom - y }, cornerRadius, opacity }];
     }
 
     function tell(page) {
