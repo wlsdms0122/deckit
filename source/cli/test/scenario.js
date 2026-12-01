@@ -1926,6 +1926,21 @@ async function walk({
                 opened && started?.start && !started.shown && started.held === 'browser-address-input',
                 started
             );
+            const recent = await browser?.evaluate(`(() => {
+                const group = [...document.querySelectorAll('.browser-start-group')]
+                    .find((each) => each.querySelector('.browser-start-heading').textContent === 'Recently Visited');
+                return group && [...group.querySelectorAll('.browser-start-tile')].map((tile) => ({
+                    name: tile.querySelector('.browser-start-title').textContent,
+                    icon: !!tile.querySelector('.browser-start-favicon'),
+                }));
+            })()`);
+            check(
+                'the start page shows the sites visited last, the latest first, each with its icon',
+                recent?.[0]?.name === 'Example Domain' &&
+                    recent.some(({ name }) => name === 'Visited Offer') &&
+                    recent.every(({ icon }) => icon),
+                recent
+            );
             await browser?.key('w', 'KeyW', META, 87);
             const closedTab = await until(async () => (await browser?.evaluate(tabCount)) === before, 3000);
             check(

@@ -21,7 +21,7 @@ uses = { "deckit/configuration" = 1, "deckit/notifications" = 1, "switcher/actio
 key = "homepage"
 type = "string"
 title = "Homepage"
-description = "The address a new tab opens. Empty, it opens the start page, the bookmarks as tiles."
+description = "The address a new tab opens. Empty, it opens the start page, the sites visited last and the bookmarks as tiles."
 default = ""
 placeholder = "Start page"
 

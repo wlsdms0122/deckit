@@ -77,7 +77,7 @@ class Browser {
         const webSession = web.session('web');
         const filesSession = web.session('files');
         const { bookmarks, certificates, sitePermissions } = store({ records, onBookmarksChange: showBookmarks });
-        const visited = history({ records });
+        const visited = history({ records, onChange: () => start.showRecent() });
         const editor = bookmarkEditor({ ui, bookmarks });
         // The content is the toolbar, the window's title bar, over the area of pages.
         const content = ui.element('div', {
@@ -107,7 +107,7 @@ class Browser {
             offersFor: (text, count) => visited.match(text, count),
         });
         const find = findInPage({ ui, area, frontTab: () => tabs.front() });
-        const start = startPage({ ui, onOpen: (bookmark) => go(bookmark.url) });
+        const start = startPage({ ui, history: visited, onOpen: (page) => go(page.url) });
         const failed = loadFailure({ ui, theme, values, onRetry: reload });
         const tabs = tabList({
             web: shell.web,
@@ -168,6 +168,7 @@ class Browser {
         webSession.allow(sitePermissions.all()).catch(restored('site permissions'));
         tabs.restore();
         showBookmarks();
+        start.showRecent();
 
         // The window's own keys, while it is key.
         const keys = viewKeys(
