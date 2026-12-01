@@ -60,10 +60,11 @@ export function createStages({ LOG, WEBKIT, idOf, webPagesIn }) {
         // pointer only inside the rects `input` names in it where it names any, drawn at `opacity`, 1 where it is not
         // given, and drawn scaled as `scale`, `{ by, x, y }`, has it where it is given, what is at p on the stage
         // drawn at p * by + (x, y), the page laid at its rect all the same, or `{ page, hidden: true }`, kept out of
-        // the window, which a page in it would slow as it resizes, or `{ material, rect, cornerRadius }`, a material of
-        // the host's named as a window's is, blurring what the window shows under the rect, the layers before it
-        // included, and taking no clicks. The layers are in the order given, bottom to top. A page left out, or gone,
-        // is taken off. Each page is clear where it draws nothing.
+        // the window, which a page in it would slow as it resizes, or `{ material, rect, cornerRadius, opacity }`, a
+        // material of the host's named as a window's is, blurring what the window shows under the rect, the layers
+        // before it included, drawn at `opacity`, 1 where it is not given, and taking no clicks. The layers are in the
+        // order given, bottom to top. A page left out, or gone, is taken off. Each page is clear where it draws
+        // nothing.
         function lay(layers) {
             if (closed) return;
             for (const { page, material = null, rect = null, hidden = false } of layers)
@@ -142,7 +143,7 @@ export function createStages({ LOG, WEBKIT, idOf, webPagesIn }) {
         // that has a place among them.
         function layersOf(layers, show) {
             return layers.flatMap(({ page, material, rect, clip, input, opacity, scale, cornerRadius = 0 }) => {
-                if (material) return [{ material, frame: rect, cornerRadius }];
+                if (material) return [{ material, frame: rect, cornerRadius, ...drawnAs(opacity) }];
                 if (page.isDestroyed()) return [];
                 if (!rect) return [{ page: page.id, hidden: true }];
                 show(page);
@@ -162,7 +163,7 @@ export function createStages({ LOG, WEBKIT, idOf, webPagesIn }) {
             });
         }
 
-        // How a page laid at `opacity` and `scale` is told to the native side: each left out where it draws it as laid.
+        // How a layer laid at `opacity` and `scale` is told to the native side: each left out where it draws it as laid.
         function drawnAs(opacity, scale) {
             const seen = opacity !== undefined && opacity < 1 ? { opacity: Math.max(0, opacity) } : {};
             if (!scale || ![scale.by, scale.x, scale.y].every(Number.isFinite) || scale.by <= 0) return seen;
