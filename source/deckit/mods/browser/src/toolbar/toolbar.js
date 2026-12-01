@@ -4,9 +4,13 @@ const { START } = require('../tabs/tab-list.js');
 
 // The window's title bar, as the Browser's toolbar: Back and Forward, the field of the tab in front, and `trailing` at
 // its end. The field holds the site's icon, which opens its permissions, the site, and Reload and the bookmark star of
-// the page. A press on the site edits the address. `onBookmark()` is a press on the star.
-function toolbar({ ui, trailing, onBack, onForward, onReload, onSitePermissions, onBookmark, onSubmit }) {
+// the page. A press on the site edits the address. `onBookmark()` is a press on the star. Under the address being
+// edited are the pages `offersFor(text, count)` offers for what is typed, `{ url, title, icon }`: the arrows move
+// among them and Return opens the one picked, or with none picked submits what is typed (`onSubmit(text)`).
+function toolbar({ ui, trailing, onBack, onForward, onReload, onSitePermissions, onBookmark, onSubmit, offersFor }) {
     const ICON_SIZE = 16;
+    const OFFERED = 6;
+    const OFFER_LENGTH = 40;
 
     let shownTab = null;
 
@@ -93,14 +97,20 @@ function toolbar({ ui, trailing, onBack, onForward, onReload, onSitePermissions,
     });
     element.classList.add('browser-toolbar');
 
+    // Each offer's icon is kept while the address is edited, so a row shown again keeps it drawn.
+    const offers = ui.autocomplete({ onPick: (offer) => submit(offer.url), layer: true, picksFirst: false });
+    const offerIcons = new Map();
+
     address.addEventListener('click', edit);
     input.addEventListener('blur', stopEditing);
+    input.addEventListener('input', offer);
     input.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') return input.blur();
-        if (event.key !== 'Enter') return;
-        const text = input.value.trim();
-        if (shownTab && text) onSubmit(text);
-        input.blur();
+        if (offers.isOpen() && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+            event.preventDefault();
+            return offers.move(event.key === 'ArrowDown' ? 1 : -1);
+        }
+        if (event.key === 'Escape') return offers.isOpen() ? offers.close() : input.blur();
+        if (event.key === 'Enter' && !offers.pick()) submit(input.value.trim());
     });
 
     return { element, show, edit };
@@ -127,6 +137,29 @@ function toolbar({ ui, trailing, onBack, onForward, onReload, onSitePermissions,
 
     function stopEditing() {
         element.removeAttribute('data-editing');
+        offers.close();
+        offerIcons.clear();
+    }
+
+    function submit(text) {
+        if (shownTab && text) onSubmit(text);
+        input.blur();
+    }
+
+    function offer() {
+        const pages = offersFor(input.value, OFFERED);
+        if (!pages.length) return offers.close();
+        offers.show(pages.map(offerOf), field.getBoundingClientRect());
+    }
+
+    // Its title, and its address without the scheme, each cut at OFFER_LENGTH, so the list keeps to the field's width.
+    function offerOf(page) {
+        if (!offerIcons.has(page.url)) offerIcons.set(page.url, favicon({ ui }));
+        const icon = offerIcons.get(page.url);
+        icon.show(page);
+        const cut = (text) => (text.length > OFFER_LENGTH ? text.slice(0, OFFER_LENGTH - 1) + '\u2026' : text);
+        const label = cut(page.title || placeOf(page.url) || page.url);
+        return { label, hint: cut(page.url.replace(/^[a-z]+:\/\//i, '')), icon: icon.element, url: page.url };
     }
 
     function bookmark() {

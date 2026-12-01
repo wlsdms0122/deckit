@@ -104,6 +104,7 @@ class Browser {
             onSitePermissions: () => prompter.editSitePermissions(tabs.front().url),
             onBookmark: () => editor.show(tabs.front()),
             onSubmit: go,
+            offersFor: (text, count) => visited.match(text, count),
         });
         const find = findInPage({ ui, area, frontTab: () => tabs.front() });
         const start = startPage({ ui, onOpen: (bookmark) => go(bookmark.url) });

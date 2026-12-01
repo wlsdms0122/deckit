@@ -84,7 +84,7 @@ A toast tells what was just done, or that it failed, where it was done and nothi
 Floats are placed by their caller and stay in the page, where the keyboard stays with the text they act on.
 
 - `floatingToolbar({ over })` returns `{ element, show(rect), hide() }`: centred above the rect, below when only that fits, in the document `over` is in as it shows, the element whose text it acts on (the page's own without it).
-- `autocomplete({ onPick, over })`, in the document `over` is in as `floatingToolbar` is, returns `{ show(items, rect), place(rect), move(by), pick(), close(), isOpen() }`. An item is `{ label, icon, hint }`, and `onPick(item)` gets it. The caller moves through it with its own keys.
+- `autocomplete({ onPick, over, layer, picksFirst })`, in the document `over` is in as `floatingToolbar` is, or with `layer` on a layer of its own, over the page's web pages too, returns `{ show(items, rect), place(rect), move(by), pick(), close(), isOpen() }`. An item is `{ label, icon, hint }`, its icon a name, an SVG's markup or an element, and `onPick(item)` gets it. The caller moves through it with its own keys. The first item is active as they show, or with `picksFirst` false none is until the caller moves or the pointer travels, and `pick()` says whether it took one.
 
 ## Lists
 

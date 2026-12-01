@@ -1865,6 +1865,50 @@ async function walk({
             check('an address gone to gives the page the keyboard', given === `page ${tabId}`, given);
             site.close();
         }
+        // A page visited is offered under the address as part of its title is typed, and Down and Return open it.
+        {
+            const site = require('http').createServer((_request, response) => {
+                response.writeHead(200, { 'Content-Type': 'text/html' });
+                response.end('<title>Visited Offer</title><p>visited</p>');
+            });
+            await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
+            const visitedAt = `http://127.0.0.1:${site.address().port}/`;
+            const tabId = await browser?.evaluate(shownPage);
+            await main(`return webkit.load(${tabId}, '${visitedAt}')`);
+            await until(async () => (await shownAt()) === visitedAt && !(await webPage(tabId).state())?.loading, 5000);
+            await main(`return webkit.load(${tabId}, '${FRONT_TAB}')`);
+            await until(async () => (await shownAt()) === FRONT_TAB, 5000);
+            const browserLayers = await overlayOf(browserPage);
+            await browser?.key('l', 'KeyL', META, 76);
+            await browser?.type('visited off');
+            const rowsOffered = `(() => {
+                const rows = [...document.querySelectorAll('.deckit-menu-row')].map((row) => ({
+                    label: row.querySelector('.deckit-menu-label')?.textContent,
+                    hint: row.querySelector('.deckit-menu-hint')?.textContent,
+                    icon: !!row.querySelector('.deckit-menu-icon > span'),
+                    active: row.hasAttribute('data-active'),
+                }));
+                return rows.length ? rows : null;
+            })()`;
+            const offered = await until(() => browserLayers?.evaluate(rowsOffered), 3000);
+            check(
+                'a page visited is offered under the address being typed, with its icon, none picked',
+                offered?.length === 1 &&
+                    offered[0].label === 'Visited Offer' &&
+                    offered[0].hint === visitedAt.replace('http://', '') &&
+                    offered[0].icon &&
+                    !offered[0].active,
+                offered
+            );
+            await browser?.key('ArrowDown', 'ArrowDown', 0, 40);
+            await browser?.key('Enter', 'Enter', 0, 13);
+            const opened = await until(async () => (await shownAt()) === visitedAt, 5000);
+            const closed = await browserLayers?.evaluate(`!document.querySelector('.deckit-menu-row')`);
+            check('Down and Return open the page offered', opened && closed, { at: await shownAt(), closed });
+            site.close();
+            await main(`return webkit.load(${tabId}, '${FRONT_TAB}')`);
+            await until(async () => (await shownAt()) === FRONT_TAB, 5000);
+        }
         // A new tab shows the start page, with no web page shown over it, and its address being edited.
         {
             const tabCount = `document.querySelectorAll('.browser-row-label').length`;
