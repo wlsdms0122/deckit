@@ -12,8 +12,8 @@ import WebKit
 // A picture of pages as layers have them, bottom to top, made from what each page draws and from no window: so the
 // order may be one that is not shown, and a page under another is drawn whole. A page is cut to its clips and drawn
 // at its opacity and scale; a material is drawn as on a screen, what the picture has under it so far blurred within
-// its rect, rounded at its corners; a hidden page and a page that draws nothing leave nothing in the picture. A page
-// that waits on its dialog is drawn as it drew last (WebPage.picture), so no picture waits on it.
+// its rect, rounded at its corners, at its opacity; a hidden page and a page that draws nothing leave nothing in the
+// picture. A page that waits on its dialog is drawn as it drew last (WebPage.picture), so no picture waits on it.
 @MainActor
 enum Capture {
     // MARK: - Property
@@ -86,8 +86,8 @@ enum Capture {
         context.scaleBy(x: scale, y: -scale)
         context.translateBy(x: -rect.minX, y: -rect.minY)
         for (index, layer) in layers.enumerated() {
-            if case let .material(_, rect: laid, cornerRadius: cornerRadius) = layer {
-                blur(context, under: laid, cornerRadius: cornerRadius, of: rect, scale: scale)
+            if case let .material(_, rect: laid, cornerRadius: cornerRadius, opacity: opacity) = layer {
+                blur(context, under: laid, cornerRadius: cornerRadius, opacity: opacity, of: rect, scale: scale)
                 continue
             }
             guard let image = drawn[index],
@@ -123,18 +123,24 @@ enum Capture {
     }
 
     // What `context`, the picture of `rect` at `scale`, has drawn so far drawn again blurred, within `laid` rounded by
-    // `cornerRadius`; its edges are blurred as though what is at them went on past them.
+    // `cornerRadius`, `opacity` of the way from what was drawn to the blur; its edges are blurred as though what is at
+    // them went on past them.
     private static func blur(
         _ context: CGContext,
         under laid: CGRect,
         cornerRadius: CGFloat,
+        opacity: CGFloat,
         of rect: CGRect,
         scale: CGFloat
     ) {
         guard laid.intersects(rect), let drawn = context.makeImage() else { return }
         let source = CIImage(cgImage: drawn)
         let blurred = source.clampedToExtent().applyingGaussianBlur(sigma: Double(blur * scale))
-        guard let image = images.createCGImage(blurred, from: source.extent) else { return }
+        let mixed = source.applyingFilter(
+            "CIDissolveTransition",
+            parameters: [kCIInputTargetImageKey: blurred, kCIInputTimeKey: opacity]
+        )
+        guard let image = images.createCGImage(mixed, from: source.extent) else { return }
 
         context.saveGState()
         let radius = max(0, min(cornerRadius, laid.width / 2, laid.height / 2))

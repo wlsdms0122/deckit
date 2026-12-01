@@ -28,11 +28,11 @@ final class Stage {
 
     // What is laid on a stage, bottom to top: a page at its frame, cut to its clips, taking the pointer only inside its
     // input region where it has one, drawn at its opacity and scaled as its scale has it where it has one, or hidden;
-    // or a material at a rect, its corners rounded by `cornerRadius`, that blurs what the window shows under it, the
-    // pages laid before it included, and takes no clicks.
+    // or a material at a rect, its corners rounded by `cornerRadius`, drawn at its opacity, that blurs what the window
+    // shows under it, the pages laid before it included, and takes no clicks.
     enum Layer {
         case page(WebPage, frame: CGRect?, clips: [Clip], input: [CGRect]?, opacity: CGFloat, scale: Scale?)
-        case material(NSVisualEffectView.Material, rect: CGRect, cornerRadius: CGFloat)
+        case material(NSVisualEffectView.Material, rect: CGRect, cornerRadius: CGFloat, opacity: CGFloat)
     }
 
     let id: Int
@@ -102,13 +102,14 @@ final class Stage {
                 scaled = scale
                 shown.append(page)
 
-            case let .material(material, rect, cornerRadius):
+            case let .material(material, rect, cornerRadius, opacity):
                 if used == materials.count { materials.append(MaterialView()) }
                 let made = materials[used]
                 used += 1
                 made.material = material
                 made.cornerRadius = cornerRadius
                 if made.frame != rect { made.frame = rect }
+                if made.alphaValue != opacity { made.alphaValue = opacity }
                 item = made
             }
             if item.superview !== view {
