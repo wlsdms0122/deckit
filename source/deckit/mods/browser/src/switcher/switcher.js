@@ -37,6 +37,11 @@ function switcher({ ui, tabs, bookmarks, show, does }) {
                 opens: true,
                 value: { action: 'open-bookmark' },
             },
+            {
+                label: 'Clear History',
+                keywords: ['방문기록', '기록삭제', 'history', 'clear history'],
+                value: { action: 'clear-history' },
+            },
             { label: 'Close Tab', value: { action: 'close-tab' } },
             { label: 'Find in Page', value: { action: 'find-in-page' } },
             { label: 'Edit Address', value: { action: 'edit-address' } },

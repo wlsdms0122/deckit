@@ -61,6 +61,10 @@ id = "open-bookmark"
 title = "Open Bookmark"
 params = { type = "object", properties = { bookmark = { type = "string", title = "Bookmark" } }, required = ["bookmark"] }
 
+[[contributes."deckit/commands"]]
+id = "clear-history"
+title = "Clear History"
+
 [[contributes."deckit/urls"]]
 scheme = "http"
 

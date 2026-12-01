@@ -34,8 +34,9 @@ What a CLI, the switcher, a notification or another mod runs by name: declared i
 | `show-notification` | Show a Site's Notification | `tab`, `notification` | brings forward the tab a site's notification came from, and tells the site it was pressed |
 | `switch-to-tab` | Switch to Tab | `tab`, a tab's id | brings an open tab to the front |
 | `open-bookmark` | Open Bookmark | `bookmark`, a bookmark's id | opens a bookmark in a new tab |
+| `clear-history` | Clear History | | forgets every page visited |
 
-The switcher (`switcher/actions`) offers New Tab, Reopen Closed Tab, Switch to Tab and Open Bookmark, the last two searching the tabs and the bookmarks, what the keys below do, and an address typed there, which opens in a new tab.
+The switcher (`switcher/actions`) offers New Tab, Reopen Closed Tab, Switch to Tab, Open Bookmark and Clear History, the last two searching the tabs and the bookmarks, what the keys below do, and an address typed there, which opens in a new tab.
 
 ## Keys
 
@@ -55,7 +56,7 @@ The window's own shortcuts, which the Browser handles in its window while it is 
 
 ## History
 
-The Browser keeps the pages visited in its records (`history`, below). As an address is typed, the pages visited whose title or address matches it are offered under the field, the closest match first and, of those as close, the one visited more often and more lately: Up and Down move among them, and Return opens the one picked, or with none picked goes to what was typed. A new tab's start page shows the sites visited last, each by the page visited there last, above the bookmarks.
+The Browser keeps the pages visited in its records (`history`, below). As an address is typed, the pages visited whose title or address matches it are offered under the field, the closest match first and, of those as close, the one visited more often and more lately: Up and Down move among them, and Return opens the one picked, or with none picked goes to what was typed. A new tab's start page shows the sites visited last, each by the page visited there last, above the bookmarks. Clear History (below) forgets every page visited.
 
 ## Records
 

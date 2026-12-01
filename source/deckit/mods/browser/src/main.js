@@ -39,6 +39,7 @@ class Browser {
             'show-notification': (args) => onScreen().showNotification(args),
             'switch-to-tab': (args) => onScreen().switchToTab(args),
             'open-bookmark': (args) => onScreen().openBookmark(args),
+            'clear-history': () => onScreen().clearHistory(),
         };
         deckit.exports.register({
             connect: () => ({
@@ -234,6 +235,7 @@ class Browser {
                 'reopen-tab': reopenTab,
                 'switch-to-tab': switchToTab,
                 'open-bookmark': openBookmark,
+                'clear-history': clearHistory,
                 'close-tab': closeTab,
                 'find-in-page': openFind,
                 'edit-address': editAddress,
@@ -254,6 +256,7 @@ class Browser {
             showNotification,
             switchToTab,
             openBookmark,
+            clearHistory,
             openURL,
         };
 
@@ -303,6 +306,12 @@ class Browser {
             const found = itemOf(bookmarks.tree(), bookmark);
             if (!found) throw new Error(`There is no bookmark ${bookmark}`);
             tabs.add(found.url);
+        }
+
+        // Forgets the pages visited, and says so.
+        function clearHistory() {
+            visited.clear();
+            ui.toast('History cleared.');
         }
 
         // Counted from 0, or from the end when negative; a number past the last tab shows none.
