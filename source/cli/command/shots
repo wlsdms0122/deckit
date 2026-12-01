@@ -185,6 +185,17 @@ function seedOf(origin, valueProblem) {
             { id: 2, url: origin + '/behind', title: 'Behind', icon: '' },
         ];
         write('browser/session.json', { tabs, front: 1, closed: [] });
+        const visited = Date.now();
+        write(
+            'browser/history.json',
+            ['Example', 'Behind', 'Reports', 'Example Notes'].map((title, index) => ({
+                url: `http://site-${index}.example/`,
+                title,
+                icon: '',
+                visited: visited - index * 60000,
+                visits: 4 - index,
+            }))
+        );
         // A user that attaches asks to sit, so the one that asks is drawn.
         const state = path.join(data, 'deckit', 'state');
         fs.mkdirSync(state, { recursive: true });
@@ -834,6 +845,22 @@ async function draw(app, look, shots, origin) {
         await windowShot(name, 'browser');
         await main(`return webkit.load(${tab}, ${JSON.stringify(origin + '/')})`);
         await until(() => browser.evaluate(`!document.querySelector('.browser-failure[data-shown]')`), 5000);
+    });
+
+    // The Browser's start page in a new tab, with the sites visited last, and the visited pages its address offers.
+    await surface('browser-start', async (name) => {
+        await browser.key('t', 'KeyT', META);
+        await until(() => browser.evaluate(`!!document.querySelector('.browser-start[data-shown]')`), 3000);
+        await sleep(400);
+        await windowShot(name, 'browser');
+    });
+    await surface('browser-offers', async (name) => {
+        await browser.type('ex');
+        const overlay = await presented('browser', `!!document.querySelector('.deckit-menu-row')`);
+        await sleep(300);
+        await windowShot(name, 'browser', { overlay: true });
+        await escape(overlay);
+        await browser.key('w', 'KeyW', META);
     });
 
     // The quick picks: the Editor's Go to Line and Open Quickly, and the Finder's Go to Folder.
