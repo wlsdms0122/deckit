@@ -1,6 +1,6 @@
 case = 17
-name = "mods-open-of-an-app-with-no-window-open-calls-reopen"
-note = "Each mod's code, in attach, opens the windows the case says, mod-b's each with a callback for each of didAppear, didDisappear, didBecomeKey, didResignKey, didResize and didClose that opens https://said.test/<name>/<callback> outside the app, and opens a window or calls a member of one's handle as the event <mod>:go tells it, on the desktop of the base shell, 1280 by 800, whose zoom area is { x = 0, y = 0, width = 1280, height = 800 }. mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-c opens c, which says no callback, and the person presses on it, so mod-c may activate. mod-b opens no window and has reopen(), which opens https://said.test/reopen/mod-b outside the app and opens the window again. mod-c opens mod-b with mods.open: reopen() is called, and again comes in front, key."
+name = "mods-open-of-an-app-with-no-window-open-calls-did-open"
+note = "Each mod's code, in attach, opens the windows the case says, mod-b's each with a callback for each of didAppear, didDisappear, didBecomeKey, didResignKey, didResize and didClose that opens https://said.test/<name>/<callback> outside the app, and opens a window or calls a member of one's handle as the event <mod>:go tells it, on the desktop of the base shell, 1280 by 800, whose zoom area is { x = 0, y = 0, width = 1280, height = 800 }. mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-c opens c, which says no callback, and the person presses on it, so mod-c may activate. mod-b opens no window and has didOpen(), which opens https://said.test/did-open/mod-b outside the app and opens the window again. mod-c opens mod-b with mods.open: didOpen() is called, and again comes in front, key."
 
 [host]
 base = "shell"
@@ -34,7 +34,7 @@ args = ["mod-b"]
 look = "opened"
 
 [step.expect]
-answers = [{ url = "https://said.test/reopen/mod-b", activates = true }, { url = "https://said.test/again/didAppear", activates = true }, { url = "https://said.test/again/didBecomeKey", activates = true }]
+answers = [{ url = "https://said.test/did-open/mod-b", activates = true }, { url = "https://said.test/again/didAppear", activates = true }, { url = "https://said.test/again/didBecomeKey", activates = true }]
 
 [[step]]
 look = "windows"
