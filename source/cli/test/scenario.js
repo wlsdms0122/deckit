@@ -1924,7 +1924,7 @@ async function walk({
             check(
                 'a new tab shows the start page and has its address being edited',
                 opened && started?.start && !started.shown && started.held === 'browser-address-input',
-                started
+                JSON.stringify({ opened, ...started })
             );
             const recent = await browser?.evaluate(`(() => {
                 const group = [...document.querySelectorAll('.browser-start-group')]
