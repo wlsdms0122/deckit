@@ -1422,7 +1422,8 @@ async function walk({
         const onScreen = await keyMod();
         await show('browser');
         // A press on the toolbar in the window's title bar, on nothing in it, and a drag move the Browser's window with
-        // the pointer, and the frame it is left at is kept in the shell's state, by its mod and its window's name.
+        // the pointer, and the frame it is left at is kept in the shell's state, by its mod and its window's name. It is
+        // moved half a cascade step off the windows that open cascaded, so it lands on no edge of theirs.
         const browserFrame = async () => (await windowsNow()).find(({ mod }) => mod === 'browser')?.rect;
         const dragFrom = await browser?.evaluate(`(() => {
             const toolbar = document.querySelector('.browser-toolbar');
@@ -1434,13 +1435,13 @@ async function walk({
             return null;
         })()`);
         const movedFrom = await browserFrame();
-        const movedBy = (rect) => rect?.x === movedFrom?.x + 30 && rect.y === movedFrom.y + 20;
+        const movedBy = (rect) => rect?.x === movedFrom?.x + 36 && rect.y === movedFrom.y + 12;
         if (dragFrom && movedFrom) {
             const contentId = (await windowsNow()).find(({ mod }) => mod === 'browser').content;
             const mouse = (type, { x, y }) =>
                 main(`return webkit.sendMouse(${contentId}, ${JSON.stringify({ type, x, y })})`);
             await mouse('down', dragFrom);
-            await mouse('dragged', { x: dragFrom.x + 30, y: dragFrom.y + 20 });
+            await mouse('dragged', { x: dragFrom.x + 36, y: dragFrom.y + 12 });
             // The window has moved under the pointer: the point it is let go at is where it was pressed in the page.
             await until(async () => movedBy(await browserFrame()), 2000);
             await mouse('up', dragFrom);
