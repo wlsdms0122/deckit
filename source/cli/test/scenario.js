@@ -1412,10 +1412,10 @@ async function walk({
                 3000
             );
         await frontPage.evaluate(`(document.title = 'Retitled', true)`);
-        const retitled = await labelled('Retitled');
+        const tabRetitled = await labelled('Retitled');
         await frontPage.evaluate(`(location.reload(), true)`);
         // The title the page had again says it loaded again; the sidebar has drawn the end of the load a moment after.
-        const reloaded = await labelled('Example Domain');
+        const tabReloaded = await labelled('Example Domain');
         await until(async () => (await frontPage.state())?.loading === false, 8000);
         await sleep(300);
         const iconHeld = await browser?.evaluate(`(() => {
@@ -1428,8 +1428,8 @@ async function walk({
         })()`);
         check(
             "a tab's icon stays drawn, untouched, as its page tells a new title and loads again",
-            iconDrawn && retitled && reloaded && iconHeld?.row && iconHeld.icon && iconHeld.changes === 0,
-            JSON.stringify({ iconDrawn, retitled, reloaded, iconHeld })
+            iconDrawn && tabRetitled && tabReloaded && iconHeld?.row && iconHeld.icon && iconHeld.changes === 0,
+            JSON.stringify({ iconDrawn, tabRetitled, tabReloaded, iconHeld })
         );
         // What a site is told the browser is: the Safari whose WebKit shows it, and nothing of deckit's in its world.
         const identity = await front.evaluate(
