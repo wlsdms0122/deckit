@@ -81,11 +81,11 @@ function make(theme, ui) {
 // `fill`, the card all the page draws, filling it, its edge the page's, which comes and goes at once, as its window
 // does. With `drags` the card drags the window it is in where nothing in it is pressed. With `glass`, a strength, the
 // card floats in the page as glass: FLOAT's room in from its edges, at the radius `float`, casting its shadow, its text
-// in the glass inks; open and still, a material is laid under it and its colour at that strength over it. It comes as a
-// window does, a key's or not: growing a little from its top as it fades in by `enter`, and goes the same way by the
-// quicker `exit`, and `close()` answers once it has gone. With `clear` the
-// page shows through undimmed, the card still holding every press, and it comes and goes at once, as a palette a key
-// opens does.
+// in the glass inks; a material is laid under it as long as it is drawn, at its opacity, and its colour at that
+// strength over it. It comes as a window does, a key's or not: growing a little from its top as it fades in by
+// `enter`, and goes the same way by the quicker `exit`, and `close()` answers once it has gone. With `clear` the page
+// shows through undimmed, the card still holding every press, and it comes and goes at once, as a palette a key opens
+// does.
 function modal(
     ui,
     {

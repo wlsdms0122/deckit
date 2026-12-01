@@ -1315,8 +1315,8 @@ function spaceMemberChecks({ createSeats, createSpaces, LAYOUT, createDesktop },
 }
 
 // The overlay (overlay/main) over stand-ins: a page's overlay laid over it at its rect with a material just under it
-// where it told one, on the stage and cut to the page's rect, or at a wider rect it is laid with, the page told where,
-// and none once it tells none.
+// where it told one, at the opacity it told, on the stage and cut to the page's rect, or at a wider rect it is laid
+// with, the page told where, and none once it tells none.
 function overlayChecks(createOverlay, check) {
     const handlers = {};
     const frames = [];
@@ -1355,19 +1355,19 @@ function overlayChecks(createOverlay, check) {
             page
         );
     tell([
-        { material: 'menu', x: 10, y: 20, width: 100, height: 50, cornerRadius: 10 },
-        { material: 'popover', x: 380, y: -5, width: 50, height: 10 },
+        { material: 'menu', x: 10, y: 20, width: 100, height: 50, cornerRadius: 10, opacity: 0.25 },
+        { material: 'popover', x: 380, y: -5, width: 50, height: 10, opacity: 7 },
         { material: 'menu', x: 500, y: 0, width: 10, height: 10 },
     ]);
     const laid = OVERLAY.withOverlays([{ page, rect }]);
     check(
         "a page's overlay is laid over it with a material just under it at each it told, on the stage, cut to the " +
-            "page's rect, none for one outside it",
+            "page's rect, none for one outside it, each at the opacity it told, from 0 to 1",
         JSON.stringify(laid) ===
             JSON.stringify([
                 { page, rect },
-                { material: 'menu', rect: { x: 110, y: 70, width: 100, height: 50 }, cornerRadius: 10 },
-                { material: 'popover', rect: { x: 480, y: 50, width: 20, height: 5 }, cornerRadius: 0 },
+                { material: 'menu', rect: { x: 110, y: 70, width: 100, height: 50 }, cornerRadius: 10, opacity: 0.25 },
+                { material: 'popover', rect: { x: 480, y: 50, width: 20, height: 5 }, cornerRadius: 0, opacity: 1 },
                 { page: surface, rect, input: [{ x: 10, y: 20, width: 100, height: 50 }] },
             ]),
         laid
@@ -1399,6 +1399,18 @@ function overlayChecks(createOverlay, check) {
             'none where neither has it',
         none === 0 && focused.length === 2 && focused.every((each) => each === surface),
         { none, focused }
+    );
+    const told = (state) => handlers['deckit-shell:overlay-state']({ regions: [], materials: [], ...state }, page);
+    keyboard = surface;
+    const before = focused.length;
+    told({ shows: true, focused: true });
+    const kept = focused.length === before;
+    told({ shows: true, focused: false });
+    check(
+        'an overlay with the keyboard keeps it while an element in it holds the focus, and gives it back to the ' +
+            "content of the page's window once none does",
+        kept && focused.length === before + 1 && focused.at(-1) === content,
+        { kept, focused }
     );
     tell([]);
     const plain = OVERLAY.withOverlays([{ page, rect }]);

@@ -1106,13 +1106,13 @@ async function walk({
             opened === 1,
             `${before} ${opened} ${await settingsOverlay.evaluate(`[...document.querySelectorAll('.deckit-menu')].map((m) => m.dataset.state + m.className).join()`)}`
         );
-        // Open and still, the menu is glass: the host lays a material under it, rounded as the menu is, and takes it
-        // off as the menu closes.
-        const menuMaterials = async () =>
+        // The menu is glass: the host lays a material under it, rounded as the menu is, at all of it once the menu is
+        // still, and takes it off once the menu has closed.
+        const menuMaterials = async (still = /./) =>
             (await main(`return webkit.windows().map((id) => webkit.tree(id)).join('\\n')`))
                 .split('\n')
-                .filter((line) => /^ *MaterialView .* radius 10(\.0)? material/.test(line)).length;
-        const laidUnder = await until(menuMaterials, 2000);
+                .filter((line) => /^ *MaterialView .* radius 10(\.0)? material/.test(line) && still.test(line)).length;
+        const laidUnder = await until(() => menuMaterials(/ material \d+$/), 2000);
         const menuTinted = await settingsOverlay?.evaluate(
             `document.querySelector('.deckit-menu[data-state="open"]')?.hasAttribute('data-material')`
         );
@@ -1924,7 +1924,7 @@ async function walk({
             check(
                 'a new tab shows the start page and has its address being edited',
                 opened && started?.start && !started.shown && started.held === 'browser-address-input',
-                started
+                JSON.stringify({ opened, ...started })
             );
             const recent = await browser?.evaluate(`(() => {
                 const group = [...document.querySelectorAll('.browser-start-group')]

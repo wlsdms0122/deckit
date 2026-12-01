@@ -798,7 +798,8 @@ function boot(theme, channels) {
 
     // The handles of `window`, one for each seat whose pointer is in a reach of it, each a dash of the window's outline
     // about where its seat's pointer is: one that comes is drawn there at once, and one shown goes there the short way
-    // round. A seat's handle is kept once it went, and shown again where the seat comes next.
+    // round, or stands there at once on an outline of another size. A seat's handle is kept once it went, and shown
+    // again where the seat comes next.
     function handled({ box, paths }, window) {
         const outline = LAYOUT.outlineOf(window.frame);
         const dash = `${HANDLE.length} ${outline.length - HANDLE.length}`;
@@ -813,7 +814,9 @@ function boot(theme, channels) {
         for (const [seat, drawn] of paths) {
             const { path } = drawn;
             const handle = shown.get(seat);
-            if (path.getAttribute('d') !== outline.path) path.setAttribute('d', outline.path);
+            const resized = path.getAttribute('d') !== outline.path;
+            if (resized) path.setAttribute('d', outline.path);
+            path.style.transition = resized && handle ? 'none' : '';
             if (!handle) {
                 path.removeAttribute('data-shown');
                 continue;

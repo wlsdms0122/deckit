@@ -180,18 +180,19 @@ async function main() {
 
     stage.lay([
         { page: backdrop, rect: rect(0, 0, 10, 10) },
-        { material: 'menu', rect: rect(2, 2, 4, 3), cornerRadius: 10 },
+        { material: 'menu', rect: rect(2, 2, 4, 3), cornerRadius: 10, opacity: 1 },
         { page: a, rect: rect(0, 0, 10, 10) },
-        { material: 'popover', rect: rect(1, 1, 2, 2) },
+        { material: 'popover', rect: rect(1, 1, 2, 2), opacity: 0.4 },
     ]);
     check(
-        'a material is laid at its place in the order, at its rect, its corners rounded, no radius as none',
+        'a material is laid at its place in the order, at its rect, its corners rounded, no radius as none, at its ' +
+            'opacity, all of it as none',
         JSON.stringify(asked.laid) ===
             JSON.stringify([
                 { page: 1, frame: rect(0, 0, 10, 10) },
                 { material: 'menu', frame: rect(2, 2, 4, 3), cornerRadius: 10 },
                 { page: 2, frame: rect(0, 0, 10, 10) },
-                { material: 'popover', frame: rect(1, 1, 2, 2), cornerRadius: 0 },
+                { material: 'popover', frame: rect(1, 1, 2, 2), cornerRadius: 0, opacity: 0.4 },
             ]),
         asked.laid
     );

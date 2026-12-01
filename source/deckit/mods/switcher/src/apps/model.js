@@ -14,9 +14,10 @@ function make() {
     return { begin, step, held, point, release, choose, cancel, state };
 
     // The first press, `back` for the chord that goes the other way, over `ids`: the pick is the app after the one in
-    // front, or with `back` the one before it, wrapping. Fewer than two apps begin nothing. Answers whether it began.
+    // front, or with `back` the one before it, wrapping, the one app open where there is no other. No app open begins
+    // nothing. Answers whether it began.
     function begin(ids, back) {
-        if (now || ids.length < 2) return false;
+        if (now || ids.length < 1) return false;
         now = { ids: [...ids], at: 0, shown: false };
         step(back);
         return true;
