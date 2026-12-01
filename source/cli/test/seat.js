@@ -26,8 +26,8 @@ const ASKS = ' asks to sit';
 
 // A line of WebKit's module's `tree`, a view indented under its superview: its type, its frame in its superview,
 // whether it is hidden, whether it has its window's keyboard, the radius of the corners it cuts what is in it to, if
-// any, whether a layer transform draws it scaled, and the page it shows and the rects of it that take the pointer, if
-// one.
+// any, whether a layer transform draws it scaled, whether it is a material, its opacity, and the page it shows and the
+// rects of it that take the pointer, if one.
 function viewOf(line) {
     const match = /^ *(\S+) \{\{([-\d.]+), ([-\d.]+)\}, \{([-\d.]+), ([-\d.]+)\}\}(.*)$/.exec(line);
     if (!match) return null;
@@ -44,6 +44,7 @@ function viewOf(line) {
         radius,
         scaled: / scaled/.test(match[6]),
         material: / material \d+/.test(match[6]),
+        opacity: Number(/ alpha ([\d.]+)/.exec(match[6])?.[1] ?? 1),
         page,
         input,
     };
@@ -114,7 +115,12 @@ function seat({ main, pageById, compose, desktop }) {
                     view.radius && at ? [...around, { rect: { ...view.rect, ...at }, radius: view.radius }] : around;
                 scaled[depth] = view.scaled || (inStage && !!scaled[depth - 1]);
                 if (view.material && at && !view.hidden)
-                    stage.layers.push({ material: true, rect: { ...view.rect, ...at }, radius: view.radius });
+                    stage.layers.push({
+                        material: true,
+                        rect: { ...view.rect, ...at },
+                        radius: view.radius,
+                        opacity: view.opacity,
+                    });
                 if (!view.page || !inStage) continue;
                 const [name, opener, keyed] = found.named[view.page] || ['', '', false];
                 stage.layers.push({
@@ -137,7 +143,7 @@ function seat({ main, pageById, compose, desktop }) {
     };
     // The host window's desktop: its stage, `{ window, shown, rect, pages, layers, width, height }`, `window` the host
     // window's id, its pages bottom to top, and `layers` them with the materials laid among them, each `{ material,
-    // rect, radius }`, or null.
+    // rect, radius, opacity }`, or null.
     const desktopLaid = async () => {
         for (const window of await laidNow())
             for (const stage of window.stages)
@@ -244,9 +250,9 @@ function seat({ main, pageById, compose, desktop }) {
     const stagePicture = (layers, rect, scale = 1) =>
         main(
             `return webkit.capture(${JSON.stringify(
-                layers.map(({ material, id, rect: frame, clips = [], radius }) =>
+                layers.map(({ material, id, rect: frame, clips = [], radius, opacity }) =>
                     material
-                        ? { material: 'menu', frame, cornerRadius: radius }
+                        ? { material: 'menu', frame, cornerRadius: radius, opacity }
                         : {
                               page: id,
                               frame,

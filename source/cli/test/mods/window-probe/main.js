@@ -3,7 +3,7 @@
 // opens the mods the test names, marks the apps as the shell lists them, opens the file the test names through deckit/urls, and takes files dropped
 // on it, and draws one of each part of the kit in its window while the test asks for them. It is a system mod, which
 // the test ships with the app: it opens the switcher by its command and binds another mod's key again through the
-// system's services.
+// system's services. It shows a popover, glass, under its button while the test asks for one.
 class WindowProbe {
     attach(shell, deckit, { mainProcess }) {
         const marks = document.documentElement.dataset;
@@ -69,6 +69,9 @@ class WindowProbe {
             parts = shown ? partsOf(shell.ui) : null;
             if (parts) content.append(parts);
         });
+        const glass = shell.ui.popover({ name: 'Glass' });
+        glass.element.textContent = 'Glass';
+        document.addEventListener('test-glass', ({ detail: shown }) => (shown ? glass.show(install) : glass.close()));
         document.addEventListener('test-stack', async () => {
             const probe = await mainProcess.start('main-process/stack.js');
             marks.found = String(await probe.found());
