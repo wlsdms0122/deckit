@@ -212,7 +212,7 @@ class Mods {
     }
 
     // Its window, opened as the app is opened with none open, as it launches too.
-    didOpen() {
+    open() {
         this.openWindow?.();
     }
 

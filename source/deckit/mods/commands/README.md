@@ -82,7 +82,7 @@ A mod that declares commands runs them on the exports it opens for its id (`deck
 start(deckit) {
     const commands = {
         today: () => this.today(),
-        'open-event': ({ start }) => this.open(start),
+        'open-event': ({ start }) => this.openWindow(start),
     };
     deckit.exports.register({
         connect: () => ({

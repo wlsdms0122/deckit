@@ -4,7 +4,7 @@ const { notice } = require('./notice/notice.js');
 const { settingsOf } = require('./settings/settings.js');
 
 class Calendar {
-    // What the view has put on screen for the function side (calendar.js), the commands and didOpen() to reach, while
+    // What the view has put on screen for the function side (calendar.js), the commands and open() to reach, while
     // it is attached.
     screen = null;
 
@@ -74,7 +74,7 @@ class Calendar {
     }
 
     // Its window, opened as the app is opened with none open, as it launches too.
-    didOpen() {
+    open() {
         this.screen?.openWindow();
     }
 

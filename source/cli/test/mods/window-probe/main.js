@@ -15,7 +15,7 @@ class WindowProbe {
         Object.assign(drop.style, { width: '200px', height: '120px' });
         const content = document.createElement('div');
         content.append(install, drop);
-        this.open = () => shell.windows.open({ name: 'probe', content });
+        this.openWindow = () => shell.windows.open({ name: 'probe', content });
         shell.dropDestination(drop, {
             onDrop: (paths, at) => (marks.dropped = JSON.stringify({ paths, at })),
             onTargeted: (on) => (marks.targeted = (marks.targeted || '') + (on ? 'on ' : 'off ')),
@@ -75,12 +75,12 @@ class WindowProbe {
         });
     }
 
-    didOpen() {
-        this.open?.();
+    open() {
+        this.openWindow?.();
     }
 
     detach() {
-        this.open = null;
+        this.openWindow = null;
     }
 }
 
