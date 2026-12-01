@@ -17,7 +17,7 @@ const COLUMNS = ROW + 1;
 // `mark(item, status)` shows on its row that it is `running`, `done` or `failed`, and `say(text, { alert })` puts what
 // came of it under the list; both until something is typed, a run under way past that. `state()` is what to
 // draw; `onChange` hears that it changed.
-// Over the list is the row of apps, `apps` as `setApps` gives them, `[{ id, name, icon, keywords, running,
+// Over the list is the row of apps, `apps` as `setApps` gives them, `[{ id, name, icon, keywords, open,
 // attention }]`, the order they are shown in: with nothing typed the first ROW of them and a cell that turns the row to
 // a grid of every app and back, typed the apps whose name or keywords match, ranked. The pick is a cell of the row or a
 // row of the list: with nothing typed the list's first, typed the first app that matches, or the list's first where
@@ -83,7 +83,7 @@ function make({ placeholder, items, now, apps: given = [], onQuery, onPick, onOp
         };
     }
 
-    // The apps changed, as running, attention or the order: the cell picked stays on its app.
+    // The apps changed, as open, attention or the order: the cell picked stays on its app.
     function setApps(next) {
         const picked = cells[cell]?.key;
         apps = next;

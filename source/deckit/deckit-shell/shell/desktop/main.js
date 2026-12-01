@@ -2402,6 +2402,8 @@ export function createDesktop({
         },
         stateOf,
         isKey,
+        // The mods with a normal window open, minimized or not, each once, in the order the first of those opened.
+        modsOpen: () => [...new Set([...windows.values()].map(({ mod }) => mod))],
         onChange,
         update,
         // What the host drives of it.

@@ -1,7 +1,7 @@
 // The apps (deckit-shell/shell/apps) over a stand-in for what connect answers: the list a mod with deckit.mods reads,
-// the app mods that load in the mods' order, marked running and asking for the local seat's attention, and no bundle
-// that does not load and no accessory; the icon of any mod; the apps running in the order the local seat had them in
-// front; an app opened, launched when it does not run, its windows in front when it does, or its reopen() with none
+// the app mods that load in the mods' order, marked open, with a normal window open, and asking for the local seat's
+// attention, and no bundle that does not load and no accessory; the icon of any mod; the apps open in the order the
+// local seat had them in front; an app opened, launched when it does not run, its windows in front when it does, or its reopen() with none
 // open, as the local seat, asked by the mod that opens it, the host window coming up only as the mod may activate; an
 // app quit; any other mod refused INVALID_ARGUMENT; and a page that watches told once for each change of what the list
 // or the recent apps answer, and not otherwise. Then `shell.mods` in a mod's page (deckit-sdk/shell/apps), each member
@@ -38,7 +38,8 @@ async function main() {
         mods: [...named(['b']), broken, ...named(['a', 'switcher', 'c'])],
         fields: { a: { keywords: ['first', 7, ''] }, b: {}, c: {}, switcher: { activationPolicy: 'accessory' } },
         icons: { a: '<svg viewBox="0 0 1 1"/>', switcher: '<svg viewBox="0 0 2 2"/>' },
-        running: ['c', 'switcher'],
+        running: ['a', 'c', 'switcher'],
+        windowed: ['c', 'switcher'],
         attention: ['a', 'switcher'],
     });
     listing.APPS.start();
@@ -49,19 +50,20 @@ async function main() {
         listed
     );
     check(
-        'each app is listed with its name, icon and keywords, marked running and asking for attention, and nothing more',
+        'each app is listed with its name, icon and keywords, marked open as it has a window open, whether it runs ' +
+            'or not, and asking for attention, and nothing more',
         JSON.stringify(listed) ===
             JSON.stringify([
-                { id: 'b', name: 'B', icon: '', keywords: [], running: false, attention: false },
+                { id: 'b', name: 'B', icon: '', keywords: [], open: false, attention: false },
                 {
                     id: 'a',
                     name: 'A',
                     icon: '<svg viewBox="0 0 1 1"/>',
                     keywords: ['first'],
-                    running: false,
+                    open: false,
                     attention: true,
                 },
-                { id: 'c', name: 'C', icon: '', keywords: [], running: true, attention: false },
+                { id: 'c', name: 'C', icon: '', keywords: [], open: true, attention: false },
             ]),
         listed
     );
@@ -148,31 +150,32 @@ async function main() {
         launchRefused
     );
 
-    // The apps running as the local seat had them in front: `d` in front now, `b` before it, `switcher` no app, `a`
-    // not running, and `c` and `e` never in front, in the order they launched.
+    // The apps open as the local seat had them in front: `d` in front now, `b` before it, `switcher` no app, `a`
+    // running with no window open, and `c` and `e` never in front, in the order they opened.
     const fronting = appsOver(createApps, {
         mods: named(['a', 'b', 'c', 'd', 'e', 'switcher']),
         fields: { ...apps(), d: {}, e: {}, switcher: { activationPolicy: 'accessory' } },
-        running: ['e', 'b', 'c', 'd', 'switcher'],
+        running: ['a', 'b', 'c', 'd', 'e', 'switcher'],
+        windowed: ['e', 'b', 'c', 'd', 'switcher'],
         fronts: ['switcher', 'd', 'a', 'b'],
     });
     fronting.APPS.start();
     const recent = await fronting.ask('recent', {}, 'switcher');
     check(
-        'the apps running are answered the one in front first, each after as it was last in front, then those never ' +
-            'in front as they launched, and no mod that is no app or does not run',
+        'the apps open are answered the one in front first, each after as it was last in front, then those never ' +
+            'in front as they opened, and no mod that is no app or has no window open, though it runs',
         recent.join() === 'd,b,e,c',
         recent
     );
-    // `e` quits, then launches again: it comes after those that ran on.
-    fronting.runs.splice(0, 1);
-    const quitE = await fronting.ask('recent', {}, 'switcher');
-    fronting.runs.push(runOf('e'));
+    // The last window of `e` closes, its run going on, then one opens again: it comes after those that stayed open.
+    fronting.windowed.splice(0, 1);
+    const closedE = await fronting.ask('recent', {}, 'switcher');
+    fronting.windowed.push('e');
     const again = await fronting.ask('recent', {}, 'switcher');
     check(
-        'an app that quits leaves the apps running, and one launched again comes after those never in front',
-        quitE.join() === 'd,b,c' && again.join() === 'd,b,c,e',
-        { quitE, again }
+        'an app whose last window closes leaves the apps open, and one that opens again comes after those never in front',
+        closedE.join() === 'd,b,c' && again.join() === 'd,b,c,e',
+        { closedE, again }
     );
 
     // A page that watches, told on the channel `changed` as what the list or the recent apps answer changes.
@@ -180,6 +183,7 @@ async function main() {
         mods: named([...ids3, 'switcher']),
         fields: { ...apps(), switcher: { activationPolicy: 'accessory' } },
         running: ['a'],
+        windowed: ['a'],
     });
     watching.APPS.start();
     const one = { mod: 'switcher' };
@@ -194,11 +198,18 @@ async function main() {
         watching.told.length === 0,
         watching.told
     );
-    watching.runs.push(runOf('b'));
+    watching.runs.push(runOf('c'));
+    watching.changes();
+    check(
+        'a page that watches is not told of an app that runs with no window open',
+        !watching.told.length,
+        watching.told
+    );
+    watching.windowed.push('b');
     watching.changes();
     watching.changes();
     check(
-        'a page that watches, twice, is told once of an app that runs, with nothing said of it',
+        'a page that watches, twice, is told once of an app that opens, with nothing said of it',
         JSON.stringify(watching.told) === '[["switcher",{}]]',
         watching.told
     );
@@ -212,10 +223,10 @@ async function main() {
     );
     watching.icons.c = '<svg viewBox="0 0 3 3"/>';
     watching.iconsChanged();
-    watching.runs.push(runOf('switcher'));
+    watching.windowed.push('switcher');
     watching.changes();
     check(
-        "each page is told of an app's icon that changed, and not of a mod that is no app running",
+        "each page is told of an app's icon that changed, and not of a mod that is no app opening a window",
         watching.told.length === 5,
         watching.told
     );
@@ -410,7 +421,7 @@ function named(ids) {
 
 // `createApps` over stand-ins: `mods` as deckit lists them, `fields` each one's manifest fields, `icons` each mod's
 // icon as the shell read it, `active` those that may activate for the local seat, `running` the mods that run, as
-// `runs` lists them for a test to change, `windowed` those of them with a window open, `attention` those asking for
+// `runs` lists them for a test to change, `windowed` the mods with a normal window open, for a test to change, `attention` those asking for
 // the local seat's attention and `fronts` the order it had them in front, each for a test to change, and
 // `refusesLaunch` deckit refusing each launch. `guards` is the guard each channel's declaration names, by its name.
 // `ask(name, payload, from)` asks one of the apps' channels as the page `from`, or as a page of the mod named so;
@@ -481,6 +492,7 @@ function appsOver(
                 frontsOf: (seat) => (seat === 'local' ? fronts : []),
                 attentionOf: (seat) => (seat === 'local' ? attention : []),
             },
+            modsOpen: () => [...windowed],
             onChange: (listener) => heard.desktop.push(listener),
         },
         WINDOWS: {
@@ -500,6 +512,7 @@ function appsOver(
         APPS,
         guards,
         runs,
+        windowed,
         icons,
         fronts,
         attention,

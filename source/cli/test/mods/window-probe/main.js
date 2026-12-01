@@ -37,7 +37,7 @@ class WindowProbe {
         );
         document.addEventListener('test-apps', async () => {
             const apps = await shell.mods.list();
-            marks.apps = JSON.stringify(apps.map(({ id, running, attention }) => ({ id, running, attention })));
+            marks.apps = JSON.stringify(apps.map(({ id, open, attention }) => ({ id, open, attention })));
         });
         let commands = null;
         let keys = null;

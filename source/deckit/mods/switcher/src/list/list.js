@@ -162,8 +162,8 @@ const STYLE =
         font: var(--deckit-type-small);
     }
     .switcher-cell-name b { font-weight: 600; }
-    /* Running: a dot under the icon. Asking for attention: a badge on its top right corner. */
-    .switcher-cell-running {
+    /* Open: a dot under the icon. Asking for attention: a badge on its top right corner. */
+    .switcher-cell-open {
         position: absolute;
         bottom: -5px;
         left: 50%;
@@ -225,7 +225,7 @@ function open({ ui, theme }, { placeholder, items, now, apps, onQuery, onOpen, o
         onPick: (item) => item.run(),
         onOpen,
     });
-    let menu = null; // the Quit menu of a running app's cell, while it is open
+    let menu = null; // the Quit menu of an open app's cell, while it is open
     const rows = new Set(); // the rows made, which show their ⌘ numbers while Command is held
     let numbered = false;
     const numbers = (on) => {
@@ -272,7 +272,7 @@ function open({ ui, theme }, { placeholder, items, now, apps, onQuery, onOpen, o
     // The view model owns the pick, so the arrows, Enter and ⌘1 to ⌘9 are its: Left and Right move along the row of
     // apps while a cell is picked, and are the field's otherwise. Escape, and Backspace in an empty field, turn the
     // grid back to the row and leave a submenu before they close anything. The context menu key, or Shift-F10, opens a
-    // running app's Quit menu on its cell.
+    // open app's Quit menu on its cell.
     function onKey(event) {
         const number = /^Digit([1-9])$/.exec(event.code);
         if (number && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey)
@@ -347,10 +347,10 @@ function open({ ui, theme }, { placeholder, items, now, apps, onQuery, onOpen, o
             name.textContent = grid ? 'Fewer' : 'More';
         } else {
             cell.dataset.modId = app.id;
-            cell.toggleAttribute('data-running', app.running);
+            cell.toggleAttribute('data-open', app.open);
             cell.toggleAttribute('data-attention', app.attention);
             icon.append(ui.appIcon(app.icon, { size: 'grid', alt: '' }));
-            if (app.running) icon.append(element('span', 'switcher-cell-running'));
+            if (app.open) icon.append(element('span', 'switcher-cell-open'));
             if (app.attention) icon.append(element('span', 'switcher-cell-attention'));
             name.append(...labelOf(app.name, lit));
             cell.title = app.name;
@@ -358,11 +358,11 @@ function open({ ui, theme }, { placeholder, items, now, apps, onQuery, onOpen, o
         cell.replaceChildren(icon, name);
     }
 
-    // Quit, for the running app whose cell is picked, at `point` or under the cell.
+    // Quit, for the open app whose cell is picked, at `point` or under the cell.
     function quitMenu(point) {
         const { apps: row } = model.state();
         const picked = row.cells[row.at];
-        if (!picked?.app?.running) return false;
+        if (!picked?.app?.open) return false;
         menu?.close();
         const anchor = point ? null : document.querySelector('.switcher-cell[data-active]');
         menu = ui.menu({

@@ -271,7 +271,7 @@ async function walk({
 }) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
     const { stagePicture } = local;
-    // The apps as `shell.mods.list()` answers them to the window probe, `{ id, running, attention }` each, in order.
+    // The apps as `shell.mods.list()` answers them to the window probe, `{ id, open, attention }` each, in order.
     const appsNow = async () => {
         const probe = await page('deckit://window-probe.mod');
         const marks = 'document.documentElement.dataset';
@@ -410,11 +410,8 @@ async function walk({
     await local.openFromMods('region-parent');
     await until(() => page('deckit://region-parent.mod'), 4000);
     await sleep(300);
-    const parentRuns = await until(
-        async () => (await appsNow()).find(({ id }) => id === 'region-parent')?.running,
-        4000
-    );
-    check('a mod opened from the Mods mod runs, its app marked running', parentRuns, JSON.stringify(await appsNow()));
+    const parentRuns = await until(async () => (await appsNow()).find(({ id }) => id === 'region-parent')?.open, 4000);
+    check('a mod opened from the Mods mod runs, its app marked open', parentRuns, JSON.stringify(await appsNow()));
     // The test's mods that no work asks for are opened as a person opens such a mod, from the window probe's page;
     // the owners of the interfaces they use launch with them.
     const probePage = await until(() => page('deckit://window-probe.mod'), 4000);
@@ -449,7 +446,7 @@ async function walk({
                 windowsAtStart.at(-1).key,
             JSON.stringify(windowsAtStart.map(({ mod, key }) => mod + (key ? ' key' : '')))
         );
-        // Every app mod, the shipped ones and the test's, running or not, and no accessory, each that runs marked.
+        // Every app mod, the shipped ones and the test's, open or not, and no accessory, each open marked.
         const apps = await appsNow();
         const ids = apps.map(({ id }) => id);
         check(
@@ -462,8 +459,8 @@ async function walk({
             JSON.stringify(ids)
         );
         check(
-            'each app that runs is marked running',
-            ['editor', 'finder', 'note', 'region-parent'].every((id) => apps.find((app) => app.id === id)?.running),
+            'each app with a window open is marked open',
+            ['editor', 'finder', 'note', 'region-parent'].every((id) => apps.find((app) => app.id === id)?.open),
             JSON.stringify(apps)
         );
 
@@ -2578,11 +2575,12 @@ async function walk({
                 JSON.stringify({ shutPages, afterClose })
             );
             check(
-                '⌘W closes the key window, and the mod runs on with none, its app marked running',
+                '⌘W closes the key window, and the mod runs on with none, its app marked not open',
                 allClosed &&
                     (await toldNow()).includes('one didClose,') &&
                     (await toldNow()).includes('two didClose,') &&
-                    (await appsNow()).find(({ id }) => id === 'window-user')?.running,
+                    (await targets()).some(({ url }) => url.startsWith('deckit://window-user.mod')) &&
+                    (await appsNow()).find(({ id }) => id === 'window-user')?.open === false,
                 JSON.stringify({ windows: await userWindows(), told: await toldNow() })
             );
             await local.pick('window-user');

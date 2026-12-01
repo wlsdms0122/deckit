@@ -49,7 +49,7 @@ const STYLE = `
 
 // MARK: - Initializer
 // MARK: - Public
-// The apps running, gone through on each `press(back, released)`, a press of the Switcher's command to the next app,
+// The apps open, gone through on each `press(back, released)`, a press of the Switcher's command to the next app,
 // or with `back` to the one before, `released` the promise of its chord let go, in the order they were last in front
 // (`shell.mods.recent()`), as the model (model.js) picks them. Let go within HOLD_MS of the first press, the picked app
 // opens and nothing is drawn; held past it, an overlay window shows the row of apps, each its icon and name, the pick

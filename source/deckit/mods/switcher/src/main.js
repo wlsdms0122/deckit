@@ -4,7 +4,7 @@ const { apps } = require('./apps/apps.js');
 // The quick switcher: each mod to show and the actions mods set through its exports, `setActions(actions)`, in a
 // window of its own over whichever app is in front, opened from any of them by its key. The window is the list, which
 // the kit's quick pick draws over the page. Beside it, its commands to the next app and the one before go through the
-// apps running (apps/apps.js).
+// apps open (apps/apps.js).
 class Switcher {
     // The list in its window, which attach makes, for the commands to reach while it is attached.
     list = null;

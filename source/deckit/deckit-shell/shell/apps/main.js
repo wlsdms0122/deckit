@@ -9,13 +9,12 @@ export function createApps({ deckit, DESKTOP, WINDOWS, ICONS, host }) {
     // MARK: - Property
     const PROTOCOL = CHANNEL.bindAll(deckit.channels, DECLARED);
     const pages = new Set(); // the pages told each change
-    let launched = []; // the ids of the mods running, in the order they launched
     let told = ''; // what `list` and `recent` answered as the pages were last told
 
     // MARK: - Initializer
     // MARK: - Public
-    // The apps, what a mod with deckit.mods reads and does of them (sdk: shell/apps): every app mod, marked running
-    // and asking for the local seat's attention; the apps running in the order the local seat had them in front; an
+    // The apps, what a mod with deckit.mods reads and does of them (sdk: shell/apps): every app mod, marked open
+    // and asking for the local seat's attention; the apps open in the order the local seat had them in front; an
     // app opened as the person opens it, as the local seat, asking that mod; and an app quit. A page that watches is
     // told each change of what `list` or `recent` answers.
     function start() {
@@ -69,12 +68,12 @@ export function createApps({ deckit, DESKTOP, WINDOWS, ICONS, host }) {
         return JSON.stringify([listed(), recent()]);
     }
 
-    // The ids of the app mods running, the one in front of the local seat first, each after in the order it was last
-    // in front, then those never in front, in the order they launched.
+    // The ids of the app mods open, the one in front of the local seat first, each after in the order it was last in
+    // front, then those never in front, in the order they opened.
     function recent() {
-        const running = launchOrder().filter(isApp);
-        const fronts = DESKTOP.activation.frontsOf(DESKTOP.localSeat).filter((id) => running.includes(id));
-        return [...fronts, ...running.filter((id) => !fronts.includes(id))];
+        const opened = DESKTOP.modsOpen().filter(isApp);
+        const fronts = DESKTOP.activation.frontsOf(DESKTOP.localSeat).filter((id) => opened.includes(id));
+        return [...fronts, ...opened.filter((id) => !fronts.includes(id))];
     }
 
     // A mod asked for by a mod's page is an app: refused at call, INVALID_ARGUMENT, for any other.
@@ -90,9 +89,10 @@ export function createApps({ deckit, DESKTOP, WINDOWS, ICONS, host }) {
         );
     }
 
-    // Every app mod, in the mods' order, marked running and asking for the local seat's attention.
+    // Every app mod, in the mods' order, marked open, with a normal window open, and asking for the local seat's
+    // attention.
     function listed() {
-        const running = runningIds();
+        const opened = DESKTOP.modsOpen();
         const attention = DESKTOP.activation.attentionOf(DESKTOP.localSeat);
         return MODS.loaded(deckit.mods)
             .filter(({ id }) => FIELD.activationPolicyOf(deckit.mods.fieldsOf(id)) === FIELD.REGULAR)
@@ -101,28 +101,9 @@ export function createApps({ deckit, DESKTOP, WINDOWS, ICONS, host }) {
                 name,
                 icon: ICONS.of(id),
                 keywords: FIELD.keywordsOf(deckit.mods.fieldsOf(id)),
-                running: running.has(id),
+                open: opened.includes(id),
                 attention: attention.includes(id),
             }));
-    }
-
-    // The ids of the mods running, in the order they launched: those that ran before keep their places, and those
-    // that run since come after them.
-    function launchOrder() {
-        const running = runningIds();
-        launched = launched.filter((id) => running.has(id));
-        launched.push(...[...running].filter((id) => !launched.includes(id)));
-        return launched;
-    }
-
-    // The ids of the mods whose run launches, runs or terminates, or that launch again.
-    function runningIds() {
-        return new Set(
-            deckit.mods
-                .runs()
-                .filter(({ run }) => run.state !== 'notRunning' || run.relaunches)
-                .map(({ run }) => run.mod.id)
-        );
     }
 
     return { start, open };
