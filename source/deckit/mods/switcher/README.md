@@ -61,9 +61,9 @@ A declared action has the fields of one set over a connection but `value`, `open
 
 ## The row of apps
 
-Over the list is a row of the apps the shell lists (`shell.mods.list()`), each a cell with its icon over its name: with nothing typed, the first five, those that run first by when they were last in front (`shell.mods.recent()`) and then the rest in the shell's order, and a last cell, More, that turns the row into a grid of every app, the same card growing to it, and Fewer, or Escape, turns it back. Typed, the five apps whose name or keywords match best come first, above the actions, the letters matched drawn heavier. A cell marks an app that runs with a dot under its icon, and one that asks for attention with a badge on its corner, kept current with `shell.mods.onChange` while the card is open.
+Over the list is a row of the apps the shell lists (`shell.mods.list()`), each a cell with its icon over its name: with nothing typed, the first five, those open first by when they were last in front (`shell.mods.recent()`) and then the rest in the shell's order, and a last cell, More, that turns the row into a grid of every app, the same card growing to it, and Fewer, or Escape, turns it back. Typed, the five apps whose name or keywords match best come first, above the actions, the letters matched drawn heavier. A cell marks an app that is open, with a window of its own open, minimized or not, with a dot under its icon, and one that asks for attention with a badge on its corner, kept current with `shell.mods.onChange` while the card is open.
 
-A press on a cell, or Return on the one picked, opens its app as the person opens it (`shell.mods.open(id)`), which launches it if it does not run. A context press on a running app's cell, or the context menu key or Shift-F10 on the one picked, opens a menu with Quit (`shell.mods.quit(id)`).
+A press on a cell, or Return on the one picked, opens its app as the person opens it (`shell.mods.open(id)`), which launches it if it does not run. A context press on an open app's cell, or the context menu key or Shift-F10 on the one picked, opens a menu with Quit (`shell.mods.quit(id)`), which ends its run. An app that runs with no window open, as one launched in the background does, is shown as one that is not open; Settings' Activity section is where every run is seen and ended.
 
 The keys: the field keeps the keyboard. Up and Down move through the list, and Up from its first row goes into the row of apps; there Left and Right move along it, Up and Down go a line of the grid, and Down past the last line goes back to the list. As the card opens with nothing typed, the list's first row is picked; typed, the first app that matches is, or the list's first row where none does.
 
@@ -73,7 +73,7 @@ The card is the kit's quick pick drawn as glass (document/UI.md): it comes growi
 
 ## Going to another app: Next App and Previous App
 
-Next App, on Option-Tab unless you set another key, wherever the keyboard is in the app, goes to the next of the apps that run, in the order they were last in front (`shell.mods.recent()`), and Previous App, on Option-Shift-Tab, to the one before; the first press picks the app you were in before the one in front, and a pick past either end comes round. Let go at once, the picked app opens as the person opens it (`shell.mods.open(id)`) and nothing is drawn. Held, a row comes over the app you are in, on the same floating card as the list, each app that runs by its icon and name, the picked one marked: each further press moves the pick, and letting go of the chord (`released`, the Commands mod) opens it. A press on an app in the row opens that one; Escape, or the keyboard going elsewhere, puts the row away and opens none. With one app running, or none, they do nothing. Run with no chord held, as by another mod or from the list, one is a press let go at once: the next app, or the one before, opens. While the list is open no row comes: a chord held there opens none, and the list goes as the app opened takes the keyboard.
+Next App, on Option-Tab unless you set another key, wherever the keyboard is in the app, goes to the next of the apps open, in the order they were last in front (`shell.mods.recent()`), and Previous App, on Option-Shift-Tab, to the one before; the first press picks the app you were in before the one in front, and a pick past either end comes round. Let go at once, the picked app opens as the person opens it (`shell.mods.open(id)`) and nothing is drawn. Held, a row comes over the app you are in, on the same floating card as the list, each app open by its icon and name, the picked one marked: each further press moves the pick, and letting go of the chord (`released`, the Commands mod) opens it. A press on an app in the row opens that one; Escape, or the keyboard going elsewhere, puts the row away and opens none. With one app open, or none, they do nothing. Run with no chord held, as by another mod or from the list, one is a press let go at once: the next app, or the one before, opens. While the list is open no row comes: a chord held there opens none, and the list goes as the app opened takes the keyboard.
 
 ## Commands and keys
 
@@ -93,7 +93,7 @@ The list and the apps gone through are made in `attach`, and the list's window o
 
 | Permission | Why |
 |---|---|
-| `deckit.mods` | lists the apps, which run and which ask for attention, opens the one you pick and quits one you ask it to |
-| `deckit.app-keys` | its keys to the next app and the one before work in the app, and held list the apps that run |
+| `deckit.mods` | lists the apps, which are open and which ask for attention, opens the one you pick and quits one you ask it to |
+| `deckit.app-keys` | its keys to the next app and the one before work in the app, and held list the apps open |
 | `deckit.system-services` | runs the command of an action a mod declares, which launches the mod if it does not run |
 | `system.overlay-windows` | its window floats over the app you are in |

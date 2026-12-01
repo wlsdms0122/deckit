@@ -10,7 +10,7 @@ keywords = ["switcher", "command", "palette"]
 
 [permissions]
 "deckit.mods" = "Lists the apps, opens the one you pick and quits one you ask it to."
-"deckit.app-keys" = "Its keys to the next app and the one before work in the app, and held list the apps that run."
+"deckit.app-keys" = "Its keys to the next app and the one before work in the app, and held list the apps open."
 "deckit.system-services" = "Runs the command of an action a mod declares, which launches the mod if it does not run."
 "system.overlay-windows" = "Opens over the app you are in."
 "system.global-keys" = "Its key, Option-Space unless you set another, opens it from any app."
