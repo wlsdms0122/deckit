@@ -20,6 +20,7 @@ Which mods are apps and what opening one does are the shell's: it reads the fiel
 
 - A mod writes `activationPolicy = "acessory"`, a misspelling. One implementation reads it as an app, another as no app, and a third refuses the bundle.
 - A mod opens an app that runs with no window open. One implementation does nothing, another launches it again, and a third asks the mod to open a window.
+- A mod opens an app that does not run. One implementation launches it and leaves its window to the mod's start, so a mod launched in the background comes on screen too; another asks the mod to open a window once it runs.
 - A mod opens an app whose window the person minimized. One implementation leaves the window where it is, and another brings it back on screen.
 - A mod marks the apps the person has open. One implementation marks every app that runs, one launched in the background with no window among them, and another only those with a window open.
 - A mod lists the apps open to switch between them. One implementation answers them in the order they became open, another in the order the person was last in each.
@@ -66,11 +67,11 @@ The apps open are listed **recent first** in this order, each app once:
 An app is **opened** for the local seat in these steps:
 
 1. Where the app may activate for that seat, as [activation](../DECKIT-32/SPEC.md) fixes it, the host app's window comes in front of the machine's other apps, and the desktop comes up.
-2. An app that does not run launches, as [the lifecycle](../DECKIT-5/SPEC.md)'s `launch` launches a mod.
+2. An app that does not run launches, as [the lifecycle](../DECKIT-5/SPEC.md)'s `launch` launches a mod, and one whose run is `launching` is waited for; the steps go on once its run is `running`, its shell's lifecycle started, as [the shell](../DECKIT-29/SPEC.md) fixes it.
 3. An app that runs with a window open has each of its windows brought for that seat as `makeKeyAndOrderFront()` brings one, as [windows](../DECKIT-31/SPEC.md) fixes it: its normal windows in the order they stand, back to front, a minimized one back on screen, and then its overlay windows. So where the app may activate, the last of them is the key window, and where it may not, each is held back, as [activation](../DECKIT-32/SPEC.md) fixes it.
-4. An app whose run is `running` with no window open has its instance's `reopen()` called.
+4. An app whose run is `running` with no window open has its instance's `reopen()` called, one that launched in step 2 too.
 
-`reopen()` is a member the shell reads of the run's instance, beside `attach` and `detach`, as [the shell](../DECKIT-29/SPEC.md) fixes them. It is called with no arguments, and what it answers is not read. It is called whatever members of the shell's lifecycle the instance has, of an instance with no `attach` too, as its run runs as one whose lifecycle has started.
+`reopen()` is a member the shell reads of the run's instance, beside `attach` and `detach`, as [the shell](../DECKIT-29/SPEC.md) fixes them. It is called only as the app is opened: a run launched otherwise, as a background mod, to answer another mod or by `launch`, has no `reopen()` called, and the shell opens no window of a mod's. It is called with no arguments, and what it answers is not read. It is called whatever members of the shell's lifecycle the instance has, of an instance with no `attach` too, as its run runs as one whose lifecycle has started.
 
 ### Quitting an app
 
@@ -113,6 +114,8 @@ Each request is refused as [the shell](../DECKIT-29/SPEC.md) refuses a request, 
 - The apps open listed in the order they became open alone. A mod that switches between them would have to keep for itself which the person was last in, which it cannot see, since no mod sees which mod is active but through its own windows.
 - A mod told what changed, the app and its marks, in place of being told nothing. The mod would keep a copy of the list in step with the shell's; told nothing, it asks `mods.list()` or `mods.recent()` and has the whole of it.
 - An app that runs with no window open doing nothing as it is opened, or launching again. A mod whose windows the person closed would be reached only by quitting it; `reopen()` lets the mod open what it opens first.
+- An app opened that launches left to open its window as its shell's lifecycle starts. A mod launched as a background mod or to answer another would open its window as the host app starts, with no one opening it; with `reopen()` called once it runs, a mod has one place its window opens, whatever ran it first.
+- The shell holding back the windows a mod opens as its shell's lifecycle starts, where its run was not launched by opening it, and showing them as it is opened. The mod would hold windows it was told are open that no one sees, and each of its windows' callbacks would have to say so.
 - `reopen()` called only of an instance with `attach`. A mod whose instance opens a window or a page of another from `reopen()` would need an `attach` that does nothing.
 - `mods.open` and `mods.quit` of a mod that is no app answering nothing, or opening and quitting it. A mod would be told it opened what has no window to come to, and could end a mod that serves others through a member made for the apps; `quit` of [the lifecycle](../DECKIT-5/SPEC.md) is the request for any mod.
 

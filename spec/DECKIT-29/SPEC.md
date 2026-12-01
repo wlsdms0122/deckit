@@ -17,17 +17,20 @@ class Mod {
         this.deckit = deckit;
     }
     attach(shell) {
-        this.window = shell.windows.open({ name: "main", content: this.view() });
+        this.open = () => shell.windows.open({ name: "main", content: this.view() });
+    }
+    reopen() {
+        this.open();
     }
     detach() {
-        this.window = null;
+        this.open = null;
     }
 }
 ```
 
 The shell is a layer a host may stack or not: a host with no GUI runs mods with no shell, and a mod whose part is in the background has nothing for it to call. So what its lifecycle calls of the instance is the shell's, as [the entry](../DECKIT-6/SPEC.md) leaves a layer's lifecycle to its layer, and not the system's. Each of these is a run two implementations could answer differently without a rule:
 
-- `attach` is called before the promise `start` answered is fulfilled on one implementation, and after it on another; the window opens over a mod whose `start` has not read its storage yet on the first.
+- `attach` is called before the promise `start` answered is fulfilled on one implementation, and after it on another; the shell's part draws over a mod whose `start` has not read its storage yet on the first.
 - `attach` throws. One implementation fails the run; another leaves it `running` and never calls `detach()`, and what `attach` set going before it threw is never let go; a third calls `detach()`.
 - A mod not granted `deckit.fonts` calls `shell.fonts.set({ size: 14 })`. On one implementation `fonts` is not on its handle and the call throws with no kind; on another it is refused with `NOT_PERMITTED`.
 - `shell.windows.open(5)` throws a `TypeError` with no kind on one implementation, throws `INVALID_ARGUMENT` on another, and answers a promise rejected on a third.

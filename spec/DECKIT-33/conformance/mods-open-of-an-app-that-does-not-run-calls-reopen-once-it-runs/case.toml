@@ -1,0 +1,32 @@
+case = 15
+name = "mods-open-of-an-app-that-does-not-run-calls-reopen-once-it-runs"
+note = "mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-c installs mod-a once the host app started, so it does not run, and opens it with mods.open, so it launches. mod-a, in attach, opens https://said.test/attach/mod-a outside the app and opens no window, and its reopen() opens https://said.test/reopen/mod-a outside the app: reopen() is called once attach has run."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-c"]
+system = ["mod-c"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.install"
+folders = ["mod-a"]
+part = "id"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.open"
+handle = "shell"
+args = ["mod-a"]
+
+[[step]]
+look = "opened"
+
+[step.expect]
+answers = [{ url = "https://said.test/attach/mod-a", activates = true }, { url = "https://said.test/reopen/mod-a", activates = true }]
