@@ -3,6 +3,7 @@ const { bookmarkEditor } = require('./bookmark-editor/bookmark-editor.js');
 const { itemOf } = require('./candidates/candidates.js');
 const { downloadList } = require('./downloads/downloads.js');
 const { findInPage } = require('./find-in-page/find-in-page.js');
+const { history } = require('./history/history.js');
 const { loadFailure } = require('./load-failure/load-failure.js');
 const { settingsOf } = require('./settings/settings.js');
 const { sitePrompter } = require('./site-prompter/site-prompter.js');
@@ -76,6 +77,7 @@ class Browser {
         const webSession = web.session('web');
         const filesSession = web.session('files');
         const { bookmarks, certificates, sitePermissions } = store({ records, onBookmarksChange: showBookmarks });
+        const visited = history({ records });
         const editor = bookmarkEditor({ ui, bookmarks });
         // The content is the toolbar, the window's title bar, over the area of pages.
         const content = ui.element('div', {
@@ -119,6 +121,7 @@ class Browser {
                 prompter.askPending(tab);
             },
             onNavigate: () => prompter.clearAskedCertificates(),
+            onVisit: (tab, { again }) => (again ? visited.saw(tab) : visited.visit(tab)),
             onRelease: (tab) => {
                 prompter.release(tab);
                 find.release(tab);

@@ -98,6 +98,10 @@ The open tabs, as they come back at the next start:
 
 The top level of the tree of bookmarks: `[{ "id": 1, "url": "https://example.com/", "title": "Example", "icon": "" }]`. One address may be bookmarked in more than one place; the star in the address bar is lit while any bookmark has the page's address. Pressed, it opens the page's bookmark added last, to change its name and folder or to remove it; a page not bookmarked is bookmarked at the end of the top level first. Add Bookmark… and Edit Bookmark… in a tab's menu do the same.
 
+### history
+
+The pages visited, the latest last: `[{ "url": "https://example.com/", "title": "Example", "icon": "", "visited": 1764547200000, "visits": 3 }]`. A page is visited when its load in a tab ends, or when it moves to another address without a load; a load that fails is no visit. One entry an address, at most the 2000 visited last: `visited` is when it was last visited, in milliseconds since 1970, and `visits` how many times. A title or an icon the page gives after its load is kept on its entry.
+
 ### certificates and site-permissions
 
 What you allowed, given back to the web session at each start: `certificates` is `[{ "host", "fingerprint" }]`, a certificate this computer cannot verify that you trusted for its host; `site-permissions` is `[{ "origin", "permission" }]`, what a site may use.
