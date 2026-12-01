@@ -18,4 +18,4 @@ member = "mods.list"
 handle = "shell"
 
 [step.expect]
-answers = [{ id = "mod-a", name = "mod-a", icon = "", keywords = [], running = true, attention = false }, { id = "mod-c", name = "mod-c", icon = "", keywords = [], running = true, attention = false }]
+answers = [{ id = "mod-a", name = "mod-a", icon = "", keywords = [], open = false, attention = false }, { id = "mod-c", name = "mod-c", icon = "", keywords = [], open = false, attention = false }]
