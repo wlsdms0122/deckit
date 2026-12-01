@@ -2,7 +2,8 @@
 // MARK: - Initializer
 // MARK: - Public
 // The chords the keymap takes through the keys of the shell's handle, each once, in the scope it wants it in, once
-// `use` has handed them. `press(spec)` is what a press of the chord `spec` runs.
+// `use` has handed them. `press(spec, released)` is what a press of the chord `spec` runs, `released` the promise the
+// shell's keys hand that press.
 function chords(press) {
     // MARK: - Property
     const taken = new Map(); // spec -> { scope, held, release }
@@ -31,7 +32,9 @@ function chords(press) {
         for (const [spec, { keystroke, scope }] of wanted) {
             if (!taken.has(spec)) {
                 try {
-                    const { held, release } = await keys.take(keystroke, () => press(spec), { scope });
+                    const { held, release } = await keys.take(keystroke, ({ released }) => press(spec, released), {
+                        scope,
+                    });
                     taken.set(spec, { scope, held, release });
                 } catch (error) {
                     outcomes.set(spec, { problem: error.message || String(error) });

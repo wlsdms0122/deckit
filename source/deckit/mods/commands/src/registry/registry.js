@@ -40,21 +40,31 @@ function registry(deckit) {
 
     // The command `id` of the mod `mod`, run with `args` on the exports the mod opens for its id, reached for the run,
     // which launches it if it does not run: answers its result, a value or nothing, and rejects with why it did not
-    // run.
-    async function run(mod, id, args) {
+    // run. `released`, a function that answers once the chord held for the run is let go, is the client's, and is
+    // left out where none is held; the mod is handed one of its own, and held reached until it has answered too.
+    async function run(mod, id, args, press) {
         if (typeof mod !== 'string' || typeof id !== 'string' || !isArgs(args))
             throw refusal('INVALID_ARGUMENT', 'run takes (mod, id, args), mod and id strings and args a table');
+        const released = press?.released;
+        if (!(press === undefined || (isTable(press) && (released === undefined || typeof released === 'function'))))
+            throw refusal('INVALID_ARGUMENT', 'run takes { released }, a function, after its args');
         const command = await declaredCommand(mod, id);
         const problem = problemOfArgs(command, args);
         if (problem) throw refusal('INVALID_ARGUMENT', `${command.title} cannot run: ${problem}`);
+        const heard = Promise.resolve()
+            .then(() => released?.())
+            .then(
+                () => {},
+                () => {}
+            );
         const exports = await dependencies.reach(mod);
         let result;
         try {
             if (typeof exports.runCommand !== 'function')
                 throw refusal('NOT_EXPORTED', `${command.mod.name} runs no commands: its exports have no runCommand`);
-            result = await exports.runCommand(id, args ?? {});
+            result = await exports.runCommand(id, args ?? {}, { released: () => heard });
         } finally {
-            letGo(mod);
+            heard.then(() => letGo(mod));
         }
         if (holdsFunction(result)) throw new Error(`${command.title} answered a function: a command answers a value`);
         return result ?? undefined;
@@ -100,7 +110,11 @@ function registry(deckit) {
 
     // Whether `args` are a table of values, or left out.
     function isArgs(args) {
-        return args == null || (typeof args === 'object' && !Array.isArray(args) && !holdsFunction(args));
+        return args == null || (isTable(args) && !holdsFunction(args));
+    }
+
+    function isTable(value) {
+        return !!value && typeof value === 'object' && !Array.isArray(value);
     }
 
     function letGo(mod) {

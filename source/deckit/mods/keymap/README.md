@@ -4,7 +4,7 @@ The mods' keys, in one place: each key a mod declares in its manifest runs one o
 
 ## Declaring keys
 
-A mod declares its keys in its manifest, one `[[contributes."deckit/keys"]]` table for each, and need not use the interface. A key runs a command the mod declares to `deckit/commands` (see the Commands mod), with no args, and its mod launches if it does not run. A key is taken only for a mod granted the permission of its scope: `deckit.app-keys` for `app`, `system.global-keys` for `global`.
+A mod declares its keys in its manifest, one `[[contributes."deckit/keys"]]` table for each, and need not use the interface. A key runs a command the mod declares to `deckit/commands` (see the Commands mod), with no args, told as its chord is let go (A press), and its mod launches if it does not run. A key is taken only for a mod granted the permission of its scope: `deckit.app-keys` for `app`, `system.global-keys` for `global`.
 
 ```toml
 [permissions]
@@ -103,7 +103,7 @@ A call that does not hold `deckit.system-services` rejects with kind `NOT_PERMIT
 
 ## A press
 
-A press of a chord runs its key's command through `deckit/commands` (`run(mod, command)`), which launches the mod if it does not run and asks it to run the command on the exports it opens for its id (see the Commands mod). What the run throws is logged, and told no one.
+A press of a chord runs its key's command through `deckit/commands` (`run(mod, command, undefined, { released })`), which launches the mod if it does not run and asks it to run the command on the exports it opens for its id (see the Commands mod), `released` answering once the press's chord is let go, as `shell.keys.take` tells it. What the run throws is logged, and told no one.
 
 ## Permissions
 

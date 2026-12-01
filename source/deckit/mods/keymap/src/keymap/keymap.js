@@ -177,9 +177,10 @@ function keymap(deckit) {
         return (await refresh()).find((each) => isOf({ mod: binding.mod.id, command: binding.command }, each));
     }
 
-    // A press of the chord `spec` runs its binding's command: of an `app` and a `global` one on it, the `app` one while
-    // the app is in front, as the shell tells it. What the run throws is only logged: no one asked to be told.
-    async function press(spec) {
+    // A press of the chord `spec` runs its binding's command, told as the press is `released`: of an `app` and a
+    // `global` one on it, the `app` one while the app is in front, as the shell tells it. What the run throws is only
+    // logged: no one asked to be told.
+    async function press(spec, released) {
         const on = bindings.filter((binding) => binding.active && specOf(binding.keystroke) === spec);
         const app = on.find((binding) => binding.scope === 'app');
         const global = on.find((binding) => binding.scope === 'global');
@@ -188,7 +189,7 @@ function keymap(deckit) {
         const name = `${binding.title} of ${binding.mod.name}`;
         if (!commands) return console.warn(`[keymap] ${name} did not run: ${COMMANDS} is not connected`);
         try {
-            await commands.run(binding.mod.id, binding.command);
+            await commands.run(binding.mod.id, binding.command, undefined, { released: () => released });
         } catch (error) {
             console.warn(`[keymap] ${name} did not run: ${error.message || error}`);
         }

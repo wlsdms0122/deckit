@@ -207,7 +207,7 @@ A key that runs one of the mod's commands, wherever the keyboard is in the app o
 
 ### Commands and addresses
 
-A mod declares its commands to `deckit/commands`, `[[contributes."deckit/commands"]]` in its manifest, and runs them on the exports it opens for its id (`deckit.exports.register({ connect })`, no interface), `runCommand(id, args)` and `completeCommand(id, param, partial, args)`, in `start`, so they run with no screen ([README](../source/deckit/mods/commands/README.md)). It declares the addresses it opens to `deckit/urls` the same way, and opens them on the same exports, `openURL(url, options)` ([README](../source/deckit/mods/urls/README.md)). Those system mods reach it by id, which launches it if it does not run.
+A mod declares its commands to `deckit/commands`, `[[contributes."deckit/commands"]]` in its manifest, and runs them on the exports it opens for its id (`deckit.exports.register({ connect })`, no interface), `runCommand(id, args, { released })` and `completeCommand(id, param, partial, args)`, in `start`, so they run with no screen ([README](../source/deckit/mods/commands/README.md)). It declares the addresses it opens to `deckit/urls` the same way, and opens them on the same exports, `openURL(url, options)` ([README](../source/deckit/mods/urls/README.md)). Those system mods reach it by id, which launches it if it does not run.
 
 ### shell.view.register({ content, didAppear, didDisappear })
 
