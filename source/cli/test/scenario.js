@@ -1939,7 +1939,7 @@ async function walk({
                 recent?.[0]?.name === 'Example Domain' &&
                     recent.some(({ name }) => name === 'Visited Offer') &&
                     recent.every(({ icon }) => icon),
-                recent
+                JSON.stringify(recent)
             );
             await browser?.key('w', 'KeyW', META, 87);
             const closedTab = await until(async () => (await browser?.evaluate(tabCount)) === before, 3000);
