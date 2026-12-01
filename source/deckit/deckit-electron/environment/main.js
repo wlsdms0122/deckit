@@ -170,7 +170,6 @@ function createEnvironment({ core, preload, openWindow }) {
             unhandled: (page, handler) => unhandled(guard, page, handler, sourceOf),
             hotkey,
             focused: () => WEBKIT.focusedPage(),
-            reserve: (page, on) => void (page.isDestroyed() || WEBKIT.native().reserveKeyboard(page.id, !!on)),
         }),
         input: Object.freeze({ listen, put, machine, copied }),
         read: Object.freeze({

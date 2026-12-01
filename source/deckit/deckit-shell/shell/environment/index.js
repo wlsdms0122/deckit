@@ -53,10 +53,6 @@ const SHELL = Object.freeze({
         hotkey: 'function',
         // focused() -> Page or null: the page of the app's that has the keyboard, or null when the app does not
         focused: 'function',
-        // reserve(page, on): while on, a press of the machine's pointer reaches the page and leaves the keyboard
-        // where it is; a page has the keyboard only as it is pressed or given it (`pages.focus`), never as its
-        // document focuses an element
-        reserve: 'function',
     },
     input: {
         // listen(handler(event)) -> off: each event of the machine's pointer and keyboard as the app has it,

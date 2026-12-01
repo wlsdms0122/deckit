@@ -61,6 +61,5 @@ enum Export: Int, CaseIterable {
     case pageAt
     case listenInput
     case putInput
-    case reserveKeyboard
     case capture
 }
