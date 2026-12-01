@@ -27,7 +27,7 @@ class Note {
     // before the run ends is kept, and the notes folder no longer watched.
     end = null;
 
-    // What attach has put on screen for the commands and reopen() to reach, while it is attached: `openWindow()` opens
+    // What attach has put on screen for the commands and open() to reach, while it is attached: `openWindow()` opens
     // Notes' window, or orders it front where it is open.
     screen = null;
 
@@ -278,7 +278,6 @@ class Note {
                     notesFolder.watch(false).catch(() => {});
                 },
             });
-        openWindow();
         const newNoteHere = () => newNote(currentFolder());
         const newFolder = () => fileOperations.newFolder(currentFolder());
         const actions = switcher({
@@ -560,8 +559,8 @@ class Note {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
-    reopen() {
+    // Its window, opened as the app is opened with none open, as it launches too.
+    open() {
         this.screen?.openWindow();
     }
 

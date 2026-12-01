@@ -1,5 +1,5 @@
 const { parseAddress } = require('../address/address.js');
-const { favicon, stillLoading } = require('../favicon/favicon.js');
+const { favicon } = require('../favicon/favicon.js');
 const { outline, inkOf } = require('./outline.js');
 const { tabLabel } = require('../tabs/tab-list.js');
 const { FOLDER_COLORS, isFolder, folderLabel, folderPath } = require('../tree/tree.js');
@@ -38,7 +38,7 @@ function sidebar({
     let tabTree = null;
     let frontTab = null;
     const tabRows = new WeakMap(); // row element -> { row, icon, label, captures, mute }
-    const bookmarkRows = new WeakMap(); // row element -> { row, label }
+    const bookmarkRows = new WeakMap(); // row element -> { row, icon, label }
 
     ui.addStyle(`
         .browser-sidebar { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
@@ -155,9 +155,9 @@ function sidebar({
 
     function tabRow(shown) {
         const { node: tab } = shown;
-        const row = ui.row({ glyph: '' });
+        const icon = favicon({ ui });
+        const row = ui.row({ glyph: icon.element });
         row.element.classList.add('browser-tab');
-        const icon = row.glyph;
         const label = ui.element('span', { className: 'browser-row-label' });
         const indicators = ui.element('span', { className: 'browser-tab-indicators' });
         const captures = CAPTURES.map(([kind, name, title]) => {
@@ -194,7 +194,7 @@ function sidebar({
 
     function updateTabRow(rowElement, { node: tab, active }) {
         const { row, icon, label, captures, mute } = tabRows.get(rowElement);
-        if (!stillLoading(icon, tab)) icon.replaceChildren(favicon({ ui, page: tab }).element);
+        icon.show(tab);
         label.textContent = tabLabel(tab);
         label.title = tab.url;
         for (const { kind, indicator } of captures) indicator.hidden = !tab.capture[kind];
@@ -206,7 +206,8 @@ function sidebar({
 
     function bookmarkRow(shown) {
         const { node: bookmark } = shown;
-        const row = ui.row({ glyph: favicon({ ui, page: bookmark }).element });
+        const icon = favicon({ ui });
+        const row = ui.row({ glyph: icon.element });
         row.element.classList.add('browser-bookmark');
         const label = ui.element('span', { className: 'browser-row-label' });
         const editAction = ui.rowAction({
@@ -221,15 +222,16 @@ function sidebar({
         });
         row.element.append(label, editAction.element, removeAction.element);
         row.element.addEventListener('click', () => onOpenBookmark(bookmark));
-        bookmarkRows.set(row.element, { row, label });
+        bookmarkRows.set(row.element, { row, icon, label });
         updateBookmarkRow(row.element, shown);
         return row.element;
     }
 
     // Marked while the keys stand on it.
     function updateBookmarkRow(rowElement, { node: bookmark, active }) {
-        const { row, label } = bookmarkRows.get(rowElement);
+        const { row, icon, label } = bookmarkRows.get(rowElement);
         row.setActive(active);
+        icon.show(bookmark);
         label.textContent = bookmark.title;
         label.title = bookmark.url;
     }

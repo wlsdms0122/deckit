@@ -1,11 +1,6 @@
 const MODEL = require('./model.js');
 
 // MARK: - Property
-// The chords it takes: Option-Tab goes to the next app, and with Shift to the one before.
-const CHORDS = [
-    [{ code: 'Tab', alt: true }, false],
-    [{ code: 'Tab', alt: true, shift: true }, true],
-];
 // A cell of the row: its width, its padding, the icon's size (`grid`) and the gap under it, and the name's line; the
 // gap between cells, the row's padding, which is all the padding its card has, and the most cells shown before it
 // scrolls.
@@ -54,12 +49,13 @@ const STYLE = `
 
 // MARK: - Initializer
 // MARK: - Public
-// The apps running, gone through on the chords the Switcher takes in `attach` (CHORDS), in the order they were last
-// in front (`shell.mods.recent()`), as the model (model.js) picks them. Let go within HOLD_MS of the first press, the
-// picked app opens and nothing is drawn; held past it, an overlay window shows the row of apps, each its icon and
-// name, the pick marked, until the chord is let go and the pick opens, an app in it is pressed and opens, or Escape or
-// the window giving up the keyboard puts it away, opening none. While `busy()` answers true a press does nothing.
-// `end()` puts it away.
+// The apps open, gone through on each `press(back, released)`, a press of the Switcher's command to the next app,
+// or with `back` to the one before, `released` the promise of its chord let go, in the order they were last in front
+// (`shell.mods.recent()`), as the model (model.js) picks them. Let go within HOLD_MS of the first press, the picked app
+// opens and nothing is drawn; held past it, an overlay window shows the row of apps, each its icon and name, the pick
+// marked, until the chord is let go and the pick opens, an app in it is pressed and opens, or Escape or the window
+// giving up the keyboard puts it away, opening none. While `busy()` answers true no row comes: a chord still held
+// past HOLD_MS ends the switch, opening none, and one let go before opens its pick. `end()` puts it away.
 function apps(shell, { busy }) {
     const { ui, theme } = shell;
     const model = MODEL.make();
@@ -70,12 +66,7 @@ function apps(shell, { busy }) {
     let shown = null; // the row on screen: { modal, window, listbox, cells }
     ui.addStyle(STYLE);
 
-    for (const [keystroke, back] of CHORDS)
-        shell.keys
-            .take(keystroke, ({ released }) => pressed(back, released), { scope: 'app' })
-            .catch((error) => console.error('[switcher] its key to the next app was not taken', error));
-
-    return { end };
+    return { press, end };
 
     function end() {
         model.cancel();
@@ -90,10 +81,10 @@ function apps(shell, { busy }) {
 
     // The first press reads the apps and begins, the row due once HOLD_MS pass; each later one moves the pick. Each
     // press's release ends the switch it was a press of.
-    function pressed(back, released) {
+    function press(back, released) {
         later(async () => {
             if (model.state()) model.step(back);
-            else if (busy() || !(await begin(back))) return;
+            else if (!(await begin(back))) return;
             const mine = switches;
             if (!model.state().shown && !timer)
                 timer = setTimeout(() => later(() => mine === switches && hold()), MODEL.HOLD_MS);
@@ -104,7 +95,7 @@ function apps(shell, { busy }) {
 
     async function begin(back) {
         const [ids, listed] = await Promise.all([shell.mods.recent(), shell.mods.list()]);
-        if (model.state() || busy() || !model.begin(ids, back)) return false;
+        if (model.state() || !model.begin(ids, back)) return false;
         switches++;
         about = new Map(listed.map(({ id, name, icon }) => [id, { name, icon }]));
         return true;
@@ -112,7 +103,8 @@ function apps(shell, { busy }) {
 
     function hold() {
         timer = null;
-        if (model.held()) show();
+        if (busy()) go(model.cancel());
+        else if (model.held()) show();
     }
 
     // What the switch ended with: the app it picked opened, as the person opens it, and the row put away.

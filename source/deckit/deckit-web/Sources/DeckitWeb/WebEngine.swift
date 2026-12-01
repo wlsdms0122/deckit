@@ -45,9 +45,8 @@ import CNodeAPI
 //   page it is delivered to and the point from that page's top left, or null and the point from the window's
 //   content's; `putInput(id, event)`, such an event, `{ event: 'text', type, text }` or `{ event: 'clipboard', type:
 //   'paste', text }`, put into a page for what its `source` names, the keyboard and the order of the views left as
-//   they are; `reserveKeyboard(id, on)`, a press leaving the keyboard where it is while on. `snapshot(id) -> Promise
-//   of a PNG in base64`; `killProcess(id)`, its content's process ended as a crash ends it; `pages()` and
-//   `windows()`, the ids of those open.
+//   they are. `snapshot(id) -> Promise of a PNG in base64`; `killProcess(id)`, its content's process ended as a crash
+//   ends it; `pages()` and `windows()`, the ids of those open.
 // - Stages (Stage): `makeStage() -> id`; `placeStage(id, { window, frame, front })`; `layStage(id, [{ page,
 //   frame, clips, input, opacity, scale } | { page, hidden: true } | { material, frame, cornerRadius }])`, `clips` the
 //   rects on the stage the page is cut to, each `{ x, y, width, height, cornerRadius }`, `input` the rects in the page
@@ -427,9 +426,6 @@ final class WebEngine {
                 throw NodeError(message: "an event is put with its source")
             }
             try page().put(try put(event), source: source, through: input)
-
-        case .reserveKeyboard:
-            try page().view.isReserved = try node.bool(try argument(1))
         }
 
         return node.undefined()

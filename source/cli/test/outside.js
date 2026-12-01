@@ -64,6 +64,8 @@ async function run({
     answer,
     allowed,
     seatsView,
+    laidOf,
+    pressIn: pressLaid,
     reads,
     anchors,
     bar,
@@ -227,8 +229,7 @@ async function run({
     const [first, ...lines] = String(reading?.text).split('\n');
     check(
         'outside: a reading is answered by the shell, as text or as data, and what is malformed is refused',
-        first ===
-            `desktop at ${asData?.data?.desktop.x},${asData?.data?.desktop.y} ${asData?.data?.desktop.width}x${asData?.data?.desktop.height} mark ${reading.mark}` &&
+        first === `desktop ${asData?.data?.desktop.width}x${asData?.data?.desktop.height} mark ${reading.mark}` &&
             lines.some((line) =>
                 new RegExp(`^seat ${seat.id} "Outside Party" [a-z]+ at 40,30( key w\\d+)? \\(you\\)$`).test(line)
             ) &&
@@ -342,7 +343,7 @@ async function run({
     check(
         'outside: deckit seat read desktop prints the desktop with its seat, a press what it reached, changes the marks',
         printed &&
-            /^desktop at -?\d+,-?\d+ \d+x\d+ mark \d+\n/.test(printed[0]) &&
+            /^desktop \d+x\d+ mark \d+\n/.test(printed[0]) &&
             new RegExp(`^seat ${sat} "Terminal" [a-z]+ \\(you\\)$`, 'm').test(printed[0]) &&
             /^over \S+/.test(printed[1]) &&
             /^changes \d+ to \d+$/m.test(printed[2]),
@@ -404,7 +405,7 @@ async function run({
                 return String(error.stderr).trim();
             }
         };
-        return { seat, as, gone: new Promise((resolve) => sits.once('exit', resolve)) };
+        return { seat, user: id, as, gone: new Promise((resolve) => sits.once('exit', resolve)) };
     };
     const FIELD = 'deckit-seat-field';
     const field = (page) =>
@@ -702,6 +703,7 @@ async function run({
             pressedIdle === `over ${windowA.id}, key` && afterIdle,
             JSON.stringify({ pressedIdle, typedIdle, in: await valueOf(windowA.content) })
         );
+        await spaceChecks({ seat: seatA, window: windowA, at, valueOf });
         const chordSent = seatB.as('key', 'Meta+KeyW');
         const closedOwn = await until(async () => !(await windowsNow()).some(({ id }) => id === windowA.id), 5000);
         const standingAfter = (await windowsNow()).map(({ id }) => id);
@@ -712,8 +714,7 @@ async function run({
         );
         // The second seat, back at the field of the child, reads what it sits at.
         const back = [seatB.as('press', showsFor(seatB, windowB)), seatB.as('press', at(child))];
-        const watch = ({ seat }) => {
-            const user = seat === seatA.seat ? 'ta' : 'tb';
+        const watch = ({ user }) => {
             const watching = spawn(command, ['seat', 'watch', '--as', user, '--home', home]);
             let told = '';
             watching.stdout.on('data', (chunk) => (told += chunk));
@@ -995,12 +996,12 @@ async function run({
         const seatReadsFreed = seatFreed.asRead ? seatA.as('read', 'window', seatFreed.asRead) : '';
         // Fixed or not, the item stands just left of the fixed items, so a reading in the order on screen is the same.
         const beforeFixed =
-            /button "Star[^\n]*\n(?: +button "Switcher"[^\n]*\n)?(?: +button "Notifications[^\n]*\n)? +button "Clock, /;
+            /button "Star[^\n]*\n(?: +button "Switcher"[^\n]*\n)?(?: +button "Spaces[^\n]*\n)?(?: +button "Notifications[^\n]*\n)? +button "Clock, /;
         check(
             'outside: a seat fixes the item by button 2 on it as it reads it and the entry Keep in Bar as it reads ' +
                 "that, and lets it scroll again by Don't Keep in Bar: the bar the local seat sees has it so, and the " +
                 'seat reads the bar left to right as it stands either way: the item right before the Switcher, the ' +
-                'Notifications item and the clock',
+                'Spaces item, the Notifications item and the clock',
             !!seatKept.entry &&
                 fixedWhole(seatKept.now) &&
                 beforeFixed.test(seatReadsKept) &&
@@ -1158,6 +1159,96 @@ async function run({
             "outside: the seat's second press on the item puts its center away",
             !!own && away,
             JSON.stringify({ again })
+        );
+    }
+
+    // A seat acts in the space it is in whether or not the host window shows that space: the local seat goes to
+    // another space by a press on a cell of the Spaces map, one added where there is no other, and once the windows of
+    // the first have slid away `seat`, whose key window `window` is there, presses in it, types in it, reads it, takes
+    // its picture and tiles it by the shell's keys and back. Each answers within a time, and what it typed is in the
+    // window's page. The local seat comes back by the map.
+    async function spaceChecks({ seat, window, at, valueOf }) {
+        const ITEM = '.status-bar-item[data-item="spaces"]';
+        const OTHER = '.spaces-cell[data-space]:not([data-here])';
+        const LIMIT = 8000;
+        const bar = async () => (await laidOf('status-bar'))[0];
+        const says = async () =>
+            inPage((await bar())?.id, `document.querySelector('${ITEM}')?.getAttribute('aria-label')`);
+        const timed = (...args) => {
+            const began = Date.now();
+            try {
+                const said = execFileSync(command, ['seat', ...args, '--as', seat.user, '--home', home], {
+                    encoding: 'utf8',
+                    stdio: 'pipe',
+                    timeout: LIMIT,
+                }).trim();
+                return { said, ms: Date.now() - began };
+            } catch (error) {
+                return {
+                    said: String(error.stderr).trim(),
+                    failed: error.code ?? error.status,
+                    ms: Date.now() - began,
+                };
+            }
+        };
+        const first = await says();
+        await pressLaid(await bar(), ITEM);
+        const map = await until(async () => (await laidOf('spaces'))[0], 3000);
+        const other = () => inPage(map.id, `!!document.querySelector('${OTHER}')`);
+        const from = map && (await inPage(map.id, `document.querySelector('.spaces-cell[data-here]')?.dataset.space`));
+        if (map && !(await other())) {
+            await pressLaid(map, '.spaces-add');
+            await until(other, 3000);
+        }
+        if (map) await pressLaid(map, OTHER);
+        const away = await until(async () => (await says()) !== first && !(await laidOf('spaces')).length, 3000);
+        // The windows of the first space have slid away by then.
+        await sleep(1500);
+        const before = await valueOf(window.content);
+        const picture = path.join(home, '..', 'space-shot.png');
+        const acts = {
+            press: timed('press', at(window)),
+            key: timed('key', 'KeyX'),
+            type: timed('type', 'y'),
+            read: timed('read', 'window', `w${window.id}`),
+            capture: timed('capture', 'window', `w${window.id}`, '--out', picture),
+            tile: timed('key', 'Control+Alt+ArrowLeft'),
+            restore: timed('key', 'Control+Alt+ArrowDown'),
+        };
+        const typed = await until(async () => (await valueOf(window.content)) === `${before}xy`, 3000);
+        await pressLaid(await bar(), ITEM);
+        const again = await until(async () => (await laidOf('spaces'))[0], 3000);
+        if (again) await pressLaid(again, `.spaces-cell[data-space="${from}"]`);
+        const back = await until(async () => (await says()) === first, 3000);
+        check(
+            "outside: a seat presses, types, reads, takes a picture and uses the shell's keys in its space while the " +
+                'local seat is in another',
+            away && back && typed && Object.values(acts).every(({ failed }) => failed === undefined),
+            JSON.stringify({ first, away, back, typed, before, now: await valueOf(window.content), acts })
+        );
+        // The map stands for the local seat while another seat moves its window between the spaces.
+        await pressLaid(await bar(), ITEM);
+        const standing = await until(async () => (await laidOf('spaces'))[0], 3000);
+        const stands = async () => (await laidOf('spaces')).length > 0;
+        const seen = { opened: !!standing };
+        timed('key', 'Control+Alt+ArrowLeft');
+        await sleep(800);
+        seen.afterTile = await stands();
+        timed('key', 'Control+Alt+ArrowDown');
+        await sleep(800);
+        seen.afterRestore = await stands();
+        timed('key', 'Control+Shift+ArrowRight');
+        await sleep(1500);
+        seen.afterMove = await stands();
+        timed('key', 'Control+Shift+ArrowLeft');
+        await sleep(1500);
+        seen.afterBack = await stands();
+        if (await stands()) await pressLaid(await bar(), ITEM);
+        await until(async () => !(await stands()), 3000);
+        check(
+            'outside: the map of Spaces stands for the local seat while another seat moves its window between spaces',
+            Object.values(seen).every(Boolean),
+            JSON.stringify(seen)
         );
     }
 

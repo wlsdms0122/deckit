@@ -21,7 +21,7 @@ uses = { "deckit/configuration" = 1, "deckit/notifications" = 1, "switcher/actio
 key = "homepage"
 type = "string"
 title = "Homepage"
-description = "The address a new tab opens. Empty, it opens the start page, the bookmarks as tiles."
+description = "The address a new tab opens. Empty, it opens the start page, the sites visited last and the bookmarks as tiles."
 default = ""
 placeholder = "Start page"
 
@@ -60,6 +60,10 @@ params = { type = "object", properties = { tab = { type = "string", title = "Tab
 id = "open-bookmark"
 title = "Open Bookmark"
 params = { type = "object", properties = { bookmark = { type = "string", title = "Bookmark" } }, required = ["bookmark"] }
+
+[[contributes."deckit/commands"]]
+id = "clear-history"
+title = "Clear History"
 
 [[contributes."deckit/urls"]]
 scheme = "http"

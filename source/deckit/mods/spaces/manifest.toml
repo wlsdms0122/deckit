@@ -1,0 +1,27 @@
+id = "spaces"
+name = "Spaces"
+version = "1.0.0"
+api = "1.0.0"
+main = "main.js"
+activationPolicy = "accessory"
+background = "Names the space you are in, in the status bar, from the start."
+icon = "icon.svg"
+keywords = ["spaces", "desktops", "map", "공간"]
+
+[permissions]
+"deckit.spaces" = "Shows every space with its windows and who is in it, goes to one, adds, names, colours, orders and removes them, and moves a window between them."
+"deckit.seats" = "Shows each seat in the space it is in, in its colour."
+"deckit.mods" = "Shows each window by its app's icon and name."
+"deckit.panel-windows" = "Shows the map of the spaces under its item in the status bar when you ask."
+
+[interfaces]
+uses = { "status-bar/items" = 2 }
+
+[[contributes."status-bar/items"]]
+name = "Spaces"
+icon = "columns"
+command = "toggle"
+
+[[contributes."deckit/commands"]]
+id = "toggle"
+title = "Show or Hide Spaces"

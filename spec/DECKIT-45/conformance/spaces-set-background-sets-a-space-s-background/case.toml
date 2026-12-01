@@ -1,0 +1,22 @@
+case = 26
+name = "spaces-set-background-sets-a-space-s-background"
+note = "mod-a's code opens the windows the case says in attach, and opens a window, or calls a member of one's handle, as the event mod-a:go tells it, on the desktop of the base shell, 1280 by 800, where main opens at 280, 107 and x at 304, 131, each 720 by 480, the windows of the ids 1 and 2. mod-a is a system mod granted deckit.spaces. mod-a opens main and sets the background of Desktop to #336699: it answers that background."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-a"]
+system = ["mod-a"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "spaces.setBackground"
+handle = "shell"
+args = ["1", "#336699"]
+
+[step.expect]
+answers = [{ id = "1", name = "Desktop", background = "#336699", seats = ["1"], windows = [{ id = 1, mod = "mod-a", frame = { x = 280, y = 107, width = 720, height = 480 } }] }]

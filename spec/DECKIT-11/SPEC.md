@@ -15,7 +15,7 @@ A connection hands its client the service's exports, and what a service offers i
 class Mod {
     start(deckit) {
         deckit.exports.register({
-            connect: () => ({ open: (page) => this.open(page) }),
+            connect: () => ({ open: (page) => this.openWindow(page) }),
         });
     }
 }

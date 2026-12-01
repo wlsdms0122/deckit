@@ -318,7 +318,7 @@ async function main() {
             ]
         ) &&
             same(listed.fixed, rect(38, 143)) &&
-            BAR.FIXED.join() === 'clock,notifications,switcher',
+            BAR.FIXED.join() === 'clock,notifications,spaces,switcher',
         listed
     );
     const shown = ['fixed', 'scrolled'].map((region) =>
@@ -675,8 +675,8 @@ async function modChecks(check) {
     const kept = frame.items.fixed();
     delete world.kept.fixed;
     check(
-        'what is fixed is the list the frame keeps, and the clock, the notifications item and the Switcher item where it keeps none',
-        kept.join() === 'star' && frame.items.fixed().join() === 'clock,notifications,switcher',
+        'what is fixed is the list the frame keeps, and the clock, the notifications item, the Spaces item and the Switcher item where it keeps none',
+        kept.join() === 'star' && frame.items.fixed().join() === 'clock,notifications,spaces,switcher',
         kept
     );
     // A context press on the item in the strip, and its menu's entry taken: the item is fixed, left of the clock.
@@ -716,7 +716,7 @@ async function modChecks(check) {
             fixed.point.y === BAR.CAPSULE.height + BAR.CAPSULE.gap &&
             fixed.strip === '' &&
             fixed.fixed === 'star,clock' &&
-            fixed.kept.join() === 'clock,notifications,switcher,star' &&
+            fixed.kept.join() === 'clock,notifications,spaces,switcher,star' &&
             fixed.width === alone + STAR + BAR.CAPSULE.gap &&
             fixed.right,
         { nowhere, loose, fixed }
@@ -746,14 +746,14 @@ async function modChecks(check) {
         'an item fixed while its mod gives nothing keeps its place in the list and stands fixed again as it is given; ' +
             "Don't Keep in Bar on a fixed item lets it scroll with the others again",
         away.fixed === 'clock' &&
-            away.kept === 'clock,notifications,switcher,star' &&
+            away.kept === 'clock,notifications,spaces,switcher,star' &&
             away.width === alone &&
             given.fixed === 'star,clock' &&
             given.strip === '' &&
             freed.label === "Don't Keep in Bar" &&
             freed.strip === 'star' &&
             freed.fixed === 'clock' &&
-            freed.kept === 'clock,notifications,switcher',
+            freed.kept === 'clock,notifications,spaces,switcher',
         { away, given, freed }
     );
     await star().click();

@@ -107,5 +107,5 @@ export const doubleClick = CHANNEL.pageToMain(
 export const state = CHANNEL.mainToPage('deckit-shell:window-state');
 // `{ id }`: the window closed.
 export const closed = CHANNEL.mainToPage('deckit-shell:window-closed');
-// The person opened the mod's app while it has no window open: the instance's reopen().
-export const reopen = CHANNEL.mainToPage('deckit-shell:window-reopen');
+// The person opened the mod's app while it has no window open: the instance's open().
+export const appOpen = CHANNEL.mainToPage('deckit-shell:app-open');

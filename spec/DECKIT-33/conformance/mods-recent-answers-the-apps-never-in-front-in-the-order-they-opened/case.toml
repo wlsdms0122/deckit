@@ -1,0 +1,79 @@
+case = 15
+name = "mods-recent-answers-the-apps-never-in-front-in-the-order-they-opened"
+note = "Each mod is a background mod, so each launches as the host app starts, in the order the host ships it. mod-a's and mod-b's code, in attach, opens a window or calls a member of one's handle as the event <mod>:go tells it, on the desktop of the base shell. mod-c, marked system and granted deckit.mods, reads the apps through the handle shell, and opens no window, so it runs and is never open. No input reaches mod-a or mod-b, so each window they open is held back, and neither is ever in front. mod-b opens main, then mod-a opens main, so mod-b opened first though mod-a launched first. mod-a closes main, so it runs and is not listed, and opens main again, so it opened after mod-b."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-a", "mod-b", "mod-c"]
+system = ["mod-c"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.recent"
+handle = "shell"
+
+[step.expect]
+answers = []
+
+[[step]]
+input = "call"
+mod = "mod-b"
+member = "events.emit"
+args = ["go", { open = { name = "main" } }]
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "events.emit"
+args = ["go", { open = { name = "main" } }]
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.recent"
+handle = "shell"
+
+[step.expect]
+answers = ["mod-b", "mod-a"]
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "events.emit"
+args = ["go", { do = "close", name = "main" }]
+
+[[step]]
+look = "run"
+mod = "mod-a"
+
+[step.expect]
+answers = "running"
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.recent"
+handle = "shell"
+
+[step.expect]
+answers = ["mod-b"]
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "events.emit"
+args = ["go", { open = { name = "main" } }]
+
+[[step]]
+input = "call"
+mod = "mod-c"
+member = "mods.recent"
+handle = "shell"
+
+[step.expect]
+answers = ["mod-b", "mod-a"]

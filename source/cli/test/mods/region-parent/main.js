@@ -1,4 +1,4 @@
-// A parent that shows its first board in a region of its window.
+// A parent that shows its first board in a region of its window, which opens as the app is opened.
 class RegionParent {
     attach(shell) {
         const content = document.createElement('div');
@@ -6,8 +6,7 @@ class RegionParent {
         slot.id = 'region-slot';
         Object.assign(slot.style, { width: '200px', height: '120px', margin: '60px 0 0 40px' });
         content.append(slot);
-        this.open = () => shell.windows.open({ name: 'main', content, width: 480, height: 320 });
-        this.open();
+        this.openWindow = () => shell.windows.open({ name: 'main', content, width: 480, height: 320 });
         const region = shell.region(slot, 'region-parent/boards');
         const placeFirst = async () => {
             const [first] = await shell.children.list('region-parent/boards');
@@ -17,12 +16,12 @@ class RegionParent {
         placeFirst();
     }
 
-    reopen() {
-        this.open?.();
+    open() {
+        this.openWindow?.();
     }
 
     detach() {
-        this.open = null;
+        this.openWindow = null;
     }
 }
 

@@ -127,7 +127,6 @@ class Mods {
                     field.focus();
                 },
             });
-        this.openWindow();
         deckit.mods.onChange(draw);
 
         // The mods `query` finds, best first.
@@ -212,8 +211,8 @@ class Mods {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
-    reopen() {
+    // Its window, opened as the app is opened with none open, as it launches too.
+    open() {
         this.openWindow?.();
     }
 

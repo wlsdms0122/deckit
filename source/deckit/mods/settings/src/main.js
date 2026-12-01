@@ -25,7 +25,7 @@ const SERVICES = {
 const SIDEBAR = 'sidebar';
 
 class Settings {
-    // What attach has put on screen for the command and reopen() to reach, while it is attached: `openWindow()` opens
+    // What attach has put on screen for the command and open() to reach, while it is attached: `openWindow()` opens
     // Settings' window, or orders it front where it is open.
     screen = null;
 
@@ -163,7 +163,6 @@ class Settings {
                 didResignKey: () => keyboard.stopRecording(),
                 didDisappear: () => (shown = false),
             });
-        openWindow();
         deckit.dependencies.onConnect('switcher/actions', (quickSwitcher) =>
             quickSwitcher.setActions({
                 list: () => [
@@ -301,8 +300,8 @@ class Settings {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
-    reopen() {
+    // Its window, opened as the app is opened with none open, as it launches too.
+    open() {
         this.screen?.openWindow();
     }
 

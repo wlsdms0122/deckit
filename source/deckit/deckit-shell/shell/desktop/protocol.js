@@ -9,19 +9,18 @@ export const setup = CHANNEL.pageToMain(
     { reply: true, sync: true, guard: CHANNEL.GUARD.ANY }
 );
 // `{ windows: [{ id, frame, key, rings, handles, bar, title, dialogs }], panels: [{ id, edge, frame, radius }], seats,
-// following, drop, strip, down }`: the windows on the screen of the seat whose view the host window shows, the
-// local seat's or that of the seat it follows, `frame` on the stage, `key` whether it is that seat's key window,
-// `rings` the names of the colours of the seats whose key window it is (seat colours of the kit's token), `handles` each
-// seat's pointer in a reach of it, `{ seat, edge, x, y }`: the edge (model/layout.js EDGES) and the pointer from the
-// window's top left, `bar` its title bar (model/layout.js barOf), `title` what the title bar the shell draws over a titled window's content holds, or null for
-// a window whose content draws its own, `dialogs` those its pages ask, `{ ask, kind, message, from, value, rect,
-// parts }` from the window's top left (model/dialog.js partsOf); `panels`, the panel windows that stand, at their
-// edge, 'top' in the strip, or with `edge` null as a view, as they lie from the bottom, the material drawn under each
-// at its frame, rounded by `radius`;
+// following, drop, strip, down, background }`: the windows on the screen of the seat whose view the host window shows,
+// the local seat's or that of the seat it follows, `frame` on the stage, `key` whether it is that seat's key window,
+// `rings` the names of the colours of the seats whose key window it is (seat colours of the kit's token), `handles`
+// each seat's pointer in a reach of it, `{ seat, edge, x, y }`: the edge (model/layout.js EDGES) and the pointer from
+// the window's top left, `bar` its title bar (model/layout.js barOf), `title` what the title bar the shell draws over a
+// titled window's content holds, or null for a window whose content draws its own, `dialogs` those its pages ask, `{
+// ask, kind, message, from, value, rect, parts }` from the window's top left (model/dialog.js partsOf); `panels`, the
+// panel windows that stand, at their edge, 'top' in the strip, or with `edge` null as a view, as they lie from the
+// bottom, the material drawn under each at its frame, rounded by `radius`;
 // `seats`, `[{ id, name, colour, at, buttons, shown, under, named, typing }]`, every
-// seat at the desktop: its user's name, its colour's name, where its pointer is on the stage, or the mark at the
-// stage's edge toward it where it is outside the camera shown (model/marks.js cursorOn), or null before it was
-// anywhere, the buttons it holds, whether it is the one whose view
+// seat in the space shown: its user's name, its colour's name, where its pointer is on the stage (model/marks.js
+// cursorOn), or null before it was anywhere, the buttons it holds, whether it is the one whose view
 // the host window shows, what its cursor is drawn under, `[{ x, y, width, height, radius }]` on the stage, the rects
 // that cover it there, each with the radius of its corners, or null for a cursor that is not seen at all
 // (model/marks.js underOf), whether its name shows beside
@@ -33,7 +32,8 @@ export const setup = CHANNEL.pageToMain(
 // seat's own; `drop` `{ tile, frame }`, the tile
 // (model/layout.js TILES) a window dragged by its title bar takes let go now, at its frame, or null; `strip` `{ height,
 // controlsWidth }`, the host window's bar over the page's top, which drags the host window, and the width its controls
-// take from its start; and `down` `{ name, why }` once deckit's core answers nothing more, or null.
+// take from its start; `down` `{ name, why }` once deckit's core answers nothing more, or null; and `background`
+// the background of the space shown, a colour as CSS writes one, or null for the shell's own.
 export const state = CHANNEL.mainToPage('deckit-shell:desktop-state');
 // What the pointer of a seat that is not the one shown just did, each event as it comes, between two states:
 // `{ id, type, x, y, buttons, under, named, glide }`, `type` 'move', 'down', 'up' or 'scroll', or 'rest' once it did

@@ -3,6 +3,7 @@ const { bookmarkEditor } = require('./bookmark-editor/bookmark-editor.js');
 const { itemOf } = require('./candidates/candidates.js');
 const { downloadList } = require('./downloads/downloads.js');
 const { findInPage } = require('./find-in-page/find-in-page.js');
+const { history } = require('./history/history.js');
 const { loadFailure } = require('./load-failure/load-failure.js');
 const { settingsOf } = require('./settings/settings.js');
 const { sitePrompter } = require('./site-prompter/site-prompter.js');
@@ -18,7 +19,7 @@ const { viewKeys } = require('./keys/keys.js');
 const NOTICES_KEPT = 100;
 
 class Browser {
-    // What attach has put on screen for the commands, the addresses and reopen() to reach, while it is attached:
+    // What attach has put on screen for the commands, the addresses and open() to reach, while it is attached:
     // `openWindow()` opens the Browser's window, or orders it front where it is open.
     screen = null;
 
@@ -38,6 +39,7 @@ class Browser {
             'show-notification': (args) => onScreen().showNotification(args),
             'switch-to-tab': (args) => onScreen().switchToTab(args),
             'open-bookmark': (args) => onScreen().openBookmark(args),
+            'clear-history': () => onScreen().clearHistory(),
         };
         deckit.exports.register({
             connect: () => ({
@@ -76,6 +78,7 @@ class Browser {
         const webSession = web.session('web');
         const filesSession = web.session('files');
         const { bookmarks, certificates, sitePermissions } = store({ records, onBookmarksChange: showBookmarks });
+        const visited = history({ records, onChange: () => start.showRecent() });
         const editor = bookmarkEditor({ ui, bookmarks });
         // The content is the toolbar, the window's title bar, over the area of pages.
         const content = ui.element('div', {
@@ -102,9 +105,10 @@ class Browser {
             onSitePermissions: () => prompter.editSitePermissions(tabs.front().url),
             onBookmark: () => editor.show(tabs.front()),
             onSubmit: go,
+            offersFor: (text, count) => visited.match(text, count),
         });
         const find = findInPage({ ui, area, frontTab: () => tabs.front() });
-        const start = startPage({ ui, onOpen: (bookmark) => go(bookmark.url) });
+        const start = startPage({ ui, history: visited, onOpen: (page) => go(page.url) });
         const failed = loadFailure({ ui, theme, values, onRetry: reload });
         const tabs = tabList({
             web: shell.web,
@@ -119,6 +123,7 @@ class Browser {
                 prompter.askPending(tab);
             },
             onNavigate: () => prompter.clearAskedCertificates(),
+            onVisit: (tab, { again }) => (again ? visited.saw(tab) : visited.visit(tab)),
             onRelease: (tab) => {
                 prompter.release(tab);
                 find.release(tab);
@@ -164,6 +169,7 @@ class Browser {
         webSession.allow(sitePermissions.all()).catch(restored('site permissions'));
         tabs.restore();
         showBookmarks();
+        start.showRecent();
 
         // The window's own keys, while it is key.
         const keys = viewKeys(
@@ -218,7 +224,6 @@ class Browser {
                     failed.setKey(false);
                 },
             });
-        openWindow();
 
         const actions = switcher({
             ui,
@@ -230,6 +235,7 @@ class Browser {
                 'reopen-tab': reopenTab,
                 'switch-to-tab': switchToTab,
                 'open-bookmark': openBookmark,
+                'clear-history': clearHistory,
                 'close-tab': closeTab,
                 'find-in-page': openFind,
                 'edit-address': editAddress,
@@ -250,6 +256,7 @@ class Browser {
             showNotification,
             switchToTab,
             openBookmark,
+            clearHistory,
             openURL,
         };
 
@@ -299,6 +306,12 @@ class Browser {
             const found = itemOf(bookmarks.tree(), bookmark);
             if (!found) throw new Error(`There is no bookmark ${bookmark}`);
             tabs.add(found.url);
+        }
+
+        // Forgets the pages visited, and says so.
+        function clearHistory() {
+            visited.clear();
+            ui.toast('History cleared.');
         }
 
         // Counted from 0, or from the end when negative; a number past the last tab shows none.
@@ -396,8 +409,8 @@ class Browser {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
-    reopen() {
+    // Its window, opened as the app is opened with none open, as it launches too.
+    open() {
         this.screen?.openWindow();
     }
 

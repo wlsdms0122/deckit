@@ -18,6 +18,7 @@ const SHIPS = [
     'notifications',
     'clock',
     'seats',
+    'spaces',
     'commands',
     'keymap',
     'urls',

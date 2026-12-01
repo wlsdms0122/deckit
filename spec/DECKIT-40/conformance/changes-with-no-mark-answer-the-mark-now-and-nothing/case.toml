@@ -25,4 +25,4 @@ method = "seat/read"
 params = { of = "changes" }
 
 [step.expect]
-answers = { text = "changes 7 to 7", mark = 7 }
+answers = { text = "changes 5 to 5", mark = 5 }

@@ -19,9 +19,9 @@ const TALLEST = 480;
 // open reads the mods and their actions anew. It stays until the keyboard goes elsewhere: Escape, a mod coming on
 // screen, another app. `end()` drops the list.
 // `notifications()` and `commands()` are the owners of deckit/notifications and deckit/commands while one is
-// connected, or null. The apps, their names and icons, which run and which ask for attention are read with deckit.mods:
-// `shell.mods.list()`, `recent()` and `icon(id)`, kept current with `onChange` while the list is open, opened with
-// `open(id)` and quit with `quit(id)`; `deckit.mods.list()`, whose bundles give each mod's name.
+// connected, or null. The apps, their names and icons, which are open and which ask for attention are read with
+// deckit.mods: `shell.mods.list()`, `recent()` and `icon(id)`, kept current with `onChange` while the list is open,
+// opened with `open(id)` and quit with `quit(id)`; `deckit.mods.list()`, whose bundles give each mod's name.
 function switcher(shell, deckit, given, { notifications = () => null, commands = () => null } = {}) {
     const records = deckit.storage.records;
     const drawing = { ui: shell.ui, theme: shell.theme }; // what the list is drawn with
@@ -92,7 +92,7 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
         );
     }
 
-    // The apps in the order the row shows them: those that run, by when they were last in front, then the rest in the
+    // The apps in the order the row shows them: those open, by when they were last in front, then the rest in the
     // shell's order.
     async function appsNow(listed = null) {
         const [all, recent] = await Promise.all([listed ?? shell.mods.list(), shell.mods.recent()]);

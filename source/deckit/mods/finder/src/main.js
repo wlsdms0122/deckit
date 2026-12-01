@@ -28,7 +28,7 @@ const PLACES = [
 ];
 
 class Finder {
-    // What attach has put on screen for the commands and reopen() to reach, while it is attached: `openWindow()` opens
+    // What attach has put on screen for the commands and open() to reach, while it is attached: `openWindow()` opens
     // Finder's window, or orders it front where it is open.
     screen = null;
 
@@ -332,7 +332,6 @@ class Finder {
                     watchShown();
                 },
             });
-        openWindow();
         // Their keys stay Finder's while a field is typed in, so the field never hears them; they open nothing then.
         const open = () => !typing() && operator.open(selectedEntries());
         const openWithDefaultApp = () => !typing() && operator.open(selectedEntries(), { usesDefaultApp: true });
@@ -605,8 +604,8 @@ class Finder {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
-    reopen() {
+    // Its window, opened as the app is opened with none open, as it launches too.
+    open() {
         this.screen?.openWindow();
     }
 

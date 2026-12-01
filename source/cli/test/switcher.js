@@ -3,7 +3,8 @@
 // command runs it through deckit/commands and one with none is read only, an action with no icon that runs leads with
 // the Switcher's action glyph, and none is listed while the switcher does not own the interface; the row of apps over
 // the list, as its view model (list/view-model.js) lays and picks it; and the apps gone through on Option-Tab, as their
-// model (apps/model.js) picks them. Exits 1 with a line for each check that failed.
+// model (apps/model.js) picks them and as a press goes while the list is open. Exits 1 with a line for each check that
+// failed.
 const path = require('path');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -138,9 +139,41 @@ async function main() {
     check('given up, none opens', gaveUp?.open === null && apps.state() === null, gaveUp);
     check('with no switch under way, a release ends none', apps.release() === null, null);
 
-    // The row of apps: those that run first, by when they were last in front, then the rest in the shell's order.
+    // Pressed while the list is open (apps/apps.js, `busy()`): a press let go at once, as a run from the list is,
+    // opens its pick; one held past HOLD_MS brings no row and opens none as it is let go.
+    const { apps: appsOf } = require(path.join(source, 'apps', 'apps.js'));
+    const switched = [];
+    const overlays = [];
+    const under = appsOf(
+        {
+            ui: { addStyle: () => {} },
+            theme: { float: { room: 32 } },
+            mods: {
+                recent: async () => ['a', 'b', 'c'],
+                list: async () => [],
+                open: async (id) => switched.push(id),
+            },
+            windows: { open: () => (overlays.push(true), { close: () => {} }) },
+        },
+        { busy: () => true }
+    );
+    under.press(false, Promise.resolve());
+    await new Promise((done) => setTimeout(done, MODEL.HOLD_MS + 50));
+    check('a press let go at once while the list is open opens its pick', switched.join() === 'b', switched);
+    let letGo;
+    under.press(false, new Promise((done) => (letGo = done)));
+    await new Promise((done) => setTimeout(done, MODEL.HOLD_MS + 50));
+    letGo();
+    await tick();
+    check(
+        'a press held while the list is open brings no row and opens none',
+        switched.join() === 'b' && !overlays.length,
+        { switched, overlays }
+    );
+
+    // The row of apps: those open first, by when they were last in front, then the rest in the shell's order.
     const VIEW_MODEL = require(path.join(source, 'list', 'view-model.js'));
-    const app = (id, name, running = false) => ({ id, name, icon: '', keywords: [], running, attention: false });
+    const app = (id, name, open = false) => ({ id, name, icon: '', keywords: [], open, attention: false });
     const every = [app('c', 'Calendar', true), app('a', 'Notes', true)].concat(
         ['Editor', 'Browser', 'Finder', 'Settings', 'Mods'].map((name) => app(name.toLowerCase(), name))
     );
@@ -182,8 +215,8 @@ async function main() {
         cellsOf().join() === 'a' && row.state().apps.at === 0 && row.state().active === -1,
         row.state().apps
     );
-    row.setApps(every.map((each) => (each.id === 'a' ? { ...each, running: false } : each)));
-    check('the row follows the apps as they change', row.state().apps.cells[0].app.running === false, cellsOf());
+    row.setApps(every.map((each) => (each.id === 'a' ? { ...each, open: false } : each)));
+    check('the row follows the apps as they change', row.state().apps.cells[0].app.open === false, cellsOf());
 
     for (const line of failed) console.error(line);
     if (failed.length) {

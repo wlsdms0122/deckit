@@ -18,7 +18,7 @@ const root = path.join(__dirname, '..', '..', '..');
 const { execFileSync } = require('child_process');
 const { start } = require(path.join(root, 'source', 'cli', 'test', 'start.js'));
 const { seat } = require(path.join(root, 'source', 'cli', 'test', 'seat.js'));
-const { until, sleep, ALT, CTRL, META } = require(path.join(root, 'source', 'cli', 'test', 'devtools.js'));
+const { until, sleep, ALT, CTRL, META, SHIFT } = require(path.join(root, 'source', 'cli', 'test', 'devtools.js'));
 const { readKey, connect } = require(path.join(root, 'source', 'cli', 'outside', 'client.js'));
 const OUT = path.join(root, '.build', 'shots');
 const LOOKS = ['light', 'dark'];
@@ -185,6 +185,17 @@ function seedOf(origin, valueProblem) {
             { id: 2, url: origin + '/behind', title: 'Behind', icon: '' },
         ];
         write('browser/session.json', { tabs, front: 1, closed: [] });
+        const visited = Date.now();
+        write(
+            'browser/history.json',
+            ['Example', 'Behind', 'Reports', 'Example Notes'].map((title, index) => ({
+                url: `http://site-${index}.example/`,
+                title,
+                icon: '',
+                visited: visited - index * 60000,
+                visits: 4 - index,
+            }))
+        );
         // A user that attaches asks to sit, so the one that asks is drawn.
         const state = path.join(data, 'deckit', 'state');
         fs.mkdirSync(state, { recursive: true });
@@ -224,6 +235,8 @@ async function draw(app, look, shots, origin) {
         pressAt,
         seatsView,
         openFromMods,
+        laidOf,
+        pressIn,
     } = seat({
         main,
         pageById,
@@ -327,20 +340,19 @@ async function draw(app, look, shots, origin) {
         });
         const party = await connect(path.join(app.home, 'deckit.sock'));
         await allowed(name, party.authenticate({ principal: id, ...readKey(fs.readFileSync(file, 'utf8')) }));
+        // Its run says it started, as `deckit seat attach` does: a run that does not is ended once its launch time is
+        // out, and its transport connection with it.
+        party.on('runner/stop', () => true);
+        await party.request('runner/started', { contributions: { exportedIn: {}, awaits: {} } });
         const point = (type, { x, y }, more = {}) =>
             party.request('seat/input', { event: 'pointer', type, x, y, ...more });
-        // The shell's key that tiles the seat's key window, by the arrow it is.
-        const tile = async (code) => {
+        // A key the seat presses with `modifiers`; the shell's key that tiles the seat's key window, by the arrow it is.
+        const press = async (code, modifiers) => {
             for (const type of ['down', 'up'])
-                await party.request('seat/input', {
-                    event: 'key',
-                    type,
-                    code,
-                    key: code,
-                    modifiers: ['control', 'alt'],
-                });
+                await party.request('seat/input', { event: 'key', type, code, key: code, modifiers });
         };
-        return { point, tile, leave: () => party.close() };
+        const tile = (code) => press(code, ['control', 'alt']);
+        return { point, tile, press, leave: () => party.close() };
     };
     // A point where one of `windows` shows for `user`, whose windows are in an order of its own, and that window.
     const shownTo = async (user, windows) => {
@@ -508,6 +520,50 @@ async function draw(app, look, shots, origin) {
         await sleep(600);
         await desktopShot(name, { under });
     });
+    // The map of Spaces under its item: three spaces, the two made by presses on its last cell, the local seat's key
+    // window taken to the second by the shell's key and the seat come back alone, so the seats and the rest of the
+    // windows are in the first, and the third is empty. The window comes back after, and the two spaces stay, empty.
+    const spacesItem = '.status-bar-item[data-item="spaces"]';
+    const spacesMap = async () => (await laidOf('spaces'))[0] ?? null;
+    const spacesCells = async (map) =>
+        (await pageById(map.id))?.evaluate(`document.querySelectorAll('.spaces-cell[data-space]').length`);
+    // Each step says which it was where it fails.
+    const step = (said, done) =>
+        done.catch((error) => {
+            throw new Error(`${said}: ${error.message}`);
+        });
+    // A shell key of the spaces pressed by the local seat, in its key window's content or on the desktop with none.
+    const spaceKey = async (key, modifiers) => {
+        const content = (await windowsNow()).find((window) => window.key)?.content;
+        await (content ? await pageById(content) : desktop).key(key, key, modifiers);
+        await sleep(1200);
+    };
+    await surface('spaces', async (name) => {
+        const [bar] = await laidOf('status-bar');
+        await step('the item pressed', pressIn(bar, spacesItem));
+        const map = await until(spacesMap, 3000);
+        if (!map) throw new Error('the map of Spaces is not shown');
+        try {
+            await sleep(600);
+            for (const count of [2, 3]) {
+                await step(`the last cell pressed (${JSON.stringify(map.rect)})`, pressIn(map, '.spaces-add'));
+                await until(async () => (await spacesCells(map)) === count, 3000);
+            }
+            await step('the map put away', pressIn((await laidOf('status-bar'))[0], spacesItem));
+            await until(async () => !(await spacesMap()), 3000);
+            await step('the key window taken along', spaceKey('ArrowRight', CTRL | SHIFT));
+            await step('the seat come back', spaceKey('ArrowLeft', CTRL));
+            await step('the item pressed again', pressIn((await laidOf('status-bar'))[0], spacesItem));
+            const view = await until(spacesMap, 3000);
+            if (!view) throw new Error('the map of Spaces is not shown again');
+            await sleep(600);
+            await desktopShot(name, { under, crop: underItem(view) });
+        } finally {
+            if (await spacesMap()) await pressIn((await laidOf('status-bar'))[0], spacesItem).catch(() => {});
+            await spaceKey('ArrowRight', CTRL).catch(() => {});
+            await spaceKey('ArrowLeft', CTRL | SHIFT).catch(() => {});
+        }
+    });
     for (const user of users) await user.tile('ArrowDown').catch(() => {});
     for (const user of users) user.leave();
     await sleep(1000);
@@ -571,7 +627,7 @@ async function draw(app, look, shots, origin) {
     // desktop with the notification center a press on that item shows under it, with the record's cards, then
     // cleared, with none.
     await surface('status-bar', (name) =>
-        desktopShot(name, { under, crop: { x: screen.width - 320, y: 0, width: 320, height: 52 } })
+        desktopShot(name, { under, crop: { x: screen.width - 440, y: 0, width: 440, height: 52 } })
     );
     // The Notifications item in the status bar's document: a press on it runs the mod's command.
     const bell = {
@@ -789,6 +845,22 @@ async function draw(app, look, shots, origin) {
         await windowShot(name, 'browser');
         await main(`return webkit.load(${tab}, ${JSON.stringify(origin + '/')})`);
         await until(() => browser.evaluate(`!document.querySelector('.browser-failure[data-shown]')`), 5000);
+    });
+
+    // The Browser's start page in a new tab, with the sites visited last, and the visited pages its address offers.
+    await surface('browser-start', async (name) => {
+        await browser.key('t', 'KeyT', META);
+        await until(() => browser.evaluate(`!!document.querySelector('.browser-start[data-shown]')`), 3000);
+        await sleep(400);
+        await windowShot(name, 'browser');
+    });
+    await surface('browser-offers', async (name) => {
+        await browser.type('ex');
+        const overlay = await presented('browser', `!!document.querySelector('.deckit-menu-row')`);
+        await sleep(300);
+        await windowShot(name, 'browser', { overlay: true });
+        await escape(overlay);
+        await browser.key('w', 'KeyW', META);
     });
 
     // The quick picks: the Editor's Go to Line and Open Quickly, and the Finder's Go to Folder.

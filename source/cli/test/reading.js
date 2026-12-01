@@ -79,7 +79,7 @@ const SETTINGS = `window "Settings" settings
 
 async function run({ check, reader, other, window, editor, settings, showsFor, inPage, page, field, folder, watch }) {
     const desktop = reader.as('read', 'desktop').split('\n');
-    const [, size] = /^desktop at -?\d+,-?\d+ (\d+x\d+) mark \d+$/.exec(desktop[0]) ?? [];
+    const [, size] = /^desktop (\d+x\d+) mark \d+$/.exec(desktop[0]) ?? [];
     const seats = desktop.filter((line) => line.startsWith('seat '));
     const windows = desktop.filter((line) => WINDOW.test(line));
     // The reader's window, among whatever other seats' key window it is.

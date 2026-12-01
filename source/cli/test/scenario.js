@@ -271,7 +271,7 @@ async function walk({
 }) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
     const { stagePicture } = local;
-    // The apps as `shell.mods.list()` answers them to the window probe, `{ id, running, attention }` each, in order.
+    // The apps as `shell.mods.list()` answers them to the window probe, `{ id, open, attention }` each, in order.
     const appsNow = async () => {
         const probe = await page('deckit://window-probe.mod');
         const marks = 'document.documentElement.dataset';
@@ -305,16 +305,17 @@ async function walk({
     };
     const namesOf = (stack) => stack.map(({ url, name }) => name || url.replace(/\/$/, ''));
 
-    // Only the background mods, and the mods whose interfaces they use, run as the app starts. The shipped apps and
-    // the window probe are each opened as a person opens one, the Editor last, so it is in front. The region parent is
-    // opened from the Mods mod. The region child comes as its parent places it, the test's own mods are opened as a
-    // person opens them, and the rest run as their work asks for them.
+    // Only the background mods, and the mods whose interfaces they use, run as the app starts, Calendar among them and
+    // Settings for it, with no window open. The shipped apps and the window probe are each opened as a person opens
+    // one, the Editor last, so it is in front. The region parent is opened from the Mods mod. The region child comes as
+    // its parent places it, the test's own mods are opened as a person opens them, and the rest run as their work asks
+    // for them.
     // The pages are read until the background mods' are among them.
     let launchedAtStart = [];
     const runsAtStart = (id) => launchedAtStart.some((url) => url.startsWith(`deckit://${id}.mod`));
     await until(async () => {
         launchedAtStart = (await targets()).map(({ url }) => url);
-        return ['switcher', 'notifications'].every(runsAtStart);
+        return ['switcher', 'notifications', 'calendar', 'settings'].every(runsAtStart);
     });
     check(
         'a background mod runs as the app starts',
@@ -331,15 +332,17 @@ async function walk({
         !launchedAtStart.some((url) => url.startsWith('deckit://editor.mod')),
         launchedAtStart.join(' ')
     );
+    await sleep(1000);
     const windowsAtLaunch = await windowsNow();
     check(
-        'the desktop starts with the windows of the apps that run, its strip an empty bar that drags the window',
-        windowsAtLaunch.every(({ mod }) => runsAtStart(mod)) && (await stripText()) === '',
-        JSON.stringify({ windows: windowsAtLaunch.map(({ mod }) => mod), strip: await stripText() })
+        'the desktop starts with no window, no app open while Calendar and Settings run, its strip an empty bar that ' +
+            'drags the window',
+        windowsAtLaunch.length === 0 && ['calendar', 'settings'].every(runsAtStart) && (await stripText()) === '',
+        JSON.stringify({ windows: windowsAtLaunch.map(({ mod }) => mod), strip: await stripText(), launchedAtStart })
     );
     // The status bar: a capsule 28 high in the host's bar, 8 in from its right end and centred on it, one button an
-    // item in its document, 24 high, the Switcher's the leftmost and the clock's the rightmost, its label wider than a
-    // glyph's item.
+    // item in its document, 24 high, the Switcher's the leftmost, then the Spaces item named with the space it says, and
+    // the clock's the rightmost, its label wider than a glyph's item.
     const { barPage, capsuleNow, countedWide } = statusBar({ pages, desktopLaid });
     const screenWidth = (await desktopLaid())?.rect.width;
     const capsule =
@@ -358,9 +361,10 @@ async function walk({
             clock.height === 24 &&
             clock.y === 2 &&
             capsule.fixed?.x === 2 &&
-            capsule.items.map(({ id }) => id).join() === 'switcher,notifications,clock' &&
+            capsule.items.map(({ id }) => id).join() === 'switcher,spaces,notifications,clock' &&
             capsule.items[0].name === 'Switcher' &&
-            capsule.items[1].name === 'Notifications, 2' &&
+            capsule.items[1].name === 'Spaces, Desktop' &&
+            capsule.items[2].name === 'Notifications, 2' &&
             clock.x + clock.width === bar.width - 2)(capsule),
         JSON.stringify({ ...capsule, screenWidth })
     );
@@ -373,11 +377,19 @@ async function walk({
         (await keyMod()) === 'finder',
         JSON.stringify(await windowsNow())
     );
+    const shownAsOpened = [];
     for (const id of [...SHIPPED, PROBE]) {
         if (id === 'editor' || id === 'finder') continue;
         await show(id);
+        if (runsAtStart(id)) shownAsOpened.push(`${id} ${(await keyMod()) === id ? 'key' : 'none'}`);
         await sleep(300);
     }
+    check(
+        'an app that ran with no window from the start shows its window as the key window as it is opened',
+        ['calendar', 'settings'].every((id) => shownAsOpened.includes(`${id} key`)) &&
+            shownAsOpened.every((one) => one.endsWith(' key')),
+        shownAsOpened.join()
+    );
     await sleep(3000);
     // The Mods mod lists every app, and opens one.
     await show('mods');
@@ -409,11 +421,8 @@ async function walk({
     await local.openFromMods('region-parent');
     await until(() => page('deckit://region-parent.mod'), 4000);
     await sleep(300);
-    const parentRuns = await until(
-        async () => (await appsNow()).find(({ id }) => id === 'region-parent')?.running,
-        4000
-    );
-    check('a mod opened from the Mods mod runs, its app marked running', parentRuns, JSON.stringify(await appsNow()));
+    const parentRuns = await until(async () => (await appsNow()).find(({ id }) => id === 'region-parent')?.open, 4000);
+    check('a mod opened from the Mods mod runs, its app marked open', parentRuns, JSON.stringify(await appsNow()));
     // The test's mods that no work asks for are opened as a person opens such a mod, from the window probe's page;
     // the owners of the interfaces they use launch with them.
     const probePage = await until(() => page('deckit://window-probe.mod'), 4000);
@@ -448,7 +457,7 @@ async function walk({
                 windowsAtStart.at(-1).key,
             JSON.stringify(windowsAtStart.map(({ mod, key }) => mod + (key ? ' key' : '')))
         );
-        // Every app mod, the shipped ones and the test's, running or not, and no accessory, each that runs marked.
+        // Every app mod, the shipped ones and the test's, open or not, and no accessory, each open marked.
         const apps = await appsNow();
         const ids = apps.map(({ id }) => id);
         check(
@@ -461,8 +470,8 @@ async function walk({
             JSON.stringify(ids)
         );
         check(
-            'each app that runs is marked running',
-            ['editor', 'finder', 'note', 'region-parent'].every((id) => apps.find((app) => app.id === id)?.running),
+            'each app with a window open is marked open',
+            ['editor', 'finder', 'note', 'region-parent'].every((id) => apps.find((app) => app.id === id)?.open),
             JSON.stringify(apps)
         );
 
@@ -1377,6 +1386,51 @@ async function walk({
         const shownAt = async () => (await webPage(await browser?.evaluate(shownPage)).state())?.url;
         const frontAgain = await until(async () => (await shownAt()) === FRONT_TAB, 3000);
         check('a tab woken before comes back to the front', frontAgain, await shownAt());
+        // A tab's icon stays drawn as its page tells a new title and as it loads again: its row and the icon in it
+        // are the same elements throughout, and nothing in the icon's box changes.
+        const frontRow = `[...document.querySelectorAll('.browser-tab')].find((row) =>
+            row.querySelector('.browser-row-label').title === '${FRONT_TAB}')`;
+        const iconDrawn = await until(
+            () =>
+                browser?.evaluate(`(() => {
+                    const box = ${frontRow}?.querySelector('.deckit-row-glyph > span');
+                    if (!box?.firstElementChild || box.querySelector('.deckit-spinner')) return false;
+                    const held = (window.iconHeld = { row: ${frontRow}, drawn: box.firstElementChild, changes: 0 });
+                    new MutationObserver((records) => (held.changes += records.length)).observe(box, {
+                        childList: true,
+                        subtree: true,
+                        attributes: true,
+                    });
+                    return true;
+                })()`),
+            3000
+        );
+        const frontPage = webPage(await browser?.evaluate(shownPage));
+        const labelled = (title) =>
+            until(
+                () => browser?.evaluate(`${frontRow}?.querySelector('.browser-row-label').textContent === '${title}'`),
+                3000
+            );
+        await frontPage.evaluate(`(document.title = 'Retitled', true)`);
+        const tabRetitled = await labelled('Retitled');
+        await frontPage.evaluate(`(location.reload(), true)`);
+        // The title the page had again says it loaded again; the sidebar has drawn the end of the load a moment after.
+        const tabReloaded = await labelled('Example Domain');
+        await until(async () => (await frontPage.state())?.loading === false, 8000);
+        await sleep(300);
+        const iconHeld = await browser?.evaluate(`(() => {
+            const row = ${frontRow};
+            return {
+                row: row === window.iconHeld.row,
+                icon: row?.querySelector('.deckit-row-glyph > span').firstElementChild === window.iconHeld.drawn,
+                changes: window.iconHeld.changes,
+            };
+        })()`);
+        check(
+            "a tab's icon stays drawn, untouched, as its page tells a new title and loads again",
+            iconDrawn && tabRetitled && tabReloaded && iconHeld?.row && iconHeld.icon && iconHeld.changes === 0,
+            JSON.stringify({ iconDrawn, tabRetitled, tabReloaded, iconHeld })
+        );
         // What a site is told the browser is: the Safari whose WebKit shows it, and nothing of deckit's in its world.
         const identity = await front.evaluate(
             `({ agent: navigator.userAgent, hints: 'userAgentData' in navigator, webkit: typeof window.webkit })`
@@ -1413,7 +1467,8 @@ async function walk({
         const onScreen = await keyMod();
         await show('browser');
         // A press on the toolbar in the window's title bar, on nothing in it, and a drag move the Browser's window with
-        // the pointer, and the frame it is left at is kept in the shell's state, by its mod and its window's name.
+        // the pointer, and the frame it is left at is kept in the shell's state, by its mod and its window's name. It is
+        // moved half a cascade step off the windows that open cascaded, so it lands on no edge of theirs.
         const browserFrame = async () => (await windowsNow()).find(({ mod }) => mod === 'browser')?.rect;
         const dragFrom = await browser?.evaluate(`(() => {
             const toolbar = document.querySelector('.browser-toolbar');
@@ -1425,13 +1480,13 @@ async function walk({
             return null;
         })()`);
         const movedFrom = await browserFrame();
-        const movedBy = (rect) => rect?.x === movedFrom?.x + 30 && rect.y === movedFrom.y + 20;
+        const movedBy = (rect) => rect?.x === movedFrom?.x + 36 && rect.y === movedFrom.y + 12;
         if (dragFrom && movedFrom) {
             const contentId = (await windowsNow()).find(({ mod }) => mod === 'browser').content;
             const mouse = (type, { x, y }) =>
                 main(`return webkit.sendMouse(${contentId}, ${JSON.stringify({ type, x, y })})`);
             await mouse('down', dragFrom);
-            await mouse('dragged', { x: dragFrom.x + 30, y: dragFrom.y + 20 });
+            await mouse('dragged', { x: dragFrom.x + 36, y: dragFrom.y + 12 });
             // The window has moved under the pointer: the point it is let go at is where it was pressed in the page.
             await until(async () => movedBy(await browserFrame()), 2000);
             await mouse('up', dragFrom);
@@ -1810,6 +1865,50 @@ async function walk({
             check('an address gone to gives the page the keyboard', given === `page ${tabId}`, given);
             site.close();
         }
+        // A page visited is offered under the address as part of its title is typed, and Down and Return open it.
+        {
+            const site = require('http').createServer((_request, response) => {
+                response.writeHead(200, { 'Content-Type': 'text/html' });
+                response.end('<title>Visited Offer</title><p>visited</p>');
+            });
+            await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
+            const visitedAt = `http://127.0.0.1:${site.address().port}/`;
+            const tabId = await browser?.evaluate(shownPage);
+            await main(`return webkit.load(${tabId}, '${visitedAt}')`);
+            await until(async () => (await shownAt()) === visitedAt && !(await webPage(tabId).state())?.loading, 5000);
+            await main(`return webkit.load(${tabId}, '${FRONT_TAB}')`);
+            await until(async () => (await shownAt()) === FRONT_TAB, 5000);
+            const browserLayers = await overlayOf(browserPage);
+            await browser?.key('l', 'KeyL', META, 76);
+            await browser?.type('visited off');
+            const rowsOffered = `(() => {
+                const rows = [...document.querySelectorAll('.deckit-menu-row')].map((row) => ({
+                    label: row.querySelector('.deckit-menu-label')?.textContent,
+                    hint: row.querySelector('.deckit-menu-hint')?.textContent,
+                    icon: !!row.querySelector('.deckit-menu-icon > span'),
+                    active: row.hasAttribute('data-active'),
+                }));
+                return rows.length ? rows : null;
+            })()`;
+            const offered = await until(() => browserLayers?.evaluate(rowsOffered), 3000);
+            check(
+                'a page visited is offered under the address being typed, with its icon, none picked',
+                offered?.length === 1 &&
+                    offered[0].label === 'Visited Offer' &&
+                    offered[0].hint === visitedAt.replace('http://', '') &&
+                    offered[0].icon &&
+                    !offered[0].active,
+                offered
+            );
+            await browser?.key('ArrowDown', 'ArrowDown', 0, 40);
+            await browser?.key('Enter', 'Enter', 0, 13);
+            const opened = await until(async () => (await shownAt()) === visitedAt, 5000);
+            const closed = await browserLayers?.evaluate(`!document.querySelector('.deckit-menu-row')`);
+            check('Down and Return open the page offered', opened && closed, { at: await shownAt(), closed });
+            site.close();
+            await main(`return webkit.load(${tabId}, '${FRONT_TAB}')`);
+            await until(async () => (await shownAt()) === FRONT_TAB, 5000);
+        }
         // A new tab shows the start page, with no web page shown over it, and its address being edited.
         {
             const tabCount = `document.querySelectorAll('.browser-row-label').length`;
@@ -1826,6 +1925,21 @@ async function walk({
                 'a new tab shows the start page and has its address being edited',
                 opened && started?.start && !started.shown && started.held === 'browser-address-input',
                 started
+            );
+            const recent = await browser?.evaluate(`(() => {
+                const group = [...document.querySelectorAll('.browser-start-group')]
+                    .find((each) => each.querySelector('.browser-start-heading').textContent === 'Recently Visited');
+                return group && [...group.querySelectorAll('.browser-start-tile')].map((tile) => ({
+                    name: tile.querySelector('.browser-start-title').textContent,
+                    icon: !!tile.querySelector('.browser-start-favicon'),
+                }));
+            })()`);
+            check(
+                'the start page shows the sites visited last, the latest first, each with its icon',
+                recent?.[0]?.name === 'Example Domain' &&
+                    recent.some(({ name }) => name === 'Visited Offer') &&
+                    recent.every(({ icon }) => icon),
+                JSON.stringify(recent)
             );
             await browser?.key('w', 'KeyW', META, 87);
             const closedTab = await until(async () => (await browser?.evaluate(tabCount)) === before, 3000);
@@ -2352,7 +2466,7 @@ async function walk({
         // mod, in front as the key window, cascaded from it; each at the size it gives, told as it appears and becomes
         // key. ⌘` brings the other in front, ⌘M takes the key window off the desktop and the app opened brings it back,
         // zoom fills the tile area and the page sees its content resized, ⌘W closes the key window, and the mod runs on
-        // with none until the app opened calls its reopen(), which finds the window where it was left.
+        // with none until the app opened calls its open(), which finds the window where it was left.
         {
             const send = (type, detail) =>
                 windowed?.evaluate(
@@ -2459,13 +2573,13 @@ async function walk({
                 await listedWindows()
             );
             await send('test-window-open', { name: 'one' });
-            const reopenedOne = await until(
+            const frontedOne = await until(
                 async () => (await userWindows()).at(-1)?.id === one?.id && (await keyMod()) === 'window-user',
                 3000
             );
             check(
                 'opening a window by the name of one open brings that one front as the key window',
-                reopenedOne && (await userWindows()).length === 2,
+                frontedOne && (await userWindows()).length === 2,
                 JSON.stringify(await userWindows())
             );
             await (await keyContent())?.key('`', 'Backquote', META, 192);
@@ -2543,9 +2657,9 @@ async function walk({
                 unzoomed,
                 JSON.stringify((await userWindows()).at(-1)?.rect)
             );
-            // A shell key tiles the key window into the left half of the tile area, flush with it; the one that
+            // A shell key tiles the key window into the left half of the tile area; the one that
             // restores puts it back at its frame.
-            const leftHalf = { ...zoomedIn, width: Math.round(zoomedIn.width / 2) };
+            const leftHalf = { ...zoomedIn, width: Math.round((zoomedIn.width - 8) / 2) };
             await (await keyContent())?.key('ArrowLeft', 'ArrowLeft', CTRL | ALT, 37);
             const tiled = await until(async () => near((await userWindows()).at(-1)?.rect, leftHalf), 3000);
             await (await keyContent())?.key('ArrowDown', 'ArrowDown', CTRL | ALT, 40);
@@ -2577,11 +2691,12 @@ async function walk({
                 JSON.stringify({ shutPages, afterClose })
             );
             check(
-                '⌘W closes the key window, and the mod runs on with none, its app marked running',
+                '⌘W closes the key window, and the mod runs on with none, its app marked not open',
                 allClosed &&
                     (await toldNow()).includes('one didClose,') &&
                     (await toldNow()).includes('two didClose,') &&
-                    (await appsNow()).find(({ id }) => id === 'window-user')?.running,
+                    (await targets()).some(({ url }) => url.startsWith('deckit://window-user.mod')) &&
+                    (await appsNow()).find(({ id }) => id === 'window-user')?.open === false,
                 JSON.stringify({ windows: await userWindows(), told: await toldNow() })
             );
             await local.pick('window-user');
@@ -2605,23 +2720,23 @@ async function walk({
                 opening.filter(({ scaled }) => scaled).every(({ taken }) => !taken) && opening.at(-1)?.taken,
                 JSON.stringify(opening)
             );
-            const reopened = await until(async () => {
+            const windowOpened = await until(async () => {
                 const [found] = await userWindows();
                 return found?.key && found;
             }, 3000);
             await local.switcherAway();
             check(
-                'a running app opened with no window open calls its reopen()',
-                reopened && (await mark(windowed, 'reopened')) === '1',
-                `${await mark(windowed, 'reopened')} ${JSON.stringify(reopened)}`
+                'a running app opened with no window open calls its open()',
+                windowOpened && (await mark(windowed, 'openCalls')) === '1',
+                `${await mark(windowed, 'openCalls')} ${JSON.stringify(windowOpened)}`
             );
             check(
                 'a window opens where its mod left the window of its name',
-                near(reopened?.rect, resized?.rect),
-                JSON.stringify({ left: resized?.rect, opened: reopened?.rect })
+                near(windowOpened?.rect, resized?.rect),
+                JSON.stringify({ left: resized?.rect, opened: windowOpened?.rect })
             );
             const closing = await pageById(
-                (await stackNow()).find(({ name }) => name === `buttons-${reopened?.id}`)?.id
+                (await stackNow()).find(({ name }) => name === `buttons-${windowOpened?.id}`)?.id
             );
             await closing?.press('[data-button="close"]');
             check(
@@ -2699,13 +2814,13 @@ async function walk({
             await until(async () => !(await userWindows()).length, 3000);
         }
         // The Browser's window dragged by its toolbar with the pointer to the tile area's left side and let go there
-        // takes the left half of it, flush; the shell key that restores gives it back the size it had.
+        // takes the left half of it; the shell key that restores gives it back the size it had.
         if (dragFrom) {
             await show('browser');
             const laid = await desktopLaid();
             const top = await desktop.evaluate(`document.querySelector('.deckit-desktop-strip').offsetHeight`);
             const tileArea = { x: 8, y: top + 8, width: laid?.rect.width - 16, height: laid?.rect.height - top - 16 };
-            const leftHalf = { ...tileArea, width: Math.round(tileArea.width / 2) };
+            const leftHalf = { ...tileArea, width: Math.round((tileArea.width - 8) / 2) };
             const before = await atRest(browserFrame);
             const contentId = (await windowsNow()).find(({ mod }) => mod === 'browser')?.content;
             const mouse = (type, { x, y }) =>
@@ -3249,6 +3364,42 @@ async function walk({
                 await barPage()
             )?.evaluate(`document.querySelector('.status-bar-item[data-item="clock"]').disabled`);
             check('the clock takes no press', clockTakes === true, JSON.stringify({ clockTakes }));
+            // Spaces: the map's last cell adds a space, a press on its miniature goes there, which puts the map away and
+            // has the item name it, and the shell's key goes back to the first.
+            const spacesSays = async () =>
+                (await barPage())?.evaluate(
+                    `document.querySelector('.status-bar-item[data-item="spaces"]')?.getAttribute('aria-label')`
+                );
+            const mapNow = async () =>
+                ((await desktopLaid())?.pages || []).some(
+                    ({ opener, name }) => opener.startsWith('deckit://spaces.mod') && /^deckit-window-/.test(name)
+                );
+            const mapPage = async () => {
+                for (const each of await pages('about:blank'))
+                    if (await each.evaluate(`!!document.querySelector('.spaces-add')`)) return each;
+                return null;
+            };
+            const first = await spacesSays();
+            await pressItem('spaces');
+            const mapShown = await until(mapNow, 4000);
+            const map = await mapPage();
+            await map?.press('.spaces-add');
+            const added = await until(
+                () => map?.evaluate(`document.querySelector('.spaces-cell[data-space]:not([data-here])')?.textContent`),
+                3000
+            );
+            await map?.press('.spaces-cell[data-space]:not([data-here])');
+            const went = await until(
+                async () => !(await mapNow()) && (await spacesSays()) === `Spaces, ${added}`,
+                3000
+            );
+            await desktop.key('ArrowLeft', 'ArrowLeft', CTRL, 37);
+            const back = await until(async () => (await spacesSays()) === first, 3000);
+            check(
+                'the map of spaces adds one, a press on its miniature goes there and the item names it, the key comes back',
+                mapShown && added && went && back,
+                JSON.stringify({ first, mapShown, added, went, back, now: await spacesSays(), map: await mapNow() })
+            );
             // A post of the joining mod's stands as a toast at the top right of the stage, 8 inside its right side and
             // 8 under the bar, 360 wide, in a view that takes no keyboard, while the app is not in front; the item
             // counts it. A press on it runs the command it names on its sender and takes it away, its view with it.
@@ -3628,6 +3779,8 @@ async function run(app, named = []) {
                 answer,
                 allowed,
                 seatsView: local.seatsView,
+                laidOf: local.laidOf,
+                pressIn: local.pressIn,
                 reads: runs('reading'),
                 anchors,
                 bar: runs('desktop')

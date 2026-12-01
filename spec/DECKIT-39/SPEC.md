@@ -5,7 +5,7 @@ Area: shell
 
 ## Summary
 
-The shell serves the seats of [users and seats](../DECKIT-38/SPEC.md): every seat has the desktop for itself. This DECKIT fixes what of the desktop each seat has of its own and what every seat shares, each seat's screen and camera and the event `screen` that sizes them, the seat a mod acts for, the one **focus** a window's content has under every seat whose key window it is, what `seat/input` takes and answers for a pointer, a key and a text event, what a seat's key does in a page, a seat's clipboard and the event `clipboard` that pastes, the colour a seat is told apart by, and the member `seats` of the handle `shell` with its permission `deckit.seats`, by which a mod reads who sits and has the host app's window follow a seat.
+The shell serves the seats of [users and seats](../DECKIT-38/SPEC.md): every seat has the desktop for itself. This DECKIT fixes what of the desktop each seat has of its own and what every seat shares, the one desktop every seat's screen shows, the seat a mod acts for, the one **focus** a window's content has under every seat whose key window it is, what `seat/input` takes and answers for a pointer, a key and a text event, what a seat's key does in a page, a seat's clipboard and the event `clipboard` that pastes, the colour a seat is told apart by, and the member `seats` of the handle `shell` with its permission `deckit.seats`, by which a mod reads who sits and has the host app's window follow a seat.
 
 ## Motivation
 
@@ -25,29 +25,25 @@ Every rule of [windows](../DECKIT-31/SPEC.md), [activation](../DECKIT-32/SPEC.md
 
 | kept for each seat | kept once, for every seat |
 |---|---|
-| its screen's size and its camera | a panel window's room and a view's size, by the host app's window |
 | the desktop's order | which windows are open, and each one's frame, zoom and tile, and the dialog a page asks in one |
 | the key window, and with it the active mod | each mod's run |
 | which windows it minimized | where each page's pointer is |
-| which mods may activate, which are held back and which ask for attention | |
+| which mods may activate, which are held back and which ask for attention | the desktop's size, a panel window's room and a view's size, by the host app's window |
+| the space it is in, as [spaces](../DECKIT-45/SPEC.md) fix it | the spaces, and the space each window is in |
 
 So a press of a seat brings a window in front in that seat's order and makes it that seat's key window, input of a seat lets a mod activate for that seat, a mod held back for a seat asks for that seat's attention, and a shell key a seat pressed closes, minimizes or cycles by that seat's order. No other seat's order, key window or attention changes by it. A window a seat closes is closed for every seat, and one a seat moves, sizes, zooms or tiles stands so for every seat.
 
-Each seat has its **screen**, on which it sees the desktop through its own **camera**, as [windows](../DECKIT-31/SPEC.md) fixes the camera the host app's window shows. The local seat's screen is the host app's window; another seat's is the size it tells under *A screen event*, and the size of the host app's window until it tells one. A seat's camera is as large as its screen, and the bar, the zoom area and the tile area are of each seat's camera, so a rule of windows that speaks of the camera speaks of one seat's:
+The desktop is one for every seat, as large as the host app's window, as [windows](../DECKIT-31/SPEC.md) fixes it, and so are the bar, the zoom area and the tile area. A seat's **screen** shows the whole desktop: the local seat's is the host app's window, and another seat's party shows it scaled to fit where its screen is of another size. A point a seat sends or reads is a point of the desktop. So a tile, an edge met and a frame brought into reach are the same whoever's hand or key it is, and a window that opens is placed by the key window of the seat its mod acts for, under *The seat a mod acts for*, and by the local seat's where it acts for none.
 
-- a tile, the tile area a window is zoomed to and an edge met are of the tile area of the seat whose hand or key it is, and a tile and a zoom are taken again as that seat's camera changes size;
-- a frame let go is brought into reach of the camera of the seat whose hand let it go, and a window that opens, or that `resize` sizes, is placed and brought into reach in the camera of the seat its mod acts for, under *The seat a mod acts for*, and in the local seat's where it acts for none;
-- a seat's camera moves as a scroll of that seat on the desktop moves it, and as a window becomes that seat's key window while it is out of reach, and no other seat's camera moves by it.
-
-What is sized once, for every seat, is sized by the host app's window: a panel window's room in the bar, and a view's size, as [views](../DECKIT-41/SPEC.md) bound it. Where each stands is each seat's: a panel window in the bar, and a view under its anchor or at its place, stand on each seat's screen in that seat's camera.
+What is sized by the host app's window is sized once, for every seat: the desktop, a panel window's room in the bar, and a view's size, as [views](../DECKIT-41/SPEC.md) bound it. A panel window in the bar, and a view under its anchor or at its place, stand where [windows](../DECKIT-31/SPEC.md) and [views](../DECKIT-41/SPEC.md) place them, on the screen of each seat they stand for.
 
 A window that opens stands in each seat's order where [windows](../DECKIT-31/SPEC.md) places a window that opens, by that seat's key window. A window its mod brings in front comes in front for each seat by that seat's own record: for a seat the mod may activate for, as [activation](../DECKIT-32/SPEC.md) brings the window of a mod that may activate, and for any other, as it brings that of a mod held back.
 
-A seat that opens has every open window in its order, in the order they opened, none minimized and none key, and its camera's top left where the local seat's camera's is then. A seat that closes holds nothing any more: no window is key or minimized by it.
+A seat that opens has every open window in its order, in the order they opened, none minimized and none key. A seat that closes holds nothing any more: no window is key or minimized by it.
 
 What the content of a window asks of its own window where [windows](../DECKIT-31/SPEC.md) gives the content the person's hand, such as the drag of its bar, is done for the seat that pressed the window last, and for the local seat where none pressed it.
 
-The local seat's camera is what the host app's window shows, but while it follows another seat, under *Following*.
+The host app's window shows the space the local seat is in, but while it follows another seat, under *Following*.
 
 An overlay window, which the host floats outside the desktop as [windows](../DECKIT-31/SPEC.md) fixes it, is on no seat's desktop: it stands in no seat's order, and only the machine's own devices reach it. A seat a transport connection opened neither reads it nor points at it.
 
@@ -78,7 +74,6 @@ The shell serves input and a reading, as [users and seats](../DECKIT-38/SPEC.md)
 | `pointer` | `move`, `down`, `up`, `scroll` |
 | `key` | `down`, `up` |
 | `text` | `insert`, `compose`, `commit`, `cancel` |
-| `screen` | `resize` |
 | `clipboard` | `paste` |
 
 ### A pointer event
@@ -95,7 +90,7 @@ The shell serves input and a reading, as [users and seats](../DECKIT-38/SPEC.md)
 | `count` | an integer: which press in a row this is, 1 the first | `down`, `up` |
 | `dx`, `dy` | numbers: how far a scroll goes, positive down and right | `scroll` |
 
-An integer is one as [a party from outside](../DECKIT-37/SPEC.md) fixes an integer, and a `button`, a `count`, a `width` or a `height` that is none is refused as [users and seats](../DECKIT-38/SPEC.md) refuses the `params` of a request. An `x`, a `y`, a `dx` and a `dy` may hold a fraction.
+An integer is one as [a party from outside](../DECKIT-37/SPEC.md) fixes an integer, and a `button` or a `count` that is none is refused as [users and seats](../DECKIT-38/SPEC.md) refuses the `params` of a request. An `x`, a `y`, a `dx` and a `dy` may hold a fraction.
 
 An event names its place by `x` and `y`, both, or by `ref`, never by both. It answers a table:
 
@@ -105,7 +100,7 @@ An event names its place by `x` and `y`, both, or by `ref`, never by both. It an
 | `key` | written for a `down` that reached a window: a boolean, whether the seat's key and text events go to that window after it, under *Where a seat's keys go* |
 | `at` | table `{ x, y }`: the point of the desktop the event went to |
 
-A `down`, a `scroll` and a `move` with no button of the seat held reach what lies at the point in the seat's order, the windows it minimized left out, and nothing where the point is outside the seat's camera. A `down` on a window is the seat's press on it, as [windows](../DECKIT-31/SPEC.md) fixes the person's hand, and input of that seat to the window's mod. A `scroll` that reaches the desktop is the seat's scroll on it, which moves the seat's camera by `dx`, `dy`, as windows fixes the person's hand. A `move` with a button held and the `up` that ends it reach what the `down` reached, and answer it under `over`; an `up` with no `down` before it moves the seat's pointer alone and answers `over` null.
+A `down`, a `scroll` and a `move` with no button of the seat held reach what lies at the point in the seat's order, the windows it minimized left out, and nothing where the point is outside the desktop. A `down` on a window is the seat's press on it, as [windows](../DECKIT-31/SPEC.md) fixes the person's hand, and input of that seat to the window's mod. A `scroll` that reaches the desktop does nothing, as [windows](../DECKIT-31/SPEC.md) fixes a scroll on it. A `move` with a button held and the `up` that ends it reach what the `down` reached, and answer it under `over`; an `up` with no `down` before it moves the seat's pointer alone and answers `over` null.
 
 Where the pointer is over a page, and whether the page is hovered, is the page's, one for every seat: a page has one pointer, and the last move of any seat places it. A `move` with no button held is heard by the page of the window it reaches as that page hears the machine's own pointer move: the pointer comes over what lies there, enters it and moves; and a page whose pointer a move of that seat placed, and that this move left, hears the pointer leave it. Such a move presses nothing: it brings no window in front, makes no window key and changes no seat's order, and it is no input to a mod, as the machine's own pointer moving is none in [activation](../DECKIT-32/SPEC.md).
 
@@ -118,10 +113,6 @@ A key or text event of a seat goes to the window that holds the seat's keyboard,
 A chord the event makes is read as [the shell's keys](../DECKIT-34/SPEC.md) read one, for that seat.
 
 A key of a seat does in the page it goes to what the same key of the machine's own keyboard does there, the edits of a page's text among them: undo and redo, cut, copy and paste, and select all, each with the seat's own clipboard, under *A seat's clipboard*. A key that acts on the host app and not on a page, as one that quits or hides the app, is the machine's own keyboard's alone: a seat's key goes no further than what [the shell's keys](../DECKIT-34/SPEC.md) say a key pressed in a page goes to.
-
-### A screen event
-
-`seat/input` with `event` `screen` and `type` `resize` tells the size of the seat's screen by `width` and `height`, integers 1 or more. It sets the size of the seat's camera to them, its top left where it was, and answers the camera, a table `{ x, y, width, height }`. A party tells it as its seat opens and as its screen changes size. The local seat's screen is the host app's window, which no event sizes.
 
 ### A key event and a text event
 
@@ -142,7 +133,7 @@ A key of a seat a transport connection opened that copies or cuts is heard by th
 A `seat/input` is refused at `call` with the first of these that is so, after what [users and seats](../DECKIT-38/SPEC.md) refuses of it:
 
 1. kind `HIDDEN`, where the host app's window is hidden: no page takes input;
-2. kind `INVALID_ARGUMENT`, where a pointer event names no place, names one by both `x`, `y` and `ref`, writes an `x` or a `y` that is no finite number, writes a `button` or a `count` below 0, which is no count, or where a screen event writes a `width` or a `height` below 1;
+2. kind `INVALID_ARGUMENT`, where a pointer event names no place, names one by both `x`, `y` and `ref`, writes an `x` or a `y` that is no finite number, or writes a `button` or a `count` below 0, which is no count;
 3. kind `GONE`, where its `ref` names nothing, as [what a seat reads](../DECKIT-40/SPEC.md) fixes when a ref does: nothing a reading named, or what one named and is there no more.
 
 A seat's events are done in the order its party sent them: one that takes time, as an event at a `ref` does, is answered before the next is begun.
@@ -175,7 +166,7 @@ A request is refused at `call` with kind `NOT_PERMITTED` for a mod not granted `
 
 ### Following
 
-The host app's window shows the local seat's desktop, or **follows** one other seat: it shows that seat's desktop, in that seat's order, in the local seat's place, through a camera as large as the host app's window whose centre is that of the seat's camera. The local seat's own camera does not change while it follows, and is shown again as following ends. Following is a state of the host app's window, and of no seat: the seat followed is told nothing and nothing of its desktop changes.
+The host app's window shows the local seat's desktop, or **follows** one other seat: it shows the space that seat is in, in that seat's order, in the local seat's place, and goes along as that seat goes to another space; it shows the local seat's space again as following ends. Following is a state of the host app's window, and of no seat: the seat followed is told nothing and nothing of its desktop changes.
 
 `seats.follow(seat)` begins to follow the seat of that id and answers `true`. It answers `false` and changes nothing where no seat is told under that id. With null, or with the id of the local seat, the window shows the local seat's desktop again, and it answers `false`.
 
@@ -206,15 +197,16 @@ It guards every member of `shell.seats`.
 - The handle `shell`, a request, a registration, `ENDED` and how the shell defines a permission: [the shell](../DECKIT-29/SPEC.md). A privileged permission and `NOT_PERMITTED`: [the permissions](../DECKIT-3/SPEC.md).
 - `[host] seats`, the key `seat` of the looks `windows` and `desktop`, a party of a case, the look `told` and a step settled once a seat's output is sent: [the case format](../DECKIT-1/SPEC.md).
 - A reading, a ref and when it names nothing, the mark and the output `changes`: [what a seat reads](../DECKIT-40/SPEC.md).
-- `HIDDEN` of an input, the focus, a seat's screen and its camera: here.
-- The camera, a scroll on the desktop and a window made key out of reach: [windows](../DECKIT-31/SPEC.md).
+- `HIDDEN` of an input, the focus and a seat's screen: here.
+- The desktop, its size and a scroll on it: [windows](../DECKIT-31/SPEC.md).
+- The spaces, the space a seat and a window are in, and what a seat sees of them: [spaces](../DECKIT-45/SPEC.md).
 
 ## Alternatives considered
 
 - One desktop that every seat shares whole: one order and one key window. A press of one seat would take the keyboard from under another's typing, and two users could not work in two windows at once.
 - A desktop of its own for each seat, with windows of its own. A mod would have to open a window for each seat and so know the seats; a mod does nothing for seats, and one window is under every seat that looks at it.
-- One camera for every seat, as one frame is. A seat that scrolls would move every other seat's view, and a seat with a smaller screen would see a part of what another sees; each seat looks through its own camera, and a frame stays one.
-- A camera that sizes what is sized once, a view's bounds and a panel window's room. A mod sizes its panel window by one room and a view by one size; they are the host app's window's, and each seat's camera places them.
+- A camera for each seat, moved over a desktop larger than any screen. A seat would not see where another moved a window, and moving the camera would be told apart from a drag in a window by what lies under the pointer alone; the desktop is one size, and a screen of another size shows it scaled.
+- A desktop sized by each seat's screen. A tile, a frame brought into reach and a view's bounds would be of one size on one screen and of another on the next, and a window one seat tiled would stand broken on another's; the desktop, a panel window's room and a view's size are the host app's window's, one for every seat.
 - A window's keyboard held by one seat at a time, a second seat that presses the window kept from its keys until the first leaves it or gives no input for a time. The focus is the page's, as its pointer and its scroll are, and a window that is shared to one device and one seat's to another is two things; every seat whose key window it is types in it. What is lost: what one seat types lands where another seat's press last put the focus.
 - Every rule of the desktop written again for a seat in its own DECKIT. Four DECKITs would say each thing twice; one rule reads them for each seat, as [a party from outside](../DECKIT-37/SPEC.md) reads a run for its principal.
 - A seat named in what a mod is handed, so a mod acts for the seat that asked. A mod would tell seats apart, and with them who asks; the shell keeps for which seat a mod acts.
@@ -228,8 +220,8 @@ It guards every member of `shell.seats`.
 
 ## Notes
 
-**Note.** What this costs an implementation: it keeps the desktop's order, the key window, the minimized windows, the camera and the screen's size and the record of activation once for each seat; lays the stage out for each seat that reads or points; keeps for each window and view the seats whose keyboard it holds, and tells its content the focus by whether it holds any; does for a seat's key in its page what the host app does for the machine's key there, but that a seat's copy, cut and paste go to and come from its party; and asks the system when each seat's devices last gave input, for `idle` of `seats.list()`.
+**Note.** What this costs an implementation: it keeps the desktop's order, the key window, the minimized windows and the record of activation once for each seat; lays the stage out for each seat that reads or points; keeps for each window and view the seats whose keyboard it holds, and tells its content the focus by whether it holds any; does for a seat's key in its page what the host app does for the machine's key there, but that a seat's copy, cut and paste go to and come from its party; and asks the system when each seat's devices last gave input, for `idle` of `seats.list()`.
 
 **Note.** What a seat's clipboard leaves out: text alone crosses between a seat's party and its page, and what a mod's request copies reaches no party's clipboard. Carrying it across is a matter apart, which this DECKIT does not rule.
 
-**Note.** No case holds these, each for its reason. That a press the host's input `window` makes opens no menu but the content's: that `press` of [the case format](../DECKIT-1/SPEC.md) is of the main button with no key held, which opens none, and a seat's press of the second button holds the rule. A seat's events done in the order sent: a party of a case asks one request and waits for its answer before the next. `ENDED` of a cut handle: no `call` of a case reaches one, as [the shell](../DECKIT-29/SPEC.md) notes. What is drawn of a seat, since no look reads the screen. A seventh seat's colour, since a case's host would attach six parties to reach it. Two inputs close together, which no rule fixes. Following ended by a press or a key of the machine's own devices: the person's press and key of the base `shell` of [the case format](../DECKIT-1/SPEC.md) come of no device of the machine. Following ended by the seat followed closing, and `seats.follow` with null: once the seat is closed no member answers whether the window follows it, and a case writes no null; `seats.follow` with null is held only as [the seats mod](../DECKIT-44/SPEC.md) asks it, a press on the row of the seat followed. `HIDDEN`: that base shows the host app's window from its start, and no input of a case hides it. An `x` or a `y` that is no finite number, and a `button` or a `count` that is no integer: a case writes no number but an integer. An event at the `ref` of an element of a window's content: such a ref is known only from a reading, which no look answers, so the cases at a `ref` write `w1.bar`, the title bar of the window of the id 1. What the host app's window shows while it follows a seat: the looks `windows` and `desktop` read a seat's screen, the local seat's where they name none. A registration of `seats.onChange` ended: what the member answers is a function, and a `call` of a case calls a member of what a call answered, never the answer itself. That the local seat's clipboard is the machine's, and that a seat a transport connection opened leaves the machine's clipboard as it was: a case never reads or replaces the clipboard of whoever runs it, as [the clipboard](../DECKIT-20/SPEC.md) notes, and the clipboard the base `system` keeps in its place is the one a mod's request reads, not one a page's copy writes. That a pasted text is plain text: a case writes `text` as a string, and no other form. A window that opens in the camera of a seat other than the local one, and one made key out of a seat's reach: a mod acts for a seat by that seat's input, a press on one of its windows, which stands in that seat's reach, and no request opens an app as a seat.
+**Note.** No case holds these, each for its reason. That a press the host's input `window` makes opens no menu but the content's: that `press` of [the case format](../DECKIT-1/SPEC.md) is of the main button with no key held, which opens none, and a seat's press of the second button holds the rule. A seat's events done in the order sent: a party of a case asks one request and waits for its answer before the next. `ENDED` of a cut handle: no `call` of a case reaches one, as [the shell](../DECKIT-29/SPEC.md) notes. What is drawn of a seat, since no look reads the screen. A seventh seat's colour, since a case's host would attach six parties to reach it. Two inputs close together, which no rule fixes. Following ended by a press or a key of the machine's own devices: the person's press and key of the base `shell` of [the case format](../DECKIT-1/SPEC.md) come of no device of the machine. Following ended by the seat followed closing, and `seats.follow` with null: once the seat is closed no member answers whether the window follows it, and a case writes no null; `seats.follow` with null is held only as [the seats mod](../DECKIT-44/SPEC.md) asks it, a press on the row of the seat followed. `HIDDEN`: that base shows the host app's window from its start, and no input of a case hides it. An `x` or a `y` that is no finite number, and a `button` or a `count` that is no integer: a case writes no number but an integer. An event at the `ref` of an element of a window's content: such a ref is known only from a reading, which no look answers, so the cases at a `ref` write `w1.bar`, the title bar of the window of the id 1. What the host app's window shows while it follows a seat: the looks `windows` and `desktop` read a seat's screen, the local seat's where they name none. A registration of `seats.onChange` ended: what the member answers is a function, and a `call` of a case calls a member of what a call answered, never the answer itself. That the local seat's clipboard is the machine's, and that a seat a transport connection opened leaves the machine's clipboard as it was: a case never reads or replaces the clipboard of whoever runs it, as [the clipboard](../DECKIT-20/SPEC.md) notes, and the clipboard the base `system` keeps in its place is the one a mod's request reads, not one a page's copy writes. That a pasted text is plain text: a case writes `text` as a string, and no other form. A window placed by the key window of a seat other than the local one: a mod acts for a seat by that seat's input, a press on one of its windows, and no request opens an app as a seat. The desktop shown scaled on a seat's screen: that is its party's, which no look reads.

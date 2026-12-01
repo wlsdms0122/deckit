@@ -65,6 +65,7 @@ async function main() {
         { mod: { id: 'note', name: 'Note' }, entry: { id: 'today', title: 'Today Note' } },
         { mod: { id: 'plain', name: 'Plain' }, entry: { id: 'go', title: 'Go' } },
         { mod: { id: 'off', name: 'Off' }, entry: { id: 'go', title: 'Go' } },
+        { mod: { id: 'held', name: 'Held' }, entry: { id: 'go', title: 'Go' } },
         ...[
             ['note', 'Note'],
             ['plain', 'Plain'],
@@ -165,6 +166,7 @@ async function main() {
                 'note:today',
                 'plain:go',
                 'off:go',
+                'held:go',
                 'note:pick',
                 'plain:pick',
                 'off:pick',
@@ -263,6 +265,50 @@ async function main() {
             ]),
         asked
     );
+
+    // A run is handed `released`: one of the client's answers once the client's does, and the mod is let go only then;
+    // a run with none answers at once.
+    const handed = [];
+    exportsOf.set('held', {
+        runCommand: async (id, args, press) => {
+            handed.push(press?.released);
+            return 1;
+        },
+    });
+    asked.length = 0;
+    let letGo = null;
+    const chord = new Promise((resolve) => (letGo = resolve));
+    check('run held', (await client.run('held', 'go', undefined, { released: () => chord })) === 1);
+    let told = false;
+    handed[0]().then(() => (told = true));
+    await ticks();
+    check(
+        'held reached while the chord is',
+        !told && JSON.stringify(asked) === JSON.stringify([['reach', 'held']]),
+        asked
+    );
+    letGo();
+    await ticks();
+    check(
+        'released heard, then let go',
+        told &&
+            JSON.stringify(asked) ===
+                JSON.stringify([
+                    ['reach', 'held'],
+                    ['release', 'held'],
+                ]),
+        asked
+    );
+    await client.run('held', 'go');
+    let atOnce = false;
+    handed[1]().then(() => (atOnce = true));
+    await ticks();
+    check('released at once for a run with no chord', atOnce);
+    for (const press of [null, 1, { released: 1 }])
+        check(
+            `run with ${JSON.stringify(press)} refused`,
+            (await kinds('held', 'go', undefined, press)) === 'INVALID_ARGUMENT'
+        );
 
     // A refused reach is the run's refusal, with its stage, and nothing is let go; the next run asks again.
     for (const [kind, stage] of [

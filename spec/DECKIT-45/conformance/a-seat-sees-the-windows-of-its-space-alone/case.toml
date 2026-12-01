@@ -1,0 +1,47 @@
+case = 26
+name = "a-seat-sees-the-windows-of-its-space-alone"
+note = "mod-a's code opens the windows the case says in attach, and opens a window, or calls a member of one's handle, as the event mod-a:go tells it, on the desktop of the base shell, 1280 by 800, where main opens at 280, 107 and x at 304, 131, each 720 by 480, the windows of the ids 1 and 2. mod-a is a system mod granted deckit.spaces. mod-a opens main, and ada sits at s1. mod-a adds Work and goes to it, taking the local seat there: the local seat sees no window, and ada, still in Desktop, sees main."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-a"]
+system = ["mod-a"]
+users = [{ id = "ada", name = "Ada Lovelace" }]
+keys = [{ principal = "ada", key = "first" }]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "attach"
+party = "p"
+principal = "ada"
+key = "first"
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "spaces.add"
+handle = "shell"
+args = ["Work"]
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "spaces.go"
+handle = "shell"
+args = ["2"]
+
+[[step]]
+look = "windows"
+
+[step.expect]
+answers = []
+
+[[step]]
+look = "windows"
+seat = "s1"
+
+[step.expect]
+answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 280, y = 107, width = 720, height = 480 }, key = false, minimized = false }]

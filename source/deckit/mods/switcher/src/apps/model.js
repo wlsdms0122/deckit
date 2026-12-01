@@ -4,8 +4,8 @@ const HOLD_MS = 150;
 
 // MARK: - Initializer
 // MARK: - Public
-// Going to another app on a chord, as plain data: a switch begins at the first press with the apps running, the one
-// in front first, and picks one of them; each further press moves the pick; it ends as the chord is let go, opening
+// Going to another app on a chord, as plain data: a switch begins at the first press with the apps open, the one in
+// front first, and picks one of them; each further press moves the pick; it ends as the chord is let go, opening
 // the pick, as an app is chosen, opening that one, or as it is given up, opening none. `state()` is the switch under
 // way, `{ ids, at, shown }`, `at` the index of the pick and `shown` whether the row of apps is up, or null.
 function make() {

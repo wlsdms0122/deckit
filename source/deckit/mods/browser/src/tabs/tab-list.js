@@ -1,4 +1,4 @@
-const { canonical, isFile, placeOf } = require('../address/address.js');
+const { canonical, isFile, isWeb, placeOf } = require('../address/address.js');
 const { tree, isFolder, folderOf } = require('../tree/tree.js');
 
 // The address a tab that has gone nowhere is at.
@@ -19,6 +19,7 @@ function tabList({
     onChange,
     onSelect,
     onNavigate,
+    onVisit,
     onRelease,
     onFocus,
     onCertificateRefused,
@@ -226,9 +227,12 @@ function tabList({
         const { page } = tab;
         const isCurrentPage = () => tab.page === page && nodes.items().includes(tab);
         page.delegate = {
-            // A page that failed to load is at the address that failed, with no title or icon of its own.
+            // A page that failed to load is at the address that failed, with no title or icon of its own. A load that
+            // ended, or a move to another address without one, is a visit (`onVisit(tab, { again: false })`); a later
+            // change to the page visited is `onVisit(tab, { again: true })`.
             didChange: (state) => {
                 if (tab.page !== page) return;
+                const wasLoading = tab.loading;
                 tab.failure = state.failure || null;
                 const url = tab.failure ? tab.failure.url : state.url;
                 if (url) tab.url = canonical(url);
@@ -240,6 +244,10 @@ function tabList({
                 tab.audible = !!state.audible;
                 tab.muted = !!state.muted;
                 tab.capture = state.capture || tab.capture;
+                if (!tab.loading && !tab.failure && (isWeb(tab.url) || isFile(tab.url))) {
+                    onVisit(tab, { again: !wasLoading && tab.url === tab.visited });
+                    tab.visited = tab.url;
+                }
                 changed();
             },
             didFocus: () => onFocus(),
@@ -306,6 +314,8 @@ function tabList({
             capture: { microphone: false, camera: false, screen: false },
             // How its page last failed to load, `{ url, kind }`, while that is what it shows, or null.
             failure: null,
+            // The address of its page's last visit, or null.
+            visited: null,
         };
         if (!asleep) wake(tab);
         return tab;

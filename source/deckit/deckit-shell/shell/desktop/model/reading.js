@@ -62,11 +62,11 @@ function selectionLine({ start, end, line, column, length }) {
     return joined('selection', at, length ? `(${length} selected)` : null);
 }
 
-// The desktop: where the asker's camera is and its size, and the mark, the seats, then the windows front to back in
-// the asker's order and the panel windows.
+// The desktop: its size, and the mark, the seats, then the windows front to back in the asker's order and the panel
+// windows.
 function desktop({ desktop: size, mark, seats, windows, panels }) {
     return [
-        `desktop at ${pointOf(size)} ${sizeOf(size)} mark ${mark}`,
+        `desktop ${sizeOf(size)} mark ${mark}`,
         ...seats.map(seatLine),
         ...windows.map(windowLine),
         ...panels.map(windowLine),

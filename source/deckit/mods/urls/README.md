@@ -115,7 +115,7 @@ start(deckit) {
             openURL: (url, { activates }) => {
                 const board = boardOf(url);
                 if (!board) return false;
-                this.open(board, { activates });
+                this.openWindow(board, { activates });
                 return true;
             },
         }),

@@ -2,8 +2,8 @@
 // The page the desktop is drawn in, at deckit://desktop/.
 const PAGE_NAME = 'desktop';
 // The documents it opens beside itself, by name: the backdrop under every window, the seats' cursors over everything
-// on the stage, and each window's frame, under its content, buttons, over it, and dialog, over its content and
-// children and under its buttons.
+// on the stage, and each window's frame, under its content, buttons, over it and as large as the window, and dialog,
+// over its content and children and under its buttons.
 const BACKDROP = 'backdrop';
 const CURSORS = 'cursors';
 

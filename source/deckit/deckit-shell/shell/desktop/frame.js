@@ -13,8 +13,9 @@ import * as DECLARED from './protocol.js';
 // MARK: - Property
 // Each frame's surface is the window grown by its shadow: the window's material at its middle, the title bar of a
 // titled window at its top, the reaches that resize it about its edges, as model/layout.js partsOf has them: the
-// corners drawn over the sides, so they win where they meet; and a handle where a seat's pointer is in a reach, a
-// stroke along the window's outline (model/layout.js outlineOf) that goes along it with the pointer.
+// corners drawn over the sides, so they win where they meet. Over the window's content lies the surface of its
+// buttons, as large as the window: the buttons, and a handle where a seat's pointer is in a reach, a stroke along
+// the window's outline (model/layout.js outlineOf) that goes along it with the pointer.
 const { SHADOW, REACH, CORNER, RADIUS, BUTTON, EDGES, HANDLE } = LAYOUT;
 // How wide a seat's colour is drawn round the title bar of its key window, its cursor, and the ring at its press, px.
 const STROKE = 2;
@@ -113,7 +114,7 @@ const STYLE = `
     /* A handle comes as it thickens, and goes along the outline to where it is told next. */
     .deckit-window-handle {
         fill: none;
-        stroke: var(--deckit-glass-muted);
+        stroke: var(--deckit-muted);
         stroke-width: 0;
         stroke-linecap: round;
         opacity: 0;
@@ -140,21 +141,25 @@ const STYLE = `
         border: 0;
         border-radius: var(--deckit-radius-round);
         background: var(--deckit-disabled);
-        box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.15);
+        box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
         color: rgba(0, 0, 0, 0.5);
     }
     .deckit-window-button[data-button='close'] { --deckit-window-light: #ff5f57; }
     .deckit-window-button[data-button='minimize'] { --deckit-window-light: #febc2e; }
     .deckit-window-button[data-button='zoom'] { --deckit-window-light: #28c840; }
+    /* A lit button is lighter at its top and a little darker at its bottom, as a bead is. */
+    .deckit-window-button {
+        --deckit-window-shine: linear-gradient(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.1));
+    }
     :is([data-key], .deckit-window-buttons:hover) > .deckit-window-button:enabled {
-        background: var(--deckit-window-light);
+        background: var(--deckit-window-shine), var(--deckit-window-light);
     }
     .deckit-window-button:enabled:active { filter: brightness(0.85); }
     .deckit-window-button svg { width: 8px; height: 8px; opacity: 0; }
     :is(.deckit-window-buttons:hover .deckit-window-button, .deckit-window-button:focus-visible):enabled svg {
         opacity: 1;
     }
-    .deckit-window-buttons { position: fixed; inset: 0; }
+    .deckit-window-buttons { position: fixed; top: 0; left: 0; }
     .deckit-drop {
         position: fixed;
         box-sizing: border-box;
@@ -312,15 +317,16 @@ const SVG = 'http://www.w3.org/2000/svg';
 
 // MARK: - Initializer
 // MARK: - Public
-// The desktop, in the desktop's own page: the backdrop under every window, each window's frame under its content and
-// its buttons over it, and the seats' cursors over everything on the stage, each a document this page opens beside
-// itself and main lays where it belongs. The page itself is laid over the whole desktop, with the host window's bar at
-// its top, an empty strip that drags the host window, its controls over it, the backdrop showing through. Under each panel window in that strip it draws the panel's material: the backdrop
-// is cut away there, so the host window's own material shows through the panel's tint, opaque where the person asks for
-// less transparency. Main lays a material where the page draws glass: under the page at each panel's material at its
-// frame, so what lies under it in the host window is blurred too, none where the person asks for less transparency. It takes the pointer only in the strip,
-// or over all of it once deckit's core is down, with a note that asks for a restart. `channels` binds the desktop's
-// channels in the page.
+// The desktop, in the desktop's own page: the backdrop under every window, in the background of the space shown, each
+// window's frame under its content and its buttons over it, and the seats' cursors over everything on the stage, each a
+// document this page opens beside itself and main lays where it belongs. The page itself is laid over the whole
+// desktop, with the host window's bar at its top, an empty strip that drags the host window, its controls over it, the
+// backdrop showing through. Under each panel window in that strip it draws the panel's material: the backdrop is cut
+// away there, so the host window's own material shows through the panel's tint, opaque where the person asks for less
+// transparency. Main lays a material where the page draws glass: under the page at each panel's material at its frame,
+// so what lies under it in the host window is blurred too, none where the person asks for less transparency. It takes
+// the pointer only in the strip, or over all of it once deckit's core is down, with a note that asks for a restart.
+// `channels` binds the desktop's channels in the page.
 function boot(theme, channels) {
     const PROTOCOL = CHANNEL.bindAll(channels, DECLARED);
     const ui = KIT.make(theme, { fonts: FONTS.installed({ channels }) });
@@ -333,7 +339,8 @@ function boot(theme, channels) {
 
     const backdrop = surface(PAGE.BACKDROP);
     const backdropRoot = element(backdrop.document, 'div', 'deckit-desktop-backdrop');
-    backdropRoot.style.background = 'color-mix(in srgb, var(--deckit-background) var(--deckit-glass), transparent)';
+    // The shell's own background, under a space whose background is null.
+    const OWN = 'color-mix(in srgb, var(--deckit-background) var(--deckit-glass), transparent)';
     backdrop.document.body.append(backdropRoot);
 
     const strip = element(document, 'div', 'deckit-desktop-strip');
@@ -389,6 +396,7 @@ function boot(theme, channels) {
 
     function draw() {
         strip.style.height = state.strip.height + 'px';
+        backdropRoot.style.background = state.background ?? OWN;
         drawDrop(state.drop);
         drawPanels(state.panels);
         drawSeats(state.seats);
@@ -419,6 +427,7 @@ function boot(theme, channels) {
             bar.setAttribute('data-deckit-key', String(window.key));
             bar.hidden = window.title === null;
             bar.style.height = laid.height + 'px';
+            Object.assign(buttons.style, { width: laid.areaX + 'px', height: laid.height + 'px' });
             bar.style.setProperty('--deckit-title-bar-area-x', laid.areaX + 'px');
             title.set({ title: window.title ?? '' });
             drawDialogs(window.id, drawn.get(window.id), window.dialogs ?? [], window.key);
@@ -837,9 +846,7 @@ function boot(theme, channels) {
             forward(id, band, () => edge, { takes: true });
             return band;
         });
-        const box = frame.document.createElementNS(SVG, 'svg');
-        box.setAttribute('class', 'deckit-window-handles');
-        frame.document.body.append(material, bar, ...edges, box);
+        frame.document.body.append(material, bar, ...edges);
 
         const held = surface(PAGE.buttonsOf(id));
         const buttons = element(held.document, 'div', 'deckit-window-buttons');
@@ -863,7 +870,9 @@ function boot(theme, channels) {
             });
             buttons.append(button);
         });
-        held.document.body.append(buttons);
+        const box = held.document.createElementNS(SVG, 'svg');
+        box.setAttribute('class', 'deckit-window-handles');
+        held.document.body.append(buttons, box);
         const asks = surface(PAGE.dialogOf(id));
         const cards = new Map(); // a dialog's ask -> what is drawn of it
         return {

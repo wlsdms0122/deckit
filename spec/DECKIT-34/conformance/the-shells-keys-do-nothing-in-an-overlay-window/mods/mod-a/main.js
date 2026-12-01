@@ -15,7 +15,7 @@ module.exports = class {
                 say(options.name + '/threw/' + error.kind);
             }
         };
-        this.open = open;
+        this.openWindow = open;
         for (const options of [{"name": "main"}, {"name": "f", "level": "overlay", "width": 200, "height": 100}]) open(options);
         deckit.events.on('mod-a:go', (...commands) => {
             for (const command of commands) {

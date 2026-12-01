@@ -12,7 +12,7 @@ const PLACES = ['llmemory', 'brain'];
 const FORGE = ['instances', 'instance', 'start', 'stop', 'restart', 'log', 'call', 'dispatch', 'runSchedule', 'run'];
 
 class Bot {
-    // What attach has put on screen for the commands and reopen() to reach, while it is attached: `openWindow()` opens
+    // What attach has put on screen for the commands and open() to reach, while it is attached: `openWindow()` opens
     // Bot's window, or orders it front where it is open.
     screen = null;
 
@@ -229,7 +229,6 @@ class Bot {
                     hide();
                 },
             });
-        openWindow();
         const actions = switcher({
             ui,
             modes: MODES,
@@ -308,8 +307,8 @@ class Bot {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
-    reopen() {
+    // Its window, opened as the app is opened with none open, as it launches too.
+    open() {
         this.screen?.openWindow();
     }
 

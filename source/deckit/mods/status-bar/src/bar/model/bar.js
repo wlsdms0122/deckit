@@ -6,7 +6,7 @@
 // The capsule: its height, the inset around its regions, and the room between items and between the regions.
 const CAPSULE = Object.freeze({ height: 28, inset: 2, gap: 4 });
 // The items that are fixed until the person names others: the ids of their mods, the first rightmost.
-const FIXED = Object.freeze(['clock', 'notifications', 'switcher']);
+const FIXED = Object.freeze(['clock', 'notifications', 'spaces', 'switcher']);
 // What the one entry of an item's menu says: on an item that is not fixed, and on one that is.
 const KEEP = Object.freeze({ on: 'Keep in Bar', off: "Don't Keep in Bar" });
 // An item: its height, the glyph it shows, the padding at each side and the room between its parts. A label holds

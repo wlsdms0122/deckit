@@ -34,7 +34,7 @@ class Editor {
     // folders of the open files no longer watched.
     end = null;
 
-    // What attach has put on screen for the commands, the addresses and reopen() to reach, while it is attached:
+    // What attach has put on screen for the commands, the addresses and open() to reach, while it is attached:
     // `openWindow()` opens Editor's window, or orders it front where it is open.
     screen = null;
 
@@ -342,7 +342,6 @@ class Editor {
                 didBecomeKey: () => keys.listen(true),
                 didResignKey: () => keys.listen(false),
             });
-        openWindow();
         // Its own, so a search of the switcher and one in Open Quickly do not cancel each other.
         const actionRanker = ranker({ paths: true });
         // What detach() closes: the rankers of Open Quickly, the switcher and each workspace's search, whose lists the
@@ -737,8 +736,8 @@ class Editor {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
-    reopen() {
+    // Its window, opened as the app is opened with none open, as it launches too.
+    open() {
         this.screen?.openWindow();
     }
 

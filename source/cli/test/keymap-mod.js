@@ -132,17 +132,20 @@ async function main() {
         },
     };
     const shell = { keys, active: async () => front };
-    const pressed = async (spec) => {
-        await holding.get(spec)?.run();
+    // A press, its `released` the one handed, resolved at once where none is.
+    const pressed = async (spec, released = Promise.resolve()) => {
+        await holding.get(spec)?.run({ released });
         await ticks();
     };
 
     // deckit/commands: what a run was asked.
     const runs = [];
+    const told = []; // the `released` each run was handed
     const commands = {
         list: async () => ({ commands: [...listed], refused: [] }),
-        run: async (id, command, args) => {
+        run: async (id, command, args, press) => {
             runs.push([id, command, args ?? null]);
+            told.push(press?.released);
             if (command === 'fail') throw Object.assign(new Error('it fails'), { kind: 'COMMAND' });
             return null;
         },
@@ -274,9 +277,14 @@ async function main() {
         bindings.map((one) => one.active)
     );
 
-    // A press runs its command, with no args; of an app and a global key on one chord, the app one while in front.
-    await pressed('shift+cmd+t');
+    // A press runs its command, with no args, told as the press is released; of an app and a global key on one chord,
+    // the app one while in front.
+    let letGo = null;
+    const released = new Promise((resolve) => (letGo = resolve));
+    await pressed('shift+cmd+t', released);
     check('press', json(runs) === json([['calendar', 'today', null]]), runs);
+    check('the run is told the press released', told[0]?.() === released, told);
+    letGo();
     runs.length = 0;
     await pressed('ctrl+alt+w');
     front = false;

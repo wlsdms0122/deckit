@@ -1,4 +1,5 @@
 import * as ICON from '../icon/index.js';
+import * as LAYER from '../layer/index.js';
 import * as PLACE from '../place/index.js';
 import * as PRESENTATION from '../presentation/index.js';
 import * as LISTBOX from '../list/listbox.js';
@@ -220,8 +221,10 @@ function floatingToolbar({ over = null } = {}) {
 
 // Candidates under a text its caller edits: the caller moves through them with its own keys. In the document `over`
 // is in, the element holding that text (the page's own unless given), only while open: left in it, it would keep alive
-// whatever its rows hold.
-function autocomplete({ onPick, over = null }) {
+// whatever its rows hold. With `layer` it lies on a layer of its own instead, over the page's web pages too. The first
+// candidate is active as they show, or with `picksFirst` false none is until the caller moves; `pick()` says whether
+// it took one.
+function autocomplete({ onPick, over = null, layer = false, picksFirst = true }) {
     const box = tag('div', 'deckit-menu');
     Object.assign(box.style, { minWidth: '220px', zIndex: String(PLACE.Z.float) });
     box.addEventListener('mousedown', (event) => event.preventDefault());
@@ -238,9 +241,10 @@ function autocomplete({ onPick, over = null }) {
     };
     const pick = (index = list.active()) => {
         const item = items[index];
-        if (!item) return;
+        if (!item) return false;
         close();
         onPick(item);
+        return true;
     };
     const show = (next, rect) => {
         items = next;
@@ -250,11 +254,12 @@ function autocomplete({ onPick, over = null }) {
         box.replaceChildren(...rows);
         list.set(
             rows.map((row) => ({ element: row, disabled: false })),
-            { active: Math.max(0, list.active()) }
+            { active: picksFirst ? Math.max(0, list.active()) : -1 }
         );
         open = true;
         const body = (over?.ownerDocument ?? document).body;
-        if (box.parentNode !== body) body.append(box);
+        if (layer && !box.isConnected) LAYER.add(box);
+        else if (!layer && box.parentNode !== body) body.append(box);
         place(rect);
     };
     return { show, place, move: (by) => list.move(by), pick: () => pick(), close, isOpen: () => open };
@@ -425,7 +430,8 @@ function rowOf(item, ticks, icons) {
     if (item.disabled) row.setAttribute('aria-disabled', 'true');
     if (icons) {
         const glyph = tag('span', 'deckit-menu-icon');
-        if (item.icon) glyph.innerHTML = iconMarkup(item.icon);
+        if (item.icon instanceof Element) glyph.append(item.icon);
+        else if (item.icon) glyph.innerHTML = iconMarkup(item.icon);
         row.append(glyph);
     }
     const label = tag('span', 'deckit-menu-label');

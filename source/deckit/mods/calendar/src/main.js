@@ -4,7 +4,7 @@ const { notice } = require('./notice/notice.js');
 const { settingsOf } = require('./settings/settings.js');
 
 class Calendar {
-    // What the view has put on screen for the function side (calendar.js), the commands and reopen() to reach, while
+    // What the view has put on screen for the function side (calendar.js), the commands and open() to reach, while
     // it is attached.
     screen = null;
 
@@ -55,7 +55,6 @@ class Calendar {
 
     attach(shell, deckit) {
         this.view = calendarView({ calendar: this.calendar, shell, deckit, sendTest: this.sendTest });
-        this.view.openWindow();
         const { actions } = this.view;
         deckit.dependencies.onConnect('switcher/actions', (quickSwitcher) => quickSwitcher.setActions(actions));
         deckit.dependencies.onConnect('settings/buttons', (settings) =>
@@ -74,8 +73,8 @@ class Calendar {
         this.screen = this.view.screen;
     }
 
-    // Opened as the person opens it while its window is closed.
-    reopen() {
+    // Its window, opened as the app is opened with none open, as it launches too.
+    open() {
         this.screen?.openWindow();
     }
 

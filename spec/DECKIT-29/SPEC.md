@@ -17,17 +17,20 @@ class Mod {
         this.deckit = deckit;
     }
     attach(shell) {
-        this.window = shell.windows.open({ name: "main", content: this.view() });
+        this.openWindow = () => shell.windows.open({ name: "main", content: this.view() });
+    }
+    open() {
+        this.openWindow();
     }
     detach() {
-        this.window = null;
+        this.openWindow = null;
     }
 }
 ```
 
 The shell is a layer a host may stack or not: a host with no GUI runs mods with no shell, and a mod whose part is in the background has nothing for it to call. So what its lifecycle calls of the instance is the shell's, as [the entry](../DECKIT-6/SPEC.md) leaves a layer's lifecycle to its layer, and not the system's. Each of these is a run two implementations could answer differently without a rule:
 
-- `attach` is called before the promise `start` answered is fulfilled on one implementation, and after it on another; the window opens over a mod whose `start` has not read its storage yet on the first.
+- `attach` is called before the promise `start` answered is fulfilled on one implementation, and after it on another; the shell's part draws over a mod whose `start` has not read its storage yet on the first.
 - `attach` throws. One implementation fails the run; another leaves it `running` and never calls `detach()`, and what `attach` set going before it threw is never let go; a third calls `detach()`.
 - A mod not granted `deckit.fonts` calls `shell.fonts.set({ size: 14 })`. On one implementation `fonts` is not on its handle and the call throws with no kind; on another it is refused with `NOT_PERMITTED`.
 - `shell.windows.open(5)` throws a `TypeError` with no kind on one implementation, throws `INVALID_ARGUMENT` on another, and answers a promise rejected on a third.
@@ -66,7 +69,7 @@ The shell's lifecycle ends as [the entry](../DECKIT-6/SPEC.md) ends a layer's li
 | `windows.open(options)`, `windows.list()` | the mod's windows | answers at once | [windows](../DECKIT-31/SPEC.md) |
 | `web.page(options)`, `web.window(options)` | the web pages the web engine offers the shell, laid in the mod's page and shown apart from it | answers at once | [web pages](../DECKIT-25/SPEC.md), and the window a page apart is shown in, [windows](../DECKIT-31/SPEC.md) |
 | `active()` | whether the app is in front | request | [activation](../DECKIT-32/SPEC.md) |
-| `mods.list()`, `mods.icon(id)`, `mods.recent()`, `mods.open(id)`, `mods.quit(id)` | the apps, a mod's icon, the apps that run by when each was last in front, an app opened as a person opens it, and one quit | request | [the apps](../DECKIT-33/SPEC.md) |
+| `mods.list()`, `mods.icon(id)`, `mods.recent()`, `mods.open(id)`, `mods.quit(id)` | the apps, a mod's icon, the apps open by when each was last in front, an app opened as a person opens it, and one quit | request | [the apps](../DECKIT-33/SPEC.md) |
 | `mods.onChange(listener)` | being told that the apps changed | answers at once | [the apps](../DECKIT-33/SPEC.md) |
 | `keys.take(keystroke, run, options)`, `keys.list()`, `keys.set(id, keystroke)`, `keys.reset(id)` | a chord the mod takes, and the shell's own keys | request | [the shell's keys](../DECKIT-34/SPEC.md) |
 | `keys.record(onKeystroke)` | the keys pressed in the mod's pages, as they are pressed | answers at once | [the shell's keys](../DECKIT-34/SPEC.md) |
@@ -119,7 +122,7 @@ A registration through a cut handle registers nothing. A value of a cut handle i
 - The handle `web` in `frameworks`, and a session handle cut: [the web engine](../DECKIT-23/SPEC.md). The pages the web engine offers the shell, which `web.page` and `web.window` answer: [web pages](../DECKIT-25/SPEC.md).
 - A chord the owner of `deckit/keys` takes through `keys.take`: [the key bindings](../DECKIT-16/SPEC.md).
 - The base `shell`, and the handle `shell` a `call` reads: [the case format](../DECKIT-1/SPEC.md).
-- What each member takes, answers and is refused with, the permissions the shell defines and the requests they guard, the manifest fields the shell adds, the instance's `reopen()`, which opening an app calls: [files outside the app](../DECKIT-30/SPEC.md), for `dialogs.chooseFolders` and `reveal`, [windows](../DECKIT-31/SPEC.md), for `windows.open`, `windows.list`, a window's handle, `system.overlay-windows` and `deckit.panel-windows`, [activation](../DECKIT-32/SPEC.md), for `active()`, [the apps](../DECKIT-33/SPEC.md), for `mods.list`, `mods.icon`, `mods.recent`, `mods.open`, `mods.quit`, `mods.onChange`, the fields `activationPolicy`, `icon` and `keywords` and `reopen()`, [the shell's keys](../DECKIT-34/SPEC.md), for `keys.take`, `keys.list`, `keys.set`, `keys.reset`, `keys.record`, `deckit.app-keys`, `system.global-keys` and `deckit.shell-keys`, [the look](../DECKIT-35/SPEC.md), for `theme`, `theme.onChange`, `ui`, `fonts.set`, `styles.register`, the field `styles`, `deckit.styles` and `deckit.fonts`, and [regions and drops](../DECKIT-36/SPEC.md), for `region`, a region's `place` and `clear`, `children.list`, `children.onChange`, `view.register`, `dropDestination` and the field `view`.
+- What each member takes, answers and is refused with, the permissions the shell defines and the requests they guard, the manifest fields the shell adds, the instance's `open()`, which opening an app calls: [files outside the app](../DECKIT-30/SPEC.md), for `dialogs.chooseFolders` and `reveal`, [windows](../DECKIT-31/SPEC.md), for `windows.open`, `windows.list`, a window's handle, `system.overlay-windows` and `deckit.panel-windows`, [activation](../DECKIT-32/SPEC.md), for `active()`, [the apps](../DECKIT-33/SPEC.md), for `mods.list`, `mods.icon`, `mods.recent`, `mods.open`, `mods.quit`, `mods.onChange`, the fields `activationPolicy`, `icon` and `keywords` and `open()`, [the shell's keys](../DECKIT-34/SPEC.md), for `keys.take`, `keys.list`, `keys.set`, `keys.reset`, `keys.record`, `deckit.app-keys`, `system.global-keys` and `deckit.shell-keys`, [the look](../DECKIT-35/SPEC.md), for `theme`, `theme.onChange`, `ui`, `fonts.set`, `styles.register`, the field `styles`, `deckit.styles` and `deckit.fonts`, and [regions and drops](../DECKIT-36/SPEC.md), for `region`, a region's `place` and `clear`, `children.list`, `children.onChange`, `view.register`, `dropDestination` and the field `view`.
 
 ## Alternatives considered
 

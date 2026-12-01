@@ -1,7 +1,6 @@
 import * as CHANNEL from '../../../deckit-sdk/deckit/channel/index.js';
 import * as DECLARED from './protocol.js';
 import * as LAYOUT from './model/layout.js';
-import * as CAMERA from './model/camera.js';
 import * as ANCHORED from './model/anchored.js';
 import * as LEVELS from './model/levels.js';
 import * as MARKS from './model/marks.js';
@@ -10,6 +9,7 @@ import * as WM from './model/window-manager.js';
 import * as MOTION from './model/motion.js';
 import * as ACTIVATION_MODEL from './model/activation.js';
 import * as SHOWING_MODEL from './model/showing.js';
+import * as SPACES_MODEL from './model/spaces.js';
 import * as DIALOG_MODEL from './model/dialog.js';
 import * as KEY_MODEL from '../key/model/key.js';
 import * as MODS from '../mods/index.js';
@@ -64,6 +64,7 @@ export function createDesktop({
     // MARK: - Property
     const PROTOCOL = CHANNEL.bindAll(deckit.channels, DECLARED);
     const FRAMES = 'window-frames';
+    const SPACES_KEPT = 'spaces';
     // The seat at the host window, whose view it shows: `deckit.seats.local`, by its id, as every seat is named here.
     let LOCAL = 'local';
     const seated = new Map(); // seat id -> the seat as deckit tells it, while it is open
@@ -78,9 +79,8 @@ export function createDesktop({
     // keys and text go while that window holds its keyboard, or null for the window's content, the local seat's being
     // the machine's; `buttons`, those of its pointer that are held now; `key`, its key window as update() last saw it;
     // `waits`, a promise of the turn of its last event that is not done, or null; `acted`, when on the clock its
-    // pointer last did something while the page drew its cursor, or null; `rests`, whether the fold of its name is due;
-    // `camera`, the top left `{ x, y }` of its camera (cameraOf); `screenSize`, the size its screen told, or null; and
-    // `pressed`, the window its last press made key, which moves no camera. The view shown for it is SHOWING's.
+    // pointer last did something while the page drew its cursor, or null; and `rests`, whether the fold of its name is
+    // due. The view shown for it is SHOWING's.
     const hands = new Map();
     // `[{ page, seat }]`: each page whose one pointer a seat's move placed last (ROUTING.hovered).
     let pointers = [];
@@ -97,12 +97,18 @@ export function createDesktop({
     let ended = false; // whether the key that ended a follow is still down: what it would do is not done
     const seatListeners = new Set(); // what hears who sits and who is followed change
     let seatsTold = ''; // what they were told of last, written
+    // The spaces, their order, names and backgrounds (model/spaces.js), as kept between runs; the space each window and
+    // each seat is in is MANAGER's.
+    let SPACES = null;
+    const spaceListeners = new Set(); // what hears the spaces change
+    let spacesTold = ''; // what they were told of last, written
     const MANAGER = WM.createWindowManager();
     const ACTIVATION = ACTIVATION_MODEL.createActivation();
     // On which seats' screens each view is, and the seats whose keyboard it holds.
     const SHOWING = SHOWING_MODEL.createShowing();
     // What each of the shell's keys does, by its id, to the key window of the seat that pressed it. Close Window puts
-    // away the view shown for that seat where there is one, and closes nothing then.
+    // away the view shown for that seat where there is one, and closes nothing then. The spaces' keys take the seat to
+    // the space beside its own in the order, that way, and the move ones its key window with it.
     const KEY_ACTIONS = Object.freeze({
         closeWindow: (seat) => putAway(seat) || (keyWindow(seat) && clicked(seat, keyWindow(seat), 'close')),
         minimizeWindow: (seat) => keyWindow(seat) && clicked(seat, keyWindow(seat), 'minimize'),
@@ -115,6 +121,10 @@ export function createDesktop({
         tileBottomLeft: (seat) => tileKey(seat, 'bottom-left'),
         tileBottomRight: (seat) => tileKey(seat, 'bottom-right'),
         restoreWindow: (seat) => keyWindow(seat) && restore(seat, keyWindow(seat)),
+        nextSpace: (seat) => toSpace(seat, 1),
+        previousSpace: (seat) => toSpace(seat, -1),
+        moveWindowToNextSpace: (seat) => keyWindow(seat) && toSpace(seat, 1, keyWindow(seat)),
+        moveWindowToPreviousSpace: (seat) => keyWindow(seat) && toSpace(seat, -1, keyWindow(seat)),
     });
     // Which mods may activate for a seat, as its input and the requests mods make of one another hand it on, the
     // order the mods were last in front for it, and those that ask for its attention.
@@ -152,6 +162,7 @@ export function createDesktop({
     let reduced = null;
     let ticking = false; // whether the next frame of a motion is due
     let atOnce = false; // whether what is laid now is drawn where it is at once, as the desktop changes size
+    let slid = { seat: null, space: null }; // the seat whose view was laid last, and the space it was in then
     let focused = null; // the key window the machine's keyboard was last given to
     let focusedContent = false; // whether the keyboard was given to its content, which may open after it
     let shown = false;
@@ -176,8 +187,8 @@ export function createDesktop({
             stage: () => stage,
             tells: () => tells,
             area,
-            cameraOf,
-            panelFrames: panelsOf,
+            desktopRect,
+            panelFrames,
             keyboardsOf,
             laidFor,
             laidOfWindow,
@@ -203,6 +214,7 @@ export function createDesktop({
     function start(given) {
         WINDOWS = given.WINDOWS;
         frames = STATE.read(FRAMES, {});
+        SPACES = SPACES_MODEL.createSpaces(STATE.read(SPACES_KEPT, null));
         LOCAL = deckit.seats.local?.id ?? LOCAL;
         sit({ id: LOCAL });
         for (const seat of deckit.seats.list()) sit(seat);
@@ -248,18 +260,15 @@ export function createDesktop({
         });
     }
 
-    // A normal window opens in the camera of the seat its mod acts for, the local seat's where none: where its mod last
-    // left a normal window of its name, or cascaded from that seat's key window, or its front window on screen where
-    // none is key, either where it meets the desktop, where it left none or one of that name is open, placed at its
-    // size no smaller than its minimum, brought forward as orderFront brings it. Its `bar` is its title bar
-    // (LAYOUT.barOf): the shell draws the bar of a titled one, holding its `title`, over its content.
+    // A normal window opens in the space of the seat its mod acts for, the local seat's where none, where its mod last
+    // left a normal window of its name, or cascaded from that seat's key window, or from its front window on screen
+    // where none is key, where it left none or one of that name is open, placed at its size no smaller than its
+    // minimum, brought forward as orderFront brings it. Its `bar` is its title bar (LAYOUT.barOf): the shell draws the
+    // bar of a titled one, holding its `title`, over its content.
     function open(window, { activates = true } = {}) {
         const seat = ACTIVATION.causeOf(window.mod) ?? LOCAL;
-        const desktopNow = area(seat);
         const key = keyWindow(seat);
-        const keyFrame = key && MANAGER.frameOf(key.id);
-        const front = MANAGER.viewOf(seat).findLast(({ frame }) => CAMERA.meets(desktopNow, frame))?.frame ?? null;
-        const after = keyFrame && CAMERA.meets(desktopNow, keyFrame) ? keyFrame : front;
+        const after = (key && MANAGER.frameOf(key.id)) || (MANAGER.viewOf(seat).at(-1)?.frame ?? null);
         const twin = [...windows.values()].some(({ mod, name }) => mod === window.mod && name === window.name);
         const restored = (!twin && keptFrameOf(window)) || null;
         const minimum = LAYOUT.minimumOf(window.minimum, window.bar);
@@ -267,7 +276,7 @@ export function createDesktop({
             width: Math.max(window.size.width, minimum.width),
             height: Math.max(window.size.height, minimum.height),
         };
-        const frame = LAYOUT.placed({ size, restored, after, desktop: desktopNow, bar: window.bar.height });
+        const frame = LAYOUT.placed({ size, restored, after, desktop: area(), bar: window.bar.height });
         windows.set(window.id, window);
         for (const name of [PAGE.frameOf(window.id), PAGE.buttonsOf(window.id)])
             PAGES.allowSurface(desktop.page, name, (surface) => openSurface(name, surface));
@@ -276,7 +285,7 @@ export function createDesktop({
             desktop.surfaces.set(PAGE.dialogOf(window.id), surface);
             update();
         });
-        MANAGER.open(null, window.id, { frame, minimum });
+        MANAGER.open(null, window.id, { frame, minimum, space: MANAGER.spaceOfSeat(seat) });
         orderFront(window, { activates });
     }
 
@@ -418,8 +427,6 @@ export function createDesktop({
         ACTIVATION.input(seat, window.mod);
         MANAGER.orderFront(seat, window.id);
         pressers.set(window.id, seat);
-        const hand = hands.get(seat);
-        if (hand) hand.pressed = window.id;
         update();
     }
 
@@ -429,7 +436,7 @@ export function createDesktop({
     }
 
     function zoom(seat, window) {
-        MANAGER.zoom(seat, window.id, LAYOUT.tiledIn(area(seat)));
+        MANAGER.zoom(seat, window.id, LAYOUT.tiledIn(area()));
         update();
     }
 
@@ -437,7 +444,7 @@ export function createDesktop({
     // kept for its return, and what the person left it at stays that frame.
     function tile(seat, window, name) {
         if (!window.bar.enabled.zoom || !windows.has(window.id)) return;
-        MANAGER.tile(seat, window.id, name, LAYOUT.tileOf(name, LAYOUT.tiledIn(area(seat))));
+        MANAGER.tile(seat, window.id, name, LAYOUT.tileOf(name, LAYOUT.tiledIn(area())));
         update();
     }
 
@@ -454,13 +461,13 @@ export function createDesktop({
         if (key) tile(seat, key, name);
     }
 
-    // A mod's resize of its window: the size set, its top left where it was, brought into reach in the camera of the
-    // seat the mod acts for, the local seat's where none.
+    // A mod's resize of its window, for the seat it acts for, the local seat where none: the size set, its top left
+    // where it was, brought into reach.
     function resize(window, { width, height }) {
         const frame = MANAGER.frameOf(window.id);
         if (!frame) return;
         const seat = ACTIVATION.causeOf(window.mod) ?? LOCAL;
-        MANAGER.setFrame(seat, window.id, LAYOUT.sizedIn(frame, { width, height }, area(seat), window.bar.height));
+        MANAGER.setFrame(seat, window.id, LAYOUT.sizedIn(frame, { width, height }, area(), window.bar.height));
         remember(window);
         update();
     }
@@ -494,13 +501,13 @@ export function createDesktop({
             moving.pointer = { x: from.x + at.x + dx, y: from.y + at.y + dy };
             MANAGER.untile(seat, window.id, moving.from);
         }
-        const tileArea = LAYOUT.tiledIn(area(seat));
+        const tileArea = LAYOUT.tiledIn(area());
         const others = MANAGER.viewOf(seat)
             .filter(({ id }) => id !== window.id)
             .map(({ frame }) => frame);
         const goes = { ...moving.from, x: moving.from.x + dx, y: moving.from.y + dy };
         const snapped = LAYOUT.snapped(goes, ['top', 'bottom', 'left', 'right'], others, tileArea);
-        const frame = LAYOUT.underBar(snapped, area(seat), { moved: true });
+        const frame = LAYOUT.underBar(snapped, area(), { moved: true });
         const drop = window.bar.enabled.zoom ? LAYOUT.dropAt(moving.pointer, tileArea) : null;
         handHeld.add(window.id);
         if (phase !== 'ended') {
@@ -510,7 +517,7 @@ export function createDesktop({
         }
         endDrag(seat);
         if (drop) MANAGER.tile(seat, window.id, drop, LAYOUT.tileOf(drop, tileArea));
-        else MANAGER.setFrame(seat, window.id, LAYOUT.kept(frame, area(seat), window.bar.height));
+        else MANAGER.setFrame(seat, window.id, LAYOUT.kept(frame, area(), window.bar.height));
         remember(window);
         update();
     }
@@ -530,11 +537,11 @@ export function createDesktop({
         if (action === 'zoom' || action === 'minimize') clicked(seat, window, action);
     }
 
-    // Each of the mod's windows brought forward for `seat`, in the order it had them, those it minimized too, as
-    // orderFront brings one: in front, the front one key, where the mod may activate for the seat. Answers whether
-    // the mod has any.
+    // Each of the mod's windows brought forward for `seat`, in the order it had them, those it minimized and those of
+    // other spaces too, as orderFront brings one: in front, the front one key, which takes the seat to its space, where
+    // the mod may activate for the seat. Answers whether the mod has any.
     function activate(seat, mod) {
-        const ids = MANAGER.orderOf(seat).filter((id) => windows.get(id).mod === mod);
+        const ids = MANAGER.orderOf(seat, { every: true }).filter((id) => windows.get(id).mod === mod);
         if (!ids.length) return false;
         if (ACTIVATION.mayActivate(seat, mod)) {
             for (const id of ids) MANAGER.orderFront(seat, id);
@@ -620,6 +627,7 @@ export function createDesktop({
         layout();
         tellPage();
         tellSeats();
+        tellSpaces();
         const key = keyPanel() ?? keyWindow(LOCAL);
         // A panel window's content may open after it took the keyboard.
         if (key !== focused || (key && key === keyPanel() && !focusedContent && key.surface)) {
@@ -671,12 +679,13 @@ export function createDesktop({
     }
 
     // MARK: - Private
-    // A seat deckit opened sits at the desktop: it sees every window open and holds none.
+    // A seat deckit opened sits at the desktop, in the space the local seat is in, the first as the local seat sits:
+    // it holds no window.
     function sit(seat) {
         if (seat.user) seated.set(seat.id, seat);
         if (seat.source) sources.set(seat.source, seat.id);
         if (hands.has(seat.id)) return;
-        MANAGER.addSeat(seat.id);
+        MANAGER.addSeat(seat.id, MANAGER.spaceOfSeat(LOCAL) ?? SPACES.first());
         ACTIVATION.addSeat(seat.id);
         SHOWING.addSeat(seat.id);
         COLOURS.take(seat.id);
@@ -692,42 +701,25 @@ export function createDesktop({
             waits: null,
             acted: null,
             rests: false,
-            camera: CAMERA.opened(hands.get(LOCAL)?.camera ?? { x: 0, y: 0 }),
-            screenSize: null,
-            pressed: null,
         });
         update();
     }
 
     // The views put away as what they stand by changes: one whose anchor went, for every seat it was shown for by
-    // activation, and a seat's as a window becomes its key window. A window that becomes a seat's key window, but by
-    // its press, while its frame is out of reach of that seat's camera moves the camera to it (CAMERA.brought).
+    // activation, and a seat's as a window becomes its key window.
     function settleViews() {
         const { frames } = standing();
         for (const { id, anchor } of panels.values()) if (anchor && !frames.has(id)) SHOWING.unanchored(id);
         for (const [seat, hand] of hands) {
             const key = MANAGER.keyOf(seat);
             if (key !== null && key !== hand.key) SHOWING.putAway(seat);
-            if (key !== null && key !== hand.key && key !== hand.pressed) bringInto(seat, hand, key);
             hand.key = key;
-            hand.pressed = null;
         }
     }
 
-    // The camera of `seat` moves to the window `id` where its frame is out of reach there.
-    function bringInto(seat, hand, id) {
-        const frame = MANAGER.frameOf(id);
-        const desktopNow = area(seat);
-        if (!frame || !windows.has(id)) return;
-        const kept = LAYOUT.kept(frame, desktopNow, windows.get(id).bar.height);
-        if (kept.x === frame.x && kept.y === frame.y) return;
-        const { x, y } = CAMERA.brought(cameraOf(seat), frame, desktopNow);
-        hand.camera = { x, y };
-    }
-
-    // The seat whose view the host window shows.
+    // The seat whose view the host window shows: the one followed, or the local seat.
     function shownSeat() {
-        return shownScreen().seat;
+        return followed ?? LOCAL;
     }
 
     // The host window shows the view of `seat`, the local seat following it: the stage is laid in that seat's order,
@@ -785,6 +777,48 @@ export function createDesktop({
         for (const listener of [...seatListeners]) listener();
     }
 
+    // The spaces, as plain data: `spaces` in their order, each `{ id, name, background, seats, windows }`, `seats` the
+    // ids of the seats in it in the order they sat, `windows` the normal windows in it in the order they opened, each
+    // `{ id, mod, frame }`; and `size`, `{ width, height }` of the desktop each is.
+    function spacesNow() {
+        const { width, height } = desktopRect();
+        return {
+            size: { width, height },
+            spaces: SPACES.list().map((space) => ({
+                ...space,
+                seats: MANAGER.seatsIn(space.id),
+                windows: MANAGER.windowsIn(space.id).map((id) => ({
+                    id,
+                    mod: windows.get(id).mod,
+                    frame: { ...MANAGER.frameOf(id) },
+                })),
+            })),
+        };
+    }
+
+    // Each listener hears that what spacesNow answers changed, once for a change.
+    function tellSpaces() {
+        const written = JSON.stringify(spacesNow());
+        if (written === spacesTold) return;
+        spacesTold = written;
+        for (const listener of [...spaceListeners]) listener();
+    }
+
+    // What a change of the spaces does: `change()` on the spaces or the windows and seats in them, then the spaces kept
+    // and the desktop laid again. Answers what `change()` did.
+    function spaced(change) {
+        const done = change();
+        keep(SPACES_KEPT, SPACES.kept());
+        update();
+        return done;
+    }
+
+    // The space the host window shows: the one the seat it shows is in, `{ id, name, background }`.
+    function shownSpace() {
+        const id = MANAGER.spaceOfSeat(shownSeat());
+        return SPACES.list().find((space) => space.id === id);
+    }
+
     // A press down of `seat` in `page`, or in none: the view shown for it is put away unless the press spares it
     // (sparedBy). One in the desktop's page or on its backdrop, in no window, reached no mod: what the seat handed
     // is over.
@@ -816,7 +850,7 @@ export function createDesktop({
         const local = seated.get(LOCAL);
         if (!local) return;
         const { x, y, ...told } = event;
-        const rect = event.page ? onDesktop.get(event.page) : shownCamera();
+        const rect = event.page ? onDesktop.get(event.page) : desktopRect();
         const at = event.event === 'pointer' && rect ? { x: x + rect.x, y: y + rect.y } : {};
         Promise.resolve(deckit.seats.input(local, { ...told, ...at })).catch((error) =>
             deckit.log.error("the machine's input was not taken", error)
@@ -833,12 +867,9 @@ export function createDesktop({
     // host window is hidden, where no page takes input: that is refused HIDDEN. A seat's events keep their order: one
     // placed by a ref takes time, and what enters meanwhile waits its turn (ROUTING.waits).
     function entered(seat, event) {
-        const route = { place, keyboard, sizing }[ROUTING.routeOf(event)];
+        const route = { place, keyboard }[ROUTING.routeOf(event)];
         if (!route)
-            throw refusal(
-                'INVALID_ARGUMENT',
-                "what a seat's devices do is a pointer, key, text, clipboard or screen event"
-            );
+            throw refusal('INVALID_ARGUMENT', "what a seat's devices do is a pointer, key, text or clipboard event");
         const turn = () => {
             const hand = hands.get(seat.id);
             if (!hand) throw refusal('NOT_FOUND', 'the seat is not at the desktop');
@@ -866,17 +897,6 @@ export function createDesktop({
             throw refusal('INVALID_ARGUMENT', 'a button and a count are integers of 0 or more');
         if (named === 'ref') return placed(seat, hand, event);
         return { ...pointed(seat, hand, event), at: { x: event.x, y: event.y } };
-    }
-
-    // The route of a screen event: the size of the seat's screen, and so of its camera, which it answers, the windows
-    // tiled or zoomed in it taking their tiles again. The local seat's screen is the host window, which no event sizes.
-    function sizing(seat, hand, { type, width, height }) {
-        if (type !== 'resize' || !CAMERA.isScreen({ width, height }))
-            throw refusal('INVALID_ARGUMENT', "a screen's resize is a width and a height of 1 or more");
-        if (seat !== LOCAL) hand.screenSize = { width, height };
-        retaken();
-        update();
-        return cameraOf(seat);
     }
 
     // The text a key of a seat's copied or cut, told to that seat.
@@ -923,8 +943,8 @@ export function createDesktop({
         return Object.assign(new Error(message), { stage: 'call', kind });
     }
 
-    // A pointer event the environment carried: the pointer is there, a press in a window's page is the seat's press on
-    // that window, and a scroll on the backdrop, the desktop where nothing else takes the pointer, pans its camera.
+    // A pointer event the environment carried: the pointer is there, and a press in a window's page is the seat's
+    // press on that window.
     function arrived(seat, hand, event) {
         if (Number.isFinite(event.x)) hand.pointer = { x: event.x, y: event.y };
         reaching(seat, hand);
@@ -936,8 +956,6 @@ export function createDesktop({
             return { over: null };
         }
         if (event.type === 'down') pressedDown(seat, hand, event.page);
-        if (event.type === 'scroll' && event.page && event.page === desktop.surfaces.get(PAGE.BACKDROP))
-            scrolled(seat, hand, event);
         const window = event.type === 'down' && event.page ? windowAt(event.page) : null;
         if (!window || !windows.has(window.id) || MANAGER.isMinimized(seat, window.id)) return { over: null };
         return reached(seat, window);
@@ -959,7 +977,7 @@ export function createDesktop({
         reaching(seat, hand);
         moved(seat, hand, event, how);
         const lone = ROUTING.hovers(event, hand.buttons);
-        const reaches = CAMERA.reaches(cameraOf(seat), point);
+        const reaches = within(desktopRect(), point);
         const hit = (type === 'move' && !lone) || !reaches ? null : stage.hit(laidFor(seat), point);
         const part = hit && partAt(hit);
         if (lone) pointedAlone(seat, part || !hit || !windowAt(hit.page) ? null : hit.page, event.source);
@@ -986,7 +1004,6 @@ export function createDesktop({
         const window = windowAt(hit.page);
         if (!window) {
             if (type === 'down') backToKey(hand);
-            if (type === 'scroll' && desktop.page) scrolled(seat, hand, event);
             return { over: desktop.page ? 'desktop' : null };
         }
         const answer = { over: window.id };
@@ -1008,25 +1025,15 @@ export function createDesktop({
     // as the hand's `reach`: the page is told anew as it changes and as the pointer moves in it, each window showing a
     // handle where a seat's pointer is in a reach.
     function reaching(seat, hand) {
-        const hit =
-            hand.pointer && CAMERA.reaches(cameraOf(seat), hand.pointer) && stage.hit(laidFor(seat), hand.pointer);
+        const hit = hand.pointer && within(desktopRect(), hand.pointer) && stage.hit(laidFor(seat), hand.pointer);
         const part = hit ? partAt(hit) : null;
-        const reach = LAYOUT.EDGES.includes(part?.part) ? { id: part.id, edge: part.part } : null;
+        const held = LAYOUT.EDGES.includes(hand.down?.part) ? { id: hand.down.id, edge: hand.down.part } : null;
+        const reach = held ?? (LAYOUT.EDGES.includes(part?.part) ? { id: part.id, edge: part.part } : null);
         if (reach?.id === hand.reach?.id && reach?.edge === hand.reach?.edge) {
             if (reach) tellPage();
             return;
         }
         hand.reach = reach;
-        update();
-    }
-
-    // A scroll of `seat` on the desktop, where no window, the bar or a view lies, moves its camera by its
-    // `dx`, `dy`, and the desktop's page hears none.
-    function scrolled(seat, hand, { x, y, dx, dy }) {
-        const camera = cameraOf(seat);
-        const next = CAMERA.scrolled(camera, { x, y }, { dx, dy }, strip.height);
-        if (next === camera) return;
-        hand.camera = { x: next.x, y: next.y };
         update();
     }
 
@@ -1119,13 +1126,12 @@ export function createDesktop({
         const ring = moved(typing.ring);
         if (!ring) return null;
         const over = panels.has(window.id);
-        if (over && !panelFrames(shownScreen()).some(({ window: each }) => each === window)) return null;
+        if (over && !panelFrames(shownSeat()).some(({ window: each }) => each === window)) return null;
         const view = MANAGER.viewOf(shownSeat());
         const at = view.findIndex(({ id }) => id === window.id);
         if (windows.has(window.id) && (at < 0 || view.slice(at + 1).some(({ frame }) => cut(frame, ring)))) return null;
-        const shownAt = (rect) => CAMERA.onScreen(shownCamera(), rect);
-        const bars = typing.bars.flatMap((bar) => moved(bar) ?? []).map(shownAt);
-        return { ring: shownAt(MARKS.ringOf(ring)), bars, caret: typing.caret, over };
+        const bars = typing.bars.flatMap((bar) => moved(bar) ?? []);
+        return { ring: MARKS.ringOf(ring), bars, caret: typing.caret, over };
     }
 
     // What the pointer of `seat` just did where it is: the buttons it holds are kept, and the desktop's page is told of
@@ -1142,17 +1148,22 @@ export function createDesktop({
         tellSeat(seat, hand, type, { glide: MARKS.glides(how), ...(type === 'scroll' ? { dx, dy } : {}) });
     }
 
-    // Whether the desktop's page draws the cursor of `seat`: of any but the one whose view it shows, once its pointer
-    // is somewhere.
+    // Whether the desktop's page draws the cursor of `seat`: of any in the space it shows but the seat whose view it
+    // shows, once its pointer is somewhere.
     function isDrawn(seat, hand) {
-        return seat !== shownSeat() && !!hand.pointer && !!desktop.page && PAGES.isAlive(desktop.page);
+        return (
+            seat !== shownSeat() &&
+            MANAGER.spaceOfSeat(seat) === shownSpace().id &&
+            !!hand.pointer &&
+            !!desktop.page &&
+            PAGES.isAlive(desktop.page)
+        );
     }
 
-    // The desktop's page is told what the pointer of `seat` did where it is, and how its cursor is drawn there: under
-    // what covers what it is over, or as a mark at the edge of the camera shown where it is outside it
-    // (MARKS.cursorOn), with its name or without.
+    // The desktop's page is told what the pointer of `seat` did where it is, and how its cursor is drawn there, under
+    // what covers what it is over (MARKS.cursorOn), with its name or without.
     function tellSeat(seat, hand, type, more) {
-        const { at, under } = MARKS.cursorOn(shownCamera(), hand.pointer, stackOf(screenOf(seat)), viewedStack());
+        const { at, under } = MARKS.cursorOn(hand.pointer, stackOf(seat), viewedStack());
         const { x, y } = at;
         const named = MARKS.nameLeft(hand.acted, clock.now()) > 0;
         PROTOCOL.seat.send(desktop.page, { id: seat, type, x, y, buttons: hand.buttons, under, named, ...more });
@@ -1168,25 +1179,23 @@ export function createDesktop({
         if (isDrawn(seat, hand)) tellSeat(seat, hand, 'rest', { glide: false });
     }
 
-    // What stands on the screen `seatScreen` (screenOf, shownScreen), `[{ id, frame, radius }]` from the back, as the
-    // stage's levels lie (model/levels.js): its seat's windows in its order; what the desktop's page draws over them in
-    // its camera, the band of the host's bar; the panel windows at an edge; then the views there as they lie. What a
-    // page presents over itself is in none.
-    function stackOf(seatScreen) {
-        const { seat, camera } = seatScreen;
-        const frames = panelFrames(seatScreen);
+    // What stands on the screen of `seat`, `[{ id, frame, radius }]` from the back, as the stage's levels lie
+    // (model/levels.js): its windows in its order; what the desktop's page draws over them, the band of the host's
+    // bar; the panel windows at an edge; then the views there as they lie. What a page presents over itself is in none.
+    function stackOf(seat) {
+        const frames = panelFrames(seat);
         const views = frames.filter(({ window }) => ANCHORED.isView(window));
         const panes = [...frames.filter(({ window }) => !ANCHORED.isView(window)), ...stackedFor(seat, views)];
         return [
             ...MANAGER.viewOf(seat).map(({ id, frame }) => ({ id, frame, radius: LAYOUT.RADIUS })),
-            { id: 'band', frame: { ...camera, height: strip.height }, radius: 0 },
+            { id: 'band', frame: { ...desktopRect(), height: strip.height }, radius: 0 },
             ...panes.map(({ window, frame }) => ({ id: window.id, frame, radius: radiusOf(window, frame) })),
         ];
     }
 
     // What stands on the screen the host window shows.
     function viewedStack() {
-        return stackOf(shownScreen());
+        return stackOf(shownSeat());
     }
 
     // `seat`'s press on a window, answered as the entry answers it.
@@ -1308,7 +1317,7 @@ export function createDesktop({
             if (page === desktop.surfaces.get(PAGE.buttonsOf(id)))
                 return { id, part: LAYOUT.buttonsOf(bar).find(holds)?.name ?? 'buttons' };
             if (page !== desktop.surfaces.get(PAGE.frameOf(id))) continue;
-            const edge = LAYOUT.partsOf(MANAGER.frameOf(id), bar).edges.find(({ rect }) => holds(rect));
+            const edge = LAYOUT.partsOf(MANAGER.frameOf(id)).edges.find(({ rect }) => holds(rect));
             return { id, part: edge?.edge ?? 'bar' };
         }
         return null;
@@ -1458,7 +1467,7 @@ export function createDesktop({
             .map(({ frame: other }) => other);
         const minimum = LAYOUT.minimumOf(window.minimum, window.bar);
         const sides = edge ? edge.split('-') : [];
-        const desktopNow = area(seat);
+        const desktopNow = area();
         const met = sides.length ? LAYOUT.snapped(frame, sides, others, LAYOUT.tiledIn(desktopNow), minimum) : frame;
         const next = LAYOUT.underBar(met, desktopNow, { moved: false });
         MANAGER.setFrame(seat, window.id, phase === 'ended' ? LAYOUT.kept(next, desktopNow, window.bar.height) : next);
@@ -1592,48 +1601,22 @@ export function createDesktop({
         return sources.get(source) ?? LOCAL;
     }
 
-    // The camera of `seat`, a rect of the desktop (model/camera.js): at the top left its hand keeps, as large as its
-    // screen, the host window's for the local seat and for a seat that told none.
-    function cameraOf(seat) {
-        const hand = hands.get(seat);
-        const { x, y } = hand?.camera ?? { x: 0, y: 0 };
-        return { x, y, ...(seat !== LOCAL && hand?.screenSize ? hand.screenSize : stage.size()) };
+    // The desktop, one for every seat: a rect as large as the host window, its top left 0,0.
+    function desktopRect() {
+        return { x: 0, y: 0, ...stage.size() };
     }
 
-    // The screen of `seat` on its own, `{ seat, camera }`: its order laid in its camera.
-    function screenOf(seat) {
-        return { seat, camera: cameraOf(seat) };
+    // Where the normal windows show: the desktop under the host's bar.
+    function area() {
+        return LAYOUT.desktopOf(desktopRect(), strip.height);
     }
 
-    // The screen the host window shows, `{ seat, camera }` (CAMERA.shownBy): what is laid on the host window is laid in
-    // its camera, in its seat's order.
-    function shownScreen() {
-        return CAMERA.shownBy(screenOf(LOCAL), followed === null ? null : screenOf(followed), stage.size());
-    }
-
-    // The camera the host window shows.
-    function shownCamera() {
-        return shownScreen().camera;
-    }
-
-    // Where the normal windows of `seat` show: its camera under the host's bar.
-    function area(seat = LOCAL) {
-        return desktopIn(cameraOf(seat));
-    }
-
-    // Where the normal windows show in `camera`: under the host's bar.
-    function desktopIn(camera) {
-        return LAYOUT.desktopOf(camera, strip.height);
-    }
-
-    // The panel windows that stand on the screen `seatScreen` (screenOf, shownScreen), or with none on some seat's
-    // screen, in the order they opened, each `{ window, frame }`: one at an edge at its frame there, on every screen, a
-    // view where ANCHORED places it, under its anchor or at its place, on the screens it is shown for (SHOWING). A
-    // view whose anchor is gone, or is another mod's, stands nowhere and is left out. Each frame is in the camera of
-    // `seatScreen`, the host window's for none.
-    function panelFrames(seatScreen = null) {
-        const seat = seatScreen?.seat ?? null;
-        const { edged, frames } = standing(seatScreen?.camera ?? shownCamera());
+    // The panel windows that stand on the screen of `seat`, or with null on some seat's screen, in the order they
+    // opened, each `{ window, frame }`: one at an edge at its frame there, on every screen, a view where ANCHORED places
+    // it, under its anchor or at its place, on the screens it is shown for (SHOWING). A view whose anchor is gone, or
+    // is another mod's, stands nowhere and is left out.
+    function panelFrames(seat = null) {
+        const { edged, frames } = standing();
         const on = ({ id }) => (seat === null ? SHOWING.isShown(id) : SHOWING.isOn(seat, id));
         return [...panels.values()].flatMap((window) => {
             const frame = edged.get(window.id) ?? (on(window) ? frames.get(window.id) : null);
@@ -1641,30 +1624,21 @@ export function createDesktop({
         });
     }
 
-    // The panel windows that stand on the screen of `seat` on its own (screenOf), or with none on some seat's screen
-    // (panelFrames).
-    function panelsOf(seat = null) {
-        return panelFrames(seat === null ? null : screenOf(seat));
-    }
-
-    // The screen `camera` shows and its desktop under the host's bar, from the screen's top left, as ANCHORED places a
-    // view by them.
-    function bounds(camera = shownCamera()) {
-        const { width, height } = camera;
-        return { stage: { width, height }, desktop: LAYOUT.desktopOf({ width, height }, strip.height) };
+    // The desktop and its part under the host's bar, as ANCHORED places a view by them.
+    function bounds() {
+        return { stage: stage.size(), desktop: area() };
     }
 
     // The windows and the panel windows, in the order they opened, each as ANCHORED.standingOf takes it, and `edged`,
-    // the frame of each panel window at an edge by its id (LAYOUT.panelsIn), on the screen `camera` shows from its top
-    // left.
+    // the frame of each panel window at an edge by its id (LAYOUT.panelsIn).
     // The content of a panel window at an edge is at its frame; a normal window's is where it rests, while some seat
     // has it on screen.
-    function openedNow(camera = shownCamera()) {
+    function openedNow() {
         const told = (id) => anchors.get(id) ?? [];
         const atEdge = [...panels.values()].filter((window) => !ANCHORED.isView(window));
         const frames = LAYOUT.panelsIn(
             atEdge.map(({ edge, size }) => ({ edge, size })),
-            { width: camera.width, bar: strip.height }
+            { width: stage.size().width, bar: strip.height }
         );
         const edged = new Map(atEdge.map(({ id }, at) => [id, frames[at]]));
         const alone = (id, mod, content) => ({
@@ -1680,21 +1654,18 @@ export function createDesktop({
             const { id, mod, bar, anchor = null, place = null, size } = window;
             if (ANCHORED.isView(window)) return { id, mod, anchors: told(id), content: null, anchor, place, size };
             if (panels.has(id)) return alone(id, mod, edged.get(id));
-            const content = MANAGER.isShown(id) && LAYOUT.contentOf(MANAGER.frameOf(id), bar);
-            return alone(id, mod, content ? CAMERA.onScreen(camera, content) : null);
+            return alone(id, mod, (MANAGER.isShown(id) && LAYOUT.contentOf(MANAGER.frameOf(id), bar)) || null);
         });
         return { edged, opened: opened.sort((one, other) => one.id - other.id) };
     }
 
-    // What stands by anchors and at places now on the screen `camera` shows (ANCHORED.standingOf), as rects of the
-    // desktop: `anchors`, every anchor of a window whose content is on the stage, at its rect there, and `frames`, the
-    // frame of each view that stands; with `edged`.
-    function standing(camera = shownCamera()) {
-        const lift = (frames) => new Map([...frames].map(([id, frame]) => [id, CAMERA.onPlane(camera, frame)]));
-        const { edged, opened } = openedNow(camera);
-        const { anchors: standingNow, frames } = ANCHORED.standingOf(bounds(camera), opened);
-        const anchorsNow = standingNow.map((anchor) => ({ ...anchor, rect: CAMERA.onPlane(camera, anchor.rect) }));
-        return { edged: lift(edged), anchors: anchorsNow, frames: lift(frames) };
+    // What stands by anchors and at places now on the desktop (ANCHORED.standingOf): `anchors`, every anchor of a
+    // window whose content is on the stage, at its rect there, and `frames`, the frame of each view that stands; with
+    // `edged`.
+    function standing() {
+        const { edged, opened } = openedNow();
+        const { anchors: standingNow, frames } = ANCHORED.standingOf(bounds(), opened);
+        return { edged, anchors: standingNow, frames };
     }
 
     // Whether `name` is a place of the stage a view stands at.
@@ -1732,29 +1703,25 @@ export function createDesktop({
         hand.keys = null;
     }
 
-    // Where a window or a panel window is on the desktop now, a panel window in the camera of `seat`, or null for one
+    // Where a window or a panel window is on the desktop now, a panel window on the screen of `seat`, or null for one
     // that is gone.
     function frameOn(id, seat = null) {
         return (windows.has(id) ? MANAGER.frameOf(id) : panelFrameOf(id, seat)) ?? null;
     }
 
     function panelFrameOf(id, seat = null) {
-        return panelsOf(seat).find(({ window }) => window.id === id)?.frame ?? null;
+        return panelFrames(seat).find(({ window }) => window.id === id)?.frame ?? null;
     }
 
-    // The host window changed size, and so the local seat's camera and that of each seat that told no screen: every
-    // frame stays where it is but a tiled or zoomed window's, which takes its tile again, and what is laid is drawn
-    // at once.
+    // The host window changed size, and so the desktop: every window's frame is brought into reach (LAYOUT.kept), a
+    // tiled or zoomed one taking its tile, or the tile area, again (MANAGER.retake), and what is laid is drawn at once.
     function resized() {
-        retaken();
+        const desktopNow = area();
+        const reach = (id, frame) => LAYOUT.kept(frame, desktopNow, windows.get(id).bar.height);
+        MANAGER.retake(LAYOUT.tiledIn(desktopNow), reach);
         atOnce = true;
         update();
         atOnce = false;
-    }
-
-    // Each window tiled or zoomed in a seat's camera takes its tile, or the tile area, of that camera as it stands.
-    function retaken() {
-        for (const seat of hands.keys()) MANAGER.retake(seat, LAYOUT.tiledIn(area(seat)));
     }
 
     // The name of the key window's mod, or the app's while there is none.
@@ -1767,15 +1734,14 @@ export function createDesktop({
     // window in the local seat's order with the children its regions show, the materials the desktop's page draws glass
     // over, then that page, taking the pointer only at the host's bar, the panel windows at an edge with the children
     // their regions show, and over them the views on that seat's screen, as stackedFor has them, each at its rect of
-    // the desktop less the top left of the camera the host window shows (shownCamera). Over all of it, the overlay of
+    // the desktop. Over all of it, the overlay of
     // each page laid that shows anything, at its page's rect, or over the whole stage for a page whose front window is
     // a panel window, so what it presents is not cut to the panel. Over those, while more than one seat is at the desktop, the
     // cursors' surface, where the desktop's page draws each seat's cursor: it covers the stage and takes the pointer
     // nowhere, so a press, a move and a scroll go to what is under it, and it is given no keyboard. With deckit's core
     // down the desktop's page alone covers it all.
     function layout() {
-        const full = { x: 0, y: 0, ...stage.size() };
-        const camera = shownCamera();
+        const full = desktopRect();
         inPanels.clear();
         // A dialog stands where its page shows as this layout has it: its window resized, zoomed or tiled.
         for (const [ask, page] of asking) DIALOGS.move(ask, dialogAt(page));
@@ -1785,7 +1751,7 @@ export function createDesktop({
             return;
         }
         const view = MANAGER.viewOf(shownSeat());
-        const { parts: own, children } = laidOf(view, drawnNow(view), shownScreen());
+        const { parts: own, children } = laidOf(view, drawnNow(view, slideOf()), shownSeat());
         // In another seat's order the desktop's page takes the machine's pointer everywhere, and what is laid over it
         // nowhere.
         const parts = followed === null ? own : LEVELS.heldAt(own, 'desktop', full);
@@ -1798,22 +1764,32 @@ export function createDesktop({
         const laid = whole(parts);
         onDesktop.clear();
         for (const { page, rect } of laid) if (rect) onDesktop.set(page, rect);
-        stage.lay(CAMERA.laidOn(camera, laid));
+        stage.lay(laid);
         REGION.show(stage, shown ? [...new Set(children.map(({ page }) => page))] : []);
     }
 
+    // The way the windows slide as the seat whose view is laid goes to another space: -1 from the left, to a space
+    // before its own in the order, 1 from the right, or 0 where it stays.
+    function slideOf() {
+        const space = MANAGER.spaceOfSeat(shownSeat());
+        const at = (id) => SPACES.list().findIndex((each) => each.id === id);
+        const way = slid.seat === shownSeat() && slid.space !== space ? Math.sign(at(space) - at(slid.space)) || 1 : 0;
+        slid = { seat: shownSeat(), space };
+        return way;
+    }
+
     // What is laid of the desktop for a seat, as layout() tells it: `view` the windows on its screen (MANAGER.viewOf),
-    // `seen` what is drawn of each (drawnNow), and `seatScreen` the screen it is laid on (screenOf, shownScreen), its
-    // seat's views laid in its camera, or null for every view in the host window's camera.
+    // `seen` what is drawn of each (drawnNow), and `seat` the seat whose views are laid, or null for every view.
     // Answers `{ parts, children }`, `parts` the layers of each level (model/levels.js), and `children` those the
     // windows and the panel windows show (childrenIn).
-    function laidOf(view, seen, seatScreen = null) {
-        const seat = seatScreen?.seat ?? null;
-        const full = seatScreen?.camera ?? shownCamera();
-        const inBar = panelFrames(seatScreen);
+    function laidOf(view, seen, seat = null) {
+        const full = desktopRect();
+        const inBar = panelFrames(seat);
+        const away = awayFrom(seen);
         const children = childrenIn([
             ...seen.filter(({ leaving }) => !leaving),
             ...inBar.map(({ window, frame }) => ({ id: window.id, frame })),
+            ...away,
         ]);
         const laidChildren = new Set(children.map(({ page }) => page));
         for (const { window, page } of children) inWindows.set(page, window);
@@ -1845,18 +1821,27 @@ export function createDesktop({
                     .map(({ page, rect }) => ({ page, rect, clip })),
             ].filter(Boolean);
         };
-        // A view on another seat's screen alone lies under the backdrop at its frame, so its content has its size and
-        // takes that seat's input while this screen shows nothing of it.
-        const elsewhere = panelFrames().filter(
-            ({ window }) => window.surface && !inBar.some((one) => one.window === window)
-        );
+        // A view on another seat's screen alone lies under the backdrop at its frame, and a window there alone, as in
+        // a space this screen does not show, at its content, with the children it shows: each has its size and takes
+        // that seat's input while this screen shows nothing of it.
+        const elsewhere = [
+            ...panelFrames()
+                .filter(({ window }) => window.surface && !inBar.some((one) => one.window === window))
+                .map(({ window, frame }) => ({ page: window.surface, rect: frame })),
+            ...away.flatMap(({ id, frame }) => [
+                ...(windows.get(id).surface
+                    ? [{ page: windows.get(id).surface, rect: LAYOUT.contentOf(frame, windows.get(id).bar) }]
+                    : []),
+                ...children.filter(({ window }) => window === id).map(({ page, rect }) => ({ page, rect })),
+            ]),
+        ];
         const backdrop = surface(PAGE.BACKDROP);
         const cursors = MARKS.apart(hands.size) && surface(PAGE.CURSORS);
         // Where a mod's page lies: at its front window on screen, cut to that window's corners as its content is, so
         // what it presents over the window is cut there too; at a panel window, what it presents spread over the stage.
         const placeOf = (page) => {
             const rect = front.get(page);
-            if (!rect) return { rect: desktopIn(full) };
+            if (!rect) return { rect: area() };
             if (ofPanels.has(page)) return { rect, spread: full };
             return { rect, clip: { ...rect, cornerRadius: LAYOUT.RADIUS } };
         };
@@ -1865,12 +1850,12 @@ export function createDesktop({
             parts: {
                 pages: [
                     ...[...pages].map((page) => ({ page, ...placeOf(page), input: [] })),
-                    ...elsewhere.map(({ window, frame }) => ({ page: window.surface, rect: frame, input: [] })),
+                    ...elsewhere.map(({ page, rect }) => ({ page, rect, input: [] })),
                 ],
                 backdrop: backdrop ? [{ page: backdrop, rect: full }] : [],
                 windows: seen.flatMap(({ id, window, frame, opacity, scale, content, leaving, surfaces }) => {
                     const { bar } = window;
-                    const parts = LAYOUT.partsOf(frame, bar);
+                    const parts = LAYOUT.partsOf(frame);
                     const clip = { ...frame, cornerRadius: LAYOUT.RADIUS };
                     const [frameSurface, buttons, dialogSurface] = surfaces ?? [
                         surface(PAGE.frameOf(id)),
@@ -1916,8 +1901,8 @@ export function createDesktop({
                             },
                         buttons && {
                             page: buttons,
-                            rect: parts.buttons,
-                            ...(leaving ? { clip } : {}),
+                            rect: { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
+                            clip,
                             input: !resting
                                 ? []
                                 : LAYOUT.buttonsOf(bar).map(({ x, y, width, height }) => ({ x, y, width, height })),
@@ -1940,6 +1925,15 @@ export function createDesktop({
         };
     }
 
+    // The normal windows on the screen of some seat, each `{ id, frame }` where it rests, but those `seen` has: the
+    // space a seat is in is its own, and what it does there reaches its windows whichever space is shown.
+    function awayFrom(seen) {
+        const away = new Map(seen.map((one) => [one.id, null]));
+        for (const seat of hands.keys())
+            for (const one of MANAGER.viewOf(seat)) if (!away.has(one.id) && windows.has(one.id)) away.set(one.id, one);
+        return [...away.values()].filter(Boolean);
+    }
+
     // The layers of `parts` as the stage takes them, bottom to top: the levels under the pages' overlays, the overlay
     // of each page laid there that shows anything, then the levels over them.
     function whole(parts) {
@@ -1950,7 +1944,7 @@ export function createDesktop({
     // seat's pointer is read against (`stage.hit`), and what a picture for it is made of.
     function laidFor(seat) {
         const view = MANAGER.viewOf(seat);
-        return whole(laidOf(view, rested(view), screenOf(seat)).parts);
+        return whole(laidOf(view, rested(view), seat).parts);
     }
 
     // What is laid of one window or panel window alone, where it rests, whatever is over it and whichever seat's
@@ -2002,8 +1996,10 @@ export function createDesktop({
     // moving and its content at its own size. One opening, closing, minimized or coming back is laid whole at its
     // frame and drawn scaled, content and all: opening and coming back from a little smaller about its middle, faded
     // out, closing and minimized back so. While the system asks for reduced motion each rect is there at once, opening,
-    // closing, minimized and coming back fading alone.
-    function drawnNow(view) {
+    // closing, minimized and coming back fading alone. As the seat goes to another space, `way` the way it goes
+    // (slideOf), the windows of the space left slide off the desktop's other side by the `move` spring, `leaving`
+    // 'away', and those of the space it comes to slide in from the side `way` names, reduced motion or not.
+    function drawnNow(view, way = 0) {
         const now = clock.now();
         const seen = [];
         const leaving = [];
@@ -2014,7 +2010,12 @@ export function createDesktop({
             if (!entry) {
                 entry = { window: windows.get(id), value: to, velocity: {}, motion: null, late: false, leaving: null };
                 drawn.set(id, entry);
-                go(entry, { ...MOTION.scaled(frame), opacity: 0 }, to, 'enter', now, { scales: true });
+                if (way) go(entry, slidOff(to, way), to, 'move', now, { slides: true });
+                else go(entry, { ...MOTION.scaled(frame), opacity: 0 }, to, 'enter', now, { scales: true });
+            } else if (entry.leaving === 'away') {
+                step(entry, now);
+                entry.leaving = null;
+                go(entry, entry.value, to, 'move', now, { slides: true });
             } else if (entry.leaving) {
                 step(entry, now);
                 entry.leaving = null;
@@ -2034,20 +2035,23 @@ export function createDesktop({
             if (shownNow.has(id)) continue;
             if (!entry.leaving) {
                 const closed = !windows.has(id);
-                entry.leaving = closed ? 'closed' : 'minimized';
+                const away = !closed && way !== 0 && !MANAGER.isMinimized(shownSeat(), id);
+                entry.leaving = closed ? 'closed' : away ? 'away' : 'minimized';
                 entry.content = entry.frame ?? { ...entry.value };
                 const tile = MOTION.scaled(entry.content);
                 const role = closed ? 'exit' : 'move';
-                go(entry, entry.value, { ...tile, opacity: 0 }, role, now, { late: !closed, scales: true });
+                if (away)
+                    go(entry, entry.value, slidOff({ ...entry.content, opacity: 1 }, -way), 'move', now, {
+                        slides: true,
+                    });
+                else go(entry, entry.value, { ...tile, opacity: 0 }, role, now, { late: !closed, scales: true });
             }
             if (!entry.motion) continue;
             step(entry, now);
             if (!entry.motion) {
                 entry.motion = null;
-                if (entry.leaving === 'closed') {
-                    drawn.delete(id);
-                    entry.gone?.();
-                }
+                if (entry.leaving === 'closed' || entry.leaving === 'away') drawn.delete(id);
+                if (entry.leaving === 'closed') entry.gone?.();
                 continue;
             }
             running = true;
@@ -2060,14 +2064,20 @@ export function createDesktop({
 
     // The motion of `entry` from `from` to `to` by the spring of `role`, from the speed it is drawn at now, its opacity
     // seen late (MOTION.lateOpacity) where `late`, the window laid at its frame and drawn scaled into the rect where it
-    // `scales`; with reduced motion its rect is at `to` at once and its opacity fades by the spring alone.
-    function go(entry, from, to, role, now, { late = false, scales = false } = {}) {
+    // `scales`; with reduced motion its rect is at `to` at once and its opacity fades by the spring alone, but where it
+    // `slides` between spaces.
+    function go(entry, from, to, role, now, { late = false, scales = false, slides = false } = {}) {
         if (reduced === null) return settle(entry, to);
-        const start = reduced ? { ...to, opacity: from.opacity } : from;
+        const start = reduced && !slides ? { ...to, opacity: from.opacity } : from;
         entry.late = late && !reduced;
         entry.scales = scales;
         entry.motion = MOTION.motionOf({ from: start, to, role, now, velocity: entry.velocity });
         if (same(start, to)) settle(entry, to);
+    }
+
+    // `rect` a desktop's width over to the side `way` names, -1 the left, 1 the right.
+    function slidOff(rect, way) {
+        return { ...rect, x: rect.x + way * desktopRect().width };
     }
 
     function settle(entry, to) {
@@ -2151,33 +2161,32 @@ export function createDesktop({
         );
     }
 
-    // `{ windows, panels, seats, following, drop, strip, down }`, as the desktop's page draws it, of the seat the
-    // host window shows, each frame and point less the top left of the camera it shows (shownCamera). A window's frame
-    // is key while the window holds that seat's keyboard: not while an overlay window or a view does, which update()
-    // tells as it takes or gives it back. Its `rings` are of every seat whose key window it is, while seats are told
-    // apart (MARKS.apart), and its `handles` each seat's pointer in a reach of it: the seat, the edge (LAYOUT.EDGES)
-    // and the pointer from the window's top left.
+    // `{ windows, panels, seats, following, drop, strip, down, background }`, as the desktop's page draws it, of the
+    // seat the host window shows and the seats in its space, each frame and point of the desktop, `background` that
+    // space's, or null for the shell's own. A window's frame is key while the window holds that
+    // seat's keyboard: not while an overlay window or a view does, which update() tells as it takes or gives it back.
+    // Its `rings` are of every seat whose key window it is, while seats are told apart (MARKS.apart), and its
+    // `handles` each seat's pointer in a reach of it: the seat, the edge (LAYOUT.EDGES) and the pointer from the
+    // window's top left.
     function stateOfPage() {
-        const seatScreen = shownScreen();
-        const { seat, camera } = seatScreen;
-        const onScreen = (at) => CAMERA.onScreen(camera, at);
+        const seat = shownSeat();
         const key = MANAGER.keyOf(seat);
         const { moving, dropping } = hands.get(seat) ?? {};
         const viewed = viewedStack();
+        const space = shownSpace();
+        const here = [...hands].filter(([id]) => MANAGER.spaceOfSeat(id) === space.id);
         return {
             windows: MANAGER.viewOf(seat).map(({ id, frame }) => ({
                 id,
-                frame: onScreen(frame),
+                frame,
                 key: id === key && !away(seat),
                 rings: MARKS.apart(hands.size) ? MANAGER.seatsOf(id).map((each) => COLOURS.of(each)) : [],
-                handles: [...hands]
+                handles: here
                     .filter(([, { reach }]) => reach?.id === id)
-                    .map(([of, { reach, pointer }]) => ({
-                        seat: of,
-                        edge: reach.edge,
-                        x: pointer.x - frame.x,
-                        y: pointer.y - frame.y,
-                    })),
+                    .map(([of, { reach, pointer, down }]) => {
+                        const [at, from] = down?.frame ? [down.from, down.frame] : [pointer, frame];
+                        return { seat: of, edge: reach.edge, x: at.x - from.x, y: at.y - from.y };
+                    }),
                 bar: windows.get(id).bar,
                 title: isTitled(windows.get(id)) ? windows.get(id).title : null,
                 dialogs: DIALOGS.inWindow(id).map((dialog) => ({
@@ -2190,20 +2199,19 @@ export function createDesktop({
                     parts: DIALOG_MODEL.partsOf(dialog),
                 })),
             })),
-            panels: stackedFor(seat, panelFrames(seatScreen)).map(({ window, frame }) => ({
+            panels: stackedFor(seat, panelFrames(seat)).map(({ window, frame }) => ({
                 id: window.id,
                 edge: window.edge,
-                frame: onScreen(frame),
+                frame,
                 radius: radiusOf(window, frame),
             })),
-            seats: [...hands].map(([id, { pointer, buttons, acted }]) => ({
+            seats: here.map(([id, { pointer, buttons, acted }]) => ({
                 id,
                 name: seated.get(id)?.user.name ?? id,
                 colour: COLOURS.of(id),
                 ...MARKS.cursorOn(
-                    camera,
                     pointer && { x: Math.round(pointer.x), y: Math.round(pointer.y) },
-                    stackOf(screenOf(id)),
+                    stackOf(id),
                     viewed
                 ),
                 buttons,
@@ -2216,11 +2224,10 @@ export function createDesktop({
                     ? null
                     : { id: seat, name: seated.get(seat)?.user.name ?? seat, colour: COLOURS.of(seat) },
             drop:
-                moving && dropping
-                    ? { tile: dropping, frame: onScreen(LAYOUT.tileOf(dropping, LAYOUT.tiledIn(area(seat)))) }
-                    : null,
+                moving && dropping ? { tile: dropping, frame: LAYOUT.tileOf(dropping, LAYOUT.tiledIn(area())) } : null,
             strip,
             down: down && { name: deckit.config.name, why: down },
+            background: space.background,
         };
     }
 
@@ -2272,6 +2279,17 @@ export function createDesktop({
         if (seat === LOCAL && unfollowed('down')) return true;
         KEY_ACTIONS[id](seat);
         return true;
+    }
+
+    // `seat` goes to the space `step` from its own in the order, where there is one, with `window` there, its key
+    // window still.
+    function toSpace(seat, step, window = null) {
+        const to = SPACES.beside(MANAGER.spaceOfSeat(seat), step);
+        if (to === null) return;
+        if (window) MANAGER.moveWindow(window.id, to);
+        if (window) MANAGER.makeKey(seat, window.id);
+        else MANAGER.go(seat, to);
+        update();
     }
 
     // The back-most of the windows of `seat`'s active mod on its screen comes in front.
@@ -2337,6 +2355,32 @@ export function createDesktop({
                 return seat !== null && followed === seat;
             },
         }),
+        // What the spaces' member reads and does (shell/spaces): `now()` answers the spaces (spacesNow), `has(id)`
+        // whether a space has that id, `onChange(listener)` hears them change and answers its off; `add(name)`,
+        // `remove(id)`, `rename(id, name)`, `setBackground(id, background)` and `reorder(ids)` change them as
+        // model/spaces.js does, `remove` answering false for the one space there is; `go(mod, id)` takes the seat
+        // `mod` acts for there, the local seat where it acts for none; `moveWindow(window, id)` puts the window of that
+        // id there, answering false for no normal window open.
+        spaces: Object.freeze({
+            now: spacesNow,
+            has: (id) => SPACES.has(id),
+            onChange: (listener) => {
+                spaceListeners.add(listener);
+                return () => spaceListeners.delete(listener);
+            },
+            add: (name) => spaced(() => SPACES.add(name)),
+            remove: (id) =>
+                spaced(() => {
+                    const to = SPACES.remove(id);
+                    if (to !== null) MANAGER.moveSpace(id, to);
+                    return to !== null;
+                }),
+            rename: (id, name) => spaced(() => SPACES.rename(id, name)),
+            setBackground: (id, background) => spaced(() => SPACES.setBackground(id, background)),
+            reorder: (ids) => spaced(() => SPACES.reorder(ids)),
+            go: (mod, id) => spaced(() => MANAGER.go(ACTIVATION.causeOf(mod) ?? LOCAL, id)),
+            moveWindow: (window, id) => spaced(() => windows.has(window) && (MANAGER.moveWindow(window, id), true)),
+        }),
         open,
         close,
         orderFront,
@@ -2358,6 +2402,8 @@ export function createDesktop({
         },
         stateOf,
         isKey,
+        // The mods with a normal window open, minimized or not, each once, in the order the first of those opened.
+        modsOpen: () => [...new Set([...windows.values()].map(({ mod }) => mod))],
         onChange,
         update,
         // What the host drives of it.
@@ -2375,7 +2421,7 @@ export function createDesktop({
             // The panel windows that stand on the screen of `seat`, or with none on some seat's, in the order they
             // opened, each `{ id, mod, name, edge, frame }`, `edge` null for a view.
             panels: (seat = null) =>
-                panelsOf(seat).map(({ window: { id, mod, name, edge }, frame }) => ({ id, mod, name, edge, frame })),
+                panelFrames(seat).map(({ window: { id, mod, name, edge }, frame }) => ({ id, mod, name, edge, frame })),
             // The anchors that stand, each `{ window, owner, id, rect, mod }`: the window whose content it is in, the
             // mod that told it, its id among that mod's, its rect on the stage, and the mod that may bind to it.
             anchors: () => standing().anchors,

@@ -29,9 +29,9 @@ The **chord table** holds each chord taken, with its **holder**: one of the shel
 
 | member | takes | answers | guarded by |
 |---|---|---|---|
-| `keys.take(keystroke, run, options)` | `keystroke`, a keystroke, required; `run`, a function, required: what each press runs, called with no arguments; `options`, a table `{ scope }`, not required, `scope` a string, not required | a table `{ held, release }`: `held` a boolean, `release` a function that answers nothing | `system.global-keys` where `options.scope` is `"global"`, and `deckit.app-keys` otherwise |
+| `keys.take(keystroke, run, options)` | `keystroke`, a keystroke, required; `run`, a function, required: what each press runs, called with a table `{ released }`; `options`, a table `{ scope }`, not required, `scope` a string, not required | a table `{ held, release }`: `held` a boolean, `release` a function that answers nothing | `system.global-keys` where `options.scope` is `"global"`, and `deckit.app-keys` otherwise |
 
-`keys.take` is a request, as [the shell](../DECKIT-29/SPEC.md) fixes its members' shapes, and it alone takes and answers a function: `run`, and `release` in what it answers; what [the handle](../DECKIT-7/SPEC.md) fixes of values holds for the rest. The **scope** is `options.scope`, and `"app"` where it is left out:
+`keys.take` is a request, as [the shell](../DECKIT-29/SPEC.md) fixes its members' shapes, and it alone takes and answers a function: `run`, and `release` in what it answers, and hands `run` a promise, `released`; what [the handle](../DECKIT-7/SPEC.md) fixes of values holds for the rest. The **scope** is `options.scope`, and `"app"` where it is left out:
 
 | scope | where the chord works |
 |---|---|
@@ -47,7 +47,7 @@ A take is refused at `call`, and nothing of it is done, with the first of these 
 3. with kind `ENDED`, once the lifecycle whose handle it was called through has ended, as [the shell](../DECKIT-29/SPEC.md) cuts a handle;
 4. with kind `REFUSED`, where the chord has a holder.
 
-Each press of the chord where its scope says **tells** it to the mod: `run` is called, and what it throws or rejects with is told no one. A chord is **let go**, out of the table, as `release()` is called, as the lifecycle whose handle took it ends, and as the mod's run ends, whichever comes first; a chord let go is told no more, and `release()` called again does nothing.
+Each press of the chord where its scope says **tells** it to the mod: `run` is called with `{ released }`, `released` a promise that resolves to nothing once the press is let go, as [the key bindings](../DECKIT-16/SPEC.md) fix a press let go, and what `run` throws or rejects with is told no one. A chord is **let go**, out of the table, as `release()` is called, as the lifecycle whose handle took it ends, and as the mod's run ends, whichever comes first; a chord let go is told no more, and `release()` called again does nothing.
 
 **Note.** A chord a mod takes is the mod's whatever page the person is in, and a take refused for a chord held is how a mod learns that the person or another mod holds it: the owner of `deckit/keys` reads it as a key **taken**, as [the key bindings](../DECKIT-16/SPEC.md) fix it.
 
@@ -78,10 +78,14 @@ The shell has these keys, in this order:
 | `tileBottomLeft` | `Tile Window to Bottom Left Quarter` | `{ code = "KeyJ", control = true, alt = true }` | as `tileLeft` does, the tile `bottom-left` |
 | `tileBottomRight` | `Tile Window to Bottom Right Quarter` | `{ code = "KeyK", control = true, alt = true }` | as `tileLeft` does, the tile `bottom-right` |
 | `restoreWindow` | `Restore Window` | `{ code = "ArrowDown", control = true, alt = true }` | sets the desktop's key window, where it is tiled, back at its frame before, as *Tiles* says, tiled no more |
+| `nextSpace` | `Next Space` | `{ code = "ArrowRight", control = true }` | takes the seat that pressed to the space after the one it is in, in the order of [spaces](../DECKIT-45/SPEC.md), where there is one |
+| `previousSpace` | `Previous Space` | `{ code = "ArrowLeft", control = true }` | as `nextSpace` does, the space before |
+| `moveWindowToNextSpace` | `Move Window to Next Space` | `{ code = "ArrowRight", control = true, shift = true }` | puts the desktop's key window in the space after the one it is in, where there is one, and takes the seat that pressed there with it, the window its key window still |
+| `moveWindowToPreviousSpace` | `Move Window to Previous Space` | `{ code = "ArrowLeft", control = true, shift = true }` | as `moveWindowToNextSpace` does, the space before |
 
-The keys that tile hold Control and Option, under one hand: an arrow for a half, the whole tile area and the way back, and for a quarter the letter at that corner of the square the keys U, I, J and K make.
+The keys that tile hold Control and Option, under one hand: an arrow for a half, the whole tile area and the way back, and for a quarter the letter at that corner of the square the keys U, I, J and K make. The keys of spaces hold Control alone, an arrow to the space that way, and Shift besides to carry the key window there.
 
-Each is bound to the keystroke a mod set it to, or to none where one set none, and else to its default. As the host app starts, the shell holds the chord of each key bound to one in the table before any mod's run starts. A shell key **runs** where its chord is pressed while the keyboard is on the desktop, as [activation](../DECKIT-32/SPEC.md) fixes where the keyboard is, and the page it was pressed in did not handle the key; it does what the table says, and nothing where the desktop has no key window. A shell key pressed in an overlay window that holds the keyboard does nothing.
+Each is bound to the keystroke a mod set it to, or to none where one set none, and else to its default. As the host app starts, the shell holds the chord of each key bound to one in the table before any mod's run starts. A shell key **runs** where its chord is pressed while the keyboard is on the desktop, as [activation](../DECKIT-32/SPEC.md) fixes where the keyboard is, and the page it was pressed in did not handle the key; it does what the table says, and nothing where the desktop has no key window, but `nextSpace` and `previousSpace`, which need none. A shell key pressed in an overlay window that holds the keyboard does nothing.
 
 | member | takes | answers | guarded by |
 |---|---|---|---|
@@ -128,6 +132,7 @@ A key pressed in another app goes to the chord of `global` the machine gave the 
 - A keystroke, and the owner of `deckit/keys`, which takes its keys' chords through `keys.take` and reads its refusal and `held`: [the key bindings](../DECKIT-16/SPEC.md).
 - The desktop's key window, `close()`, `minimize()`, the order of the windows and an overlay window: [windows](../DECKIT-31/SPEC.md).
 - Where the keyboard is, the app in front, and the input a key pressed and a chord told are: [activation](../DECKIT-32/SPEC.md).
+- The spaces, their order and the space a seat and a window are in: [spaces](../DECKIT-45/SPEC.md).
 - A mod's run and its end: [the lifecycle](../DECKIT-5/SPEC.md). A web page a mod shows: [web pages](../DECKIT-25/SPEC.md).
 - A key pressed in the host app or in another app, and the chords the machine does not give: [the case format](../DECKIT-1/SPEC.md).
 
@@ -144,6 +149,6 @@ A key pressed in another app goes to the chord of `global` the machine gave the 
 
 ## Notes
 
-**Note.** Some sentences above are held by no case under `conformance/`, each for its reason. That a page does not have a chord a mod took, and that a shell key runs only where the page did not handle the key: no page of a case handles a key. A chord of `app` while the host app is not in front, and `active()` false: no input of the case format puts another app in front but for one key. A key pressed in a web page, or in a page's overlay: no input of the case format gives either the keyboard. `run` that throws, and `release()` called twice: nothing a case reads tells them apart. `ENDED`: no `call` reaches a cut handle, as [the shell](../DECKIT-29/SPEC.md) says of its cases. A recording that ends as the mod records again or as its lifecycle ends: a case reads what is recorded, and a second recording hears what the first would.
+**Note.** Some sentences above are held by no case under `conformance/`, each for its reason. That a page does not have a chord a mod took, and that a shell key runs only where the page did not handle the key: no page of a case handles a key. A chord of `app` while the host app is not in front, and `active()` false: no input of the case format puts another app in front but for one key. A key pressed in a web page, or in a page's overlay: no input of the case format gives either the keyboard. `run` that throws, and `release()` called twice: nothing a case reads tells them apart. `ENDED`: no `call` reaches a cut handle, as [the shell](../DECKIT-29/SPEC.md) says of its cases. A recording that ends as the mod records again or as its lifecycle ends: a case reads what is recorded, and a second recording hears what the first would. `previousSpace` and `moveWindowToPreviousSpace`, and a key of spaces pressed at an end of the order: the cases read the next space, the same sentence.
 
 **Note.** What this costs an implementation: it hears every key pressed in every page of the host app before the page has it, and again where the page did not handle it; it holds the chords of `global` with the machine for as long as each is taken, and lets go of each as its mod's run ends; and it keeps the shell's keys as a mod sets them.

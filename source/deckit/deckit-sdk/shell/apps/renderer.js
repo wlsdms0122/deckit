@@ -21,7 +21,7 @@ function createApps({ mod, granted, channels, deliver }) {
     // MARK: - Public
     // `shell.mods` for the lifecycle whose scope is `scope`, `request` making each of its requests as the handle guards
     // them: `icon(id)`, the icon of any mod, open to every mod, and, for a mod with deckit.mods, `list()`, every app
-    // mod, `recent()`, the apps running, the one in front first, each after in the order it was last in front,
+    // mod, `recent()`, the apps open, the one in front first, each after in the order it was last in front,
     // `open(id)`, an app as the person opens it, `quit(id)`, an app's run asked to end, and `onChange(listener)`, which
     // hears each change of what `list()` or `recent()` answers, with nothing said of it, and answers its off, cut with
     // `scope`. It throws its refusal: NOT_PERMITTED, then INVALID_ARGUMENT for a listener that is no function, then

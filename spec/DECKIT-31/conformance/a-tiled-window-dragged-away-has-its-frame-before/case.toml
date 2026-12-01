@@ -34,4 +34,4 @@ by = { x = 100, y = 50 }
 look = "windows"
 
 [step.expect]
-answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 64, y = 58, width = 720, height = 480 }, key = true, minimized = false }]
+answers = [{ mod = "mod-a", name = "main", level = "normal", frame = { x = 62, y = 58, width = 720, height = 480 }, key = true, minimized = false }]

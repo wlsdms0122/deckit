@@ -1,7 +1,7 @@
 // A seat's input in the environment of the app under test, asked of WebKit's module as the environment asks it: events
 // put into a page that does not have the keyboard, beside a page that has it and is typed into as the machine's
-// keyboard types; the machine's input as it is told; a press that leaves a reserved keyboard; and the page a press
-// reaches, read from the layers laid, held against the one the host window hit tests.
+// keyboard types; the machine's input as it is told; and the page a press reaches, read from the layers laid, held
+// against the one the host window hit tests.
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { sleep, until } = require('./devtools.js');
@@ -255,28 +255,6 @@ async function run({ check, main, laidNow, desktopLaid, windowsNow, open }) {
                 `pointer:up:${a.id}::${spot.x}`,
             ].join(' '),
         words.join(' ')
-    );
-
-    // A press of the machine's on a page whose keyboard is reserved reaches it and leaves the keyboard. The shell
-    // gives the keyboard to the window the local seat pressed, so the window of `b` is pressed first, and the
-    // keyboard handed to `a` under the shell.
-    await b.press('#deckit-input-field');
-    await sleep(200);
-    await main(`return webkit.focus(${a.id})`);
-    await sleep(100);
-    await taken(b);
-    await main(`return webkit.reserveKeyboard(${b.id}, true)`);
-    await b.press('#deckit-input-field');
-    await sleep(200);
-    const reserved = { responder: await responder(), heard: await taken(b) };
-    await main(`return webkit.reserveKeyboard(${b.id}, false)`);
-    await b.press('#deckit-input-field');
-    await sleep(200);
-    const given = await responder();
-    check(
-        'input: a press on a page whose keyboard is reserved reaches it and leaves the keyboard',
-        reserved.responder === a.id && /mousedown:/.test(reserved.heard) && given === b.id,
-        JSON.stringify({ ...reserved, given })
     );
     for (const page of [a, b]) await page.evaluate(UNWATCH);
 

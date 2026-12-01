@@ -1,0 +1,43 @@
+case = 26
+name = "the-members-spaces-are-refused-not-permitted-without-deckit-spaces"
+note = "mod-a's code opens the windows the case says in attach, and opens a window, or calls a member of one's handle, as the event mod-a:go tells it, on the desktop of the base shell, 1280 by 800, where main opens at 280, 107 and x at 304, 131, each 720 by 480, the windows of the ids 1 and 2. mod-a is granted nothing. mod-a lists the spaces, adds one and registers a listener: each is refused at call with kind NOT_PERMITTED."
+
+[host]
+base = "shell"
+api = "1.0.0"
+ship = ["mod-a"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "spaces.list"
+handle = "shell"
+
+[step.expect]
+refuses = "call"
+kind = "NOT_PERMITTED"
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "spaces.add"
+handle = "shell"
+args = ["Work"]
+
+[step.expect]
+refuses = "call"
+kind = "NOT_PERMITTED"
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "spaces.onChange"
+handle = "shell"
+listener = true
+
+[step.expect]
+refuses = "call"
+kind = "NOT_PERMITTED"
