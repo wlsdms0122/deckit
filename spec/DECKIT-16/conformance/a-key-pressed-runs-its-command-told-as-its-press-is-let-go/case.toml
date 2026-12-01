@@ -1,0 +1,36 @@
+case = 18
+name = "a-key-pressed-runs-its-command-told-as-its-press-is-let-go"
+note = "mod-a, marked system, lists the keys, which answers once the owner has taken their chords. mod-b declares the command today and a key for it on ctrl+alt+t; its code opens https://said.test/let-go/<id> outside the app once the released it is handed has answered. The person presses ctrl+alt+t in the host app and lets it go: the owner runs today on mod-b, a background mod, told as the press is let go."
+
+[host]
+base = "shell"
+api = "1.0.0"
+owners = ["deckit/keys", "deckit/commands"]
+ship = ["mod-a", "mod-b"]
+system = ["mod-a"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "dependencies.onConnect"
+args = ["deckit/keys"]
+listener = true
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "list"
+handed = true
+
+[[step]]
+input = "key"
+keystroke = { code = "KeyT", control = true, alt = true }
+
+[[step]]
+look = "opened"
+
+[step.expect]
+answers = [{ url = "https://said.test/let-go/today", activates = true }]

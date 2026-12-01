@@ -70,7 +70,7 @@ The owner of `deckit/commands`, as [the interfaces](../DECKIT-10/SPEC.md) fix on
 | member | takes | answers |
 |---|---|---|
 | `list()` | nothing | a table `{ commands, refused }`, below |
-| `run(mod, id, args)` | `mod`, a string, required: the declaring mod's id; `id`, a string, required: the command's; `args`, a table of values, not required | what the mod's `runCommand` answered, a value, or nothing where it answered nothing |
+| `run(mod, id, args, options)` | `mod`, a string, required: the declaring mod's id; `id`, a string, required: the command's; `args`, a table of values, not required; `options`, a table `{ released }`, not required, `released` a function, not required: one that answers once the chord held for the run is let go | what the mod's `runCommand` answered, a value, or nothing where it answered nothing |
 | `complete(mod, id, param, partial, args)` | `mod`, `id`, as `run`; `param`, a string, required: a key of the command's `params.properties`; `partial`, a string, not required, `""` where left out: what the person typed of it; `args`, a table of values, not required: the args filled so far | what the mod's `completeCommand` answered, an array, or `[]` where the mod opens no `completeCommand` |
 
 A request is refused with the first of these that is so, at `call`:
@@ -86,12 +86,14 @@ A request is refused with the first of these that is so, at `call`:
 
 ### What the declaring mod is called with
 
-`run` and `complete` reach `mod` by its id, as [the connections](../DECKIT-9/SPEC.md) say, which launches it where it does not run, call it on the exports it opens for its id, and let it go once it has answered:
+`run` and `complete` reach `mod` by its id, as [the connections](../DECKIT-9/SPEC.md) say, which launches it where it does not run, call it on the exports it opens for its id, and let it go once it has answered, and for `run` once its `released` has answered too:
 
 | member of the mod's exports | called with | answers |
 |---|---|---|
-| `runCommand(id, args)` | the command's id, and `args`, `{}` where they are left out | the command's result, a value, or nothing |
+| `runCommand(id, args, { released })` | the command's id, `args`, `{}` where they are left out, and a table whose `released` is a function, below | the command's result, a value, or nothing |
 | `completeCommand(id, param, partial, args)` | the command's id, `param`, `partial`, and `args`, `{}` where they are left out | an array of the values to offer, each a table `{ value, title, hint, keywords }`: `value` the arg's value, `title` a string a person reads, `hint` a string and `keywords` an array of strings, each left out where the mod has none |
+
+A command is told as the chord held for its run is let go: a call of the `released` it is handed answers nothing, once the client's `released` has answered, and at once where the client handed none. So a command a key runs hears the key's chord let go, as [the key bindings](../DECKIT-16/SPEC.md) hand it, and one run with no chord held is one let go at once.
 
 `complete` answers what `completeCommand` answered, as it answered it.
 
@@ -119,7 +121,7 @@ A request is refused with the first of these that is so, at `call`:
 - Reaching a mod by its id, the refusals of a reach, and `NOT_EXPORTED`: [the connections](../DECKIT-9/SPEC.md).
 - The owner of an interface, the connection to it, and the entries declared to it: [the interfaces](../DECKIT-10/SPEC.md). A call of a member of the exports, and the kind its refusal crosses with: [calls across a connection](../DECKIT-11/SPEC.md).
 - How a case matches values, the owner a case's host ships, and the call of what a listener was handed: [the case format](../DECKIT-1/SPEC.md).
-- A key that runs a command as its chord is pressed: [the key bindings](../DECKIT-16/SPEC.md).
+- A key that runs a command as its chord is pressed, and when its press is let go: [the key bindings](../DECKIT-16/SPEC.md).
 - Which mod a host ships as the owner, and that nothing holds its place: [the embedding](../DECKIT-22/SPEC.md).
 
 ## Alternatives considered
@@ -131,6 +133,8 @@ A request is refused with the first of these that is so, at `call`:
 - `complete` answering `[]` for a mod it does not reach. A client could not tell a mod that offers nothing from one that cannot run, which `run` tells it.
 - The whole of JSON Schema for `params`. Two owners would read the keywords they do not share differently; the subset is what a person fills in, and each of its keys says one thing.
 - A client not granted `deckit.system-services` left without the interface's exports. Its members would not be on the exports, and the refusal of [the permissions](../DECKIT-3/SPEC.md) could not reach its code, as [the handle](../DECKIT-7/SPEC.md) sets aside for a member of the handle.
+- `released` as a promise. A promise is no value and crosses no connection, as [calls across a connection](../DECKIT-11/SPEC.md) fix what crosses; a function crosses, and a call of it answers once it has answered.
+- A command run while a chord is held taking the chord itself through `keys.take` of the shell's handle, to hear it let go. No person could list or move its key, as [the key bindings](../DECKIT-16/SPEC.md) set aside.
 - `null` for no params and for a command that answers nothing. A value has no null, as [the handle](../DECKIT-7/SPEC.md) fixes it; a key left out, and an answer of nothing, say the same.
 
 ## Notes

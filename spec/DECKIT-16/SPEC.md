@@ -31,7 +31,7 @@ A mod declares its keys as entries to `deckit/keys`, under `contributes` as [the
 
 | key | takes | required | what it is |
 |---|---|---|---|
-| `command` | string: the id of a command its mod declares | yes | the command the key runs, with no args |
+| `command` | string: the id of a command its mod declares | yes | the command the key runs, with no args, told as its press is let go |
 | `keystroke` | string: a `spec`, below | yes | the chord it is bound to by default |
 | `scope` | `"app"` or `"global"` | no | where it works: `app` wherever the person is in the host app, `global` in every app too; left out, `app` |
 
@@ -72,7 +72,7 @@ Two keys **share** a chord where they are of one scope and bound to one keystrok
 
 ### What the owner does with a chord
 
-The owner takes the chord of each key that runs through `keys.take` of the shell's handle, from its `attach`, once for each keystroke, in the scope `global` where a key of `global` runs on it and `app` otherwise. A key whose chord `keys.take` refuses does not run, and is **taken**; one of `global` whose chord `keys.take` answers not held runs in the host app alone, and is **unavailable**. On a host with no shell the owner takes no chord, and no key is taken or unavailable. A press of a chord runs the command of the key that runs on it, of scope `app` while the host app is in front, through the request `run` of [the commands](../DECKIT-15/SPEC.md), with no args, and what that request is refused with is told no one.
+The owner takes the chord of each key that runs through `keys.take` of the shell's handle, from its `attach`, once for each keystroke, in the scope `global` where a key of `global` runs on it and `app` otherwise. A key whose chord `keys.take` refuses does not run, and is **taken**; one of `global` whose chord `keys.take` answers not held runs in the host app alone, and is **unavailable**. On a host with no shell the owner takes no chord, and no key is taken or unavailable. A press of a chord runs the command of the key that runs on it, of scope `app` while the host app is in front, through the request `run` of [the commands](../DECKIT-15/SPEC.md), with no args and with `released` a function that answers nothing once the press is **let go**: once the keyboard that pressed the chord holds none of its modifiers, and at once for a chord pressed in another app. What that request is refused with is told no one.
 
 The owner takes the chords again as what is declared to `deckit/keys` or to `deckit/commands` changes and as a key is set or reset, and lets go of each chord no key runs on.
 
@@ -143,6 +143,6 @@ The owner keeps what a person set in its own storage, as [the storage](../DECKIT
 
 ## Notes
 
-**Note.** Some sentences above are held by no case under `conformance/`, each for its reason. `message` and `problem`: no rule states their text. A press of a key of scope `app` while the host app is not in front, and which of a key of `app` and one of `global` on one chord runs: no input of the case format puts another app in front but for one key. The order of keys of `app` before those of `global`, and the kinds of `issues`: what a case reads of an answer is a value or the value under one key of it, and a key's `issues` hold a `message`; whether a key runs is read from `active` and `chordOf`. What is kept for a key whose mod is gone: no input of the case format removes a bundle. That the owner opens its exports in its start and for every client: every case reaches it so.
+**Note.** Some sentences above are held by no case under `conformance/`, each for its reason. `message` and `problem`: no rule states their text. A press of a key of scope `app` while the host app is not in front, and which of a key of `app` and one of `global` on one chord runs: no input of the case format puts another app in front but for one key. The order of keys of `app` before those of `global`, and the kinds of `issues`: what a case reads of an answer is a value or the value under one key of it, and a key's `issues` hold a `message`; whether a key runs is read from `active` and `chordOf`. What is kept for a key whose mod is gone: no input of the case format removes a bundle. That a press is let go only once the keyboard that pressed it holds none of the chord's modifiers, and at once for a chord pressed in another app: a `key` of the case format presses a chord and lets it go, and holds no modifier past it. That the owner opens its exports in its start and for every client: every case reaches it so.
 
 **Note.** What this costs an implementation's owner: it reads the entries declared to `deckit/keys` and the commands of `deckit/commands` again as they change, resolves every key again on each change, and takes and lets go of chords to match.

@@ -1,0 +1,30 @@
+case = 5
+name = "a-command-run-with-no-chord-held-is-told-it-let-go-at-once"
+note = "runCommand is handed { released }, whose call answers once the chord held for the run is let go, at once where the client handed no released. mod-b's today answers \"let go\" once its released has answered; mod-a runs it with no options."
+
+[host]
+base = "system"
+api = "1.0.0"
+owners = ["deckit/commands"]
+ship = ["mod-a", "mod-b"]
+system = ["mod-a"]
+
+[[step]]
+input = "start"
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "dependencies.onConnect"
+args = ["deckit/commands"]
+listener = true
+
+[[step]]
+input = "call"
+mod = "mod-a"
+member = "run"
+handed = true
+args = ["mod-b", "today"]
+
+[step.expect]
+answers = "let go"
