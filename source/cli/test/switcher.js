@@ -109,7 +109,12 @@ async function main() {
     // Going through the apps (apps/model.js): the pick of each press, the row once held, and how a switch ends.
     const MODEL = require(path.join(source, 'apps', 'model.js'));
     const apps = MODEL.make();
-    check('one app running begins no switch', !apps.begin(['a'], false) && apps.state() === null, apps.state());
+    check('no app open begins no switch', !apps.begin([], false) && apps.state() === null, apps.state());
+    check(
+        'one app open begins a switch, that app the pick',
+        apps.begin(['a'], false) && apps.state().at === 0 && apps.release().open === 'a',
+        apps.state()
+    );
     apps.begin(['a', 'b', 'c'], false);
     check('the first press picks the app after the one in front', apps.state()?.at === 1, apps.state());
     apps.step(false);
