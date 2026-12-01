@@ -29,9 +29,9 @@ The **chord table** holds each chord taken, with its **holder**: one of the shel
 
 | member | takes | answers | guarded by |
 |---|---|---|---|
-| `keys.take(keystroke, run, options)` | `keystroke`, a keystroke, required; `run`, a function, required: what each press runs, called with no arguments; `options`, a table `{ scope }`, not required, `scope` a string, not required | a table `{ held, release }`: `held` a boolean, `release` a function that answers nothing | `system.global-keys` where `options.scope` is `"global"`, and `deckit.app-keys` otherwise |
+| `keys.take(keystroke, run, options)` | `keystroke`, a keystroke, required; `run`, a function, required: what each press runs, called with a table `{ released }`; `options`, a table `{ scope }`, not required, `scope` a string, not required | a table `{ held, release }`: `held` a boolean, `release` a function that answers nothing | `system.global-keys` where `options.scope` is `"global"`, and `deckit.app-keys` otherwise |
 
-`keys.take` is a request, as [the shell](../DECKIT-29/SPEC.md) fixes its members' shapes, and it alone takes and answers a function: `run`, and `release` in what it answers; what [the handle](../DECKIT-7/SPEC.md) fixes of values holds for the rest. The **scope** is `options.scope`, and `"app"` where it is left out:
+`keys.take` is a request, as [the shell](../DECKIT-29/SPEC.md) fixes its members' shapes, and it alone takes and answers a function: `run`, and `release` in what it answers, and hands `run` a promise, `released`; what [the handle](../DECKIT-7/SPEC.md) fixes of values holds for the rest. The **scope** is `options.scope`, and `"app"` where it is left out:
 
 | scope | where the chord works |
 |---|---|
@@ -47,7 +47,7 @@ A take is refused at `call`, and nothing of it is done, with the first of these 
 3. with kind `ENDED`, once the lifecycle whose handle it was called through has ended, as [the shell](../DECKIT-29/SPEC.md) cuts a handle;
 4. with kind `REFUSED`, where the chord has a holder.
 
-Each press of the chord where its scope says **tells** it to the mod: `run` is called, and what it throws or rejects with is told no one. A chord is **let go**, out of the table, as `release()` is called, as the lifecycle whose handle took it ends, and as the mod's run ends, whichever comes first; a chord let go is told no more, and `release()` called again does nothing.
+Each press of the chord where its scope says **tells** it to the mod: `run` is called with `{ released }`, `released` a promise that resolves to nothing once the press is let go, as [the key bindings](../DECKIT-16/SPEC.md) fix a press let go, and what `run` throws or rejects with is told no one. A chord is **let go**, out of the table, as `release()` is called, as the lifecycle whose handle took it ends, and as the mod's run ends, whichever comes first; a chord let go is told no more, and `release()` called again does nothing.
 
 **Note.** A chord a mod takes is the mod's whatever page the person is in, and a take refused for a chord held is how a mod learns that the person or another mod holds it: the owner of `deckit/keys` reads it as a key **taken**, as [the key bindings](../DECKIT-16/SPEC.md) fix it.
 
