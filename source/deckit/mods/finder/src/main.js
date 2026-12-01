@@ -332,7 +332,6 @@ class Finder {
                     watchShown();
                 },
             });
-        openWindow();
         // Their keys stay Finder's while a field is typed in, so the field never hears them; they open nothing then.
         const open = () => !typing() && operator.open(selectedEntries());
         const openWithDefaultApp = () => !typing() && operator.open(selectedEntries(), { usesDefaultApp: true });
@@ -605,7 +604,7 @@ class Finder {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
+    // Its window, opened as the app is opened with none open, as it launches too.
     reopen() {
         this.screen?.openWindow();
     }

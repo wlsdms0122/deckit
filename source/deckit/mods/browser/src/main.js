@@ -218,7 +218,6 @@ class Browser {
                     failed.setKey(false);
                 },
             });
-        openWindow();
 
         const actions = switcher({
             ui,
@@ -396,7 +395,7 @@ class Browser {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
+    // Its window, opened as the app is opened with none open, as it launches too.
     reopen() {
         this.screen?.openWindow();
     }

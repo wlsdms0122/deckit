@@ -229,7 +229,6 @@ class Bot {
                     hide();
                 },
             });
-        openWindow();
         const actions = switcher({
             ui,
             modes: MODES,
@@ -308,7 +307,7 @@ class Bot {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
+    // Its window, opened as the app is opened with none open, as it launches too.
     reopen() {
         this.screen?.openWindow();
     }

@@ -163,7 +163,6 @@ class Settings {
                 didResignKey: () => keyboard.stopRecording(),
                 didDisappear: () => (shown = false),
             });
-        openWindow();
         deckit.dependencies.onConnect('switcher/actions', (quickSwitcher) =>
             quickSwitcher.setActions({
                 list: () => [
@@ -301,7 +300,7 @@ class Settings {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
+    // Its window, opened as the app is opened with none open, as it launches too.
     reopen() {
         this.screen?.openWindow();
     }

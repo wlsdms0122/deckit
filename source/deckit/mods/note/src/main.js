@@ -278,7 +278,6 @@ class Note {
                     notesFolder.watch(false).catch(() => {});
                 },
             });
-        openWindow();
         const newNoteHere = () => newNote(currentFolder());
         const newFolder = () => fileOperations.newFolder(currentFolder());
         const actions = switcher({
@@ -560,7 +559,7 @@ class Note {
         }
     }
 
-    // Opened as the person opens it while its window is closed.
+    // Its window, opened as the app is opened with none open, as it launches too.
     reopen() {
         this.screen?.openWindow();
     }

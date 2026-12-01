@@ -305,16 +305,17 @@ async function walk({
     };
     const namesOf = (stack) => stack.map(({ url, name }) => name || url.replace(/\/$/, ''));
 
-    // Only the background mods, and the mods whose interfaces they use, run as the app starts. The shipped apps and
-    // the window probe are each opened as a person opens one, the Editor last, so it is in front. The region parent is
-    // opened from the Mods mod. The region child comes as its parent places it, the test's own mods are opened as a
-    // person opens them, and the rest run as their work asks for them.
+    // Only the background mods, and the mods whose interfaces they use, run as the app starts, Calendar among them and
+    // Settings for it, with no window open. The shipped apps and the window probe are each opened as a person opens
+    // one, the Editor last, so it is in front. The region parent is opened from the Mods mod. The region child comes as
+    // its parent places it, the test's own mods are opened as a person opens them, and the rest run as their work asks
+    // for them.
     // The pages are read until the background mods' are among them.
     let launchedAtStart = [];
     const runsAtStart = (id) => launchedAtStart.some((url) => url.startsWith(`deckit://${id}.mod`));
     await until(async () => {
         launchedAtStart = (await targets()).map(({ url }) => url);
-        return ['switcher', 'notifications'].every(runsAtStart);
+        return ['switcher', 'notifications', 'calendar', 'settings'].every(runsAtStart);
     });
     check(
         'a background mod runs as the app starts',
@@ -331,11 +332,13 @@ async function walk({
         !launchedAtStart.some((url) => url.startsWith('deckit://editor.mod')),
         launchedAtStart.join(' ')
     );
+    await sleep(1000);
     const windowsAtLaunch = await windowsNow();
     check(
-        'the desktop starts with the windows of the apps that run, its strip an empty bar that drags the window',
-        windowsAtLaunch.every(({ mod }) => runsAtStart(mod)) && (await stripText()) === '',
-        JSON.stringify({ windows: windowsAtLaunch.map(({ mod }) => mod), strip: await stripText() })
+        'the desktop starts with no window, no app open while Calendar and Settings run, its strip an empty bar that ' +
+            'drags the window',
+        windowsAtLaunch.length === 0 && ['calendar', 'settings'].every(runsAtStart) && (await stripText()) === '',
+        JSON.stringify({ windows: windowsAtLaunch.map(({ mod }) => mod), strip: await stripText(), launchedAtStart })
     );
     // The status bar: a capsule 28 high in the host's bar, 8 in from its right end and centred on it, one button an
     // item in its document, 24 high, the Switcher's the leftmost, then the Spaces item named with the space it says, and
@@ -374,11 +377,19 @@ async function walk({
         (await keyMod()) === 'finder',
         JSON.stringify(await windowsNow())
     );
+    const shownAsOpened = [];
     for (const id of [...SHIPPED, PROBE]) {
         if (id === 'editor' || id === 'finder') continue;
         await show(id);
+        if (runsAtStart(id)) shownAsOpened.push(`${id} ${(await keyMod()) === id ? 'key' : 'none'}`);
         await sleep(300);
     }
+    check(
+        'an app that ran with no window from the start shows its window as the key window as it is opened',
+        ['calendar', 'settings'].every((id) => shownAsOpened.includes(`${id} key`)) &&
+            shownAsOpened.every((one) => one.endsWith(' key')),
+        shownAsOpened.join()
+    );
     await sleep(3000);
     // The Mods mod lists every app, and opens one.
     await show('mods');
