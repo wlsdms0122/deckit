@@ -2728,7 +2728,7 @@ async function walk({
             check(
                 'a running app opened with no window open calls its open()',
                 windowOpened && (await mark(windowed, 'openCalls')) === '1',
-                `${await mark(windowed, 'openCalls')} ${JSON.stringify(X)}`
+                `${await mark(windowed, 'openCalls')} ${JSON.stringify(windowOpened)}`
             );
             check(
                 'a window opens where its mod left the window of its name',
