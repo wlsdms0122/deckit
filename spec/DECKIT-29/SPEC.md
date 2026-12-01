@@ -17,13 +17,13 @@ class Mod {
         this.deckit = deckit;
     }
     attach(shell) {
-        this.open = () => shell.windows.open({ name: "main", content: this.view() });
+        this.openWindow = () => shell.windows.open({ name: "main", content: this.view() });
     }
-    didOpen() {
-        this.open();
+    open() {
+        this.openWindow();
     }
     detach() {
-        this.open = null;
+        this.openWindow = null;
     }
 }
 ```
@@ -122,7 +122,7 @@ A registration through a cut handle registers nothing. A value of a cut handle i
 - The handle `web` in `frameworks`, and a session handle cut: [the web engine](../DECKIT-23/SPEC.md). The pages the web engine offers the shell, which `web.page` and `web.window` answer: [web pages](../DECKIT-25/SPEC.md).
 - A chord the owner of `deckit/keys` takes through `keys.take`: [the key bindings](../DECKIT-16/SPEC.md).
 - The base `shell`, and the handle `shell` a `call` reads: [the case format](../DECKIT-1/SPEC.md).
-- What each member takes, answers and is refused with, the permissions the shell defines and the requests they guard, the manifest fields the shell adds, the instance's `didOpen()`, which opening an app calls: [files outside the app](../DECKIT-30/SPEC.md), for `dialogs.chooseFolders` and `reveal`, [windows](../DECKIT-31/SPEC.md), for `windows.open`, `windows.list`, a window's handle, `system.overlay-windows` and `deckit.panel-windows`, [activation](../DECKIT-32/SPEC.md), for `active()`, [the apps](../DECKIT-33/SPEC.md), for `mods.list`, `mods.icon`, `mods.recent`, `mods.open`, `mods.quit`, `mods.onChange`, the fields `activationPolicy`, `icon` and `keywords` and `didOpen()`, [the shell's keys](../DECKIT-34/SPEC.md), for `keys.take`, `keys.list`, `keys.set`, `keys.reset`, `keys.record`, `deckit.app-keys`, `system.global-keys` and `deckit.shell-keys`, [the look](../DECKIT-35/SPEC.md), for `theme`, `theme.onChange`, `ui`, `fonts.set`, `styles.register`, the field `styles`, `deckit.styles` and `deckit.fonts`, and [regions and drops](../DECKIT-36/SPEC.md), for `region`, a region's `place` and `clear`, `children.list`, `children.onChange`, `view.register`, `dropDestination` and the field `view`.
+- What each member takes, answers and is refused with, the permissions the shell defines and the requests they guard, the manifest fields the shell adds, the instance's `open()`, which opening an app calls: [files outside the app](../DECKIT-30/SPEC.md), for `dialogs.chooseFolders` and `reveal`, [windows](../DECKIT-31/SPEC.md), for `windows.open`, `windows.list`, a window's handle, `system.overlay-windows` and `deckit.panel-windows`, [activation](../DECKIT-32/SPEC.md), for `active()`, [the apps](../DECKIT-33/SPEC.md), for `mods.list`, `mods.icon`, `mods.recent`, `mods.open`, `mods.quit`, `mods.onChange`, the fields `activationPolicy`, `icon` and `keywords` and `open()`, [the shell's keys](../DECKIT-34/SPEC.md), for `keys.take`, `keys.list`, `keys.set`, `keys.reset`, `keys.record`, `deckit.app-keys`, `system.global-keys` and `deckit.shell-keys`, [the look](../DECKIT-35/SPEC.md), for `theme`, `theme.onChange`, `ui`, `fonts.set`, `styles.register`, the field `styles`, `deckit.styles` and `deckit.fonts`, and [regions and drops](../DECKIT-36/SPEC.md), for `region`, a region's `place` and `clear`, `children.list`, `children.onChange`, `view.register`, `dropDestination` and the field `view`.
 
 ## Alternatives considered
 

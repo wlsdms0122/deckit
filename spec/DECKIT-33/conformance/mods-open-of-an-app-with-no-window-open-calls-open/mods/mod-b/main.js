@@ -1,8 +1,8 @@
 const CALLBACKS = ['didAppear', 'didDisappear', 'didBecomeKey', 'didResignKey', 'didResize', 'didClose'];
 module.exports = class {
-    didOpen() {
-        this.say('did-open/mod-b');
-        for (const options of [{"name": "again"}]) this.open(options);
+    open() {
+        this.say('open/mod-b');
+        for (const options of [{"name": "again"}]) this.openWindow(options);
     }
     attach(shell, deckit, frameworks) {
         const say = (what) => deckit.openExternal('https://said.test/' + what).catch(() => {});
@@ -19,7 +19,7 @@ module.exports = class {
                 say(options.name + '/threw/' + error.kind);
             }
         };
-        this.open = open;
+        this.openWindow = open;
         for (const options of []) open(options);
         deckit.events.on('mod-b:go', (...commands) => {
             for (const command of commands) {

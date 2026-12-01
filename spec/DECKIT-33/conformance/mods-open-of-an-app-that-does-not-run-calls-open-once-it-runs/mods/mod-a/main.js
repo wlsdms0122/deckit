@@ -3,7 +3,7 @@ module.exports = class {
         this.say = (what) => deckit.openExternal('https://said.test/' + what).catch(() => {});
         this.say('attach/mod-a');
     }
-    didOpen() {
-        this.say('did-open/mod-a');
+    open() {
+        this.say('open/mod-a');
     }
 };

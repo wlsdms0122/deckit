@@ -1,6 +1,6 @@
 case = 15
-name = "mods-open-of-an-app-that-does-not-run-calls-did-open-once-it-runs"
-note = "mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-c installs mod-a once the host app started, so it does not run, and opens it with mods.open, so it launches. mod-a, in attach, opens https://said.test/attach/mod-a outside the app and opens no window, and its didOpen() opens https://said.test/did-open/mod-a outside the app: didOpen() is called once attach has run."
+name = "mods-open-of-an-app-that-does-not-run-calls-open-once-it-runs"
+note = "mod-c, marked system and granted deckit.mods, reads and opens the apps through the handle shell. mod-c installs mod-a once the host app started, so it does not run, and opens it with mods.open, so it launches. mod-a, in attach, opens https://said.test/attach/mod-a outside the app and opens no window, and its open() opens https://said.test/open/mod-a outside the app: open() is called once attach has run."
 
 [host]
 base = "shell"
@@ -29,4 +29,4 @@ args = ["mod-a"]
 look = "opened"
 
 [step.expect]
-answers = [{ url = "https://said.test/attach/mod-a", activates = true }, { url = "https://said.test/did-open/mod-a", activates = true }]
+answers = [{ url = "https://said.test/attach/mod-a", activates = true }, { url = "https://said.test/open/mod-a", activates = true }]
