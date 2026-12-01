@@ -40,17 +40,17 @@ export function createApps({ deckit, DESKTOP, WINDOWS, ICONS, host }) {
     }
 
     // An app opened by `seat`: the host window comes up where the mod may activate for the seat; then one that does
-    // not run launches, and one that runs has its windows brought forward for that seat, or, with none open, its
-    // instance's reopen(). Answers a promise, fulfilled once the mod launched it launches, and rejected as the launch
-    // is refused.
+    // not run launches, and one launching is waited for; then its windows are brought forward for that seat, or, with
+    // none open while it runs, its instance's reopen() is called, which is where an app opens its window. Answers a
+    // promise, fulfilled once that is done, and rejected as the launch is refused.
     async function open(id, seat) {
         if (DESKTOP.activation.mayActivate(seat, id)) host.show();
         const run = deckit.mods.runOf(id);
-        if (!run || (run.state === 'notRunning' && !run.relaunches)) return deckit.mods.launch(id);
-        if (!WINDOWS.forward(seat, id) && run.state === 'running') {
-            const page = deckit.mods.runs().find((each) => each.run.mod.id === id)?.page;
-            if (page) WINDOWS.reopen(page);
-        }
+        if (!run || (run.state === 'notRunning' && !run.relaunches) || run.state === 'launching')
+            await deckit.mods.launch(id);
+        if (WINDOWS.forward(seat, id) || deckit.mods.runOf(id)?.state !== 'running') return;
+        const page = deckit.mods.runs().find((each) => each.run.mod.id === id)?.page;
+        if (page) WINDOWS.reopen(page);
     }
 
     // MARK: - Private

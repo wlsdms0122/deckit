@@ -1,6 +1,6 @@
 # Calendar
 
-Day, week and month views of the calendars of your accounts, what is on now and next in the switcher, and a notice before a meeting. Calendar reads no calendar itself: each kind of account comes from a mod that sets a provider through its exports, and with none there is nothing to add. It runs in the background from the start (`background` in its manifest), so a meeting reminds whether or not its window is open.
+Day, week and month views of the calendars of your accounts, what is on now and next in the switcher, and a notice before a meeting. Calendar reads no calendar itself: each kind of account comes from a mod that sets a provider through its exports, and with none there is nothing to add. It runs in the background from the start (`background` in its manifest), so a meeting reminds whether or not its window is open. Its window opens as the app is opened, never as it starts.
 
 A meeting's notice is posted to `deckit/notifications` (MOD.md, Standard interfaces), as is the one Send a test posts. Pressing it runs Calendar's `show-date` command with the meeting's day: Calendar comes forward on that day. A notice is marked sent only once it was posted, so while no mod owns the interface, or the owner refuses it, it is posted again on the next check while the meeting is still due.
 

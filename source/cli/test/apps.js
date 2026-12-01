@@ -1,10 +1,10 @@
 // The apps (deckit-shell/shell/apps) over a stand-in for what connect answers: the list a mod with deckit.mods reads,
 // the app mods that load in the mods' order, marked open, with a normal window open, and asking for the local seat's
 // attention, and no bundle that does not load and no accessory; the icon of any mod; the apps open in the order the
-// local seat had them in front; an app opened, launched when it does not run, its windows in front when it does, or its reopen() with none
-// open, as the local seat, asked by the mod that opens it, the host window coming up only as the mod may activate; an
-// app quit; any other mod refused INVALID_ARGUMENT; and a page that watches told once for each change of what the list
-// or the recent apps answer, and not otherwise. Then `shell.mods` in a mod's page (deckit-sdk/shell/apps), each member
+// local seat had them in front; an app opened, launched when it does not run, its windows in front when it does, or
+// its reopen() with none open, once launched too, as the local seat, asked by the mod that opens it, the host window
+// coming up only as the mod may activate; an app quit; any other mod refused INVALID_ARGUMENT; and a page that watches
+// told once for each change of what the list or the recent apps answer, and not otherwise. Then `shell.mods` in a mod's page (deckit-sdk/shell/apps), each member
 // a request refused as the shell's handle refuses one, and `onChange`, which hears each change told and answers its
 // off. Exits 1 with a line for each check that failed. The packages are ES modules, so they are imported as such.
 const path = require('path');
@@ -95,11 +95,11 @@ async function main() {
     for (const id of ids3) await opening.ask('open', { id }, 'switcher');
     check(
         'an app opened launches as it does not run, its windows come in front as it does, or its reopen() with none ' +
-            'open, as the local seat, asked by the mod that opens it, the host window coming up as it may activate',
+            'open, once launched too, as the local seat, asked by the mod that opens it, the host window coming up as ' +
+            'it may activate',
         opening.launched.join() === 'a' &&
-            opening.activated.join() === 'local:b,local:c' &&
-            opening.reopened.length === 1 &&
-            opening.reopened[0].mod === 'c' &&
+            opening.activated.join() === 'local:a,local:b,local:c' &&
+            opening.reopened.map(({ mod }) => mod).join() === 'a,c' &&
             opening.requests.join() === 'switcher>a,switcher>b,switcher>c' &&
             opening.shown.length === 3,
         opening
@@ -475,6 +475,7 @@ function appsOver(
                 if (refusesLaunch)
                     throw Object.assign(new Error(`${id} does not load`), { stage: 'launch', kind: 'NOT_LOADABLE' });
                 launched.push(id);
+                runs.push(runOf(id));
             },
             quit: async (id) => quit.push(id) && 'quit',
         },

@@ -55,7 +55,6 @@ class Calendar {
 
     attach(shell, deckit) {
         this.view = calendarView({ calendar: this.calendar, shell, deckit, sendTest: this.sendTest });
-        this.view.openWindow();
         const { actions } = this.view;
         deckit.dependencies.onConnect('switcher/actions', (quickSwitcher) => quickSwitcher.setActions(actions));
         deckit.dependencies.onConnect('settings/buttons', (settings) =>
@@ -74,7 +73,7 @@ class Calendar {
         this.screen = this.view.screen;
     }
 
-    // Opened as the person opens it while its window is closed.
+    // Its window, opened as the app is opened with none open, as it launches too.
     reopen() {
         this.screen?.openWindow();
     }
