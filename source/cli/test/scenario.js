@@ -1386,6 +1386,51 @@ async function walk({
         const shownAt = async () => (await webPage(await browser?.evaluate(shownPage)).state())?.url;
         const frontAgain = await until(async () => (await shownAt()) === FRONT_TAB, 3000);
         check('a tab woken before comes back to the front', frontAgain, await shownAt());
+        // A tab's icon stays drawn as its page tells a new title and as it loads again: its row and the icon in it
+        // are the same elements throughout, and nothing in the icon's box changes.
+        const frontRow = `[...document.querySelectorAll('.browser-tab')].find((row) =>
+            row.querySelector('.browser-row-label').title === '${FRONT_TAB}')`;
+        const iconDrawn = await until(
+            () =>
+                browser?.evaluate(`(() => {
+                    const box = ${frontRow}?.querySelector('.deckit-row-glyph > span');
+                    if (!box?.firstElementChild || box.querySelector('.deckit-spinner')) return false;
+                    const held = (window.iconHeld = { row: ${frontRow}, drawn: box.firstElementChild, changes: 0 });
+                    new MutationObserver((records) => (held.changes += records.length)).observe(box, {
+                        childList: true,
+                        subtree: true,
+                        attributes: true,
+                    });
+                    return true;
+                })()`),
+            3000
+        );
+        const frontPage = webPage(await browser?.evaluate(shownPage));
+        const labelled = (title) =>
+            until(
+                () => browser?.evaluate(`${frontRow}?.querySelector('.browser-row-label').textContent === '${title}'`),
+                3000
+            );
+        await frontPage.evaluate(`(document.title = 'Retitled', true)`);
+        const retitled = await labelled('Retitled');
+        await frontPage.evaluate(`(location.reload(), true)`);
+        // The title the page had again says it loaded again; the sidebar has drawn the end of the load a moment after.
+        const reloaded = await labelled('Example Domain');
+        await until(async () => (await frontPage.state())?.loading === false, 8000);
+        await sleep(300);
+        const iconHeld = await browser?.evaluate(`(() => {
+            const row = ${frontRow};
+            return {
+                row: row === window.iconHeld.row,
+                icon: row?.querySelector('.deckit-row-glyph > span').firstElementChild === window.iconHeld.drawn,
+                changes: window.iconHeld.changes,
+            };
+        })()`);
+        check(
+            "a tab's icon stays drawn, untouched, as its page tells a new title and loads again",
+            iconDrawn && retitled && reloaded && iconHeld?.row && iconHeld.icon && iconHeld.changes === 0,
+            JSON.stringify({ iconDrawn, retitled, reloaded, iconHeld })
+        );
         // What a site is told the browser is: the Safari whose WebKit shows it, and nothing of deckit's in its world.
         const identity = await front.evaluate(
             `({ agent: navigator.userAgent, hints: 'userAgentData' in navigator, webkit: typeof window.webkit })`
