@@ -2466,7 +2466,7 @@ async function walk({
         // mod, in front as the key window, cascaded from it; each at the size it gives, told as it appears and becomes
         // key. ⌘` brings the other in front, ⌘M takes the key window off the desktop and the app opened brings it back,
         // zoom fills the tile area and the page sees its content resized, ⌘W closes the key window, and the mod runs on
-        // with none until the app opened calls its reopen(), which finds the window where it was left.
+        // with none until the app opened calls its didOpen(), which finds the window where it was left.
         {
             const send = (type, detail) =>
                 windowed?.evaluate(
@@ -2573,13 +2573,13 @@ async function walk({
                 await listedWindows()
             );
             await send('test-window-open', { name: 'one' });
-            const reopenedOne = await until(
+            const didOpenOne = await until(
                 async () => (await userWindows()).at(-1)?.id === one?.id && (await keyMod()) === 'window-user',
                 3000
             );
             check(
                 'opening a window by the name of one open brings that one front as the key window',
-                reopenedOne && (await userWindows()).length === 2,
+                didOpenOne && (await userWindows()).length === 2,
                 JSON.stringify(await userWindows())
             );
             await (await keyContent())?.key('`', 'Backquote', META, 192);
@@ -2720,23 +2720,23 @@ async function walk({
                 opening.filter(({ scaled }) => scaled).every(({ taken }) => !taken) && opening.at(-1)?.taken,
                 JSON.stringify(opening)
             );
-            const reopened = await until(async () => {
+            const didOpened = await until(async () => {
                 const [found] = await userWindows();
                 return found?.key && found;
             }, 3000);
             await local.switcherAway();
             check(
-                'a running app opened with no window open calls its reopen()',
-                reopened && (await mark(windowed, 'reopened')) === '1',
-                `${await mark(windowed, 'reopened')} ${JSON.stringify(reopened)}`
+                'a running app opened with no window open calls its didOpen()',
+                didOpened && (await mark(windowed, 'didOpened')) === '1',
+                `${await mark(windowed, 'didOpened')} ${JSON.stringify(didOpened)}`
             );
             check(
                 'a window opens where its mod left the window of its name',
-                near(reopened?.rect, resized?.rect),
-                JSON.stringify({ left: resized?.rect, opened: reopened?.rect })
+                near(didOpened?.rect, resized?.rect),
+                JSON.stringify({ left: resized?.rect, opened: didOpened?.rect })
             );
             const closing = await pageById(
-                (await stackNow()).find(({ name }) => name === `buttons-${reopened?.id}`)?.id
+                (await stackNow()).find(({ name }) => name === `buttons-${didOpened?.id}`)?.id
             );
             await closing?.press('[data-button="close"]');
             check(

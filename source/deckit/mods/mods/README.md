@@ -14,7 +14,7 @@ Declared in the manifest to `deckit/commands` (see the Commands mod), and run fr
 |---|---|---|
 | `show` | Show All Mods | brings Mods' window in front, opening it again where it was closed |
 
-Mods opens its window from `reopen()`, as the person opens it while the window is closed, as it launches too, never in `attach`. `show` opens it with the handle `attach` is given, so it works once `attach` has run on the same run; run before that, or on a host with no shell, it fails, saying so.
+Mods opens its window from `didOpen()`, as the person opens it while the window is closed, as it launches too, never in `attach`. `show` opens it with the handle `attach` is given, so it works once `attach` has run on the same run; run before that, or on a host with no shell, it fails, saying so.
 
 ## Permissions
 

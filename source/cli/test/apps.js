@@ -2,7 +2,7 @@
 // the app mods that load in the mods' order, marked open, with a normal window open, and asking for the local seat's
 // attention, and no bundle that does not load and no accessory; the icon of any mod; the apps open in the order the
 // local seat had them in front; an app opened, launched when it does not run, its windows in front when it does, or
-// its reopen() with none open, once launched too, as the local seat, asked by the mod that opens it, the host window
+// its didOpen() with none open, once launched too, as the local seat, asked by the mod that opens it, the host window
 // coming up only as the mod may activate; an app quit; any other mod refused INVALID_ARGUMENT; and a page that watches
 // told once for each change of what the list or the recent apps answer, and not otherwise. Then `shell.mods` in a mod's page (deckit-sdk/shell/apps), each member
 // a request refused as the shell's handle refuses one, and `onChange`, which hears each change told and answers its
@@ -94,12 +94,12 @@ async function main() {
     opening.APPS.start();
     for (const id of ids3) await opening.ask('open', { id }, 'switcher');
     check(
-        'an app opened launches as it does not run, its windows come in front as it does, or its reopen() with none ' +
+        'an app opened launches as it does not run, its windows come in front as it does, or its didOpen() with none ' +
             'open, once launched too, as the local seat, asked by the mod that opens it, the host window coming up as ' +
             'it may activate',
         opening.launched.join() === 'a' &&
             opening.activated.join() === 'local:a,local:b,local:c' &&
-            opening.reopened.map(({ mod }) => mod).join() === 'a,c' &&
+            opening.didOpened.map(({ mod }) => mod).join() === 'a,c' &&
             opening.requests.join() === 'switcher>a,switcher>b,switcher>c' &&
             opening.shown.length === 3,
         opening
@@ -447,7 +447,7 @@ function appsOver(
     const handed = new Set();
     const launched = [];
     const activated = [];
-    const reopened = [];
+    const didOpened = [];
     const shown = [];
     const quit = [];
     const told = [];
@@ -498,7 +498,7 @@ function appsOver(
         },
         WINDOWS: {
             forward: (seat, id) => activated.push(`${seat}:${id}`) > 0 && windowed.includes(id),
-            reopen: (one) => reopened.push(one),
+            didOpen: (one) => didOpened.push(one),
         },
         ICONS: {
             of: (id) => icons[id] ?? '',
@@ -519,7 +519,7 @@ function appsOver(
         attention,
         launched,
         activated,
-        reopened,
+        didOpened,
         shown,
         quit,
         requests,

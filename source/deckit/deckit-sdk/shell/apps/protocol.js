@@ -17,7 +17,7 @@ export const icon = CHANNEL.pageToMain(
 // was last in front, then those never in front, in the order they opened.
 export const recent = CHANNEL.pageToMain('deckit-shell:apps-recent', {}, { reply: true, guard: MOD_PERMISSION.MODS });
 // An app as the person opens it, asked by a mod with deckit.mods: it launches when it does not run, and its windows
-// come in front when it does, or its reopen() with none open. Refused for a mod that is no app.
+// come in front when it does, or its didOpen() with none open. Refused for a mod that is no app.
 export const open = CHANNEL.pageToMain(
     'deckit-shell:apps-open',
     { id: 'string' },

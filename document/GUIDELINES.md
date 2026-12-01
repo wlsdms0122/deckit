@@ -2,7 +2,7 @@
 
 What a mod takes care of so that it works as part of Deckit for the person using it: what shape it takes, and where each of its features goes. [MOD.md](MOD.md) is the contract deck holds a mod to and what each part of its handles, `deckit` and `shell`, does; [UI.md](UI.md) is the kit a mod draws with. This document says which of them to use for what, and names them without explaining them again.
 
-A person meets a mod through its window, its actions in the switcher, its keys, its settings and its notifications. A headless mod has no window, and everything here but the window applies to it. Switcher actions and what stands whether or not the app is opened are made in `attach`, with what the mod shows; an app's window opens in `reopen()`, as the app is opened, never as it launches (MOD.md, Lifecycles).
+A person meets a mod through its window, its actions in the switcher, its keys, its settings and its notifications. A headless mod has no window, and everything here but the window applies to it. Switcher actions and what stands whether or not the app is opened are made in `attach`, with what the mod shows; an app's window opens in `didOpen()`, as the app is opened, never as it launches (MOD.md, Lifecycles).
 
 ## Where things go
 

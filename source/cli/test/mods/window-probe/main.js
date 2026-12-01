@@ -75,7 +75,7 @@ class WindowProbe {
         });
     }
 
-    reopen() {
+    didOpen() {
         this.open?.();
     }
 

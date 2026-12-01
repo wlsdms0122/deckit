@@ -16,7 +16,7 @@ class RegionParent {
         placeFirst();
     }
 
-    reopen() {
+    didOpen() {
         this.open?.();
     }
 

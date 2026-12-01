@@ -34,7 +34,7 @@ class Editor {
     // folders of the open files no longer watched.
     end = null;
 
-    // What attach has put on screen for the commands, the addresses and reopen() to reach, while it is attached:
+    // What attach has put on screen for the commands, the addresses and didOpen() to reach, while it is attached:
     // `openWindow()` opens Editor's window, or orders it front where it is open.
     screen = null;
 
@@ -737,7 +737,7 @@ class Editor {
     }
 
     // Its window, opened as the app is opened with none open, as it launches too.
-    reopen() {
+    didOpen() {
         this.screen?.openWindow();
     }
 

@@ -25,7 +25,7 @@ const UNREGISTERED = Object.freeze({
 // MARK: - Public
 // The shell as a layer on deckit in a mod's page (deckit/runner/renderer.js), stacked with what the layers under it
 // offer (`under`), over deckit's (`under.deckit`): the lifecycle it calls, attach(shell, deckit, frameworks) and
-// detach(), the instance's reopen() as the person opens its app with no window open, and the handle `shell`, every
+// detach(), the instance's didOpen() as the person opens its app with no window open, and the handle `shell`, every
 // member on it whatever the mod is granted: the theme, the kit, `windows`, `region(element, interface)`, `children`,
 // `dropDestination(element, options)`, `web`, `keys`, which takes a chord for the mod with the permission its scope
 // picks, records the keys pressed in the page and with deckit.shell-keys changes the shell's own, `active()`, whether
@@ -81,9 +81,9 @@ function shellOf({ channels, drags }) {
                     },
                     async start(instance, handles, scope, frameworks) {
                         scope.add(() => (reported = ENDED));
-                        if (typeof instance.reopen === 'function') {
-                            WINDOWS.reopen(() => deliver('reopen()', () => instance.reopen()));
-                            scope.add(() => WINDOWS.reopen(null));
+                        if (typeof instance.didOpen === 'function') {
+                            WINDOWS.didOpen(() => deliver('didOpen()', () => instance.didOpen()));
+                            scope.add(() => WINDOWS.didOpen(null));
                         }
                         if (typeof instance.attach !== 'function') return;
                         const handle = handleOf(handles, scope);

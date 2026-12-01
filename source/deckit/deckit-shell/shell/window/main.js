@@ -130,9 +130,9 @@ export function createWindows({
         });
     }
 
-    // The mod's page hears its instance's reopen().
-    function reopen(page) {
-        PROTOCOL.reopen.send(page, {});
+    // The mod's page hears its instance's didOpen().
+    function didOpen(page) {
+        PROTOCOL.didOpen.send(page, {});
     }
 
     // The overlay window that has the keyboard, or null.
@@ -485,7 +485,7 @@ export function createWindows({
         if (holder) lay(holder);
     }
 
-    return { start, openWeb, pageOf, keyOverlay, forward, reopen, keyboardOf, close };
+    return { start, openWeb, pageOf, keyOverlay, forward, didOpen, keyboardOf, close };
 }
 
 // MARK: - Private

@@ -28,7 +28,7 @@ const PLACES = [
 ];
 
 class Finder {
-    // What attach has put on screen for the commands and reopen() to reach, while it is attached: `openWindow()` opens
+    // What attach has put on screen for the commands and didOpen() to reach, while it is attached: `openWindow()` opens
     // Finder's window, or orders it front where it is open.
     screen = null;
 
@@ -605,7 +605,7 @@ class Finder {
     }
 
     // Its window, opened as the app is opened with none open, as it launches too.
-    reopen() {
+    didOpen() {
         this.screen?.openWindow();
     }
 
