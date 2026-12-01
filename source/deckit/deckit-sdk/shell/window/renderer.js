@@ -35,9 +35,9 @@ const INSETS = Object.freeze(['top', 'right', 'bottom', 'left']);
 // MARK: - Initializer
 // MARK: - Public
 // A mod's windows, in its own page: `forScope(scope)` is `shell.windows` for a lifecycle, the windows it opened closing
-// as `scope` is cut; `windowOf(element)` the id of the window an element is in, or null; `whenOpened(listener)` what main's
-// tellOpen calls; `unmount()`, each window that is key resigning it and each on screen disappearing, and its parts told
-// nothing more. Each window's content
+// as `scope` is cut; `windowOf(element)` the id of the window an element is in, or null; `whenOpened(listener)` what
+// main's tellOpen calls; `unmount()`, each window that is key resigning it and each on screen disappearing, and its
+// parts told nothing more. Each window's content
 // is a document the page opens beside itself, which wears the page's rules, where the pointer and what is presented
 // are heard as in the page, and whose drag regions move the window (`drags`, environment: SHELL_PAGE.drags).
 // `mod` is the id of the mod, `granted` the ids of the permissions it is granted, `deliver` calls what the mod handed,
