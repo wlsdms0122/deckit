@@ -66,7 +66,7 @@ The shell's lifecycle ends as [the entry](../DECKIT-6/SPEC.md) ends a layer's li
 | `windows.open(options)`, `windows.list()` | the mod's windows | answers at once | [windows](../DECKIT-31/SPEC.md) |
 | `web.page(options)`, `web.window(options)` | the web pages the web engine offers the shell, laid in the mod's page and shown apart from it | answers at once | [web pages](../DECKIT-25/SPEC.md), and the window a page apart is shown in, [windows](../DECKIT-31/SPEC.md) |
 | `active()` | whether the app is in front | request | [activation](../DECKIT-32/SPEC.md) |
-| `mods.list()`, `mods.icon(id)`, `mods.recent()`, `mods.open(id)`, `mods.quit(id)` | the apps, a mod's icon, the apps that run by when each was last in front, an app opened as a person opens it, and one quit | request | [the apps](../DECKIT-33/SPEC.md) |
+| `mods.list()`, `mods.icon(id)`, `mods.recent()`, `mods.open(id)`, `mods.quit(id)` | the apps, a mod's icon, the apps open by when each was last in front, an app opened as a person opens it, and one quit | request | [the apps](../DECKIT-33/SPEC.md) |
 | `mods.onChange(listener)` | being told that the apps changed | answers at once | [the apps](../DECKIT-33/SPEC.md) |
 | `keys.take(keystroke, run, options)`, `keys.list()`, `keys.set(id, keystroke)`, `keys.reset(id)` | a chord the mod takes, and the shell's own keys | request | [the shell's keys](../DECKIT-34/SPEC.md) |
 | `keys.record(onKeystroke)` | the keys pressed in the mod's pages, as they are pressed | answers at once | [the shell's keys](../DECKIT-34/SPEC.md) |

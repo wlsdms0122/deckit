@@ -82,7 +82,7 @@ The handle `shell` has these members. `mods.onChange` answers at once, and each 
 
 | member | takes | answers |
 |---|---|---|
-| `mods.list()` | nothing | an array of the apps, in the catalog's order; each a table `{ id, name, icon, keywords, running, attention }`, `id` its id, `name` the name it is listed by, as [the bundle](../DECKIT-2/SPEC.md) fixes `name`, `icon` its icon, or `""` where it has none, `keywords` an array of its keywords, empty where it has none, `open` whether it is open, and `attention` whether it asks for attention |
+| `mods.list()` | nothing | an array of the apps, in the catalog's order; each a table `{ id, name, icon, keywords, open, attention }`, `id` its id, `name` the name it is listed by, as [the bundle](../DECKIT-2/SPEC.md) fixes `name`, `icon` its icon, or `""` where it has none, `keywords` an array of its keywords, empty where it has none, `open` whether it is open, and `attention` whether it asks for attention |
 | `mods.icon(id)` | `id` a string | the icon of the mod `id`, any mod the system took, app or not, or `""` where it has none or `id` names no such mod |
 | `mods.recent()` | nothing | an array of the ids of the apps open, recent first |
 | `mods.open(id)` | `id` a string | nothing, once the app `id` is opened, as *Opening an app* says, and where that launches it, once its run is `running` |
