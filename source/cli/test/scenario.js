@@ -1121,8 +1121,19 @@ async function walk({
         const glassLaid = (await desktopLaid())?.layers ?? [];
         const glass = glassLaid.findLast(({ material, radius }) => material && radius === 10);
         const sharp = glassLaid.filter(({ material }) => !material);
+        // Taken once what is under it is at rest: two sharp pictures alike.
+        const resting = async () => {
+            let last = null;
+            for (let tries = 0; tries < 20; tries++) {
+                const taken = await stagePicture(sharp, glass.rect);
+                if (taken === last) return taken;
+                last = taken;
+                await sleep(100);
+            }
+            return last;
+        };
         const pictured = glass && [
-            await stagePicture(sharp, glass.rect),
+            await resting(),
             await stagePicture(glassLaid, glass.rect),
             await stagePicture(sharp, glass.rect),
         ];
@@ -1133,10 +1144,10 @@ async function walk({
                 pictured[0] === pictured[2] &&
                 pictured[1] !== pictured[0],
             JSON.stringify({
-                glass,
-                materials: glassLaid.filter(({ material }) => material),
                 pictured: pictured && pictured.map((png) => (typeof png === 'string' ? png.length : png)),
                 same: pictured && [pictured[0] === pictured[2], pictured[1] === pictured[0]],
+                glass,
+                materials: glassLaid.filter(({ material }) => material),
             })
         );
         await settingsOverlay?.key('ArrowDown', 'ArrowDown', 0, 40);
