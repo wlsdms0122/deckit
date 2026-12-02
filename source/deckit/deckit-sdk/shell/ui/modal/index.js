@@ -1,6 +1,5 @@
 import * as LAYER from '../layer/index.js';
 import * as PRESENTATION from '../presentation/index.js';
-import * as MOTION from '../motion/index.js';
 
 // MARK: - Property
 const STYLE = `
@@ -51,7 +50,6 @@ const STYLE = `
         border-radius: var(--deckit-radius-float);
         background: var(--deckit-elevated);
         box-shadow: var(--deckit-rim), var(--deckit-shadow-float);
-        transform-origin: top center;
         transition:
             background-color var(--deckit-press-fade) var(--deckit-press-curve),
             height var(--deckit-move) var(--deckit-move-curve);
@@ -59,15 +57,11 @@ const STYLE = `
     .deckit-modal[data-floats] .deckit-modal-card[data-material] {
         background: color-mix(in srgb, var(--deckit-elevated) var(--deckit-modal-glass), transparent);
     }
-    .deckit-modal[data-state='closed'] .deckit-modal-card[data-material] { transform: none; }
     .deckit-modal[data-drags] .deckit-modal-card { --app-region: drag; }
     .deckit-modal[data-drags] :is(input, textarea, select, button, a) { --app-region: no-drag; }
     .deckit-modal-title { font: 600 var(--deckit-type-heading); margin-bottom: 12px; }
     .deckit-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 `;
-
-// Where a floating card comes from and goes to: a little smaller, from its top.
-const AWAY = Object.freeze({ scale: 0.96 });
 
 // MARK: - Initializer
 // MARK: - Public
@@ -83,10 +77,9 @@ function make(theme, ui) {
 // does. With `drags` the card drags the window it is in where nothing in it is pressed. With `glass`, a strength, the
 // card floats in the page as glass: FLOAT's room in from its edges, at the radius `float`, casting its shadow, its text
 // in the glass inks; a material is laid under it as long as it is drawn, at its opacity, and its colour at that
-// strength over it. It comes as a window does, a key's or not: growing a little from its top as it fades in by
-// `enter`, and goes the same way by the quicker `exit`, and `close()` answers once it has gone. With `clear` the page
-// shows through undimmed, the card still holding every press, and it comes and goes at once, as a palette a key opens
-// does.
+// strength over it; it comes and goes at once, as glass does, and `close()` answers once it has gone. With `clear`
+// the page shows through undimmed, the card still holding every press, and it comes and goes at once, as a palette a
+// key opens does.
 function modal(
     ui,
     {
@@ -132,7 +125,7 @@ function modal(
     let gone = null;
     const close = () => {
         if (gone) return gone;
-        gone = (floats ? MOTION.go(card, AWAY).finished : Promise.resolve()).then(() => {
+        gone = Promise.resolve().then(() => {
             presented.close();
             if (before?.isConnected) before.focus({ preventScroll: true });
         });
@@ -187,11 +180,10 @@ function modal(
     const presented = PRESENTATION.present({
         element: scrim,
         modal: true,
-        still: align === 'fill' || clear,
+        still: align === 'fill' || clear || floats,
         onKey,
         onDismiss: close,
     });
-    if (floats) MOTION.come(card, AWAY);
     (focus || confirm || lone || card).focus();
     focus?.select?.();
     return { close };

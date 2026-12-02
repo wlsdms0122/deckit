@@ -68,8 +68,8 @@ async function run({ check, main, open, page, show }) {
     await glassChecks({ check, main, probe });
 }
 
-// The popover's material: laid from the first frame it is drawn, at less than all of it, told again as it moves until
-// it stands at all of it, then fading out with it and gone once it is.
+// The popover's material: glass comes and goes at once, so its material is laid at all of it from the first frame it
+// is drawn, and is gone with it.
 async function glassChecks({ check, main, probe }) {
     const glass = (on) => probe.evaluate(`document.dispatchEvent(new CustomEvent('test-glass', { detail: ${on} }))`);
     const before = new Set(await main(`return ${MATERIALS}`));
@@ -92,20 +92,15 @@ async function glassChecks({ check, main, probe }) {
         return line ? { line, alpha: Number(/ alpha ([\d.]+)/.exec(line)?.[1] ?? 1) } : null;
     });
     const first = looks.findIndex(Boolean);
-    const still = looks.findIndex((look, at) => at > first && look?.alpha === 1);
-    const coming = new Set(looks.slice(first, still).map((look) => look?.line));
-    check(
-        'kit: glass has its material from the first frame it is drawn, at less than all of it, told again as it moves, ' +
-            'and at all of it once still',
-        first > 0 && still > first && looks[first].alpha < 1 && coming.size > 1 && !coming.has(undefined),
-        { first, still, coming: [...coming], seen: Array.isArray(seen) ? seen.length : seen }
-    );
     const last = looks.findLastIndex(Boolean);
-    const going = looks.slice(still, last + 1).filter((look) => look?.alpha < 1);
+    const drawn = looks.slice(first, last + 1);
     check(
-        'kit: glass has its material as it goes, fading out with it, and none once it is gone',
-        still > 0 && going.length > 0 && last < looks.length - 1 && looks.slice(last + 1).every((look) => !look),
-        { still, last, going: going.map(({ line }) => line), looks: looks.length }
+        'kit: glass has its material at all of it from the first frame it is drawn to the last, and none once it is gone',
+        first > 0 &&
+            last < looks.length - 1 &&
+            drawn.every((look) => look?.alpha === 1) &&
+            looks.slice(last + 1).every((look) => !look),
+        { first, last, drawn: [...new Set(drawn.map((look) => look?.line ?? null))], looks: looks.length }
     );
 }
 
