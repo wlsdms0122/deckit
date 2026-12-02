@@ -852,6 +852,11 @@ export function createDesktop({
         const { x, y, ...told } = event;
         const rect = event.page ? onDesktop.get(event.page) : desktopRect();
         const at = event.event === 'pointer' && rect ? { x: x + rect.x, y: y + rect.y } : {};
+        if (event.event === 'pointer' && (!rect || hands.get(LOCAL)?.reach))
+            deckit.log?.warn?.(
+                `[probe] ${Math.round(performance.now())} carried ${event.type} page=${probeKind(event.page)} rect=${JSON.stringify(rect ?? null)} ` +
+                    `at=${JSON.stringify({ x, y })} reach=${JSON.stringify(hands.get(LOCAL)?.reach ?? null)}`
+            );
         Promise.resolve(deckit.seats.input(local, { ...told, ...at })).catch((error) =>
             deckit.log.error("the machine's input was not taken", error)
         );
@@ -946,6 +951,8 @@ export function createDesktop({
     // A pointer event the environment carried: the pointer is there, and a press in a window's page is the seat's
     // press on that window.
     function arrived(seat, hand, event) {
+        if (!Number.isFinite(event.x) && event.event === 'pointer')
+            deckit.log?.warn?.(`[probe] arrived ${event.type} with no point, page=${probeKind(event.page)}`);
         if (Number.isFinite(event.x)) hand.pointer = { x: event.x, y: event.y };
         reaching(seat, hand);
         if (ROUTING.hovers(event, hand.buttons))
@@ -1021,6 +1028,15 @@ export function createDesktop({
         return answer;
     }
 
+    function probeKind(page) {
+        if (!page) return 'none';
+        if (page === desktop.page) return 'desktop';
+        const surface = [...desktop.surfaces].find(([, each]) => each === page)?.[0];
+        if (surface) return `surface ${surface}`;
+        if (inWindows.has(page)) return `child of ${inWindows.get(page)}`;
+        return windowAt(page) ? `content of ${windowAt(page).id}` : 'other';
+    }
+
     // The side or corner of a window whose reach the pointer of `seat` is in, as a press there takes it (partAt), kept
     // as the hand's `reach`: the page is told anew as it changes and as the pointer moves in it, each window showing a
     // handle where a seat's pointer is in a reach.
@@ -1029,6 +1045,12 @@ export function createDesktop({
         const part = hit ? partAt(hit) : null;
         const held = LAYOUT.EDGES.includes(hand.down?.part) ? { id: hand.down.id, edge: hand.down.part } : null;
         const reach = held ?? (LAYOUT.EDGES.includes(part?.part) ? { id: part.id, edge: part.part } : null);
+        if (hand.reach || reach)
+            deckit.log?.warn?.(
+                `[probe] ${Math.round(performance.now())} reaching ${seat} pointer=${JSON.stringify(hand.pointer ?? null)} hit=${probeKind(hit?.page)} ` +
+                    `part=${JSON.stringify(part ?? null)} was=${JSON.stringify(hand.reach ?? null)} ` +
+                    `now=${JSON.stringify(reach)}`
+            );
         if (reach?.id === hand.reach?.id && reach?.edge === hand.reach?.edge) {
             if (reach) tellPage();
             return;
@@ -2237,6 +2259,10 @@ export function createDesktop({
         const written = JSON.stringify(state);
         if (written === desktop.sent) return;
         desktop.sent = written;
+        if (hands.get(LOCAL)?.reach)
+            deckit.log?.warn?.(
+                `[probe] ${Math.round(performance.now())} tell ${JSON.stringify(state.windows?.map?.((w) => w.handles).filter((h) => h?.length) ?? null)}`
+            );
         PROTOCOL.state.send(desktop.page, state);
     }
 
