@@ -59,6 +59,7 @@ const STYLE = `
     .deckit-modal[data-floats] .deckit-modal-card[data-material] {
         background: color-mix(in srgb, var(--deckit-elevated) var(--deckit-modal-glass), transparent);
     }
+    .deckit-modal[data-state='closed'] .deckit-modal-card[data-material] { transform: none; }
     .deckit-modal[data-drags] .deckit-modal-card { --app-region: drag; }
     .deckit-modal[data-drags] :is(input, textarea, select, button, a) { --app-region: no-drag; }
     .deckit-modal-title { font: 600 var(--deckit-type-heading); margin-bottom: 12px; }

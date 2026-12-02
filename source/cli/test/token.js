@@ -1,7 +1,8 @@
 // The token (deckit-sdk/shell/ui/token) in each look the host app gives: on the glass tint laid over white and over
-// black, the glass inks are a ladder, `text`, `muted`, `tertiary`, `disabled`, each at least 1.5 times the contrast
-// of the one below it over the worst ground, `muted` keeping 4.5:1, `tertiary` 3:1, `disabled` a step below
-// `tertiary` and above the tint itself; the hued inks keep 4.5:1; none is quieter than its plain ink but `disabled`.
+// black as the material leaves them, half way to the look's own colour, the glass inks are a ladder, `text`, `muted`,
+// `tertiary`, `disabled`, each at least 1.5 times the contrast of the one below it over the worst ground, `muted`
+// keeping 4.5:1, `tertiary` 3:1, `disabled` a step below `tertiary` and above the tint itself; the hued inks keep
+// 4.5:1; none is quieter than its plain ink but `disabled`.
 // The custom properties have a part marked `data-deckit-glass` draw in them, a part marked `data-deckit-solid` in the
 // plain ones, and the plain ones are the glass inks while the system asks for less transparency or more contrast.
 // Each role's motion is its spring sampled: the curve only rises, never past 1, arrives at 1 and is within `rest` of it
@@ -39,7 +40,9 @@ async function main() {
     for (const [look, theme] of Object.entries(LOOKS)) {
         const token = TOKEN.tokenOf(theme);
         const { color } = token;
-        const tints = ['#ffffff', '#000000'].map((ground) => COLOR.mix(color.elevated, ground, token.glass));
+        const tints = ['#ffffff', '#000000'].map((ground) =>
+            COLOR.mix(color.elevated, COLOR.mix(color.elevated, ground, 0.5), token.glass)
+        );
         const worst = (ink) => Math.min(...tints.map((tint) => COLOR.contrast(ink, tint)));
         const seen = Object.fromEntries(LADDER.map((ink) => [ink, worst(color[glassOf(ink)])]));
         for (const [above, below] of LADDER.slice(0, -1).map((ink, index) => [ink, LADDER[index + 1]])) {
