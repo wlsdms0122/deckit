@@ -4,18 +4,19 @@
 // the key window, and a frame no smaller than its minimum; which mods may activate for a seat (model/activation): the
 // mod its input reaches and those asked along the chain, until its next input, and the mods that ask for its attention;
 // and where windows go (model/layout): a new one cascaded from the key window or centred, a restored one kept
-// reachable, a resize held to the minimum, a drag kept under the host's strip as it goes, placement in the desktop and
-// zoom in the desktop but a side's reach, and the frame's parts; and the desktop (desktop/main) over stand-ins for what connect answers, the shell's pages and a stage: the pages laid
-// in the local seat's order, no window key at start, the keyboard and the host's title following its key window, a
-// window brought forward in front and key, the host window coming up, only by a mod that may activate, and right behind
-// the key window, its mod asking for attention, by one that may not, a window ordered front or opened without taking
-// the keyboard, the shell's keys, a frame restored and remembered by the window's name, a mod's windows brought in
-// front for a seat, the desktop's pointer room, a zoomed window taking the tile area again and any other
-// brought into reach as the host window changes size, and a titled window's content under the title bar the shell draws,
-// its title told and its drag, and the panel windows in the host's bar: placed right to left in the order they opened,
-// laid over the desktop's page, told no title bar, never key, pressed with the key window left key, whatever edge it
-// names; and the anchors a window's mod tells, with the panel windows that stand under them. Exits 1 with a line for
-// each check that failed. The packages are ES modules, so they are imported as such.
+// reachable, a resize held to the minimum, a drag kept a side's reach under the host's strip as it goes, placement in
+// the desktop and zoom in the desktop but a side's reach, and the frame's parts; and the desktop (desktop/main) over
+// stand-ins for what connect answers, the shell's pages and a stage: the pages laid in the local seat's order, no
+// window key at start, the keyboard and the host's title following its key window, a window brought forward in front
+// and key, the host window coming up, only by a mod that may activate, and right behind the key window, its mod asking
+// for attention, by one that may not, a window ordered front or opened without taking the keyboard, the shell's keys, a
+// frame restored and remembered by the window's name, a mod's windows brought in front for a seat, the desktop's
+// pointer room, a zoomed window taking the tile area again and any other brought into reach as the host window changes
+// size, and a titled window's content under the title bar the shell draws, its title told and its drag, and the panel
+// windows in the host's bar: placed right to left in the order they opened, laid over the desktop's page, told no title
+// bar, never key, pressed with the key window left key, whatever edge it names; and the anchors a window's mod tells,
+// with the panel windows that stand under them. Exits 1 with a line for each check that failed. The packages are ES
+// modules, so they are imported as such.
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -290,7 +291,7 @@ async function main() {
         "a mod's resize keeps the top left, brought into reach of the desktop, its size as given",
         JSON.stringify(sizes) ===
             JSON.stringify([
-                { x: 100, y: 528, width: 300.5, height: 250 },
+                { x: 100, y: 536, width: 300.5, height: 250 },
                 { x: 100, y: 700, width: 300, height: 250 },
             ]),
         sizes
@@ -311,7 +312,7 @@ async function main() {
     const restored = LAYOUT.placed({ size, restored: { x: 2000, y: -50, ...size }, desktop });
     check(
         'a frame restored is kept where its title bar can be reached',
-        restored.x === 936 && restored.y === 40 && restored.width === 400,
+        restored.x === 936 && restored.y === 48 && restored.width === 400,
         restored
     );
     const fromLeft = LAYOUT.resized({ x: 100, y: 100, width: 300, height: 200 }, 'top-left', 250, -20, minimum);
@@ -323,9 +324,10 @@ async function main() {
     const draggedUp = LAYOUT.underBar({ x: 100, y: 10, width: 300, height: 200 }, desktop, { moved: true });
     const toppedUp = LAYOUT.underBar({ x: 100, y: 10, width: 300, height: 200 }, desktop, { moved: false });
     check(
-        "a drag as it goes leaves no window over the host's strip: a move stops below it, a top edge at it",
-        JSON.stringify(draggedUp) === JSON.stringify({ x: 100, y: 40, width: 300, height: 200 }) &&
-            JSON.stringify(toppedUp) === JSON.stringify({ x: 100, y: 40, width: 300, height: 170 }),
+        "a drag as it goes leaves a window's top a side's reach under the host's strip: a move stops there, a top " +
+            'edge too',
+        JSON.stringify(draggedUp) === JSON.stringify({ x: 100, y: 48, width: 300, height: 200 }) &&
+            JSON.stringify(toppedUp) === JSON.stringify({ x: 100, y: 48, width: 300, height: 162 }),
         { draggedUp, toppedUp }
     );
     check(
