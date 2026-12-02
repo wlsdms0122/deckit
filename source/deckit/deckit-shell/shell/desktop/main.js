@@ -1343,9 +1343,9 @@ export function createDesktop({
                 if (on.part !== 'bar' || count === 2) press(seat, window);
                 if (on.part === 'bar' && count === 2) return doubleClick(seat, window);
                 const frame = MANAGER.frameOf(on.id);
-                hand.down = { ...on, from: point, frame, acts: true };
-                if (on.part === 'bar')
-                    move(seat, window, 'began', 0, 0, grab ?? { x: point.x - frame.x, y: point.y - frame.y });
+                const at = grab ?? { x: point.x - frame.x, y: point.y - frame.y };
+                hand.down = { ...on, from: point, frame, grab: at, acts: true };
+                if (on.part === 'bar') move(seat, window, 'began', 0, 0, at);
             });
         }
         const held = hand.down;
@@ -2184,8 +2184,8 @@ export function createDesktop({
                 handles: here
                     .filter(([, { reach }]) => reach?.id === id)
                     .map(([of, { reach, pointer, down }]) => {
-                        const [at, from] = down?.frame ? [down.from, down.frame] : [pointer, frame];
-                        return { seat: of, edge: reach.edge, x: at.x - from.x, y: at.y - from.y };
+                        const at = down?.grab ?? { x: pointer.x - frame.x, y: pointer.y - frame.y };
+                        return { seat: of, edge: reach.edge, ...at };
                     }),
                 bar: windows.get(id).bar,
                 title: isTitled(windows.get(id)) ? windows.get(id).title : null,

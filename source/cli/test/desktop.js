@@ -1502,6 +1502,21 @@ function seatChecks({ LAYOUT, createDesktop }, check) {
         handlesBoth === 'top-left,right' && handlesOne === 'top-left' && handlesOf(2) === '',
         { both: handlesBoth, one: handlesOne, none: handlesOf(2) }
     );
+    const local = { id: 'local', source: 'of-local' };
+    const handleOf = (id) => desk.page().windows.find((one) => one.id === id)?.handles[0];
+    hover(local, reached.x + 120, reached.y + reached.height + 4);
+    const hovered = handleOf(2);
+    desk.pagePointer(2, 'bottom', 'down', { x: 900, y: 900 }, { grabX: 120, grabY: reached.height + 4 });
+    desk.pagePointer(2, 'bottom', 'move', { x: 900, y: 940 });
+    hover(local, reached.x + 120, reached.y + reached.height + 44);
+    const dragged = handleOf(2);
+    desk.pagePointer(2, 'bottom', 'up', { x: 900, y: 900 });
+    hover(local, 50, 750);
+    check(
+        'the handle of a side being dragged stands where the press was in the frame, whatever space the drag is told in',
+        hovered?.edge === 'bottom' && hovered.x === 120 && dragged?.edge === 'bottom' && dragged.x === 120,
+        { hovered, dragged }
+    );
     const pasted = desk.enter(you, { event: 'clipboard', type: 'paste', text: 'ab' });
     desk.copied('cd', you.source);
     desk.copied('ef', 'of-none');
