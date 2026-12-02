@@ -142,7 +142,7 @@ The person's input on a normal window on screen:
 |---|---|
 | a press in the window | brings it in front as the key window, its mod one that may activate |
 | a click of the title bar's button `close`, `minimize` or `zoom` | what `close()`, `minimize()` or `zoom()` does, where the button is enabled; nothing where it is not |
-| a drag of the title bar by `dx`, `dy` | moves the frame by `dx`, `dy`, its sides meeting edges as *Edges met* says, brought into reach as it is let go; let go at a side of the tile area, the window takes the tile there, as *Tiles* says |
+| a drag of the title bar by `dx`, `dy` | moves the frame by `dx`, `dy`, its sides meeting edges as *Edges met* says, brought into reach as it is let go; let go at a side of the tile area, the window takes the tile there, as *Tiles* says; held at its left or right side, it goes with the seat to another space, as [spaces](../DECKIT-45/SPEC.md) says |
 | a drag of an edge or a corner by `dx`, `dy`, pressed in its reach: `top`, `bottom`, `left` or `right`, or `top-left`, `top-right`, `bottom-left` or `bottom-right`, the two sides it joins | of a window that is resizable, moves each side it names by the drag, no further than leaves the window its minimum size, the side opposite where it was, the sides it moves meeting edges as *Edges met* says, the frame brought into reach as it is let go |
 | a double click on the title bar | what the person set a double click on a title bar to do: zoom the window, minimize it, or nothing; what a click of the button for it does |
 
@@ -259,7 +259,7 @@ As the shell's lifecycle ends, as [the shell](../DECKIT-29/SPEC.md) fixes it, ea
 ## Interactions
 
 - What of the desktop is each seat's own, whose hand, key or mod a rule speaks of, and what the host app's window shows while it follows a seat: [seats at the desktop](../DECKIT-39/SPEC.md).
-- The spaces, each a desktop, and the space a window is in: [spaces](../DECKIT-45/SPEC.md).
+- The spaces, each a desktop, the space a window is in, and a window a drag carries to another space: [spaces](../DECKIT-45/SPEC.md).
 - The handle `shell`, a member that answers at once, a cut handle and its `ENDED`, and the shell's lifecycle and its end: [the shell](../DECKIT-29/SPEC.md).
 - A member's refusal, `INVALID_ARGUMENT`, and a key of a table or an argument past those a member takes, which is not read: [the handle](../DECKIT-7/SPEC.md). `NOT_PERMITTED` and a permission a mod is granted: [the permissions](../DECKIT-3/SPEC.md).
 - What a layer keeps of a mod, which `mods.usage(id)` names under `kept`: [the embedding](../DECKIT-22/SPEC.md); `remove` and `erase`: [the catalog](../DECKIT-4/SPEC.md).
