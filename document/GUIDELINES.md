@@ -35,7 +35,7 @@ A mod's window lays two areas with `ui.splitView`: the sidebar, and the content 
 
 - The sidebar lists what the content can show (files, tabs, notes, calendars) and lets the person pick, add, rename and arrange them. Controls for what is shown go in the content's title bar.
 - What the sidebar does has a key or a switcher action too, so the window works with the sidebar folded.
-- The shell moves the window: the person tiles it into a half, a quarter or the whole desktop by dragging its title bar to an edge or by a key, its edges meet the desktop's and other windows' as it is dragged near them, and its frame glides to each new place. The content is laid at the window's new size at once and shown through the frame as it goes, so a layout that follows its size (`ResizeObserver`, CSS) is all a mod needs; it never animates its own window.
+- The shell moves the window: the person tiles it into a half, a quarter or the whole desktop by dragging its title bar to an edge or by a key, takes it to the space beside by holding that drag a moment at the left or right edge or by ⌃← or ⌃→ during it, its edges meet the desktop's and other windows' as it is dragged near them, and its frame glides to each new place. The content is laid at the window's new size at once and shown through the frame as it goes, so a layout that follows its size (`ResizeObserver`, CSS) is all a mod needs; it never animates its own window.
 
 ## The title bar
 
