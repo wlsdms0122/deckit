@@ -28,8 +28,8 @@ final class Stage {
 
     // What is laid on a stage, bottom to top: a page at its frame, cut to its clips, taking the pointer only inside its
     // input region where it has one, drawn at its opacity and scaled as its scale has it where it has one, or hidden;
-    // or a material at a rect, its corners rounded by `cornerRadius`, drawn at its opacity, that blurs what the window
-    // shows under it, the pages laid before it included, and takes no clicks.
+    // or a material at a rect (MaterialView), its corners rounded by `cornerRadius`, drawn at its opacity, that shows
+    // what the window shows under it through glass, the pages laid before it included, and takes no clicks.
     enum Layer {
         case page(WebPage, frame: CGRect?, clips: [Clip], input: [CGRect]?, opacity: CGFloat, scale: Scale?)
         case material(NSVisualEffectView.Material, rect: CGRect, cornerRadius: CGFloat, opacity: CGFloat)
@@ -219,32 +219,59 @@ private final class StageView: NSView {
     override var isFlipped: Bool { true }
 }
 
-// A material laid on the stage: it blends within the window, so it blurs what the window shows under it, rounded
-// at its corners and taking no clicks; in a clear window, which shows nothing under it, it blurs what is behind the
-// window.
-private final class MaterialView: NSVisualEffectView {
-    override var isFlipped: Bool { true }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        blendingMode = window?.isOpaque == false ? .behindWindow : .withinWindow
+// A material laid on the stage, rounded at its corners and taking no clicks: the system's glass, `.regular`, where it
+// has it, which shows what the window shows under it, or in a clear window what is behind the window; elsewhere the
+// visual effect view of its `material`, blurring the same.
+final class MaterialView: NSView {
+    var material: NSVisualEffectView.Material = .menu {
+        didSet { (effect as? NSVisualEffectView)?.material = material }
     }
 
     var cornerRadius: CGFloat = 0 {
-        didSet { layer?.cornerRadius = cornerRadius }
+        didSet {
+            layer?.cornerRadius = cornerRadius
+            if #available(macOS 26.0, *) { (effect as? NSGlassEffectView)?.cornerRadius = cornerRadius }
+        }
+    }
+
+    private let effect: NSView
+
+    override init(frame: CGRect) {
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .regular
+            effect = glass
+        } else {
+            effect = EffectView()
+        }
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        effect.frame = bounds
+        effect.autoresizingMask = [.width, .height]
+        addSubview(effect)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+// A visual effect view that blends within its window, so it blurs what the window shows under it; in a clear window,
+// which shows nothing under it, it blurs what is behind the window.
+private final class EffectView: NSVisualEffectView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        blendingMode = window?.isOpaque == false ? .behindWindow : .withinWindow
     }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         blendingMode = .withinWindow
         state = .active
-        wantsLayer = true
-        layer?.masksToBounds = true
     }
 
     required init?(coder: NSCoder) { nil }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 // What a page is cut to: flipped like the stage, drawing nothing, and taking no clicks where its page is not, nor

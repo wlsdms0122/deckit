@@ -60,11 +60,11 @@ export function createStages({ LOG, WEBKIT, idOf, webPagesIn }) {
         // pointer only inside the rects `input` names in it where it names any, drawn at `opacity`, 1 where it is not
         // given, and drawn scaled as `scale`, `{ by, x, y }`, has it where it is given, what is at p on the stage
         // drawn at p * by + (x, y), the page laid at its rect all the same, or `{ page, hidden: true }`, kept out of
-        // the window, which a page in it would slow as it resizes, or `{ material, rect, cornerRadius, opacity }`, a
-        // material of the host's named as a window's is, blurring what the window shows under the rect, the layers
-        // before it included, drawn at `opacity`, 1 where it is not given, and taking no clicks. The layers are in the
-        // order given, bottom to top. A page left out, or gone, is taken off. Each page is clear where it draws
-        // nothing.
+        // the window, which a page in it would slow as it resizes, or `{ material, rect, cornerRadius, opacity }`, the
+        // system's glass, or where it has none the material of the host's named as a window's is, blurring what the
+        // window shows under the rect, the layers before it included, drawn at `opacity`, 1 where it is not given, and
+        // taking no clicks. The layers are in the order given, bottom to top. A page left out, or gone, is taken off.
+        // Each page is clear where it draws nothing.
         function lay(layers) {
             if (closed) return;
             for (const { page, material = null, rect = null, hidden = false } of layers)
@@ -90,8 +90,8 @@ export function createStages({ LOG, WEBKIT, idOf, webPagesIn }) {
         // `rect` of the stage, all of it where none is given, as it would be seen were `layers` what is laid, as `lay`
         // takes them: a Promise of a PNG, `scale` pixels a point, 1 where it is not given, made from what each page
         // draws and from no window, so for an order that is not the one shown too. A page is drawn where it is laid,
-        // cut and scaled as laid; a material is drawn as on a screen, what is under it in the picture blurred within
-        // its rect, rounded by its radius; a hidden page leaves nothing in it.
+        // cut and scaled as laid; a material is drawn as a stand-in for the screen's, what is under it in the picture
+        // blurred within its rect, rounded by its radius; a hidden page leaves nothing in it.
         function capture(layers, { rect = null, scale = 1 } = {}) {
             const of = layersOf(layers, () => {});
             return native
