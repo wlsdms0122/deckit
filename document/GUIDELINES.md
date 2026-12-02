@@ -155,7 +155,7 @@ A mod's keys are declared to `deckit/keys`, each running one of its commands, an
 
 - Use the key in the table for its action, and no other key for it.
 - A key is shown only where typing it works: in the tooltip of the button that does the same (`ui.tooltip(element, { text, chord: () => keys.chordOf(command) })`, `keys` the Keymap's exports), not in a list of actions from elsewhere such as the switcher.
-- The shell's keys (⌘W, ⌘M and ⌘` on the key window, ⌃⌥ with an arrow or U, I, J, K to tile it, ⌃⌥↓ to put it back) and the Switcher's (⌥Space) are not taken by another mod.
+- The shell's keys (⌘W, ⌘M and ⌘` on the key window, ⌃⌥ with an arrow or U, I, J, K to tile it, ⌃⌥↓ to put it back, ⌃← and ⌃→ to go to the space that way) and the Switcher's (⌥Space) are not taken by another mod.
 
 ## The theme
 

@@ -33,6 +33,9 @@ const cut = (one, other) => {
 };
 // How long after it is asked where a seat types is read again, in ms: a frame, by which the page took the input.
 const REREAD = 16;
+// How long a drag holds the pointer at the tile area's left or right side before its seat goes to the space that way
+// with the window, in ms.
+const HOLD = 500;
 
 // `deckit` is what connect answered, `state` the shell's own state, `web` what the web engine answered (`pageFor`,
 // `placeOf`, `onPlaced`), `host` the app's answers, `REGION` the regions mods give their children, `PAGES` the shell's
@@ -71,7 +74,8 @@ export function createDesktop({
     const sources = new Map(); // a seat's source, the word its devices' events carry -> its id
     // seat id -> what its hand holds: `moving`, `{ id, from, grab, pointer }`, the window a drag of its title bar or
     // its content's drag regions moves, from the frame it had at the press, `grab` where the press was in that frame,
-    // and where the pointer is on the stage now; `dropping`, the tile that window takes let go now, or null; `pointer`,
+    // and where the pointer is on the stage now; `dropping`, the tile that window takes let go now, or null; `holding`,
+    // `{ way }`, the side of the tile area that drag holds the pointer at, -1 left and 1 right, or null; `pointer`,
     // where its pointer is on the desktop, or null; `reach`, `{ id, edge }`, the side or corner of the window `id` in
     // whose reach that pointer is (reaching), or null; `down`, where its press went until it lets go, a page of the
     // window `id` with `inside`, the page's top left from that window's frame, or a `part` of the window `id` with its
@@ -108,7 +112,7 @@ export function createDesktop({
     const SHOWING = SHOWING_MODEL.createShowing();
     // What each of the shell's keys does, by its id, to the key window of the seat that pressed it. Close Window puts
     // away the view shown for that seat where there is one, and closes nothing then. The spaces' keys take the seat to
-    // the space beside its own in the order, that way, and the move ones its key window with it.
+    // the space beside its own in the order, that way (toSpace).
     const KEY_ACTIONS = Object.freeze({
         closeWindow: (seat) => putAway(seat) || (keyWindow(seat) && clicked(seat, keyWindow(seat), 'close')),
         minimizeWindow: (seat) => keyWindow(seat) && clicked(seat, keyWindow(seat), 'minimize'),
@@ -123,8 +127,6 @@ export function createDesktop({
         restoreWindow: (seat) => keyWindow(seat) && restore(seat, keyWindow(seat)),
         nextSpace: (seat) => toSpace(seat, 1),
         previousSpace: (seat) => toSpace(seat, -1),
-        moveWindowToNextSpace: (seat) => keyWindow(seat) && toSpace(seat, 1, keyWindow(seat)),
-        moveWindowToPreviousSpace: (seat) => keyWindow(seat) && toSpace(seat, -1, keyWindow(seat)),
     });
     // Which mods may activate for a seat, as its input and the requests mods make of one another hand it on, the
     // order the mods were last in front for it, and those that ask for its attention.
@@ -478,7 +480,8 @@ export function createDesktop({
     // its edges landing on those it comes within LAYOUT.SNAP of, never over the host's bar, and is left where its
     // title bar can be reached. A tiled one leaves its tile as it starts to move, at the frame it had before, the
     // pointer held where it grabbed it across the title bar. With the pointer at a side of the tile area, the tile it
-    // takes there is shown, and the window takes it as it is let go.
+    // takes there is shown, and the window takes it as it is let go; held at the left or right side (hold), the seat
+    // goes to the space that way with it.
     function move(seat, window, phase, dx, dy, grab = null) {
         const hand = hands.get(seat);
         if (!hand) return;
@@ -508,10 +511,12 @@ export function createDesktop({
         const goes = { ...moving.from, x: moving.from.x + dx, y: moving.from.y + dy };
         const snapped = LAYOUT.snapped(goes, ['top', 'bottom', 'left', 'right'], others, tileArea);
         const frame = LAYOUT.underBar(snapped, area(), { moved: true });
-        const drop = window.bar.enabled.zoom ? LAYOUT.dropAt(moving.pointer, tileArea) : null;
+        const tileAt = LAYOUT.dropAt(moving.pointer, tileArea);
+        const drop = window.bar.enabled.zoom ? tileAt : null;
         handHeld.add(window.id);
         if (phase !== 'ended') {
             hand.dropping = drop;
+            hold(seat, hand, { left: -1, right: 1 }[tileAt] ?? 0);
             MANAGER.setFrame(seat, window.id, frame);
             return update();
         }
@@ -529,6 +534,16 @@ export function createDesktop({
         if (hand.moving) handHeld.delete(hand.moving.id);
         hand.moving = null;
         hand.dropping = null;
+        hand.holding = null;
+    }
+
+    // `seat`'s drag has the pointer at the side `way` of the tile area, -1 left, 1 right, or 0 at neither: HOLD after
+    // it came to a side, still there, the seat goes to the space that way, once each time it comes there.
+    function hold(seat, hand, way) {
+        if ((hand.holding?.way ?? 0) === way) return;
+        const holding = way ? { way } : null;
+        hand.holding = holding;
+        if (holding) clock.after(() => hand.holding === holding && toSpace(seat, way), HOLD);
     }
 
     // A double click on the title bar does what the person set it to, where the window's button for it is enabled.
@@ -693,6 +708,7 @@ export function createDesktop({
             buttons: [],
             moving: null,
             dropping: null,
+            holding: null,
             pointer: null,
             reach: null,
             down: null,
@@ -2281,14 +2297,17 @@ export function createDesktop({
         return true;
     }
 
-    // `seat` goes to the space `step` from its own in the order, where there is one, with `window` there, its key
-    // window still.
-    function toSpace(seat, step, window = null) {
+    // `seat` goes to the space `step` from its own in the order, where there is one, with the window it drags by its
+    // title bar there, its key window, the drag going on.
+    function toSpace(seat, step) {
         const to = SPACES.beside(MANAGER.spaceOfSeat(seat), step);
         if (to === null) return;
-        if (window) MANAGER.moveWindow(window.id, to);
-        if (window) MANAGER.makeKey(seat, window.id);
-        else MANAGER.go(seat, to);
+        const id = hands.get(seat)?.moving?.id;
+        if (id === undefined) MANAGER.go(seat, to);
+        else {
+            MANAGER.moveWindow(id, to);
+            MANAGER.makeKey(seat, id);
+        }
         update();
     }
 

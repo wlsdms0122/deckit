@@ -1177,16 +1177,21 @@ async function spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check) {
     );
     SPACE.add('Next');
     const keyed = () => desk.desktop.control.windows().map(({ id, key }) => `${id}${key ? '*' : ''}`);
-    desk.press('moveWindowToNextSpace', second.surface, local.source);
+    const grabbed = desk.desktop.control.windows().find(({ id }) => id === 2).frame;
+    desk.pagePointer(2, 'bar', 'down', { x: 0, y: 0 }, { grabX: 100, grabY: 10 });
+    desk.press('nextSpace', second.surface, local.source);
     const carried = keyed();
+    desk.pagePointer(2, 'bar', 'move', { x: 30, y: 20 });
+    const dragged = desk.desktop.control.windows()[0]?.frame;
+    desk.pagePointer(2, 'bar', 'up', { x: 30, y: 20 });
     desk.press('previousSpace', second.surface, local.source);
     const back = keyed();
     desk.press('previousSpace', second.surface, local.source);
     check(
-        "the spaces' keys carry the key window to the next space with the seat, and take the seat to the one before " +
-            'where there is one',
-        carried.join() === '2*' && back.join() === '1*' && keyed().join() === '1*',
-        { carried, back, last: keyed() }
+        'Next Space while a seat drags a window by its title bar takes the seat there with the window, its key ' +
+            'window, the drag going on; Previous Space takes the seat alone to the one before where there is one',
+        carried.join() === '2*' && dragged?.x !== grabbed.x && back.join() === '1*' && keyed().join() === '1*',
+        { carried, grabbed, dragged, back, last: keyed() }
     );
 
     // The slide between spaces, over a clock of its own, the system asking for reduced motion.
@@ -1222,6 +1227,78 @@ async function spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check) {
             coming.x < rest.x &&
             coming.x > going.x - 1200,
         { rest, going, gone, coming }
+    );
+
+    // A drag of a title bar held at a side of the tile area, over a clock of its own.
+    let at = 0;
+    const timers = [];
+    const held = desktopOver(createDesktop, {
+        clock: { now: () => at, later() {}, after: (next, ms) => timers.push({ due: at + ms, next }) },
+    });
+    const wait = (ms) => {
+        at += ms;
+        for (const timer of timers.filter(({ due }) => due <= at)) {
+            timers.splice(timers.indexOf(timer), 1);
+            timer.next();
+        }
+    };
+    held.desktop.control.show();
+    held.desktop.open(windowOf(1, 'a'));
+    held.openSurfaces(1);
+    held.desktop.spaces.add('Next');
+    const zone = LAYOUT.tiledIn(LAYOUT.desktopOf({ width: 1200, height: 800 }, 0));
+    const [left, right, middle] = [zone.x, zone.x + zone.width, zone.y + Math.round(zone.height / 2)];
+    const frameNow = () => held.desktop.control.windows()[0]?.frame;
+    // Where the seat and the window are: the seats and windows of each space, in their order.
+    const where = () =>
+        held.desktop.spaces
+            .now()
+            .spaces.map(({ seats, windows }) => `${seats.join()}:${windows.map(({ id }) => id).join()}`)
+            .join('|');
+    // A drag of the window's title bar begun: answers what moves its pointer to a point on the desktop or lets it go
+    // there.
+    const begin = () => {
+        const frame = frameNow();
+        held.pagePointer(1, 'bar', 'down', { x: 0, y: 0 }, { grabX: 100, grabY: 10 });
+        return (type, x, y) => held.pagePointer(1, 'bar', type, { x: x - frame.x - 100, y: y - frame.y - 10 });
+    };
+    let drag = begin();
+    drag('move', right, middle);
+    wait(400);
+    const sooner = where();
+    drag('up', right, middle);
+    wait(400);
+    check(
+        "a drag at the tile area's right side let go before the hold is over takes the half there, in its space",
+        sooner === 'local:1|:' &&
+            where() === 'local:1|:' &&
+            JSON.stringify(frameNow()) === JSON.stringify(LAYOUT.tileOf('right', zone)),
+        { sooner, where: where(), frame: frameNow() }
+    );
+    drag = begin();
+    drag('move', right, middle);
+    wait(500);
+    const went = where();
+    const there = { ...frameNow() };
+    drag('move', right - 200, middle);
+    const following = { ...frameNow() };
+    drag('move', right, middle);
+    wait(500);
+    const last = where();
+    drag('move', left, middle);
+    wait(500);
+    const returned = where();
+    drag('up', left, middle);
+    check(
+        "a drag held at the tile area's right side takes the seat to the next space with the window, its key window " +
+            'still dragged; held there in the last space it goes nowhere, and held at the left side it goes back',
+        went === ':|local:1' &&
+            following.x === there.x - 200 &&
+            held.desktop.control.windows()[0]?.key === true &&
+            last === ':|local:1' &&
+            returned === 'local:1|:' &&
+            JSON.stringify(frameNow()) === JSON.stringify(LAYOUT.tileOf('left', zone)),
+        { went, there, following, last, returned, frame: frameNow() }
     );
 }
 

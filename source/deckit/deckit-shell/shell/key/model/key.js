@@ -2,8 +2,7 @@
 // The shell's own keys, in the order a person reads them: `id`, `name` as a person reads it, and `keystroke`, its
 // default chord, `{ code, meta, control, alt, shift }` with `code` as a keyboard event names the key. The tiles' keys
 // are Control and Option, under one hand, with an arrow for a half, the whole and the way back, and for a quarter the
-// letter at its corner of the square U, I, J, K. The spaces' keys are Control and an arrow to the space that way, and
-// Shift besides to carry the key window there.
+// letter at its corner of the square U, I, J, K. The spaces' keys are Control and an arrow to the space that way.
 const KEYS = Object.freeze([
     key('closeWindow', 'Close Window', { code: 'KeyW', meta: true }),
     key('minimizeWindow', 'Minimize Window', { code: 'KeyM', meta: true }),
@@ -18,12 +17,6 @@ const KEYS = Object.freeze([
     key('restoreWindow', 'Restore Window', tiling('ArrowDown')),
     key('nextSpace', 'Next Space', { code: 'ArrowRight', control: true }),
     key('previousSpace', 'Previous Space', { code: 'ArrowLeft', control: true }),
-    key('moveWindowToNextSpace', 'Move Window to Next Space', { code: 'ArrowRight', control: true, shift: true }),
-    key('moveWindowToPreviousSpace', 'Move Window to Previous Space', {
-        code: 'ArrowLeft',
-        control: true,
-        shift: true,
-    }),
 ]);
 // The modifiers as a chord is written, in the order it writes them.
 const MODIFIERS = Object.freeze([
