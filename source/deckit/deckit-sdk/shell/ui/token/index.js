@@ -52,7 +52,7 @@ const LOOKS = Object.freeze({
         sidebar: 'rgba(0,0,0,.022)',
         rim: 'rgba(0,0,0,.08)',
         scrim: 'rgba(0,0,0,.3)',
-        glass: 0.5,
+        glass: 0.3,
         shadow: {
             float: '0 8px 24px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.1)',
             control: '0 1px 2px rgba(0,0,0,.3)',

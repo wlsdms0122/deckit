@@ -69,7 +69,7 @@ The keys: the field keeps the keyboard. Up and Down move through the list, and U
 
 Each section of actions is named by its mod's name, its manifest's as `deckit.mods.list()` answers it, or by its id for one that does not load. All of these are under `deckit.mods`.
 
-The card is the kit's quick pick drawn as glass (document/UI.md): it comes growing a little as it fades in, goes quicker, and its height moves to the new one as its rows change.
+The card is the kit's quick pick drawn as glass (document/UI.md): it comes and goes at once, and its height moves to the new one as its rows change.
 
 ## Going to another app: Next App and Previous App
 

@@ -11,15 +11,19 @@ import WebKit
 
 // A picture of pages as layers have them, bottom to top, made from what each page draws and from no window: so the
 // order may be one that is not shown, and a page under another is drawn whole. A page is cut to its clips and drawn
-// at its opacity and scale; a material is drawn as on a screen, what the picture has under it so far blurred within
-// its rect, rounded at its corners, at its opacity; a hidden page and a page that draws nothing leave nothing in the
-// picture. A page that waits on its dialog is drawn as it drew last (WebPage.picture), so no picture waits on it.
+// at its opacity and scale; a material is drawn as a stand-in for the screen's, what the picture has under it so far
+// blurred within its rect, rounded at its corners, at its opacity; a hidden page and a page that draws nothing leave
+// nothing in the picture. A page that waits on its dialog is drawn as it drew last (WebPage.picture), so no picture
+// waits on it.
 @MainActor
 enum Capture {
     // MARK: - Property
-    // How far a material blurs what is under it, in points: the deviation of the gaussian blur the host's materials
-    // show to the eye, behind the window and within it alike.
-    static let blur: CGFloat = 30
+    // How far a material blurs what is under it, in points: the radius of the blur of the material a stage lays, the
+    // system's glass where it has it, its visual effect view's where not.
+    static var blur: CGFloat {
+        if #available(macOS 26.0, *) { return 5 }
+        return 30
+    }
 
     private static let images = CIContext(options: [.cacheIntermediates: false])
 

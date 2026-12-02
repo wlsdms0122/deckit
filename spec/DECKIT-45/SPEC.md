@@ -5,7 +5,7 @@ Area: shell
 
 ## Summary
 
-The desktop is as large as the host app's window, as [windows](../DECKIT-31/SPEC.md) fixes it, and the world holds several: the **spaces**. This DECKIT fixes what a space is, which of it is shared and which is each seat's, that a seat sees and reaches the space it is in alone, the space a window opens in and the one a seat goes to as a window becomes its key window, and the member `spaces` of the handle `shell` with its permission `deckit.spaces`, by which a mod lists the spaces with what is in each, makes, removes, names and orders them, and moves a seat and a window between them. The shell's keys that go between spaces are [the shell's keys](../DECKIT-34/SPEC.md)'s, and what the host app's window shows while it follows a seat is [seats at the desktop](../DECKIT-39/SPEC.md)'s.
+The desktop is as large as the host app's window, as [windows](../DECKIT-31/SPEC.md) fixes it, and the world holds several: the **spaces**. This DECKIT fixes what a space is, which of it is shared and which is each seat's, that a seat sees and reaches the space it is in alone, the space a window opens in and the one a seat goes to as a window becomes its key window, a window a seat drags carried with it to another space, and the member `spaces` of the handle `shell` with its permission `deckit.spaces`, by which a mod lists the spaces with what is in each, makes, removes, names and orders them, and moves a seat and a window between them. The shell's keys that go between spaces are [the shell's keys](../DECKIT-34/SPEC.md)'s, and what the host app's window shows while it follows a seat is [seats at the desktop](../DECKIT-39/SPEC.md)'s.
 
 ## Motivation
 
@@ -40,6 +40,15 @@ A seat sees and reaches the normal windows of the space it is in, and the pointe
 A seat's order holds every window, and its key window is in the space it is in: as the seat goes to another space, and as its key window goes out of its space, the front window of its space in its order, on screen, becomes its key window, as where the key window closes, and none where there is none.
 
 A normal window opens in the space of the seat its mod acts for, under *The seat a mod acts for* of [seats at the desktop](../DECKIT-39/SPEC.md), and in the local seat's where it acts for none. A window that becomes a seat's key window while it is in another space takes that seat to its space.
+
+### A window carried to another space
+
+A seat that drags a window by its title bar, as *The person's hand* of [windows](../DECKIT-31/SPEC.md) fixes the drag, goes to the space beside its own in the order:
+
+1. by a key of spaces, as [the shell's keys](../DECKIT-34/SPEC.md) fix them;
+2. where the drag has the pointer at the place where, let go, a window that is resizable takes the half at the tile area's left or right side, as *Tiles* of [windows](../DECKIT-31/SPEC.md) says, and the pointer is there still 500 ms after it came there: the space before its own at the left side, the one after it at the right; once each time the pointer comes there.
+
+It goes there where there is one, and takes the window with it: the window is in that space, its frame kept, under the pointer still, the seat's key window, and the drag goes on. A drag let go sooner ends as [windows](../DECKIT-31/SPEC.md) says.
 
 ### The member spaces
 
@@ -81,11 +90,11 @@ It guards every member of `shell.spaces`.
 
 ## Interactions
 
-- The desktop, its size, its bar, zoom area and tile area, a frame, a window's level and the overlay windows: [windows](../DECKIT-31/SPEC.md).
+- The desktop, its size, its bar, zoom area and tile area, a frame, a window's level, the overlay windows, a drag of a title bar and the tile it takes let go: [windows](../DECKIT-31/SPEC.md).
 - A seat's order, key window, minimized windows and screen, the seat a mod acts for, the ids of `seats.list()`, a pointer event's `over`, and the host app's window following a seat, which shows the space that seat is in: [seats at the desktop](../DECKIT-39/SPEC.md).
 - Whose a state is: [users and seats](../DECKIT-38/SPEC.md).
 - What a seat reads and the picture it is shown: [what a seat reads](../DECKIT-40/SPEC.md).
-- The keys that go to the next and the previous space, and that carry the key window there: [the shell's keys](../DECKIT-34/SPEC.md).
+- The keys that go to the next and the previous space: [the shell's keys](../DECKIT-34/SPEC.md).
 - The handle `shell`, a request, a registration, `ENDED` and how the shell defines a permission: [the shell](../DECKIT-29/SPEC.md). A privileged permission and `NOT_PERMITTED`: [the permissions](../DECKIT-3/SPEC.md).
 - `INVALID_ARGUMENT`, `NOT_FOUND` and `REFUSED` of `shell.spaces`: here.
 
@@ -97,10 +106,11 @@ It guards every member of `shell.spaces`.
 - A window in several spaces at once. It would stand in several places with one frame, and moving it in one would move it in every other.
 - A key window kept for each space, given back as a seat comes to it. Each seat's order already holds the window it was in last in each space, so the front window of the space is that one.
 - A space's own size, or a seat's. The desktop is the host app's window's, as [windows](../DECKIT-31/SPEC.md) fixes it, and a seat whose screen is of another size is shown it scaled.
+- Keys that carry the key window to the space beside, apart from those that take the seat there. A window goes where the hand takes it, as on a desktop a person knows: the seat that drags it takes it along by the keys of spaces or by a drag held at a side, and a second pair of keys would do what those do.
 - A map of the spaces drawn with a picture of each window. A mod granted `deckit.spaces` would see what every other mod shows; the frames and the mods are enough to draw where each window stands.
 
 ## Notes
 
 **Note.** What this costs an implementation: it keeps the spaces with their order, names and backgrounds as the host app quits and starts, the space each window and each seat is in, and lays out for each seat only the windows and the pointers of its space; it gives a seat a key window again as it changes space or its key window leaves it.
 
-**Note.** No case holds these, each for its reason. A background shown, and a seat's pointer drawn in its space alone: no look reads what is drawn. What the host app's window shows while it follows a seat that changes space: no look reads what that window shows while it follows. A window that opens in the space of a seat other than the local one: a mod acts for a seat by that seat's input, a press on one of its windows, which is in that seat's space already. A removal of the first space, whose windows and seats go to the space after it: the cases remove one after the first, the same sentence. `ENDED` of a cut handle: no `call` of a case reaches one, as [the shell](../DECKIT-29/SPEC.md) notes. A registration of `spaces.onChange` ended: a `call` of a case calls a member of what a call answered, never the answer itself. A background null set by `setBackground`: a case writes no null. Each refusal of `INVALID_ARGUMENT` past one: the cases read an id twice in `reorder`, the same sentence.
+**Note.** No case holds these, each for its reason. A background shown, and a seat's pointer drawn in its space alone: no look reads what is drawn. What the host app's window shows while it follows a seat that changes space: no look reads what that window shows while it follows. A window that opens in the space of a seat other than the local one: a mod acts for a seat by that seat's input, a press on one of its windows, which is in that seat's space already. A removal of the first space, whose windows and seats go to the space after it: the cases remove one after the first, the same sentence. `ENDED` of a cut handle: no `call` of a case reaches one, as [the shell](../DECKIT-29/SPEC.md) notes. A registration of `spaces.onChange` ended: a `call` of a case calls a member of what a call answered, never the answer itself. A background null set by `setBackground`: a case writes no null. Each refusal of `INVALID_ARGUMENT` past one: the cases read an id twice in `reorder`, the same sentence. A window carried to another space: [the case format](../DECKIT-1/SPEC.md) moves a window by a whole drag, let go, with no key pressed and no time passing in it.

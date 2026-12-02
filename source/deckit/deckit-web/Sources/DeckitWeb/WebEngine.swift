@@ -52,16 +52,17 @@ import CNodeAPI
 //   `clips` the rects on the stage the page is cut to, each `{ x, y, width, height, cornerRadius }`, `input` the rects
 //   in the page that take the pointer, all of it without, `opacity` how much of it or of a material shows, 1 without,
 //   `scale` `{ by, x, y }` how it is drawn scaled, what is at p on the stage drawn at p * by + (x, y), its frame and
-//   clips laid as given, and a material, named as a window's is, blurring what the window shows under its frame;
-//   `showStage(id, on)`; `removeStage(id)`; and `tree(window)`, a window's views as text, a page's view with its id
-//   and input region, a view that cuts what is in it to rounded corners with their radius, a material with its number,
-//   a view drawn by a layer transform marked scaled, a view drawn at less than all of it with its alpha, and the view
-//   with the window's keyboard marked; `pageAt(window, { x, y }) -> id`,
+//   clips laid as given, and a material, the system's glass over what the window shows under its frame, or where the
+//   system has none the material it names, named as a window's is; `showStage(id, on)`; `removeStage(id)`; and
+//   `tree(window)`, a window's views as text, a page's view with its id and input region, a view that cuts what is in
+//   it to rounded corners with their radius, a material with its number and without what is in it, a view drawn by a
+//   layer transform marked scaled, a view drawn at less than all of it with its alpha, and the view with the window's
+//   keyboard marked; `pageAt(window, { x, y }) -> id`,
 //   the page a press at a point of the window's content, from its top left, reaches as the window hit tests it, or
 //   null where it reaches none.
 // - Pictures (Capture): `capture(layers, { rect, scale }) -> Promise of a PNG in base64`, `rect` of a stage as
-//   `layers`, those `layStage` takes, would have it, made from what each page draws, a material drawn as on a screen,
-//   blurring what is under it within its frame at its opacity, `scale` pixels a point, 1 without.
+//   `layers`, those `layStage` takes, would have it, made from what each page draws, a material drawn as a stand-in
+//   for the screen's, what is under it blurred within its frame at its opacity, `scale` pixels a point, 1 without.
 // A store is a UUID, as WebKit names a data store; none keeps nothing.
 @MainActor
 final class WebEngine {
@@ -857,12 +858,16 @@ final class WebEngine {
             + "\(view.window?.firstResponder === view ? " responder" : "")"
             + radius
             + (view.layer.map { CATransform3DIsIdentity($0.transform) ? "" : " scaled" } ?? "")
-            + ((view as? NSVisualEffectView).map { " material \($0.material.rawValue)" } ?? "")
+            + (((view as? MaterialView)?.material ?? (view as? NSVisualEffectView)?.material).map {
+                " material \($0.rawValue)"
+            } ?? "")
             + (view.alphaValue < 1 ? " alpha \(view.alphaValue)" : "")
             + (pages.values.first { $0.view === view }.map { " page \($0.id)" } ?? "")
             + ((view as? WebPageView)?.inputRegion.map { " input [\($0.map(NSStringFromRect).joined(separator: "|"))]" }
                 ?? "")
 
-        return ([line] + view.subviews.map { tree(of: $0, depth: depth + 1) }).joined(separator: "\n")
+        let inside = view is MaterialView ? [] : view.subviews
+
+        return ([line] + inside.map { tree(of: $0, depth: depth + 1) }).joined(separator: "\n")
     }
 }

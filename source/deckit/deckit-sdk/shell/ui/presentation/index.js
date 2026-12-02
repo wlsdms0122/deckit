@@ -30,8 +30,6 @@ const STYLE = `
     .deckit-surface[data-state='closed'][data-side='top'] { transform: translateY(6px) scale(.96); }
     .deckit-surface[data-state='closed'][data-side='right'] { transform: translateX(-6px) scale(.96); }
     .deckit-surface[data-state='closed'][data-side='left'] { transform: translateX(6px) scale(.96); }
-    /* Glass stands where it is as it comes and goes: its material is laid by the shell, a frame apart from it. */
-    .deckit-surface[data-state='closed'][data-material] { transform: none; }
     .deckit-surface[data-still],
     .deckit-surface[data-still] * { transition: none; }
     .deckit-backdrop { position: fixed; left: 0; top: 0; width: 100%; height: 100%; }
@@ -92,7 +90,8 @@ function watch(each) {
 //   overlay. One that stays through a resize is placed again, against what it hangs from where that is now.
 // - Dismissing calls `onDismiss`; `close()` plays the exit, none where it is `still`, takes the element away and
 //   gives the focus back to what had it in the overlay as it was presented. It comes in by the `enter` spring and
-//   leaves by the `exit` one. What a key presents or closes comes and goes at once.
+//   leaves by the `exit` one. What a key presents or closes, and what is drawn as glass (`data-deckit-glass`), comes
+//   and goes at once.
 function present({
     element = null,
     anchor = null,
@@ -108,6 +107,7 @@ function present({
     onKey = () => false,
     onDismiss,
 }) {
+    const glass = !!element?.dataset.deckitGlass;
     const presented = {
         element,
         modal,
@@ -120,10 +120,10 @@ function present({
         dismiss: () => onDismiss(),
         place: () =>
             (anchor || rect || point || beside) && PLACE.place(element, { anchor, rect, point, beside, gap, fit }),
-        close: () => close(presented, still || isKeyed),
+        close: () => close(presented, still || glass || isKeyed),
     };
     stack.push(presented);
-    if (element) show(presented, still || isKeyed);
+    if (element) show(presented, still || glass || isKeyed);
     return presented;
 }
 

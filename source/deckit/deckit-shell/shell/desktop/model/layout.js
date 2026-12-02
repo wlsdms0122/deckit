@@ -98,14 +98,15 @@ function placed({ size, restored = null, after = null, desktop, bar = TITLE_BAR.
     return kept({ ...size, x, y }, desktop, bar);
 }
 
-// The frame moved so its title bar, `bar` high, stays on the desktop, at least KEPT px of it across.
+// The frame moved so its title bar, `bar` high, stays on the desktop, at least KEPT px of it across, its top no higher
+// than a side's reach under the desktop's top, where the top edge can be held.
 function kept({ x, y, width, height }, desktop, bar = TITLE_BAR.height) {
     const left = desktop.x + KEPT - width;
     const right = desktop.x + desktop.width - KEPT;
     const bottom = desktop.y + desktop.height - bar;
     return rounded({
         x: Math.min(right, Math.max(left, x)),
-        y: Math.min(bottom, Math.max(desktop.y, y)),
+        y: Math.min(bottom, Math.max(desktop.y + REACH, y)),
         width,
         height,
     });
@@ -149,12 +150,13 @@ function panelRadius(frame) {
     return frame.height / 2;
 }
 
-// The frame as a drag leaves it while it goes, kept under the host's bar: one moved stays below it, and one whose top
-// edge is dragged stops there.
+// The frame as a drag leaves it while it goes, its top no higher than a side's reach under the host's bar, where the
+// top edge can be held: one moved stays there, and one whose top edge is dragged stops there.
 function underBar({ x, y, width, height }, desktop, { moved }) {
-    if (y >= desktop.y) return { x, y, width, height };
-    if (moved) return { x, y: desktop.y, width, height };
-    return { x, y: desktop.y, width, height: Math.max(0, height - (desktop.y - y)) };
+    const top = desktop.y + REACH;
+    if (y >= top) return { x, y, width, height };
+    if (moved) return { x, y: top, width, height };
+    return { x, y: top, width, height: Math.max(0, height - (top - y)) };
 }
 
 // The frame `from` resized by a drag of its `edge` by `dx`, `dy`: `edge` names the sides it moves, of `top`,

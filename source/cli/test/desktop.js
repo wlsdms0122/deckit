@@ -4,18 +4,19 @@
 // the key window, and a frame no smaller than its minimum; which mods may activate for a seat (model/activation): the
 // mod its input reaches and those asked along the chain, until its next input, and the mods that ask for its attention;
 // and where windows go (model/layout): a new one cascaded from the key window or centred, a restored one kept
-// reachable, a resize held to the minimum, a drag kept under the host's strip as it goes, placement in the desktop and
-// zoom in the desktop but a side's reach, and the frame's parts; and the desktop (desktop/main) over stand-ins for what connect answers, the shell's pages and a stage: the pages laid
-// in the local seat's order, no window key at start, the keyboard and the host's title following its key window, a
-// window brought forward in front and key, the host window coming up, only by a mod that may activate, and right behind
-// the key window, its mod asking for attention, by one that may not, a window ordered front or opened without taking
-// the keyboard, the shell's keys, a frame restored and remembered by the window's name, a mod's windows brought in
-// front for a seat, the desktop's pointer room, a zoomed window taking the tile area again and any other
-// brought into reach as the host window changes size, and a titled window's content under the title bar the shell draws,
-// its title told and its drag, and the panel windows in the host's bar: placed right to left in the order they opened,
-// laid over the desktop's page, told no title bar, never key, pressed with the key window left key, whatever edge it
-// names; and the anchors a window's mod tells, with the panel windows that stand under them. Exits 1 with a line for
-// each check that failed. The packages are ES modules, so they are imported as such.
+// reachable, a resize held to the minimum, a drag kept a side's reach under the host's strip as it goes, placement in
+// the desktop and zoom in the desktop but a side's reach, and the frame's parts; and the desktop (desktop/main) over
+// stand-ins for what connect answers, the shell's pages and a stage: the pages laid in the local seat's order, no
+// window key at start, the keyboard and the host's title following its key window, a window brought forward in front
+// and key, the host window coming up, only by a mod that may activate, and right behind the key window, its mod asking
+// for attention, by one that may not, a window ordered front or opened without taking the keyboard, the shell's keys, a
+// frame restored and remembered by the window's name, a mod's windows brought in front for a seat, the desktop's
+// pointer room, a zoomed window taking the tile area again and any other brought into reach as the host window changes
+// size, and a titled window's content under the title bar the shell draws, its title told and its drag, and the panel
+// windows in the host's bar: placed right to left in the order they opened, laid over the desktop's page, told no title
+// bar, never key, pressed with the key window left key, whatever edge it names; and the anchors a window's mod tells,
+// with the panel windows that stand under them. Exits 1 with a line for each check that failed. The packages are ES
+// modules, so they are imported as such.
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -290,7 +291,7 @@ async function main() {
         "a mod's resize keeps the top left, brought into reach of the desktop, its size as given",
         JSON.stringify(sizes) ===
             JSON.stringify([
-                { x: 100, y: 528, width: 300.5, height: 250 },
+                { x: 100, y: 536, width: 300.5, height: 250 },
                 { x: 100, y: 700, width: 300, height: 250 },
             ]),
         sizes
@@ -311,7 +312,7 @@ async function main() {
     const restored = LAYOUT.placed({ size, restored: { x: 2000, y: -50, ...size }, desktop });
     check(
         'a frame restored is kept where its title bar can be reached',
-        restored.x === 936 && restored.y === 40 && restored.width === 400,
+        restored.x === 936 && restored.y === 48 && restored.width === 400,
         restored
     );
     const fromLeft = LAYOUT.resized({ x: 100, y: 100, width: 300, height: 200 }, 'top-left', 250, -20, minimum);
@@ -323,9 +324,10 @@ async function main() {
     const draggedUp = LAYOUT.underBar({ x: 100, y: 10, width: 300, height: 200 }, desktop, { moved: true });
     const toppedUp = LAYOUT.underBar({ x: 100, y: 10, width: 300, height: 200 }, desktop, { moved: false });
     check(
-        "a drag as it goes leaves no window over the host's strip: a move stops below it, a top edge at it",
-        JSON.stringify(draggedUp) === JSON.stringify({ x: 100, y: 40, width: 300, height: 200 }) &&
-            JSON.stringify(toppedUp) === JSON.stringify({ x: 100, y: 40, width: 300, height: 170 }),
+        "a drag as it goes leaves a window's top a side's reach under the host's strip: a move stops there, a top " +
+            'edge too',
+        JSON.stringify(draggedUp) === JSON.stringify({ x: 100, y: 48, width: 300, height: 200 }) &&
+            JSON.stringify(toppedUp) === JSON.stringify({ x: 100, y: 48, width: 300, height: 162 }),
         { draggedUp, toppedUp }
     );
     check(
@@ -1175,16 +1177,21 @@ async function spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check) {
     );
     SPACE.add('Next');
     const keyed = () => desk.desktop.control.windows().map(({ id, key }) => `${id}${key ? '*' : ''}`);
-    desk.press('moveWindowToNextSpace', second.surface, local.source);
+    const grabbed = desk.desktop.control.windows().find(({ id }) => id === 2).frame;
+    desk.pagePointer(2, 'bar', 'down', { x: 0, y: 0 }, { grabX: 100, grabY: 10 });
+    desk.press('nextSpace', second.surface, local.source);
     const carried = keyed();
+    desk.pagePointer(2, 'bar', 'move', { x: 30, y: 20 });
+    const dragged = desk.desktop.control.windows()[0]?.frame;
+    desk.pagePointer(2, 'bar', 'up', { x: 30, y: 20 });
     desk.press('previousSpace', second.surface, local.source);
     const back = keyed();
     desk.press('previousSpace', second.surface, local.source);
     check(
-        "the spaces' keys carry the key window to the next space with the seat, and take the seat to the one before " +
-            'where there is one',
-        carried.join() === '2*' && back.join() === '1*' && keyed().join() === '1*',
-        { carried, back, last: keyed() }
+        'Next Space while a seat drags a window by its title bar takes the seat there with the window, its key ' +
+            'window, the drag going on; Previous Space takes the seat alone to the one before where there is one',
+        carried.join() === '2*' && dragged?.x !== grabbed.x && back.join() === '1*' && keyed().join() === '1*',
+        { carried, grabbed, dragged, back, last: keyed() }
     );
 
     // The slide between spaces, over a clock of its own, the system asking for reduced motion.
@@ -1220,6 +1227,78 @@ async function spaceChecks({ WM, SPACES, LAYOUT, createDesktop }, check) {
             coming.x < rest.x &&
             coming.x > going.x - 1200,
         { rest, going, gone, coming }
+    );
+
+    // A drag of a title bar held at a side of the tile area, over a clock of its own.
+    let at = 0;
+    const timers = [];
+    const held = desktopOver(createDesktop, {
+        clock: { now: () => at, later() {}, after: (next, ms) => timers.push({ due: at + ms, next }) },
+    });
+    const wait = (ms) => {
+        at += ms;
+        for (const timer of timers.filter(({ due }) => due <= at)) {
+            timers.splice(timers.indexOf(timer), 1);
+            timer.next();
+        }
+    };
+    held.desktop.control.show();
+    held.desktop.open(windowOf(1, 'a'));
+    held.openSurfaces(1);
+    held.desktop.spaces.add('Next');
+    const zone = LAYOUT.tiledIn(LAYOUT.desktopOf({ width: 1200, height: 800 }, 0));
+    const [left, right, middle] = [zone.x, zone.x + zone.width, zone.y + Math.round(zone.height / 2)];
+    const frameNow = () => held.desktop.control.windows()[0]?.frame;
+    // Where the seat and the window are: the seats and windows of each space, in their order.
+    const where = () =>
+        held.desktop.spaces
+            .now()
+            .spaces.map(({ seats, windows }) => `${seats.join()}:${windows.map(({ id }) => id).join()}`)
+            .join('|');
+    // A drag of the window's title bar begun: answers what moves its pointer to a point on the desktop or lets it go
+    // there.
+    const begin = () => {
+        const frame = frameNow();
+        held.pagePointer(1, 'bar', 'down', { x: 0, y: 0 }, { grabX: 100, grabY: 10 });
+        return (type, x, y) => held.pagePointer(1, 'bar', type, { x: x - frame.x - 100, y: y - frame.y - 10 });
+    };
+    let drag = begin();
+    drag('move', right, middle);
+    wait(400);
+    const sooner = where();
+    drag('up', right, middle);
+    wait(400);
+    check(
+        "a drag at the tile area's right side let go before the hold is over takes the half there, in its space",
+        sooner === 'local:1|:' &&
+            where() === 'local:1|:' &&
+            JSON.stringify(frameNow()) === JSON.stringify(LAYOUT.tileOf('right', zone)),
+        { sooner, where: where(), frame: frameNow() }
+    );
+    drag = begin();
+    drag('move', right, middle);
+    wait(500);
+    const went = where();
+    const there = { ...frameNow() };
+    drag('move', right - 200, middle);
+    const following = { ...frameNow() };
+    drag('move', right, middle);
+    wait(500);
+    const last = where();
+    drag('move', left, middle);
+    wait(500);
+    const returned = where();
+    drag('up', left, middle);
+    check(
+        "a drag held at the tile area's right side takes the seat to the next space with the window, its key window " +
+            'still dragged; held there in the last space it goes nowhere, and held at the left side it goes back',
+        went === ':|local:1' &&
+            following.x === there.x - 200 &&
+            held.desktop.control.windows()[0]?.key === true &&
+            last === ':|local:1' &&
+            returned === 'local:1|:' &&
+            JSON.stringify(frameNow()) === JSON.stringify(LAYOUT.tileOf('left', zone)),
+        { went, there, following, last, returned, frame: frameNow() }
     );
 }
 

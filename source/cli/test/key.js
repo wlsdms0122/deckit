@@ -138,8 +138,7 @@ async function main() {
         "the shell's keys are listed in order, each with its default and the chord set for it, as kept",
         listed.map(({ id }) => id).join() ===
             'closeWindow,minimizeWindow,cycleWindows,tileLeft,tileRight,tileFill,tileTopLeft,tileTopRight,' +
-                'tileBottomLeft,tileBottomRight,restoreWindow,nextSpace,previousSpace,moveWindowToNextSpace,' +
-                'moveWindowToPreviousSpace' &&
+                'tileBottomLeft,tileBottomRight,restoreWindow,nextSpace,previousSpace' &&
             JSON.stringify(listed[0].keystroke) ===
                 JSON.stringify({ code: 'KeyB', meta: true, control: false, alt: false, shift: false }) &&
             listed[0].defaultKeystroke.code === 'KeyW' &&

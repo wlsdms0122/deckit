@@ -43,12 +43,23 @@ const STYLE = `
         transition: box-shadow var(--deckit-press-fade) var(--deckit-press-curve);
     }
     /* The cell the pointer or the keys are on is ringed a step of fill out from its miniature, pressed a step deeper;
-       the one here is ringed inside in the accent. */
+       the one here is ringed inside in the accent, over the windows in it. The one a menu or a drop is for is marked
+       on its miniature, as the kit marks a target. */
     .spaces-cell { --spaces-ring: inset 0 0 0 1px var(--deckit-divider); --spaces-wash: 0 0 0 transparent; }
     .spaces-cell[data-here] { --spaces-ring: inset 0 0 0 2px var(--deckit-accent); }
     .spaces-cell[data-active] { --spaces-wash: 0 0 0 3px var(--deckit-hover); }
     .spaces-cell:active { --spaces-wash: 0 0 0 3px var(--deckit-pressed); }
-    .spaces-cell .spaces-mini { box-shadow: var(--spaces-ring), var(--spaces-wash); }
+    .spaces-cell[data-space] .spaces-mini { box-shadow: var(--spaces-wash); }
+    .spaces-cell[data-space] .spaces-mini::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        box-shadow: var(--spaces-ring);
+        pointer-events: none;
+    }
+    .spaces-cell[data-deckit-target] { outline: none; }
+    .spaces-cell[data-deckit-target] .spaces-mini { outline: 2px solid var(--deckit-target); outline-offset: -2px; }
     .spaces-window {
         position: absolute;
         display: flex;
