@@ -52,7 +52,7 @@ const LOOKS = Object.freeze({
         sidebar: 'rgba(0,0,0,.022)',
         rim: 'rgba(0,0,0,.08)',
         scrim: 'rgba(0,0,0,.3)',
-        glass: 0.72,
+        glass: 0.5,
         shadow: {
             float: '0 8px 24px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.1)',
             control: '0 1px 2px rgba(0,0,0,.3)',
@@ -70,7 +70,7 @@ const LOOKS = Object.freeze({
         sidebar: 'rgba(255,255,255,.035)',
         rim: 'rgba(255,255,255,.1)',
         scrim: 'rgba(0,0,0,.45)',
-        glass: 0.85,
+        glass: 0.6,
         shadow: {
             float: '0 8px 24px rgba(0,0,0,.4)',
             control: '0 1px 2px rgba(0,0,0,.5)',
@@ -161,9 +161,10 @@ const HUED = Object.freeze(['accent', 'okInk', 'warnInk', 'alertInk']);
 // contrast of the one below it on the tint over the worst ground. It is the ratio of the text minimum to the glyph
 // one (4.5 to 3), so the steps read as evenly as those two do, and `disabled`, a step below 3:1, still shows.
 const STEP = 1.5;
-// The plainest grounds glass lies over. The material only moves what is behind towards its own blur, so an ink that
-// holds on the tint laid over both holds over anything.
+// The plainest things behind glass, and how far the material under the tint brings each to the look's own colour:
+// the grounds the inks are held on are those, as the material leaves them.
 const GROUNDS = Object.freeze(['#ffffff', '#000000']);
+const MATERIAL = 0.5;
 
 // MARK: - Initializer
 // MARK: - Public
@@ -330,7 +331,7 @@ function propertiesOf(token) {
 // from itself to the pole and keeps the text minimum.
 function glassInks({ text, background, elevated, look, dark }) {
     const pole = dark ? '#ffffff' : '#000000';
-    const tints = GROUNDS.map((ground) => COLOR.mix(elevated, ground, look.glass));
+    const tints = GROUNDS.map((ground) => COLOR.mix(elevated, COLOR.mix(elevated, ground, MATERIAL), look.glass));
     const worst = (ink) => Math.min(...tints.map((tint) => COLOR.contrast(ink, tint)));
     const scale = (at) => (at <= 1 ? COLOR.mix(text, background, at) : COLOR.mix(pole, text, at - 1));
     const by = (at, delta) => Math.round(at * 100 + delta) / 100;
