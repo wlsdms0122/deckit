@@ -18,6 +18,7 @@ public final class Setup {
 
     // MARK: - Initializer
     public init(passage: Passage, identity: Identity) {
+        passage.declare([Channels.DeckitSetup.setup])
         passage.answer(Channels.DeckitSetup.setup) { [weak self, identity] _, page in
             guard let self else { return .null }
             if let name = identity.name(of: page) { return .object(["page": .string(name)]) }

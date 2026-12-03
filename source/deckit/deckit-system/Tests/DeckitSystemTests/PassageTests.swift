@@ -33,6 +33,8 @@ struct PassageTests {
         identity.add(b, mod: PageMod(id: "b", granted: []))
         identity.add(c, name: "c")
         for page in [a, b, c] { page.listener = sut }
+        sut.declare([Self.ask, Self.askSync, Self.anyPage, Self.granted, Self.picked, Self.busy, Self.tellMain])
+        sut.declare([Self.escape, Self.told])
         sut.answer(Self.ask) { payload, page in
             .string("\(identity.mod(of: page)?.id ?? "") \(payload["a"]?.text ?? "")")
         }
@@ -181,22 +183,23 @@ struct PassageTests {
         #expect(destroyed?.message == "test:escape: the page is gone")
     }
 
-    @Test("a layer binds its own channels beside deckit's, never one deckit binds as its own")
+    @Test("a layer binds its own channels beside deckit's, never one deckit declared, used yet or not")
     func layerChannels() async throws {
         // Given
         let layer = sut.layerChannels
         try layer.answer(Self.said) { _, page in .string(identity.mod(of: page)?.id ?? "") }
-        sut.tell(a, on: Self.told)
 
         // When
         let answered = await a.ask("test:said")
         let answer = Result { try layer.answer(Self.ask) { _, _ in .null } }
-        let hear = Result { try layer.hear(Self.tellMain) { _, _ in } }
+        let heard = Result { try layer.hear(Self.tellMain) { _, _ in } }
+        let hear = Result { try layer.hear(Self.heard) { _, _ in } }
         let tell = Result { try layer.tell(a, on: Self.told) }
 
         // Then
         #expect(answered == .object(["value": .string("a")]))
         #expect(throws: LayerChannelError.deckits("test:ask")) { try answer.get() }
+        #expect(throws: LayerChannelError.deckits("test:tell")) { try heard.get() }
         #expect(throws: Never.self) { try hear.get() }
         #expect(throws: LayerChannelError.deckits("test:told")) { try tell.get() }
     }
@@ -204,6 +207,9 @@ struct PassageTests {
     // MARK: - Private
     private static let said = Channel(
         name: "test:said", to: .main, fields: [], reply: true, sync: false, guard: .modPage
+    )
+    private static let heard = Channel(
+        name: "test:heard", to: .main, fields: [], reply: false, sync: false, guard: .modPage
     )
     private static let told = Channel(
         name: "test:told", to: .page, fields: [], reply: false, sync: false, guard: nil

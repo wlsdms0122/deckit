@@ -14,8 +14,17 @@ import DeckitWire
 @MainActor
 public final class Records {
     // MARK: - Property
+    // The channels it declares as deckit's own.
+    private static let channels = [
+        Channels.DeckitRecord.readRecord,
+        Channels.DeckitRecord.writeRecord,
+        Channels.DeckitRecord.removeRecord,
+        Channels.DeckitRecord.recordKeys
+    ]
+
     // MARK: - Initializer
     public init(core: Core, passage: Passage, identity: Identity) {
+        passage.declare(Self.channels)
         passage.answer(Channels.DeckitRecord.readRecord) { payload, page in
             let mod = try identity.mod(from: page).id
             let text = try await core.readRecord(mod: mod, key: payload["key"]?.text ?? "")

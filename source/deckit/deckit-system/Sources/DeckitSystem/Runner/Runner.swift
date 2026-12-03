@@ -28,10 +28,22 @@ public final class Runner {
     private var waiters: [Waiter] = []
     // Mod id -> how many reloads are bringing it back.
     private var reloading: [String: Int] = [:]
-    // While every run is asked to end as the app quits.
-    private var ending = false
+    // How many ends, as the app quits, are asking every run to end.
+    private var ends = 0
+    private var ending: Bool { ends > 0 }
     // Settled once the core has answered all that was asked of it, and its effects were done.
     private var asked: Task<Void, Never> = Task {}
+
+    // The channels it declares as deckit's own.
+    private static let channels = [
+        Channels.DeckitRunner.load,
+        Channels.DeckitRunner.described,
+        Channels.DeckitRunner.started,
+        Channels.DeckitRunner.problem,
+        Channels.DeckitRunner.notStarted,
+        Channels.DeckitRunner.quit,
+        Channels.DeckitRunner.stop
+    ]
 
     // MARK: - Initializer
     public init(
@@ -48,6 +60,7 @@ public final class Runner {
         self.maker = maker
         self.timeout = timeout
         self.log = log
+        passage.declare(Self.channels)
         listen()
     }
 
@@ -147,10 +160,10 @@ public final class Runner {
     }
 
     // Every run asked to end as the app quits, each in its own time: returns once each has ended. No mod launches or
-    // loads meanwhile; a quit called off leaves the runs ended.
+    // loads while any end has not returned; a quit called off leaves the runs ended.
     public func end() async {
-        ending = true
-        defer { ending = false }
+        ends += 1
+        defer { ends -= 1 }
         do {
             try await unload(Array(sandboxes.keys))
         } catch {

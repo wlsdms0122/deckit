@@ -25,12 +25,29 @@ public final class Connections {
     // The ids of the connections that stand, as the core told them.
     private var standing: Set<Int> = []
 
+    // The channels it declares as deckit's own.
+    private static let channels = [
+        Channels.DeckitConnection.begin,
+        Channels.DeckitConnection.end,
+        Channels.DeckitConnection.reach,
+        Channels.DeckitConnection.releaseReach,
+        Channels.DeckitConnection.call,
+        Channels.DeckitConnection.release,
+        Channels.DeckitConnection.connect,
+        Channels.DeckitConnection.connected,
+        Channels.DeckitConnection.unreached,
+        Channels.DeckitConnection.disconnected,
+        Channels.DeckitConnection.called,
+        Channels.DeckitConnection.released
+    ]
+
     // MARK: - Initializer
     public init(core: Core, passage: Passage, identity: Identity, runner: Runner) {
         self.core = core
         self.passage = passage
         self.identity = identity
         self.runner = runner
+        passage.declare(Self.channels)
         listen()
         runner.handleEffects { [weak self] answer in self?.act(answer) }
     }

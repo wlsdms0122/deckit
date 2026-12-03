@@ -270,6 +270,25 @@ struct RunnerTests {
         #expect(sut.runOf("a")?.number == 2 && sut.runOf("a")?.state == .running)
     }
 
+    @Test("two ends at once hold off launches until both have returned")
+    func endsAtOnce() async throws {
+        // Given
+        let sut = try await runner(end: 0.3)
+        try await sut.launch("a")
+        maker.answersStop["a"] = false
+
+        // When
+        let first = Task { await sut.end(); return await thrown { try await sut.launch("a") } }
+        let second = Task { await sut.end() }
+        let meanwhile = await first.value
+        await second.value
+        try await sut.launch("a")
+
+        // Then
+        #expect(meanwhile == CallError("a does not launch while the app quits", kind: "NOT_LAUNCHED", stage: "launch"))
+        #expect(sut.runOf("a")?.number == 2 && sut.runOf("a")?.state == .running)
+    }
+
     // MARK: - Private
     private func runner(end: TimeInterval = 5) async throws -> Runner {
         try write("a")

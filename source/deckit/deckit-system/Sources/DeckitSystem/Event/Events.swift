@@ -26,6 +26,7 @@ public final class Events {
         self.passage = passage
         self.identity = identity
         self.log = log
+        passage.declare([Channels.DeckitEvent.emit, Channels.DeckitEvent.event, Channels.DeckitEvent.listen])
         listen()
         runner.handleEffects { [weak self] answer in
             guard case let .deliver(delivery) = answer.effect else { return }
