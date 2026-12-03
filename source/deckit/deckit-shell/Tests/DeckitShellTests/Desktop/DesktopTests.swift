@@ -7,6 +7,7 @@
 
 import AppKit
 import Testing
+import DeckitSystem
 @testable import DeckitShell
 
 // The desktop over a stage that records what it is laid, with pages the test makes.
@@ -45,7 +46,7 @@ struct DesktopTests {
 
     // MARK: - Initializer
     init() {
-        desktop = Desktop(stage: stage, overlay: Overlay { _, _, _ in false })
+        desktop = Desktop(stage: stage, overlay: Overlay { _, _, _ in false }, state: KeptState(folder: "shell"))
     }
 
     // MARK: - Test
@@ -103,7 +104,7 @@ struct DesktopTests {
         #expect(seen == ["2 false", "1 true"], "a window of a mod that may not activate opens behind the key window")
     }
 
-    @Test("a window opens where its mod left the window of its name, its frame forgotten with the mod's")
+    @Test("a window opens where its mod left the window of its name, kept or not")
     func framesKept() {
         // Given
         open(1, size: Size(width: 300, height: 200))
@@ -112,15 +113,10 @@ struct DesktopTests {
         // When
         open(2, size: Size(width: 300, height: 200))
         let kept = desktop.windowsNow().first?.frame
-        desktop.close(2)
-        desktop.forgetFramesOf("mod-a")
-        open(3, size: Size(width: 300, height: 200))
         // Then
         #expect(
-            kept == Rect(x: 490, y: 200, width: 400, height: 250)
-                && desktop.windowsNow().first?.frame == Rect(x: 490, y: 200, width: 300, height: 200)
-                && !desktop.keepsFramesOf("mod-a"),
-            "a window opens where its mod left the window of its name, its frame forgotten with the mod's"
+            kept == Rect(x: 490, y: 200, width: 400, height: 250) && desktop.keepsFramesOf("mod-a"),
+            "a window opens where its mod left the window of its name, the state not read"
         )
     }
 

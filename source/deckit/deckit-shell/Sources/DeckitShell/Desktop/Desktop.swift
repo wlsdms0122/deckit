@@ -6,6 +6,8 @@
 //
 
 import Foundation
+import Deck
+import DeckitSystem
 
 // Where the desktop lays its pages: a stage `size` big, laid bottom to top, heard as it resizes.
 @MainActor
@@ -23,7 +25,9 @@ extension Stage: DesktopStage {}
 // then each normal window's content in the seat's order, under the title bar of a titled one, then the overlay of
 // each page laid that shows anything (Overlay.withOverlays). A window opens where its mod left the window of its
 // name, or cascaded from the key window, or from the front window where none is key, at its size no smaller than its
-// minimum, brought forward as orderFront brings it. Its content hears its state as it changes (`onState`), a window
+// minimum, brought forward as orderFront brings it. The frames the windows were left at are kept in `state`, by
+// mod and name with the level they were left at, read once it is, and the desktop goes on with them whether it keeps
+// them or refuses the write. Its content hears its state as it changes (`onState`), a window
 // that resigns key before one that becomes key, and listeners hear each change (`onChange`).
 @MainActor
 public final class Desktop {
@@ -71,6 +75,9 @@ public final class Desktop {
     // The seat at the host window, and the one space the windows are in.
     static let local = "local"
     private static let space = 0
+    // The key the frames are kept by, and the level a window here is left at.
+    private static let framesKey = "window-frames"
+    private static let level = "normal"
 
     // `onState(id, state)`: the content of the window `id` hears its state.
     public var onState: (Int, State) -> Void = { _, _ in }
@@ -79,7 +86,8 @@ public final class Desktop {
     private var manager = WindowManager<String, Int, Int>()
     private var activation = Activation<String, String>()
     private var windows: [Int: Window] = [:]
-    private var frames: [String: [String: Rect]] = [:] // mod -> window name -> the frame it was left at
+    private let state: KeptState
+    private var frames: JSONValue? // mod -> window name -> the frame it was left at, as kept, once read
     private var listeners: [Int: () -> Void] = [:]
     private var listened = 0
 
@@ -87,9 +95,10 @@ public final class Desktop {
     private var area: Rect { Rect(x: 0, y: 0, size: stage.size) }
 
     // MARK: - Initializer
-    public init(stage: any DesktopStage, overlay: Overlay) {
+    public init(stage: any DesktopStage, overlay: Overlay, state: KeptState) {
         self.stage = stage
         self.overlay = overlay
+        self.state = state
         manager.addSeat(Self.local, space: Self.space)
         activation.addSeat(Self.local)
         stage.whenResized { [weak self] in self?.resized() }
@@ -113,7 +122,7 @@ public final class Desktop {
         let key = manager.keyOf(Self.local).flatMap(manager.frameOf)
         let after = key ?? manager.viewOf(Self.local).last?.frame
         let twin = windows.values.contains { $0.mod == mod && $0.name == name }
-        let restored = twin ? nil : name.flatMap { frames[mod]?[$0] }
+        let restored = twin ? nil : name.flatMap { name in leftAt(mod, name) }
         let least = Layout.minimumOf(minimum, bar: bar)
         let sized = Size(width: max(size.width, least.width), height: max(size.height, least.height))
         let frame = Layout.placed(size: sized, restored: restored, after: after, desktop: area, bar: bar.height)
@@ -218,11 +227,16 @@ public final class Desktop {
 
     // Whether a frame a window of `mod` was left at is kept.
     public func keepsFramesOf(_ mod: String) -> Bool {
-        frames[mod] != nil
+        kept()[mod] != nil
     }
 
-    public func forgetFramesOf(_ mod: String) {
-        frames[mod] = nil
+    // Forgotten once the state has kept that; throws where it refused the write.
+    public func forgetFramesOf(_ mod: String) async throws {
+        guard keepsFramesOf(mod) else { return }
+        var next = Self.members(kept())
+        next[JSONName(mod)] = nil
+        try await state.write(Self.framesKey, .object(next))
+        frames = .object(next)
     }
 
     // Heard each time the windows change: answers its off.
@@ -277,7 +291,40 @@ public final class Desktop {
     // The frame the window was left at, by its mod and its name: zoomed, the one zoom left.
     private func remember(_ id: Int) {
         guard let window = windows[id], let name = window.name, let frame = manager.standardFrameOf(id) else { return }
-        frames[window.mod, default: [:]][name] = frame
+        var mods = Self.members(kept())
+        var names = Self.members(mods[JSONName(window.mod)] ?? .null)
+        names[JSONName(name)] = .object([
+            "level": .string(Self.level),
+            "x": .number(frame.x),
+            "y": .number(frame.y),
+            "width": .number(frame.width),
+            "height": .number(frame.height)
+        ])
+        mods[JSONName(window.mod)] = .object(names)
+        let next = JSONValue.object(mods)
+        frames = next
+        Task { [state] in try? await state.write(Self.framesKey, next) }
+    }
+
+    // The frame the window `name` of `mod` was left at, where it was left a normal window.
+    private func leftAt(_ mod: String, _ name: String) -> Rect? {
+        guard let left = kept()[mod]?[name], left["level"]?.string == Self.level,
+            let x = left["x"]?.finite, let y = left["y"]?.finite,
+            let width = left["width"]?.finite, let height = left["height"]?.finite
+        else { return nil }
+
+        return Rect(x: x, y: y, width: width, height: height)
+    }
+
+    // The frames as kept, read once the state is.
+    private func kept() -> JSONValue {
+        if frames == nil, state.isRead { frames = state.read(Self.framesKey) ?? .object([:]) }
+        return frames ?? .object([:])
+    }
+
+    private static func members(_ value: JSONValue) -> [JSONName: JSONValue] {
+        guard case let .object(members) = value else { return [:] }
+        return members
     }
 
     // The windows kept where their title bar can be reached on the desktop as it changes size.

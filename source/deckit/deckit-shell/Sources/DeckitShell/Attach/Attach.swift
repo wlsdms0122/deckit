@@ -15,8 +15,9 @@ import DeckitWeb
 // `fields` the shell reads of a mod and the `permissions` it defines. The layer stacks over deckit on each mod's page,
 // which so learns the shell is attached and stacks the shell's lifecycle over the system's: attach(shell, deckit,
 // frameworks) once the mod has started, detach() as its run ends, the handle `shell` refused ENDED after. The layer
-// keeps of a mod the frames its windows were left at. Once deckit is connected, `bind(channels)` binds the shell's
-// channels in the passage, answered over the machine's seam. The desktop is laid on the stage the host app hands.
+// keeps of a mod the frames its windows were left at, in what it keeps between runs. Once deckit is connected,
+// `bind(channels)` binds the shell's channels in the passage, answered over the machine's seam. The desktop is laid on
+// the stage the host app hands.
 @MainActor
 public final class Attach {
     // MARK: - Property
@@ -91,12 +92,18 @@ public final class Attach {
     public let theme = Theme()
 
     public var layer: Layer {
-        Layer(name: Self.name, keeps: Layer.Keeps(
-            kept: { [desktop] id in desktop.keepsFramesOf(id) },
-            erase: { [desktop] id in desktop.forgetFramesOf(id) }
-        ))
+        Layer(
+            name: Self.name,
+            keeps: Layer.Keeps(
+                kept: { [desktop] id in desktop.keepsFramesOf(id) },
+                erase: { [desktop] id in try await desktop.forgetFramesOf(id) }
+            ),
+            state: state
+        )
     }
 
+    // What the shell keeps between runs, as the person left it.
+    private let state: KeptState
     private let files: Files
     private let style = Style()
     private let windows: Windows
@@ -104,9 +111,11 @@ public final class Attach {
     // MARK: - Initializer
     public init(folders: any MachineFolders, reveal: any MachineReveal, stage: any DesktopStage) {
         let overlay = Overlay(allowSurface: Self.allowSurface)
-        let desktop = Desktop(stage: stage, overlay: overlay)
+        let state = KeptState(folder: Self.name)
+        let desktop = Desktop(stage: stage, overlay: overlay, state: state)
         files = Files(folders: folders, reveal: reveal)
         self.overlay = overlay
+        self.state = state
         self.desktop = desktop
         windows = Windows(desktop: desktop, allowSurface: Self.allowSurface) { page in (page as? ModPage)?.mod }
     }

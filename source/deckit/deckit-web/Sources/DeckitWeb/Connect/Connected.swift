@@ -200,7 +200,7 @@ public final class Connected {
     // Deckit connected to the host app and started: the mods' modules and native runs on it where `mainProcess` is
     // set and the web engine where `web` is, their layers stacked first, then `layers` over deckit on each mod's page;
     // `permissions` and `fields` are those the layers define after deckit's own, the native layer's and the web
-    // engine's, and the manifest fields they name.
+    // engine's, and the manifest fields they name. What each layer keeps between runs is read before any mod starts.
     public static func connect(
         machine: Machine,
         config: Config,
@@ -323,6 +323,13 @@ public final class Connected {
             throw error
         }
         let core = system.core
+        for state in setup.stacked().compactMap(\.state) {
+            do {
+                try await state.load(from: core, log: log)
+            } catch {
+                log.error("the state \(state.folder) was not read: \(error)")
+            }
+        }
         let opening = Opening(passage: passage, machine: machine.opening)
         let web = self.web
             ? WebPages(
