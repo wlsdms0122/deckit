@@ -6,6 +6,7 @@
 //
 
 import WebKit
+import CryptoKit
 import Deck
 import DeckitSystem
 
@@ -13,7 +14,8 @@ import DeckitSystem
 // Each load is asked of `loading` first, a link the page follows too; each change is told by `changed`. A load that
 // fails before anything of it is committed is held as the page's failure until a load commits. What it cannot show,
 // what the server says is a file to keep, and a link to download are handed `downloading`. Its icon and sound are
-// told by deckit's script in it (WebTabScript); a search in it is told by `found`.
+// told by deckit's script in it (WebTabScript); a search in it is told by `found`. A server whose certificate the
+// system cannot verify is let through only where `trusting` says it is trusted.
 @MainActor
 final class WebTab: NSObject {
     // MARK: - Property
@@ -30,6 +32,8 @@ final class WebTab: NSObject {
     var requesting: (WebTab, _ origin: String, _ permissions: [String]) async -> Bool = { _, _, _ in false }
     var downloading: (WebTab, WKDownload) -> Void = { _, download in download.cancel { _ in } }
     var found: (WebTab, _ matches: Int, _ active: Int) -> Void = { _, _, _ in }
+    // Whether a certificate is trusted, `{ url, host, error, fingerprint, subject, issuer }`.
+    var trusting: (WebTab, _ certificate: [JSONName: JSONValue]) -> Bool = { _, _ in false }
     private(set) var muted = false
     private var icon = ""
     private var audible = false
@@ -42,14 +46,14 @@ final class WebTab: NSObject {
     private var observations: [NSKeyValueObservation] = []
 
     // MARK: - Initializer
-    init(id: Int, mod: String, session: String, inPage: Bool, embedder: any Page, store: UUID) {
+    init(id: Int, mod: String, session: String, inPage: Bool, embedder: any Page, store: WKWebsiteDataStore) {
         self.id = id
         self.mod = mod
         self.session = session
         self.inPage = inPage
         self.embedder = embedder
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: store)
+        configuration.websiteDataStore = store
         let script = WKUserScript(
             source: WebTabScript.source,
             injectionTime: .atDocumentStart,
@@ -261,6 +265,38 @@ extension WebTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         changed(self)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+            let trust = challenge.protectionSpace.serverTrust
+        else {
+            return completionHandler(.performDefaultHandling, nil)
+        }
+        var error: CFError?
+        if SecTrustEvaluateWithError(trust, &error) { return completionHandler(.performDefaultHandling, nil) }
+        let host = challenge.protectionSpace.host
+        let chain = (SecTrustCopyCertificateChain(trust) as? [SecCertificate]) ?? []
+        let leaf = chain.first
+        let bytes = leaf.map { leaf in SecCertificateCopyData(leaf) as Data } ?? Data()
+        let issuer = chain.dropFirst().first.flatMap { issuer in SecCertificateCopySubjectSummary(issuer) as String? }
+        let certificate: [JSONName: JSONValue] = [
+            "url": .string(requested?.absoluteString ?? view.url?.absoluteString ?? "https://\(host)/"),
+            "host": .string(host),
+            "error": .string(error.map { error in CFErrorCopyDescription(error) as String } ?? "not trusted"),
+            "fingerprint": .string("sha256/" + Data(SHA256.hash(data: bytes)).base64EncodedString()),
+            "subject": .string(leaf.flatMap { leaf in SecCertificateCopySubjectSummary(leaf) as String? } ?? host),
+            "issuer": .string(issuer ?? "")
+        ]
+        if trusting(self, certificate) {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
     }
 }
 

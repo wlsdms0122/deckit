@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Network
 import Testing
 import Deck
 import DeckitWire
@@ -357,6 +358,76 @@ struct WebPagesTests {
         #expect(plain.told.isEmpty, "a mod reaches only its own web pages")
     }
 
+    @Test(
+        "a session's fetch carries its cookies and is refused by kind, a clear empties it, a trust is checked",
+        .timeLimit(.minutes(1))
+    )
+    func sessionCalls() async throws {
+        // Given
+        let (web, files, _) = try make(granted: ["system.network", "system.certificates"])
+        defer { withExtendedLifetime(web) {} }
+        let server = try await Server.start()
+        defer { server.stop() }
+        let kind = { (answer: JSONValue) in answer.members?["error"]?.members?["kind"] }
+        let fetch = { (session: String, url: String) in
+            await files.ask(
+                Channels.WebEngine.fetch.name,
+                [
+                    "name": .string(session),
+                    "url": .string(url),
+                    "method": .string("GET"),
+                    "headers": .array([.array([.string("x-asked"), .string("yes")])]),
+                    "redirect": .string("follow")
+                ]
+            )
+        }
+        let clear = { (session: String) in
+            await files.ask(Channels.WebEngine.clear.name, ["name": .string(session)])
+        }
+        let trust = { (entries: [JSONValue]) in
+            await files.ask(Channels.WebEngine.trust.name, ["name": .string("main"), "entries": .array(entries)])
+        }
+        let body = { (answer: JSONValue) -> String in
+            guard case let .string(text) = answer.members?["value"]?.members?["body"] else { return "" }
+            return String(decoding: Data(base64Encoded: text) ?? Data(), as: UTF8.self)
+        }
+
+        // When
+        let notWeb = await fetch("main", "file:///etc/hosts")
+        _ = await clear("never")
+        let neverRecorded = keeping.values["web-sessions"]
+        let fetched = await fetch("main", "\(server.address)/set")
+        let echoed = await fetch("main", "\(server.address)/echo")
+        let redirected = await fetch("main", "\(server.address)/redirect")
+        let tooLarge = await fetch("main", "\(server.address)/large")
+        server.stop()
+        let unanswered = await fetch("main", "\(server.address)/echo")
+        let recorded = keeping.values["web-sessions"]
+        let restarted = try await Server.start()
+        defer { restarted.stop() }
+        let cleared = await clear("main")
+        let after = await fetch("main", "\(restarted.address)/echo")
+        let misfit = await trust([
+            .object(["host": .string("a.com"), "fingerprint": .string("f")]),
+            .object(["host": .string("b.com")])
+        ])
+        let fits = await trust([.object(["host": .string("a.com"), "fingerprint": .string("f"), "more": .number(1)])])
+
+        // Then
+        #expect(kind(notWeb) == .string("INVALID_ARGUMENT"))
+        #expect(neverRecorded == nil, "a session never used is not recorded by a clear")
+        #expect(fetched.members?["value"]?.members?["status"] == .number(200))
+        #expect(body(echoed) == "cookie: a=1; asked: yes", "a fetch sends the cookies the session keeps")
+        #expect(redirected.members?["value"]?.members?["redirected"] == .bool(true))
+        #expect(body(redirected).hasPrefix("cookie"), "a redirect followed answers what it led to")
+        #expect(kind(tooLarge) == .string("QUOTA_EXCEEDED"))
+        #expect(kind(unanswered) == .string("REFUSED"))
+        #expect(unanswered.members?["error"]?.members?["stage"] == .string("call"))
+        #expect(recorded == .object(["files": .array([.string("main")])]), "a session fetched with is kept")
+        #expect(kind(cleared) == nil && body(after) == "cookie: ; asked: yes", "a clear empties the session")
+        #expect(kind(misfit) == .string("INVALID_ARGUMENT") && kind(fits) == nil)
+    }
+
     // MARK: - Private
     // The web pages, over a passage two fake mod's pages speak on: `files` granted system.files and `granted`, `plain`
     // nothing.
@@ -420,6 +491,77 @@ private final class Machine: MachineOpening {
 
     func open(file path: String, activates: Bool) async throws {
         opened.append(path)
+    }
+}
+
+// A server of the test's own on the machine's loopback, a connection a request: `/set` sets the cookie `a=1`, `/echo`
+// answers the cookies and `x-asked` header it was sent, `/redirect` sends to `/echo`, `/large` answers 5 MiB.
+private final class Server: @unchecked Sendable {
+    // MARK: - Property
+    let address: String
+    private let listener: NWListener
+
+    // MARK: - Initializer
+    private init(listener: NWListener, port: UInt16) {
+        self.listener = listener
+        self.address = "http://127.0.0.1:\(port)"
+    }
+
+    // MARK: - Public
+    static func start() async throws -> Server {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            answer(connection, Data())
+        }
+        let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
+            listener.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    listener.stateUpdateHandler = nil
+                    continuation.resume(returning: listener.port?.rawValue ?? 0)
+
+                case let .failed(error):
+                    listener.stateUpdateHandler = nil
+                    continuation.resume(throwing: error)
+
+                default:
+                    break
+                }
+            }
+            listener.start(queue: .global())
+        }
+
+        return Server(listener: listener, port: port)
+    }
+
+    func stop() {
+        listener.cancel()
+    }
+
+    // MARK: - Private
+    private static func answer(_ connection: NWConnection, _ read: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, _ in
+            let read = read + (data ?? Data())
+            let text = String(decoding: read, as: UTF8.self)
+            guard text.contains("\r\n\r\n") || done else { return answer(connection, read) }
+            let lines = text.components(separatedBy: "\r\n")
+            let path = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+            let header = { (name: String) in
+                lines.first { line in line.lowercased().hasPrefix(name + ":") }
+                    .map { line in line.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) } ?? ""
+            }
+            let (head, body): (String, Data) = switch path {
+            case "/set": ("200 OK\r\nSet-Cookie: a=1; Path=/; Max-Age=600", Data("set".utf8))
+            case "/redirect": ("302 Found\r\nLocation: /echo", Data())
+            case "/large": ("200 OK", Data(count: 5 * 1024 * 1024))
+            default: ("200 OK", Data("cookie: \(header("cookie")); asked: \(header("x-asked"))".utf8))
+            }
+            let answer = Data("HTTP/1.1 \(head)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
+            connection.send(content: answer + body, completion: .contentProcessed { _ in connection.cancel() })
+        }
     }
 }
 

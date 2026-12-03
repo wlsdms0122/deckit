@@ -14,7 +14,7 @@ import DeckitSystem
 // screen. A mod's page reaches only the web pages it shows, by the id each is handed out with; a mod's session is a
 // data store of its own, named under the app's data `key` and deckit's `id`. A document takes the web pages it showed
 // with it as it ends. What they download is written to `downloads` and kept in `keeping`; a download is opened by
-// `opening`.
+// `opening`. The sessions a mod used are kept in `keeping` too, so their data goes with the mod.
 @MainActor
 public final class WebPages {
     // MARK: - Property
@@ -37,8 +37,16 @@ public final class WebPages {
         Web.mute,
         Web.find,
         Web.stopFind,
-        Web.found
+        Web.found,
+        Web.fetch,
+        Web.clear,
+        Web.trust,
+        Web.refused
     ]
+    // The state's key: mod id -> the names of the web sessions it used.
+    private static let sessions = "web-sessions"
+    // `fetch` reads in the app's process, and a huge answer would be held whole there.
+    private static let fetchLimit = 4 * 1024 * 1024
     // A web session's name within its mod.
     private static let sessionName = /^[a-z0-9][a-z0-9-]{0,39}$/
 
@@ -55,6 +63,12 @@ public final class WebPages {
     // web page id|origin|sorted permissions -> the question up for them
     private var questionFor: [String: Int] = [:]
     private var asks = 0
+    // mod|session|host|fingerprint: a certificate a mod trusts in one of its sessions, until the app quits.
+    private var trusted: Set<String> = []
+    // The same key -> the web pages refused under it -> the address each was loading.
+    private var refused: [String: [Int: String]] = [:]
+    private var stores: [WebSession: WKWebsiteDataStore] = [:]
+    private let keeping: any WebKeeping
     private let downloads: WebDownloads
 
     // MARK: - Initializer
@@ -71,6 +85,7 @@ public final class WebPages {
         self.identity = identity
         self.key = key
         self.id = id
+        self.keeping = keeping
         self.downloads = WebDownloads(
             passage: passage,
             identity: identity,
@@ -126,6 +141,32 @@ public final class WebPages {
         // pages of that origin.
         passage.answer(Web.revoke) { [weak self] payload, page in
             try self?.change("revoke", from: page, payload) { key in _ = self?.granted.remove(key) }
+            return .null
+        }
+        // A request that is not answered is refused with its kind, or REFUSED.
+        passage.answer(Web.fetch) { [weak self] payload, page in
+            guard let self else { throw CallError("the web is gone") }
+            let session = try session(of: page, payload)
+            let url = Self.text(payload["url"])
+            guard Site.isWeb(url) else { throw Self.invalid("fetch", "\(url) is no web address") }
+            use(session)
+
+            return try await WebFetch(store: store(of: session), limit: Self.fetchLimit).answer(payload)
+        }
+        // A session the mod never used holds nothing, and is not recorded by being cleared.
+        passage.answer(Web.clear) { [weak self] payload, page in
+            guard let self else { throw CallError("the web is gone") }
+            let session = try session(of: page, payload)
+            guard used(by: session.mod).contains(session.name) else { return .null }
+            await store(of: session).removeData(
+                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                modifiedSince: .distantPast
+            )
+
+            return .null
+        }
+        passage.answer(Web.trust) { [weak self] payload, page in
+            try self?.trust(from: page, payload)
             return .null
         }
         passage.hear(Web.permit) { [weak self] payload, page in
@@ -186,14 +227,18 @@ public final class WebPages {
 
     // MARK: - Private
     // Only a mod's page shows web pages, each of a session of the mod's.
-    private func open(in page: any Page, session: String, inPage: Bool) throws -> WebTab {
-        let mod = try identity.mod(from: page).id
-        guard session.wholeMatch(of: Self.sessionName) != nil else {
-            throw CallError("\"\(session)\" is no session's name", kind: "INVALID_ARGUMENT", stage: "call")
-        }
+    private func open(in page: any Page, session name: String, inPage: Bool) throws -> WebTab {
+        let session = try session(of: page, name)
+        use(session)
         sequence += 1
-        let store = ModPage.store(key: key, name: "persist:\(id):\(mod):\(session)")
-        let tab = WebTab(id: sequence, mod: mod, session: session, inPage: inPage, embedder: page, store: store)
+        let tab = WebTab(
+            id: sequence,
+            mod: session.mod,
+            session: session.name,
+            inPage: inPage,
+            embedder: page,
+            store: store(of: session)
+        )
         tab.loading = { [weak self] tab, to, from, followed in
             self?.verdict(tab, to: to, from: from, followed: followed) ?? .refuse
         }
@@ -213,6 +258,7 @@ public final class WebPages {
             passage.tell(page, on: Web.found, .object(found))
         }
         tab.downloading = { [weak self] tab, download in self?.downloads.adopt(download, from: tab) }
+        tab.trusting = { [weak self] tab, certificate in self?.trusts(tab, certificate) ?? false }
         tabs[tab.id] = tab
         identity.whenEnds(page) { [weak self, weak tab] _ in
             guard let self, let tab else { return }
@@ -254,6 +300,10 @@ public final class WebPages {
         guard tabs.removeValue(forKey: tab.id) != nil else { return }
         tab.close()
         for (id, question) in questions where question.tab == tab.id { settle(id, false) }
+        for key in refused.keys {
+            refused[key]?[tab.id] = nil
+            if refused[key]?.isEmpty == true { refused[key] = nil }
+        }
         downloads.closed(tab.id)
         if let page = tab.embedder { passage.tell(page, on: Web.closed, .object(["id": .number(Double(tab.id))])) }
     }
@@ -276,11 +326,7 @@ public final class WebPages {
         _ payload: [JSONName: JSONValue],
         apply: (String) -> Void
     ) throws {
-        let mod = try identity.mod(from: page).id
-        let name = Self.text(payload["name"])
-        guard name.wholeMatch(of: Self.sessionName) != nil else {
-            throw CallError("\"\(name)\" is no session's name", kind: "INVALID_ARGUMENT", stage: "call")
-        }
+        let session = try session(of: page, payload)
         guard case let .array(entries) = payload["entries"] else { throw Self.invalid(member, "entries is no array") }
         var keys: [String] = []
         for (index, entry) in entries.enumerated() {
@@ -295,9 +341,93 @@ public final class WebPages {
             if !SitePermission.isAsked(permission) {
                 throw Self.invalid(member, "entries[\(index)] has \(permission), no permission a site is asked for")
             }
-            keys.append(Self.key(WebSession(mod: mod, name: name), origin, permission))
+            keys.append(Self.key(session, origin, permission))
         }
         keys.forEach(apply)
+    }
+
+    // The session `name` of the mod in `page`.
+    private func session(of page: any Page, _ name: String) throws -> WebSession {
+        let mod = try identity.mod(from: page).id
+        guard name.wholeMatch(of: Self.sessionName) != nil else {
+            throw CallError("\"\(name)\" is no session's name", kind: "INVALID_ARGUMENT", stage: "call")
+        }
+
+        return WebSession(mod: mod, name: name)
+    }
+
+    private func session(of page: any Page, _ payload: [JSONName: JSONValue]) throws -> WebSession {
+        try session(of: page, Self.text(payload["name"]))
+    }
+
+    // One store a session, its pages' and its fetches': a store let go loses what was written in it meanwhile.
+    private func store(of session: WebSession) -> WKWebsiteDataStore {
+        if let store = stores[session] { return store }
+        let store = WKWebsiteDataStore(
+            forIdentifier: ModPage.store(key: key, name: "persist:\(id):\(session.mod):\(session.name)")
+        )
+        stores[session] = store
+
+        return store
+    }
+
+    // The names of the sessions the mod `mod` used.
+    private func used(by mod: String) -> [String] {
+        guard case let .object(mods) = keeping.read(Self.sessions), case let .array(names) = mods[JSONName(mod)] else {
+            return []
+        }
+        return names.compactMap { name in
+            if case let .string(name) = name { return name }
+            return nil
+        }
+    }
+
+    // A session named is one the mod used, kept so its data goes with the mod.
+    private func use(_ session: WebSession) {
+        guard !used(by: session.mod).contains(session.name) else { return }
+        var mods: [JSONName: JSONValue] = [:]
+        if case let .object(kept) = keeping.read(Self.sessions) { mods = kept }
+        mods[JSONName(session.mod)] = .array((used(by: session.mod) + [session.name]).map(JSONValue.string))
+        keeping.write(Self.sessions, .object(mods))
+    }
+
+    // Certificates the mod in `page` trusts in one of its sessions, each `{ host, fingerprint }`: none is trusted where
+    // one is not of that shape. What was refused under one now trusted is loaded again.
+    private func trust(from page: any Page, _ payload: [JSONName: JSONValue]) throws {
+        let session = try session(of: page, payload)
+        guard case let .array(entries) = payload["entries"] else { throw Self.invalid("trust", "entries is no array") }
+        var keys: [String] = []
+        for (index, entry) in entries.enumerated() {
+            guard case let .object(fields) = entry, case let .string(host) = fields["host"],
+                case let .string(fingerprint) = fields["fingerprint"]
+            else {
+                throw Self.invalid("trust", "entries[\(index)] is { host, fingerprint }, each a string")
+            }
+            keys.append(Self.key(session, host, fingerprint))
+        }
+        for key in keys {
+            trusted.insert(key)
+            for (id, url) in refused.removeValue(forKey: key) ?? [:] {
+                guard let tab = tabs[id] else { continue }
+                // A page that never got past the refusal has nothing to reload.
+                if tab.isBlank, let url = URL(string: url) { tab.load(url) } else { tab.view.reload() }
+            }
+        }
+    }
+
+    // A certificate the system cannot verify, let through where the mod trusts it in the web page's session, or else
+    // refused and the mod's page showing it told.
+    private func trusts(_ tab: WebTab, _ certificate: [JSONName: JSONValue]) -> Bool {
+        let session = WebSession(mod: tab.mod, name: tab.session)
+        let key = Self.key(session, Self.text(certificate["host"]), Self.text(certificate["fingerprint"]))
+        if trusted.contains(key) { return true }
+        refused[key, default: [:]][tab.id] = Self.text(certificate["url"])
+        if let page = tab.embedder {
+            let told: JSONValue = .object(["id": .number(Double(tab.id)), "certificate": .object(certificate)])
+            passage.tell(page, on: Web.refused, told)
+        }
+
+        return false
     }
 
     // One question per web page, site and set of permissions: a page asking again before it is answered joins the
@@ -338,8 +468,8 @@ public final class WebPages {
     }
 
     // A mod's id and a session's name hold no `|`.
-    private static func key(_ session: WebSession, _ origin: String, _ permission: String) -> String {
-        "\(session.mod)|\(session.name)|\(origin)|\(permission)"
+    private static func key(_ session: WebSession, _ first: String, _ second: String) -> String {
+        "\(session.mod)|\(session.name)|\(first)|\(second)"
     }
 
     private static func invalid(_ member: String, _ problem: String) -> CallError {
