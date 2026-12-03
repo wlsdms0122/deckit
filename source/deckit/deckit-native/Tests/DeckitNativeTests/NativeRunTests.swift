@@ -221,24 +221,86 @@ struct NativeRunTests {
         await maker.endAll()
     }
 
+    @Test("a page calls the export of a mod made with the kit, and the function it answers, until it lets it go")
+    func kitConnects() async throws {
+        // Given
+        web.standing["w"] = .object(["ping": .bool(true)])
+        let sut = try await runner(["w": nil, "k": "kit connects"], reaching: ["w", "k"])
+        let events = Events(core: core, passage: passage, identity: identity, runner: sut, log: log)
+        let records = Records(core: core, passage: passage, identity: identity)
+        try await sut.launch("w")
+        let page = try #require(web.pages["w"])
+        try await until { page.isBegun }
+        try await sut.launch("k")
+        let run = page.run
+        page.tell("deckit-shell:event-listen", .object(["run": run, "names": .array([.string("k:made")])]))
+
+        // When
+        let reached = await page.ask("deckit-shell:connection-reach", .object([
+            "run": run, "lifecycle": .number(0), "target": .string("k")
+        ]))
+        let connected = try #require(try await page.told("deckit-shell:connection-connected").first?.members)
+        let connection = try #require(connected["id"])
+        let make = try #require(connected["exports"]?.members?["references"]?.items?.first?.items?.last)
+        func call(_ number: JSONValue) async -> JSONValue {
+            await page.ask("deckit-shell:connection-call", .object([
+                "run": run,
+                "connection": connection,
+                "number": number,
+                "args": .object(["value": .array([]), "references": .array([])])
+            ]))
+        }
+        let made = await call(make)
+        let returned = made.members?["value"]?.members?["returned"]
+        let function = try #require(returned?.members?["references"]?.items?.first?.items?.last)
+        let called = await call(function)
+        let heard = try await page.told("deckit-shell:event").first
+        page.tell("deckit-shell:connection-release", .object([
+            "run": run, "connection": connection, "number": function, "count": .number(1)
+        ]))
+        try await Task.sleep(for: .milliseconds(100))
+        let after = await call(function)
+        let kept = try await record("k", "reached")
+
+        // Then
+        #expect(reached == .object(["value": .null]))
+        #expect(connected["name"] == .string("k"))
+        #expect(returned?.members?["value"] == .null)
+        #expect(called.members?["value"] == .object([
+            "returned": .object(["value": .string("made"), "references": .array([])])
+        ]))
+        #expect(heard?.members?["name"] == .string("k:made"))
+        #expect(after.members?["error"] != nil)
+        #expect(kept == .object(["ping": .bool(true)]))
+        withExtendedLifetime((events, records)) {}
+        await sut.end()
+        await maker.endAll()
+    }
+
     // MARK: - Private
     // A runner over the mods named, each native with the fixture in the mode given, the kit's for a mode `kit <mode>`,
-    // or a web mod for none; each native one asks for system.main-process unless `permitted` leaves it out.
+    // or a web mod for none; each native one asks for system.main-process unless `permitted` leaves it out, and each
+    // `reaching` names is a system mod granted deckit.reach-mods.
     private func runner(
         _ mods: [String: String?],
         permitted: Set<String>? = nil,
+        reaching: Set<String> = [],
         launch: TimeInterval = 20,
         end: TimeInterval = 5
     ) async throws -> Runner {
         let fixture = try #require(Bundle.module.url(forResource: "mod", withExtension: "sh"))
+        let (sources, shipped) = (root.appending(path: "source"), root.appending(path: "ship"))
+        try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
         for (id, mode) in mods {
-            let folder = root.appending(path: "source").appending(path: id)
+            let folder = (reaching.contains(id) ? shipped : sources).appending(path: id)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             var manifest = "id = \"\(id)\"\nversion = \"1.0.0\"\napi = \"1.0.0\"\nmain = \"main\"\n"
+            var permissions = "[permissions]\n"
+            if reaching.contains(id) { permissions += "\"deckit.reach-mods\" = \"to test\"\n" }
             if let mode {
                 manifest += "native = true\n"
                 if permitted?.contains(id) ?? true {
-                    manifest += "[permissions]\n\"system.main-process\" = \"to test\"\n"
+                    permissions += "\"system.main-process\" = \"to test\"\n"
                 }
                 let main = folder.appending(path: "main")
                 let run = if mode.hasPrefix("kit ") {
@@ -255,16 +317,17 @@ struct NativeRunTests {
             } else {
                 try Data("// \(id)".utf8).write(to: folder.appending(path: "main"))
             }
-            try Data(manifest.utf8).write(to: folder.appending(path: "manifest.toml"))
+            try Data((manifest + permissions).utf8).write(to: folder.appending(path: "manifest.toml"))
         }
         _ = try await core.initialize(
             home: root.appending(path: "home", directoryHint: .isDirectory),
-            ship: [],
-            sources: [root.appending(path: "source")],
+            ship: reaching.map { id in ShippedMod(folder: shipped.appending(path: id), system: true) },
+            sources: [sources],
             api: try #require(Version("1.0.0")),
             permissions: [MainProcess.permission],
             fields: [NativeMaking.field]
         )
+        _ = try await core.installShipped()
         _ = try await core.readCatalog()
         let runner = Runner(
             core: core,
@@ -315,14 +378,21 @@ private final class Services {
     var kept: [AnyObject] = []
 }
 
-// Makes a page for each web mod that never loads, keeping which mods it was asked for.
+// Makes a page for each web mod, keeping which mods it was asked for: a stand-in for a mod `standing` names, exporting
+// what it maps the mod to, and a page that never loads for any other.
 @MainActor
 private final class WebMaker: PageMaker {
+    var standing: [String: JSONValue] = [:]
     private(set) var asked: [String] = []
+    private(set) var pages: [String: StandIn] = [:]
 
     func page(for mod: Mod) -> any Page {
-        asked.append(mod.manifest.id)
-        return Unloaded()
+        let id = mod.manifest.id
+        asked.append(id)
+        guard let exports = standing[id] else { return Unloaded() }
+        let page = StandIn(own: id, exports: exports)
+        pages[id] = page
+        return page
     }
 }
 

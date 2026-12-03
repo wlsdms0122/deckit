@@ -10,7 +10,8 @@ import DeckitKit
 
 // A native mod for the tests of a native run, as its first argument says: it starts and stops (runs), its start
 // throws (refuses), it starts, then exits (crash), or it counts its starts in a record, hears its own `said` and keeps
-// what it heard in a record, and says `said` once started (handle).
+// what it heard in a record, and says `said` once started (handle), or it exports `make`, which answers a function
+// that says `made` and answers "made", and keeps in a record what it reached of `w` (connects).
 final class ModFixture: NativeMod {
     // MARK: - Property
     private let mode = CommandLine.arguments.dropFirst().first ?? "runs"
@@ -45,6 +46,19 @@ final class ModFixture: NativeMod {
                 try await Task.sleep(for: .milliseconds(200))
                 try await deckit.events.emit("said", [.string("hi")])
             }
+
+        case "connects":
+            deckit.exports.register(connect: { _ in
+                .object(["make": .function(Function { _ in
+                    .function(Function { _ in
+                        try await deckit.events.emit("made")
+                        return .string("made")
+                    })
+                })])
+            })
+            let records = deckit.storage.records
+            let dependencies = deckit.dependencies
+            Task { try await records.set("reached", try await dependencies.reach("w")) }
 
         default:
             break

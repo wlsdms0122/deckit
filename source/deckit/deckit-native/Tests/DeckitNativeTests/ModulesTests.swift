@@ -264,20 +264,3 @@ private func until(_ condition: () -> Bool) async throws {
     }
     Issue.record("the condition did not hold in 10 s")
 }
-
-private extension JSONValue {
-    var members: [JSONName: JSONValue]? {
-        guard case let .object(members) = self else { return nil }
-        return members
-    }
-
-    var items: [JSONValue]? {
-        guard case let .array(items) = self else { return nil }
-        return items
-    }
-
-    var text: String? {
-        guard case let .string(text) = self else { return nil }
-        return text
-    }
-}
