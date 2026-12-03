@@ -343,7 +343,10 @@ public final class WebPages {
         tab.windowOpen = { [weak self] tab, url, origin, activates, configuration in
             self?.windowOpen(tab, url: url, origin: origin, activates: activates, configuration: configuration)
         }
-        tab.closing = { [weak self] tab in self?.close(tab) }
+        tab.closing = { [weak self] tab in
+            if tab.inPage { Self.told(tab, "close") }
+            self?.close(tab)
+        }
         tab.notifying = { [weak self] tab, origin, notification, body in
             self?.notified(tab, origin: origin, notification: notification, body) ?? false
         }
@@ -698,6 +701,72 @@ public final class WebPages {
     private static func text(_ value: JSONValue?) -> String {
         if case let .string(text) = value { return text }
         return ""
+    }
+}
+
+// The web pages a mod's page shows in itself, as deckit-electron/web/renderer.js asks for them: `web-show`
+// `{ partition, url }` answers the id of a web page of the mod's session `partition` spells, loaded at `url`, laid in
+// the mod's page and hidden until `web-place` `{ id, frame, visible }` places it, by the frame of its element in the
+// page; `web-focus` and `web-unfocus` `{ id }` hand it the keyboard and take it back, and `web-remove` `{ id }` closes
+// it. The page is told `web-told` `{ id, event }` as the web page takes the keyboard (`focus`), is pressed in
+// (`press`), or closes itself (`close`).
+extension WebPages: PageEnvironment {
+    // The mod's page `page` shows its web pages through the web engine.
+    public func embed(_ page: ModPage) {
+        page.environment = self
+    }
+
+    public func page(_ page: ModPage, told body: JSONValue, on carrier: String) {
+        guard case let .object(payload) = body, let tab = guest(of: page, payload) else { return }
+        switch carrier {
+        case "web-place":
+            guard payload["surface"] == nil, case let .object(frame) = payload["frame"] else { return }
+            let number = { (name: JSONName) -> Double in
+                if case let .number(value)? = frame[name] { return value }
+                return 0
+            }
+            tab.view.frame = NSRect(x: number("x"), y: number("y"), width: number("width"), height: number("height"))
+            tab.view.isHidden = payload["visible"] != .bool(true)
+
+        case "web-focus":
+            tab.view.window?.makeFirstResponder(tab.view)
+
+        case "web-unfocus":
+            tab.view.window?.makeFirstResponder(page.view)
+
+        case "web-remove":
+            close(tab)
+
+        default:
+            break
+        }
+    }
+
+    // A web page no session of the mod's names is not shown: null.
+    public func page(_ page: ModPage, asked body: JSONValue, on carrier: String) async throws -> JSONValue {
+        guard carrier == "web-show" else { throw Unheard(channel: carrier) }
+        guard case let .object(payload) = body, payload["page"] == nil else { return .null }
+        let spelled = Self.text(payload["partition"]).split(separator: ":", omittingEmptySubsequences: false)
+        guard spelled.count == 4, spelled[0] == "persist", spelled[1] == id, spelled[2] == page.mod,
+            let tab = try? open(in: page, session: String(spelled[3]), inPage: true)
+        else {
+            return .null
+        }
+        tab.view.isHidden = true
+        page.view.addSubview(tab.view)
+        tab.pressed = { tab in Self.told(tab, "press") }
+        tab.focused = { tab in Self.told(tab, "focus") }
+        let url = Self.text(payload["url"])
+        if !Site.isBlank(url), let address = URL(string: url) { tab.load(address) }
+
+        return .number(Double(tab.id))
+    }
+
+    private static func told(_ tab: WebTab, _ event: String) {
+        (tab.embedder as? ModPage)?.tell(
+            .object(["id": .number(Double(tab.id)), "event": .string(event)]),
+            on: "web-told"
+        )
     }
 }
 

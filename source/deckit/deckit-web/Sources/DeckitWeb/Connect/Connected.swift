@@ -309,11 +309,25 @@ public final class Connected {
             throw error
         }
         let core = system.core
+        let opening = Opening(passage: passage, machine: machine.opening)
+        let web = self.web
+            ? WebPages(
+                passage: passage,
+                identity: identity,
+                key: config.key,
+                id: config.id,
+                keeping: machine.keeping,
+                downloads: folders.downloads,
+                opening: opening,
+                clipboard: machine.clipboard,
+                reaching: machine.reaching
+            )
+            : nil
         let runner = Runner(
             core: core,
             passage: passage,
             identity: identity,
-            maker: machine.maker,
+            maker: web.map { web in WebMaking(maker: machine.maker, web: web) } ?? machine.maker,
             timeout: kept.timeout,
             log: log
         )
@@ -347,20 +361,6 @@ public final class Connected {
             path: system.home.folder.appending(path: "deckit.sock").path(percentEncoded: false),
             log: log
         )
-        let opening = Opening(passage: passage, machine: machine.opening)
-        let web = self.web
-            ? WebPages(
-                passage: passage,
-                identity: identity,
-                key: config.key,
-                id: config.id,
-                keeping: machine.keeping,
-                downloads: folders.downloads,
-                opening: opening,
-                clipboard: machine.clipboard,
-                reaching: machine.reaching
-            )
-            : nil
         let about = About(version: config.version, source: config.source, name: config.name, home: folders.user)
         let services: [any Sendable] = [
             Records(core: core, passage: passage, identity: identity),
@@ -392,5 +392,24 @@ public final class Connected {
                 erase: { [weak self] mod in await (try? await self?.started.value.web)??.erase(mod) }
             )
         )
+    }
+}
+
+// Makes each mod's page with `maker`, a mod's page showing its web pages through `web`.
+@MainActor
+private final class WebMaking: PageMaker {
+    private let maker: any PageMaker
+    private let web: WebPages
+
+    init(maker: any PageMaker, web: WebPages) {
+        self.maker = maker
+        self.web = web
+    }
+
+    func page(for mod: Mod) -> any Page {
+        let page = maker.page(for: mod)
+        if let page = page as? ModPage { web.embed(page) }
+
+        return page
     }
 }

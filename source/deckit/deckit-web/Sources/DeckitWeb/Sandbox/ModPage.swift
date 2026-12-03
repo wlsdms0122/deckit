@@ -13,7 +13,8 @@ import DeckitSystem
 
 // A mod's page at `deckit://<mod>.mod/`, served from the mod's folder, keeping what the web keeps in the data store
 // `store`, every document of it starting with `script` in deckit's world, the page's own world seeing none of it. What
-// it tells and asks crosses on the carriers `deck-tell`, `deck-ask` and `deck-ask-sync`.
+// it tells and asks crosses on the carriers `deck-tell`, `deck-ask` and `deck-ask-sync` to its listener, and on any
+// other carrier to its environment.
 @MainActor
 public final class ModPage: Page {
     // MARK: - Property
@@ -24,6 +25,7 @@ public final class ModPage: Page {
     public let store: UUID
     public let view: WKWebView
     public weak var listener: (any PageListener)?
+    public weak var environment: (any PageEnvironment)?
     public var isGone: Bool { closed || navigation.ended }
     private let messages: Messages
     private let navigation = PageNavigation()
@@ -49,14 +51,21 @@ public final class ModPage: Page {
         view = WebPageView(frame: .zero, configuration: configuration)
         Self.open[store, default: 0] += 1
         messages.told = { [weak self] carrier, body in
-            guard let self, carrier == "deck-tell" else { return }
-            listener?.page(self, told: body)
+            guard let self else { return }
+            if carrier == "deck-tell" {
+                listener?.page(self, told: body)
+            } else {
+                environment?.page(self, told: body, on: carrier)
+            }
         }
         messages.asked = { [weak self] carrier, body in
-            guard let self, let listener, carrier == "deck-ask" || carrier == "deck-ask-sync" else {
-                throw Unheard(channel: carrier)
+            guard let self else { throw Unheard(channel: carrier) }
+            if carrier == "deck-ask" || carrier == "deck-ask-sync" {
+                guard let listener else { throw Unheard(channel: carrier) }
+                return await listener.page(self, asked: body, sync: carrier == "deck-ask-sync")
             }
-            return await listener.page(self, asked: body, sync: carrier == "deck-ask-sync")
+            guard let environment else { throw Unheard(channel: carrier) }
+            return try await environment.page(self, asked: body, on: carrier)
         }
         view.navigationDelegate = navigation
         navigation.ending = { [weak self] ending in
@@ -76,9 +85,14 @@ public final class ModPage: Page {
 
     // `message` to deckit's world, unless the page is closed.
     public func tell(_ message: JSONValue) {
+        tell(message, on: "deck-tell")
+    }
+
+    // `message` to deckit's world on the carrier `carrier`, unless the page is closed.
+    public func tell(_ message: JSONValue, on carrier: String) {
         guard !closed else { return }
         view.callAsyncJavaScript(
-            messages.tellSource(message, on: "deck-tell"),
+            messages.tellSource(message, on: carrier),
             arguments: [:],
             in: nil,
             in: Messages.world
@@ -118,6 +132,13 @@ public final class ModPage: Page {
     }
 
     // MARK: - Private
+}
+
+// What a mod's page tells and asks on a carrier that is not deckit's own: what the app around the page hears.
+@MainActor
+public protocol PageEnvironment: AnyObject {
+    func page(_ page: ModPage, told body: JSONValue, on carrier: String)
+    func page(_ page: ModPage, asked body: JSONValue, on carrier: String) async throws -> JSONValue
 }
 
 // An ask of a page no delegate hears.

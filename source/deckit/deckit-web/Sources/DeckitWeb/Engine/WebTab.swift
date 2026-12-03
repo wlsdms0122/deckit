@@ -32,6 +32,9 @@ final class WebTab: NSObject {
     let inPage: Bool
     weak var embedder: (any Page)?
     let view: WKWebView
+    // The mouse's button pressed in it, and the keyboard taken by it.
+    var pressed: (WebTab) -> Void = { _ in }
+    var focused: (WebTab) -> Void = { _ in }
     // What becomes of a load of `to` from `from`, `followed` for a link the page follows.
     var loading: (WebTab, _ to: URL, _ from: URL?, _ followed: Bool) -> LoadVerdict = { _, _, _, _ in .refuse }
     var changed: (WebTab) -> Void = { _ in }
@@ -106,8 +109,11 @@ final class WebTab: NSObject {
             in: .page
         )
         configuration.userContentController.addUserScript(site)
-        view = WKWebView(frame: .zero, configuration: configuration)
+        let view = TabView(frame: .zero, configuration: configuration)
+        self.view = view
         super.init()
+        view.pressed = { [weak self] in self.map { tab in tab.pressed(tab) } }
+        view.focused = { [weak self] in self.map { tab in tab.focused(tab) } }
         let handler = WebTabScriptHandler { [weak self] body in self?.heard(body) }
         configuration.userContentController.add(handler, contentWorld: WebTabScript.world, name: WebTabScript.handler)
         let answer = WebTabSiteHandler { [weak self] origin, body in await self?.answer(origin, body) }
@@ -240,6 +246,7 @@ final class WebTab: NSObject {
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
+        view.removeFromSuperview()
     }
 
     // MARK: - Private
@@ -466,5 +473,23 @@ extension WebTab: WKUIDelegate {
         Task { @MainActor in
             decisionHandler(await requesting(self, site, permissions) ? .grant : .deny)
         }
+    }
+}
+
+// A web page's view, telling of the mouse's button pressed in it and of the keyboard it takes.
+private final class TabView: WKWebView {
+    var pressed: () -> Void = {}
+    var focused: () -> Void = {}
+
+    override func mouseDown(with event: NSEvent) {
+        pressed()
+        super.mouseDown(with: event)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { focused() }
+
+        return became
     }
 }
