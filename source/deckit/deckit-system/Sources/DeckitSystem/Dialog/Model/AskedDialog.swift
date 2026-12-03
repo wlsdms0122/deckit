@@ -7,8 +7,8 @@
 
 import Foundation
 
-// A dialog up, numbered `ask`, as what shows the dialogs is told it: `from` is who asks as a person reads it, the site's
-// origin of a web page and the mod's name of any other.
+// A dialog up, numbered `ask`, as what shows the dialogs is told it: `from` is who asks as a person reads it, the
+// site's origin of a web page and the mod's name of any other.
 public struct AskedDialog {
     // MARK: - Property
     public let ask: Int
