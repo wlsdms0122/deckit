@@ -141,6 +141,18 @@ public final class Runner {
         try await reload(ids, ids)
     }
 
+    // The catalog read again, as `mods`: a mod that arrives loads only as something asks for it, and one that leaves
+    // goes. One whose code changed goes, and loads again if it ran. The core is asked first what the owners come to: a
+    // connection to a mod that no longer owns its interface ends, and one to the owner now stands. Returns once each
+    // changed mod that ran has launched again, or failed to.
+    public func reconcile(_ mods: [Mod]) async throws {
+        let current = mods.reduce(into: [String: Mod]()) { current, mod in current[mod.manifest.id] = mod }
+        let stale = sandboxes.filter { id, sandbox in current[id]?.revision != sandbox.mod.revision }.map(\.key)
+        let changed = stale.filter { id in current[id] != nil && (runOf(id)?.state ?? .notRunning) != .notRunning }
+        try await ask { core in try await core.reconnect() }
+        try await reload(stale, changed)
+    }
+
     // The mod a sandbox is open for.
     func mod(of id: String) -> Mod? {
         sandboxes[id]?.mod

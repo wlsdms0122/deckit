@@ -14,7 +14,7 @@ import DeckitWire
 
 // The runner doing the core's effects on pages that stand in for a mod's: each page, as it loads, asks what it runs
 // and says it started, as a mod's page does, unless the test says otherwise. The mods `a`, `b` and `c`, a background
-// mod, are read in place.
+// mod, are read in place, `b` using the interface `x/api`.
 @MainActor
 @Suite("Runner", .serialized)
 struct RunnerTests {
@@ -23,8 +23,15 @@ struct RunnerTests {
     private let core = Core()
     private let identity = Identity()
     private let maker = FakeMaker()
+    private let log: Log
+    private let passage: Passage
 
     // MARK: - Initializer
+    init() {
+        log = Log(folder: root.appending(path: "logs"), name: "test")
+        passage = Passage(identity: identity, log: log)
+    }
+
     // MARK: - Test
     @Test("a launch opens the mod's page, loads it, and resolves once its page said it started")
     func launchRuns() async throws {
@@ -184,16 +191,63 @@ struct RunnerTests {
         #expect(sut.runs().allSatisfy { run in !run.relaunches })
     }
 
+    @Test("a catalog change asks the core what the owners come to, delivering it, and loads no mod new to it")
+    func catalogChangeReconnects() async throws {
+        // Given
+        let sut = try await runner()
+        let events = Events(core: core, passage: passage, identity: identity, runner: sut, log: log)
+        try await sut.launch("a")
+        try await sut.launch("b")
+        let page = try #require(maker.pages["b"]?.first)
+        let names: JSONValue = .array([.string("x/api:owner-changed")])
+        page.tell("deckit-shell:event-listen", .object(["run": .number(1), "names": names]))
+        try await Task.sleep(for: .milliseconds(100))
+        var told: [String] = []
+        sut.observe { notification, run in told.append("\(notification) \(run.mod) \(run.number)") }
+
+        // When
+        try write("d", "[interfaces]\nprovides = { \"x/api\" = [1] }\n")
+        try await sut.reconcile(try await core.readCatalog())
+
+        // Then
+        withExtendedLifetime(events) {}
+        let delivered = page.messages.filter { message in message.members?["channel"] == .string("deckit-shell:event") }
+            .map { message in message.members?["payload"] }
+        #expect(delivered == [.object(["name": .string("x/api:owner-changed"), "args": .array([])])])
+        #expect(told.isEmpty)
+        #expect(sut.runOf("d") == nil)
+        #expect(sut.runOf("a")?.state == .running && sut.runOf("b")?.state == .running)
+    }
+
+    @Test("a catalog change ends a mod that left, and a changed mod that ran goes and loads again")
+    func catalogChangeReloads() async throws {
+        // Given
+        let sut = try await runner()
+        try await sut.launch("a")
+        try await sut.launch("b")
+        var told: [String] = []
+        sut.observe { notification, run in told.append("\(notification) \(run.mod) \(run.number) \(run.relaunches)") }
+
+        // When
+        try FileManager.default.removeItem(at: root.appending(path: "source").appending(path: "a"))
+        try write("b", version: "2.0.0")
+        try await sut.reconcile(try await core.readCatalog())
+
+        // Then
+        #expect(sut.runOf("a") == nil)
+        #expect(sut.runOf("b")?.number == 2 && sut.runOf("b")?.state == .running)
+        #expect(told.filter { line in line.hasPrefix("will") }.sorted() == [
+            "willLaunch b 2 true", "willTerminate a 1 false", "willTerminate b 1 true"
+        ])
+        #expect(sut.mod(of: "b")?.manifest.version == "2.0.0")
+        #expect(maker.pages["b"]?.last?.loads == 1)
+    }
+
     // MARK: - Private
     private func runner(end: TimeInterval = 5) async throws -> Runner {
-        for id in ["a", "b", "c"] {
-            let folder = root.appending(path: "source").appending(path: id)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let background = id == "c" ? "background = \"to test\"\n" : ""
-            let manifest = "id = \"\(id)\"\nversion = \"1.0.0\"\napi = \"1.0.0\"\nmain = \"main.js\"\n" + background
-            try Data(manifest.utf8).write(to: folder.appending(path: "manifest.toml"))
-            try Data("// \(id)".utf8).write(to: folder.appending(path: "main.js"))
-        }
+        try write("a")
+        try write("b", "[interfaces]\nuses = { \"x/api\" = 1 }\n")
+        try write("c", "background = \"to test\"\n")
         _ = try await core.initialize(
             home: root.appending(path: "home", directoryHint: .isDirectory),
             ship: [],
@@ -203,8 +257,6 @@ struct RunnerTests {
             fields: []
         )
         _ = try await core.readCatalog()
-        let log = Log(folder: root.appending(path: "logs"), name: "test")
-        let passage = Passage(identity: identity, log: log)
 
         return Runner(
             core: core,
@@ -214,6 +266,15 @@ struct RunnerTests {
             timeout: RunTimeout(launch: 20, end: end),
             log: log
         )
+    }
+
+    // The mod `id` read in place at `version`, its manifest ending in `rest`.
+    private func write(_ id: String, _ rest: String = "", version: String = "1.0.0") throws {
+        let folder = root.appending(path: "source").appending(path: id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let manifest = "id = \"\(id)\"\nversion = \"\(version)\"\napi = \"1.0.0\"\nmain = \"main.js\"\n" + rest
+        try Data(manifest.utf8).write(to: folder.appending(path: "manifest.toml"))
+        try Data("// \(id)".utf8).write(to: folder.appending(path: "main.js"))
     }
 
     private func until(_ done: () -> Bool) async throws {
