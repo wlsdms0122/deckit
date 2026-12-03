@@ -29,6 +29,9 @@ let package = Package(
         ),
         .target(
             name: "DeckitWire",
+            dependencies: [
+                "Deck"
+            ],
             path: "deckit-wire/Sources/DeckitWire"
         ),
         .target(
@@ -86,6 +89,7 @@ let package = Package(
         .testTarget(
             name: "DeckitWireTests",
             dependencies: [
+                "Deck",
                 "DeckitWire"
             ],
             path: "deckit-wire/Tests/DeckitWireTests"
