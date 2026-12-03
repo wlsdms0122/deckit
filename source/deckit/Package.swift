@@ -35,7 +35,8 @@ let package = Package(
             name: "DeckitSystem",
             dependencies: [
                 "Deck",
-                "Deckit"
+                "Deckit",
+                "DeckitWire"
             ],
             path: "deckit-system/Sources/DeckitSystem"
         ),
@@ -43,7 +44,8 @@ let package = Package(
         .target(
             name: "DeckitWeb",
             dependencies: [
-                "Deck"
+                "Deck",
+                "DeckitSystem"
             ],
             path: "deckit-web/Sources/DeckitWeb",
             sources: [
@@ -90,6 +92,7 @@ let package = Package(
             dependencies: [
                 "Deck",
                 "Deckit",
+                "DeckitWire",
                 "DeckitSystem"
             ],
             path: "deckit-system/Tests/DeckitSystemTests"
@@ -98,6 +101,9 @@ let package = Package(
             name: "DeckitWebTests",
             dependencies: [
                 "Deck",
+                "Deckit",
+                "DeckitWire",
+                "DeckitSystem",
                 "DeckitWeb"
             ],
             path: "deckit-web/Tests/DeckitWebTests"
