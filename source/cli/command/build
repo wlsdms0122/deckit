@@ -64,6 +64,10 @@ cp "$("${WEB_SWIFT[@]}" --show-bin-path)/libDeckitWeb.dylib" "$LIB/deckit-web.no
 SWIFT="$(swift --version 2>/dev/null | sed -n 's/.*\(Swift version [^)]*)\).*/\1/p' | head -1)"
 [ -n "$SWIFT" ] || { echo "which Swift builds the core is not known: stopping" >&2; exit 1; }
 node source/cli/bundle.js "$LIB" "$VERSION" "$SOURCE_HASH" "$SWIFT" || { echo "deckit could not be bundled: stopping" >&2; exit 1; }
+# What every page deckit makes starts with, as one script (page.js), for the Swift pages, which inject it: beside the
+# archive, not in it.
+node -e "require('fs').writeFileSync('$WORK/page.js', require('./source/cli/library.js').pageScript('$LIB'))" \
+  || { echo "page.js could not be written: stopping" >&2; exit 1; }
 
 # Byte for byte the same from the same sources on the same machine: a build that changed nothing makes the archive it
 # made before.
@@ -79,7 +83,7 @@ pack() {
 NAME="deckit-$VERSION.tgz"
 pack "$LIB" "$WORK/$NAME"
 rm -f "$OUT"/deckit-[0-9]*.tgz*
-mv "$WORK/$NAME" "$WORK/$NAME.sha256" "$OUT/"
+mv "$WORK/$NAME" "$WORK/$NAME.sha256" "$WORK/page.js" "$OUT/"
 ARCHIVE="$OUT/$NAME"
 
 echo "built deckit $VERSION (sources $SOURCE_HASH, $SWIFT)"
