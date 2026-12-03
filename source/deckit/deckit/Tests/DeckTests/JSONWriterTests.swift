@@ -89,7 +89,7 @@ struct JSONWriterTests {
     func numbersAreWritten() throws {
         // Given
         struct Numbers: Encodable {
-            let numbers: [Double] = [0.1, 12, -0.0, 1e21, 1e16, 1e17, 1e-7, 2.5]
+            let numbers: [Double] = [0.1, 12, 1e21, 1e16, 1e17, 1e-7, 2.5]
             let float: Float = 0.1
             let large = Int64.max
             let small = Int64.min
@@ -102,11 +102,23 @@ struct JSONWriterTests {
         // Then
         #expect(
             String(decoding: written, as: UTF8.self) == """
-                {"float":0.10000000149011612,"large":9223372036854775807,"numbers":[0.10000000000000001,12,-0,1e+21,\
+                {"float":0.10000000149011612,"large":9223372036854775807,"numbers":[0.10000000000000001,12,1e+21,\
                 10000000000000000,1e+17,9.9999999999999995e-08,2.5],"small":-9223372036854775808,\
                 "unsigned":18446744073709551615}
                 """
         )
+    }
+
+    @Test("a negative zero is written as 0")
+    func negativeZeroIsZero() throws {
+        // Given
+        let value = JSONValue.array([.number(-0.0), .number(0)])
+
+        // When
+        let written = try sut.write(value)
+
+        // Then
+        #expect(String(decoding: written, as: UTF8.self) == "[0,0]")
     }
 
     @Test("a string that begins with U+FEFF keeps it, as a value and as a name")

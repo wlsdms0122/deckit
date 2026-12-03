@@ -143,11 +143,11 @@ public struct JSONWriter {
         text += "\""
     }
 
-    // A floating point number with 17 significant digits, an integer as itself.
+    // A floating point number with 17 significant digits, a negative zero as zero, an integer as itself.
     private static func text(of number: NSNumber) -> String {
         switch UInt8(bitPattern: number.objCType.pointee) {
         case UInt8(ascii: "d"), UInt8(ascii: "f"):
-            String(format: "%.17g", number.doubleValue)
+            String(format: "%.17g", number.doubleValue == 0 ? 0 : number.doubleValue)
 
         case UInt8(ascii: "Q"):
             String(number.uint64Value)
