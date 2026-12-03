@@ -28,6 +28,8 @@ public final class Runner {
     private var waiters: [Waiter] = []
     // Mod id -> how many reloads are bringing it back.
     private var reloading: [String: Int] = [:]
+    // While every run is asked to end as the app quits.
+    private var ending = false
     // Settled once the core has answered all that was asked of it, and its effects were done.
     private var asked: Task<Void, Never> = Task {}
 
@@ -86,8 +88,10 @@ public final class Runner {
 
     // The mod launches as asked, `by` the mod that asks or the shell for none, and one whose run terminates once that
     // run has ended. One launching or running is left as it is. Returns once it has launched, or ended; throws what
-    // the run it asked for is refused with at launch where it did not launch.
+    // the run it asked for is refused with at launch where it did not launch, and NOT_LAUNCHED while the app quits.
     public func launch(_ id: String, by asker: String? = nil) async throws {
+        let quitting = CallError("\(id) does not launch while the app quits", kind: "NOT_LAUNCHED", stage: "launch")
+        guard !ending else { throw quitting }
         let before = runOf(id)
         let effects = try await ask { core in try await core.launch(id, by: asker) }
         let launched = effects.contains { answer in
@@ -98,6 +102,7 @@ public final class Runner {
         if let before, before.state == .terminating {
             await until { before.state != .terminating }
             run = runOf(id) === before ? nil : runOf(id)
+            if run == nil && ending { throw quitting }
         }
         let waited = run
         await until { [weak self] in (waited ?? self?.runOf(id))?.state != .launching }
@@ -139,6 +144,18 @@ public final class Runner {
     public func relaunchAll() async throws {
         let ids = Array(sandboxes.keys)
         try await reload(ids, ids)
+    }
+
+    // Every run asked to end as the app quits, each in its own time: returns once each has ended. No mod launches or
+    // loads meanwhile; a quit called off leaves the runs ended.
+    public func end() async {
+        ending = true
+        defer { ending = false }
+        do {
+            try await unload(Array(sandboxes.keys))
+        } catch {
+            log.error("the mods were not stopped as the app quit: \(error)")
+        }
     }
 
     // The catalog read again, as `mods`: a mod that arrives loads only as something asks for it, and one that leaves
@@ -193,9 +210,10 @@ public final class Runner {
 
     // MARK: - Private
     // Each mod named loads, and one whose run terminates once that run has ended, as the core keeps it. One launching
-    // or running is left as it is, one at the relaunch limit too. Returns once each has launched, or failed to.
+    // or running is left as it is, one at the relaunch limit too, and none loads while the app quits. Returns once
+    // each has launched, or failed to.
     private func load(_ ids: [String]) async throws {
-        guard !ids.isEmpty else { return }
+        guard !ids.isEmpty, !ending else { return }
         let before = ids.map(runOf)
         try await ask { core in try await core.load(ids) }
 
@@ -350,7 +368,7 @@ public final class Runner {
     }
 
     // A page that loaded again by itself runs again, in the document it loaded: the run it had ended with the
-    // document it ran in.
+    // document it ran in. None runs again while the app quits.
     private func loadAgain(_ sandbox: Sandbox) async throws {
         await asked.value
         guard let run = sandbox.run, run.state != .launching else { return }
@@ -360,7 +378,7 @@ public final class Runner {
         if run.state != .notRunning {
             try await ask { core in try await core.crashed(id, run: number, problem: "its page loaded again") }
         }
-        try await ask { core in try await core.load([id]) }
+        if !ending { try await ask { core in try await core.load([id]) } }
     }
 
     // The sandbox of the mod a page's message is from, while `number` is its latest run's.

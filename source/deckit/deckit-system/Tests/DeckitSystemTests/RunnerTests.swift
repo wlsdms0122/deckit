@@ -243,6 +243,33 @@ struct RunnerTests {
         #expect(maker.pages["b"]?.last?.loads == 1)
     }
 
+    @Test("the end asks every run to end and returns once each has, in its own time, no mod launching meanwhile")
+    func endWaitsForRuns() async throws {
+        // Given
+        let sut = try await runner(end: 0.3)
+        try await sut.launch("a")
+        try await sut.launch("b")
+        maker.answersStop["b"] = false
+        let a = try #require(sut.runOf("a"))
+        let b = try #require(sut.runOf("b"))
+
+        // When
+        let started = Date()
+        let ending = Task { await sut.end() }
+        try await until { a.state == .notRunning }
+        let meanwhile = await thrown { try await sut.launch("a") }
+        let bMeanwhile = b.state
+        await ending.value
+        let took = Date().timeIntervalSince(started)
+        try await sut.launch("a")
+
+        // Then
+        #expect(meanwhile == CallError("a does not launch while the app quits", kind: "NOT_LAUNCHED", stage: "launch"))
+        #expect(bMeanwhile == .terminating)
+        #expect(b.state == .notRunning && took >= 0.3)
+        #expect(sut.runOf("a")?.number == 2 && sut.runOf("a")?.state == .running)
+    }
+
     // MARK: - Private
     private func runner(end: TimeInterval = 5) async throws -> Runner {
         try write("a")
