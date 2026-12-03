@@ -10,6 +10,7 @@ import Testing
 import Deck
 import Deckit
 import DeckitSystem
+import DeckitWeb
 @testable import DeckitNative
 
 // Native runs through the runner, each mod's main the fixture mod in the way the test names: its process stands for
@@ -275,6 +276,36 @@ struct NativeRunTests {
         withExtendedLifetime((events, records)) {}
         await sut.end()
         await maker.endAll()
+    }
+
+    @Test("a mod made with the kit keeps its values across a relaunch where its pages keep theirs, gone once erased")
+    func kitValues() async throws {
+        // Given
+        let sut = try await runner(["v": "kit values"])
+        let storage = ModStorage(key: UUID().uuidString, id: "native-run-tests")
+        let values = Values(storage: storage, passage: passage, identity: identity)
+        let records = Records(core: core, passage: passage, identity: identity)
+
+        // When
+        try await sut.launch("v")
+        _ = try await record("v", "count", .number(1))
+        try await sut.quit("v")
+        try await sut.launch("v")
+        let kept = try await record("v", "count", .number(2))
+        let counted = try await storage.count(of: "v")
+        try await sut.quit("v")
+        try await storage.clear(of: "v")
+        try await sut.launch("v")
+        let erased = try await record("v", "count", .number(1))
+
+        // Then
+        #expect(kept == .number(2))
+        #expect(counted == 1)
+        #expect(erased == .number(1))
+        withExtendedLifetime((values, records)) {}
+        await sut.end()
+        await maker.endAll()
+        try await storage.clear(of: "v")
     }
 
     // MARK: - Private

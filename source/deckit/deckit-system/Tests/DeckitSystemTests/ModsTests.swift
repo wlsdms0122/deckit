@@ -332,4 +332,10 @@ final class FakeStorage: PageStorage {
     func clear(of mod: String) async throws {
         cleared.append(mod)
     }
+
+    func value(of mod: String, key: String) async throws -> String? {
+        nil
+    }
+
+    func setValue(of mod: String, key: String, text: String?) async throws {}
 }

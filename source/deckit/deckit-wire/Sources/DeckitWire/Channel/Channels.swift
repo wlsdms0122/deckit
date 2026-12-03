@@ -1252,6 +1252,14 @@ public enum Channels {
             sync: false,
             guard: .modPage
         )
+        public static let values = Channel(
+            name: "deckit-shell:record-values",
+            to: .main,
+            fields: [Field("member", .string), Field("key", .string), Field("value", .any, optional: true)],
+            reply: true,
+            sync: true,
+            guard: .modPage
+        )
         public static let writeRecord = Channel(
             name: "deckit-shell:record-write",
             to: .main,
@@ -1582,6 +1590,7 @@ public enum Channels {
         DeckitRecord.readRecord,
         DeckitRecord.recordKeys,
         DeckitRecord.removeRecord,
+        DeckitRecord.values,
         DeckitRecord.writeRecord,
         DeckitRunner.described,
         DeckitRunner.load,

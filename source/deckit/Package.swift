@@ -170,6 +170,7 @@ let package = Package(
                 "Deckit",
                 "DeckitWire",
                 "DeckitSystem",
+                "DeckitWeb",
                 "DeckitNative",
                 "DeckitKitFixture",
                 "DeckitKitModFixture"

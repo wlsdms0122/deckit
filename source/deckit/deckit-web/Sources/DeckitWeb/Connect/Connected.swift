@@ -360,6 +360,7 @@ public final class Connected {
             )
             : nil
         let requests = Requests()
+        let storage = ModStorage(key: config.key, id: config.id)
         let mods = Mods(
             core: core,
             passage: passage,
@@ -367,7 +368,7 @@ public final class Connected {
             runner: runner,
             requests: requests,
             setup: setup,
-            storage: ModStorage(key: config.key, id: config.id),
+            storage: storage,
             log: log
         )
         let seats = Seats(
@@ -392,6 +393,7 @@ public final class Connected {
         let about = About(version: config.version, source: config.source, name: config.name, home: folders.user)
         let services: [any Sendable] = [
             Records(core: core, passage: passage, identity: identity),
+            Values(storage: storage, passage: passage, identity: identity),
             Connections(core: core, passage: passage, identity: identity, runner: runner, requests: requests),
             Events(core: core, passage: passage, identity: identity, runner: runner, log: log),
             Contributions(core: core, passage: passage, identity: identity),

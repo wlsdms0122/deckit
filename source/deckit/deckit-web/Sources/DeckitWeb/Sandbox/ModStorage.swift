@@ -29,30 +29,32 @@ public final class ModStorage: PageStorage {
         ModPage.store(key: key, name: "deckit:\(id):\(ModScheme.name)://\(mod).mod")
     }
 
-    // How many items the mod's pages keep in the web's local storage, read in a blank page of the mod's origin and
-    // store that runs nothing, let go once it has answered.
+    // How many items the mod's pages keep in the web's local storage.
     public func count(of mod: String) async throws -> Int {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: store(of: mod))
-        configuration.setURLSchemeHandler(BlankScheme(), forURLScheme: ModScheme.name)
-        let view = WKWebView(frame: .zero, configuration: configuration)
-        let reader = Reader()
-        view.navigationDelegate = reader
-        defer { view.stopLoading() }
-        return try await withCheckedThrowingContinuation { continuation in
-            reader.loaded = { failure in
-                if let failure {
-                    return continuation.resume(throwing: StorageUnread(mod: mod, reason: failure))
-                }
-                view.evaluateJavaScript("localStorage.length") { value, error in
-                    guard let count = value as? Int else {
-                        let reason = error?.localizedDescription ?? "its page answered no count"
-                        return continuation.resume(throwing: StorageUnread(mod: mod, reason: reason))
-                    }
-                    continuation.resume(returning: count)
-                }
+        guard let count = try await run("return localStorage.length", [:], in: mod) as? Int else {
+            throw StorageUnread(mod: mod, reason: "its page answered no count")
+        }
+        return count
+    }
+
+    public func value(of mod: String, key: String) async throws -> String? {
+        try await run("return localStorage.getItem(key)", ["key": key], in: mod) as? String
+    }
+
+    public func setValue(of mod: String, key: String, text: String?) async throws {
+        let script = """
+            try {
+                if (text === null) localStorage.removeItem(key);
+                else localStorage.setItem(key, text);
+                return true;
+            } catch (error) {
+                if (error?.name === 'QuotaExceededError') return false;
+                throw error;
             }
-            view.load(URLRequest(url: URL(string: "\(ModScheme.name)://\(mod).mod/")!))
+            """
+        let arguments: [String: Any] = ["key": key, "text": text ?? NSNull()]
+        guard try await run(script, arguments, in: mod) as? Bool == true else {
+            throw CallError("storage.values.set: no room for \"\(key)\"", kind: "QUOTA_EXCEEDED", stage: "call")
         }
     }
 
@@ -66,6 +68,31 @@ public final class ModStorage: PageStorage {
             } catch where attempt < 40 {
                 try await Task.sleep(for: .milliseconds(50))
             }
+        }
+    }
+
+    // MARK: - Private
+    // What `script` answers, run with `arguments` as a function's body in a blank page of the mod's origin and store
+    // that runs nothing, let go once it has answered.
+    private func run(_ script: String, _ arguments: [String: Any], in mod: String) async throws -> Any? {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: store(of: mod))
+        configuration.setURLSchemeHandler(BlankScheme(), forURLScheme: ModScheme.name)
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        let reader = Reader()
+        view.navigationDelegate = reader
+        defer { view.stopLoading() }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            reader.loaded = { failure in
+                if let failure { return continuation.resume(throwing: StorageUnread(mod: mod, reason: failure)) }
+                continuation.resume()
+            }
+            view.load(URLRequest(url: URL(string: "\(ModScheme.name)://\(mod).mod/")!))
+        }
+        do {
+            return try await view.callAsyncJavaScript(script, arguments: arguments, in: nil, contentWorld: .page)
+        } catch {
+            throw StorageUnread(mod: mod, reason: error.localizedDescription)
         }
     }
 }

@@ -16,7 +16,7 @@ public final class DeckitHandle {
     // MARK: - Property
     public let id: String
     public let name: String
-    public private(set) lazy var storage = Storage(records: Records(self))
+    public private(set) lazy var storage = Storage(records: Records(self), values: Values(self))
     public private(set) lazy var events = Events(self)
     public let exports: Exports
     public let dependencies: Dependencies
