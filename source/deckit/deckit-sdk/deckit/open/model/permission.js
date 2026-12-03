@@ -9,8 +9,8 @@ const PERMISSIONS = Object.freeze([
         description: 'It can open files in the app for them, which can start programs.',
     }),
 ]);
-// The picker (channel/: pageToMain) an address opened (open/protocol.js: open) is guarded by: system.file-handlers for a
-// URL whose scheme is `file`, and none for anything else.
+// The picker (channel/: pageToMain) an address opened (open/protocol.js: open) is guarded by: system.file-handlers
+// for a URL whose scheme is `file`, and none for anything else.
 const PICKER = Object.freeze({
     field: 'url',
     part: 'scheme',

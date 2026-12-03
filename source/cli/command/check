@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const LIBRARY = require(path.join(__dirname, '..', 'library.js'));
+const WIRE = require(path.join(__dirname, '..', 'wire.js'));
 
 if (process.argv.length > 2) {
     console.error('usage: deckit check (it takes no arguments)');
@@ -102,13 +103,24 @@ checkSiblings(imports, packageOf);
 checkPlaces();
 checkFolders();
 checkMods();
+checkWire().then(() => {
+    if (problems.length) {
+        for (const line of problems) console.error(line);
+        console.error(`${problems.length} problem${problems.length === 1 ? '' : 's'}`);
+        process.exit(1);
+    }
+    console.log(`ok: ${files.length} modules, each in its package, importing what it uses`);
+});
 
-if (problems.length) {
-    for (const line of problems) console.error(line);
-    console.error(`${problems.length} problem${problems.length === 1 ? '' : 's'}`);
-    process.exit(1);
+// DeckitWire's channels are what every protocol.js declares now (wire.js).
+async function checkWire() {
+    const written = fs.existsSync(WIRE.OUT) ? fs.readFileSync(WIRE.OUT, 'utf8') : '';
+    if (written !== (await WIRE.swiftOf()))
+        say(
+            path.relative(LIBRARY.DECKIT, WIRE.OUT),
+            'differs from what the protocol.js files declare (node source/cli/wire.js)'
+        );
 }
-console.log(`ok: ${files.length} modules, each in its package, importing what it uses`);
 
 function say(file, what) {
     problems.push(`deckit/${file}: ${what}`);

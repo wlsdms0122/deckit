@@ -28,8 +28,8 @@ const PERMISSIONS = Object.freeze([
 
 // Where a chord a mod takes works, by the permission it holds for it: in every page of the app, or in every app too.
 const SCOPES = Object.freeze({ app: APP_KEYS, global: GLOBAL_KEYS });
-// The picker (channel/: pageToMain) a chord taken (key/protocol.js: take) is guarded by: its scope's permission, and for
-// a scope that names none the scope `app`'s.
+// The picker (channel/: pageToMain) a chord taken (key/protocol.js: take) is guarded by: its scope's permission, and
+// for a scope that names none the scope `app`'s.
 const PICKER = Object.freeze({ field: 'scope', by: SCOPES, otherwise: APP_KEYS });
 
 // MARK: - Initializer

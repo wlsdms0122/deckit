@@ -10,6 +10,7 @@ let package = Package(
     products: [
         .library(name: "Deck", targets: ["Deck"]),
         .library(name: "Deckit", targets: ["Deckit"]),
+        .library(name: "DeckitWire", targets: ["DeckitWire"]),
         .library(name: "DeckitSystem", targets: ["DeckitSystem"]),
         .executable(name: "deckit", targets: ["DeckitServer"])
     ],
@@ -24,6 +25,10 @@ let package = Package(
                 "Deck"
             ],
             path: "deckit/Sources/Deckit"
+        ),
+        .target(
+            name: "DeckitWire",
+            path: "deckit-wire/Sources/DeckitWire"
         ),
         .target(
             name: "DeckitSystem",
@@ -56,6 +61,13 @@ let package = Package(
                 "Deckit"
             ],
             path: "deckit/Tests/DeckitTests"
+        ),
+        .testTarget(
+            name: "DeckitWireTests",
+            dependencies: [
+                "DeckitWire"
+            ],
+            path: "deckit-wire/Tests/DeckitWireTests"
         ),
         .testTarget(
             name: "DeckitSystemTests",

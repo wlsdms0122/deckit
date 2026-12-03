@@ -16,8 +16,8 @@ const PERMISSIONS = Object.freeze([
             "It can show a window of its own in the bar across the top of the app's window, and one over the desktop, under a spot a mod names for it or at a top corner.",
     }),
 ]);
-// The picker (channel/: pageToMain) a window opened (window/protocol.js: open) is guarded by: system.overlay-windows for
-// the level `overlay`, deckit.panel-windows for the level `panel`, and none for any other.
+// The picker (channel/: pageToMain) a window opened (window/protocol.js: open) is guarded by: system.overlay-windows
+// for the level `overlay`, deckit.panel-windows for the level `panel`, and none for any other.
 const PICKER = Object.freeze({
     field: 'level',
     by: Object.freeze({ overlay: OVERLAY_WINDOWS, panel: PANEL_WINDOWS }),

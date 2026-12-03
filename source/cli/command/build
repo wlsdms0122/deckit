@@ -3,6 +3,8 @@ set -euo pipefail
 [ $# -eq 0 ] || [ "$*" = app ] || { echo "usage: deckit build [app]" >&2; exit 2; }
 cd "$(dirname "$0")/../../.."
 
+# DeckitWire's channels, from every protocol.js.
+node source/cli/wire.js || { echo "the channels could not be written for Swift: stopping" >&2; exit 1; }
 source/cli/command/check || { echo "the files do not hold to their modules: stopping" >&2; exit 1; }
 
 VERSION="$(awk -F'"' '/^\[package\]/{p=1;next} /^\[/{p=0} p&&/^version[ \t]*=/{print $2;exit}' manifest.toml)"
@@ -13,7 +15,7 @@ WORK="$(mktemp -d "$OUT/.building.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 LIB="$WORK/lib"
 mkdir -p "$LIB/document" "$LIB/mods"
-SOURCE_HASH="$({ find source/deckit/Package.swift source/deckit/deckit source/deckit/deckit-system source/deckit/deckit-web source/deckit/deckit-electron source/deckit/deckit-shell source/deckit/deckit-sdk source/deckit/mods source/cli/library.js source/cli/bundle.js source/cli/command/build -type f -not -name .DS_Store -not -path '*/node_modules/*' -not -path '*/.build/*' -not -path '*/.swiftpm/*' -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256; } | shasum -a 256 | cut -c1-12)"
+SOURCE_HASH="$({ find source/deckit/Package.swift source/deckit/deckit source/deckit/deckit-system source/deckit/deckit-wire source/deckit/deckit-web source/deckit/deckit-electron source/deckit/deckit-shell source/deckit/deckit-sdk source/deckit/mods source/cli/library.js source/cli/bundle.js source/cli/command/build -type f -not -name .DS_Store -not -path '*/node_modules/*' -not -path '*/.build/*' -not -path '*/.swiftpm/*' -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256; } | shasum -a 256 | cut -c1-12)"
 
 cp document/EMBEDDING.md document/GUIDELINES.md document/MOD.md document/UI.md "$LIB/document/"
 
