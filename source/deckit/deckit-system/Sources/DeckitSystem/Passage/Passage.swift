@@ -19,7 +19,7 @@ public final class Passage: PageListener {
     public typealias Answer = @MainActor ([JSONName: JSONValue], any Page) async throws -> JSONValue
     public typealias Listener = @MainActor ([JSONName: JSONValue], any Page) -> Void
 
-    private let identity: Identity
+    let identity: Identity
     private let log: Log
     private var answers: [String: (channel: Channel, answer: Answer)] = [:]
     private var listeners: [String: (channel: Channel, heard: [Listener])] = [:]

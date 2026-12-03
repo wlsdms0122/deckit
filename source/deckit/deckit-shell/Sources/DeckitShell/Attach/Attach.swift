@@ -9,6 +9,7 @@ import Foundation
 import Deck
 import Deckit
 import DeckitSystem
+import DeckitWeb
 
 // How a host app puts the shell on deckit, once, as it connects: it hands connect the shell's `layer`, the manifest
 // `fields` the shell reads of a mod and the `permissions` it defines. The layer stacks over deckit on each mod's page,
@@ -81,6 +82,13 @@ public final class Attach {
         )
     ]
 
+    // The overlay over each page, opened beside a mod's page as its own engine opens a window.
+    public let overlay = Overlay { page, name, onOpen in
+        guard let page = page as? ModPage else { return false }
+        page.allowSurface(name) { surface in onOpen(surface) }
+        return true
+    }
+
     private let files: Files
 
     // MARK: - Initializer
@@ -91,6 +99,7 @@ public final class Attach {
     // MARK: - Public
     public func bind(_ channels: LayerChannels) throws {
         try files.bind(channels)
+        try overlay.bind(channels)
     }
 
     // MARK: - Private

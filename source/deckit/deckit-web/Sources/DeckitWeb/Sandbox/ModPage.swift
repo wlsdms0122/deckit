@@ -29,6 +29,9 @@ public final class ModPage: Page {
     public var isGone: Bool { closed || navigation.ended }
     private let messages: Messages
     private let navigation = PageNavigation()
+    private let opening = PageOpening()
+    private var allowed: [(name: String, opened: (SurfacePage) -> Void)] = [] // in the order allowed
+    private var surfaces: [String: SurfacePage] = [:] // a name -> the surface open by it
     private var closed = false
 
     // MARK: - Initializer
@@ -39,6 +42,7 @@ public final class ModPage: Page {
         self.messages = messages
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: store)
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         configuration.setURLSchemeHandler(
             ModScheme(folder: folder) { [messages] body, reply in messages.requested(body, reply: reply) },
             forURLScheme: ModScheme.name
@@ -68,6 +72,8 @@ public final class ModPage: Page {
             return try await environment.page(self, asked: body, on: carrier)
         }
         view.navigationDelegate = navigation
+        view.uiDelegate = opening
+        opening.open = { [weak self] configuration, url in self?.surface(configuration, url: url) }
         navigation.ending = { [weak self] ending in
             guard let self else { return }
             listener?.page(self, ended: ending)
@@ -107,9 +113,18 @@ public final class ModPage: Page {
         view.configuration.userContentController.removeAllScriptMessageHandlers()
         view.configuration.userContentController.removeAllUserScripts()
         view.removeFromSuperview()
+        for surface in surfaces.values { surface.close() }
         Self.open[store, default: 1] -= 1
         if Self.open[store] == 0 { Self.open[store] = nil }
         listener?.page(self, ended: .destroyed)
+    }
+
+    // The page may open the document `name` beside itself by `window.open('', name)`, one at a time, `opened(surface)`
+    // told once it is open; allowed again, `opened` is the one told from then on. WebKit tells no name a window is
+    // opened by, so a blank window the page opens is the first name allowed that is not open; any other is no window.
+    public func allowSurface(_ name: String, opened: @escaping (SurfacePage) -> Void) {
+        allowed.removeAll { $0.name == name }
+        allowed.append((name, opened))
     }
 
     // The data store named `name` under `key`, a key of the app's own data: a UUID made from them, as WebKit names a
@@ -132,6 +147,34 @@ public final class ModPage: Page {
     }
 
     // MARK: - Private
+    private func surface(_ configuration: WKWebViewConfiguration, url: URL?) -> WKWebView? {
+        guard !closed, [nil, "", "about:blank"].contains(url?.absoluteString),
+            let (name, opened) = allowed.first(where: { surfaces[$0.name] == nil })
+        else { return nil }
+        let surface = SurfacePage(name: name, configuration: configuration)
+        surfaces[name] = surface
+        surface.onClose = { [weak self, weak surface] in
+            if let self, self.surfaces[name] === surface { self.surfaces[name] = nil }
+        }
+        opened(surface)
+
+        return surface.web
+    }
+}
+
+// What a mod's page asks to open, handed to `open(configuration, url)`: the view it opens, or nil for none.
+@MainActor
+private final class PageOpening: NSObject, WKUIDelegate {
+    var open: (WKWebViewConfiguration, URL?) -> WKWebView? = { _, _ in nil }
+
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        open(configuration, navigationAction.request.url)
+    }
 }
 
 // What a mod's page tells and asks on a carrier that is not deckit's own: what the app around the page hears.

@@ -47,6 +47,12 @@ public struct LayerChannels {
         return try await passage.question(page, on: channel, payload, timeout: timeout)
     }
 
+    // What a layer set up for the page's current document lasts as long as it (Identity.whenEnds).
+    @discardableResult
+    public func whenEnds(_ page: any Page, undo: @escaping (PageEnding) -> Void) -> () -> Void {
+        passage.identity.whenEnds(page, undo: undo)
+    }
+
     // MARK: - Private
     private func layers(_ channel: Channel) throws {
         guard !passage.owns(channel) else { throw LayerChannelError.deckits(channel.name) }
