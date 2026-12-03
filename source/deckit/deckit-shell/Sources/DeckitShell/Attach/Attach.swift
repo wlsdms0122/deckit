@@ -13,9 +13,10 @@ import DeckitSystem
 // How a host app puts the shell on deckit, once, as it connects: it hands connect the shell's `layer`, the manifest
 // `fields` the shell reads of a mod and the `permissions` it defines. The layer stacks over deckit on each mod's page,
 // which so learns the shell is attached and stacks the shell's lifecycle over the system's: attach(shell, deckit,
-// frameworks) once the mod has started, detach() as its run ends, the handle `shell` refused ENDED after.
+// frameworks) once the mod has started, detach() as its run ends, the handle `shell` refused ENDED after. Once deckit
+// is connected, `bind(channels)` binds the shell's channels in the passage, answered over the machine's seam.
 @MainActor
-public enum Attach {
+public final class Attach {
     // MARK: - Property
     // The shell's name among the layers stacked over deckit on a mod's page.
     public static let layer = Layer(name: "shell")
@@ -80,6 +81,17 @@ public enum Attach {
         )
     ]
 
+    private let files: Files
+
+    // MARK: - Initializer
+    public init(folders: any MachineFolders, reveal: any MachineReveal) {
+        files = Files(folders: folders, reveal: reveal)
+    }
+
     // MARK: - Public
+    public func bind(_ channels: LayerChannels) throws {
+        try files.bind(channels)
+    }
+
     // MARK: - Private
 }
