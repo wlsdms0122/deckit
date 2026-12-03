@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "DeckitWire", targets: ["DeckitWire"]),
         .library(name: "DeckitSystem", targets: ["DeckitSystem"]),
         .library(name: "DeckitWeb", targets: ["DeckitWeb"]),
+        .library(name: "DeckitNative", targets: ["DeckitNative"]),
         .executable(name: "deckit", targets: ["DeckitServer"])
     ],
     targets: [
@@ -61,6 +62,14 @@ let package = Package(
                 "WebPageView.swift",
                 "PointerRelay.swift"
             ]
+        ),
+        .target(
+            name: "DeckitNative",
+            dependencies: [
+                "Deck",
+                "DeckitWire"
+            ],
+            path: "deckit-native/Sources/DeckitNative"
         ),
         .executableTarget(
             name: "DeckitServer",
@@ -114,6 +123,18 @@ let package = Package(
                 "DeckitWeb"
             ],
             path: "deckit-web/Tests/DeckitWebTests"
+        ),
+        .testTarget(
+            name: "DeckitNativeTests",
+            dependencies: [
+                "Deck",
+                "DeckitWire",
+                "DeckitNative"
+            ],
+            path: "deckit-native/Tests/DeckitNativeTests",
+            resources: [
+                .copy("Fixture/fixture.sh")
+            ]
         ),
         .testTarget(
             name: "DeckitServerTests",
