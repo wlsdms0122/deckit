@@ -10,11 +10,14 @@ import WebKit
 // Deckit's script in a web page's main frame, in a world of its own the site does not reach: it tells the page's
 // icon (`{ op: "icon", url }`) and whether it plays sound (`{ op: "audible", on }`) to the handler `deckit`, keeps its
 // media silent while it is muted (`__deckit.mute(on)`), counts a text's matches (`__deckit.count(text, matchCase)`)
-// and drops the selection (`__deckit.unselect()`). In the page's own world, in every frame, `site` is the page's
-// Notification and clipboard, each call a word to the handler `deckit` there, answered in that frame. A document's
-// `permission` starts `granted` where its origin is one of `allowed`; one that starts `default` waits for its site to
-// be let have notifications (`{ op: "news" }`, true once it is), a notification shown (`{ op: "show", title, body, silent }`, its number
-// or false), the click of one (`{ op: "click", notification }`, true once clicked), notifications asked for
+// and drops the selection (`__deckit.unselect()`). In the page's own world, in every frame and in each frame a page
+// reaches by its element, `site` is the page's Notification, clipboard and clipboard commands, each call a word to the
+// handler `deckit` there, answered in that frame. What a document has as it starts is `held`: for each name, true where
+// every site has it, else the origins that have it. A document's `permission` starts `granted` where it has
+// `notifications`; one that starts `default` waits for its site to be let have them (`{ op: "news" }`, true once it
+// is). The commands `copy` and `cut` answer false where it has no `clipboard-write`, and `paste` where it has no
+// `clipboard-read`. The other words: a notification shown (`{ op: "show", title, body, silent }`, its number or
+// false), the click of one (`{ op: "click", notification }`, true once clicked), notifications asked for
 // (`{ op: "request" }`), the clipboard's text read (`{ op: "read" }`, null where refused) and written
 // (`{ op: "write", text }`, whether it was).
 @MainActor
@@ -23,103 +26,137 @@ enum WebTabScript {
     static let world = WKContentWorld.world(name: "deckit")
     static let handler = "deckit"
 
-    static func site(allowed: [String]) -> String {
-        let origins = (try? JSONSerialization.data(withJSONObject: allowed)).flatMap { data in
-            String(data: data, encoding: .utf8)
-        }
-
-        return """
+    static func site(held: String) -> String {
+        """
         (() => {
-            const handler = window.webkit?.messageHandlers?.deckit;
-            if (!handler || window.__deckitSite) return;
-            Object.defineProperty(window, '__deckitSite', { value: true });
-            const ask = handler.postMessage.bind(handler);
-            let permission = new Set(\(origins ?? "[]")).has(window.origin) ? 'granted' : 'default';
-            const fire = (target, type) => {
-                const event = new Event(type);
-                target.dispatchEvent(event);
-                const listener = target['on' + type];
-                if (typeof listener !== 'function') return;
+            const held = \(held);
+            const install = (window) => {
                 try {
-                    listener.call(target, event);
-                } catch (error) {
-                    setTimeout(() => { throw error; });
+                    if (window.__deckitSite) return;
+                } catch {
+                    return;
                 }
-            };
-            const live = new Set();
-            class Notification extends EventTarget {
-                constructor(title, options) {
-                    super();
-                    if (arguments.length === 0)
-                        throw new TypeError(
-                            "Failed to construct 'Notification': 1 argument required, but only 0 present."
-                        );
-                    const o = options || {};
-                    const text = (value) => (value === undefined ? '' : String(value));
-                    Object.assign(this, {
-                        title: String(title), body: text(o.body), tag: text(o.tag), icon: text(o.icon),
-                        badge: text(o.badge), image: text(o.image), lang: text(o.lang), dir: o.dir || 'auto',
-                        data: o.data === undefined ? null : o.data, silent: !!o.silent, renotify: !!o.renotify,
-                        requireInteraction: !!o.requireInteraction, timestamp: o.timestamp || Date.now(),
-                        actions: [], onclick: null, onshow: null, onerror: null, onclose: null,
-                    });
-                    setTimeout(async () => {
-                        if (permission !== 'granted') return fire(this, 'error');
-                        const { title, body, silent } = this;
-                        const notification = await ask({ op: 'show', title, body, silent });
-                        if (notification === false) return fire(this, 'error');
-                        live.add(this);
-                        fire(this, 'show');
-                        if ((await ask({ op: 'click', notification })) === true && live.has(this)) fire(this, 'click');
-                    });
-                }
-                close() {
-                    if (live.delete(this)) fire(this, 'close');
-                }
-                static get permission() {
-                    return permission;
-                }
-                static get maxActions() {
-                    return 2;
-                }
-                static requestPermission(callback) {
-                    const answer = permission !== 'default'
-                        ? Promise.resolve(permission)
-                        : ask({ op: 'request' }).then((ok) => (permission = ok ? 'granted' : 'denied'));
-                    if (typeof callback === 'function') answer.then(callback);
-                    return answer;
-                }
-            }
-            Object.defineProperty(window, 'Notification', { value: Notification, writable: true, configurable: true });
-            if (permission === 'default')
-                ask({ op: 'news' }).then((granted) => {
-                    if (permission === 'default' && granted === true) permission = 'granted';
+                Object.defineProperty(window, '__deckitSite', { value: true });
+                const has = (name) =>
+                    held[name] === true || (Array.isArray(held[name]) && held[name].includes(window.origin));
+                const needs = { copy: 'clipboard-write', cut: 'clipboard-write', paste: 'clipboard-read' };
+                const command = window.Document.prototype.execCommand;
+                Object.defineProperty(window.Document.prototype, 'execCommand', {
+                    value: function (name, ...rest) {
+                        const need = needs[String(name).toLowerCase()];
+                        return need && !has(need) ? false : command.call(this, name, ...rest);
+                    },
+                    writable: true, configurable: true,
                 });
-            const permissions = navigator.permissions;
-            if (permissions && typeof permissions.query === 'function') {
-                const query = permissions.query.bind(permissions);
-                permissions.query = (about) => about && about.name === 'notifications'
-                    ? Promise.resolve(Object.assign(new EventTarget(), {
-                        name: 'notifications', onchange: null, state: permission === 'default' ? 'prompt' : permission,
-                    }))
-                    : query(about);
-            }
-            const clipboard = navigator.clipboard;
-            if (!clipboard) return;
-            const reach = async (op, text) => {
-                const answer = await ask({ op, text });
-                if (answer === null || answer === false)
-                    throw new DOMException('The site may not reach the clipboard', 'NotAllowedError');
-                return op === 'read' ? answer : undefined;
-            };
-            const own = {
-                readText: () => reach('read'),
-                writeText: (data) => reach('write', String(data)),
-            };
-            for (const [name, value] of Object.entries(own))
-                Object.defineProperty(Object.getPrototypeOf(clipboard), name, {
-                    value, writable: true, configurable: true,
+                for (const kind of [window.HTMLIFrameElement, window.HTMLFrameElement]) {
+                    const reach = Object.getOwnPropertyDescriptor(kind.prototype, 'contentWindow').get;
+                    for (const name of ['contentWindow', 'contentDocument']) {
+                        const own = Object.getOwnPropertyDescriptor(kind.prototype, name);
+                        Object.defineProperty(kind.prototype, name, {
+                            ...own,
+                            get() {
+                                const frame = reach.call(this);
+                                if (frame) install(frame);
+                                return own.get.call(this);
+                            },
+                        });
+                    }
+                }
+                const handler = window.webkit?.messageHandlers?.deckit;
+                if (!handler) return;
+                const ask = handler.postMessage.bind(handler);
+                let permission = has('notifications') ? 'granted' : 'default';
+                const fire = (target, type) => {
+                    const event = new Event(type);
+                    target.dispatchEvent(event);
+                    const listener = target['on' + type];
+                    if (typeof listener !== 'function') return;
+                    try {
+                        listener.call(target, event);
+                    } catch (error) {
+                        setTimeout(() => { throw error; });
+                    }
+                };
+                const live = new Set();
+                class Notification extends EventTarget {
+                    constructor(title, options) {
+                        super();
+                        if (arguments.length === 0)
+                            throw new TypeError(
+                                "Failed to construct 'Notification': 1 argument required, but only 0 present."
+                            );
+                        const o = options || {};
+                        const text = (value) => (value === undefined ? '' : String(value));
+                        Object.assign(this, {
+                            title: String(title), body: text(o.body), tag: text(o.tag), icon: text(o.icon),
+                            badge: text(o.badge), image: text(o.image), lang: text(o.lang), dir: o.dir || 'auto',
+                            data: o.data === undefined ? null : o.data, silent: !!o.silent, renotify: !!o.renotify,
+                            requireInteraction: !!o.requireInteraction, timestamp: o.timestamp || Date.now(),
+                            actions: [], onclick: null, onshow: null, onerror: null, onclose: null,
+                        });
+                        setTimeout(async () => {
+                            if (permission !== 'granted') return fire(this, 'error');
+                            const { title, body, silent } = this;
+                            const notification = await ask({ op: 'show', title, body, silent });
+                            if (notification === false) return fire(this, 'error');
+                            live.add(this);
+                            fire(this, 'show');
+                            const clicked = await ask({ op: 'click', notification });
+                            if (clicked === true && live.has(this)) fire(this, 'click');
+                        });
+                    }
+                    close() {
+                        if (live.delete(this)) fire(this, 'close');
+                    }
+                    static get permission() {
+                        return permission;
+                    }
+                    static get maxActions() {
+                        return 2;
+                    }
+                    static requestPermission(callback) {
+                        const answer = permission !== 'default'
+                            ? Promise.resolve(permission)
+                            : ask({ op: 'request' }).then((ok) => (permission = ok ? 'granted' : 'denied'));
+                        if (typeof callback === 'function') answer.then(callback);
+                        return answer;
+                    }
+                }
+                Object.defineProperty(window, 'Notification', {
+                    value: Notification, writable: true, configurable: true,
                 });
+                if (permission === 'default')
+                    ask({ op: 'news' }).then((granted) => {
+                        if (permission === 'default' && granted === true) permission = 'granted';
+                    });
+                const permissions = window.navigator.permissions;
+                if (permissions && typeof permissions.query === 'function') {
+                    const query = permissions.query.bind(permissions);
+                    permissions.query = (about) => about && about.name === 'notifications'
+                        ? Promise.resolve(Object.assign(new EventTarget(), {
+                            name: 'notifications', onchange: null,
+                            state: permission === 'default' ? 'prompt' : permission,
+                        }))
+                        : query(about);
+                }
+                const clipboard = window.navigator.clipboard;
+                if (!clipboard) return;
+                const reach = async (op, text) => {
+                    const answer = await ask({ op, text });
+                    if (answer === null || answer === false)
+                        throw new DOMException('The site may not reach the clipboard', 'NotAllowedError');
+                    return op === 'read' ? answer : undefined;
+                };
+                const own = {
+                    readText: () => reach('read'),
+                    writeText: (data) => reach('write', String(data)),
+                };
+                for (const [name, value] of Object.entries(own))
+                    Object.defineProperty(Object.getPrototypeOf(clipboard), name, {
+                        value, writable: true, configurable: true,
+                    });
+            };
+            install(window);
         })();
         """
     }

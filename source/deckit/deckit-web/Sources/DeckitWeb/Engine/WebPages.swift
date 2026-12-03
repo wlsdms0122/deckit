@@ -263,6 +263,17 @@ public final class WebPages {
             .sorted()
     }
 
+    // What a document of `session` has as it starts, of the names it reads then: true where every site has it, else
+    // the sites that have it.
+    func held(_ session: WebSession) -> [String: Any] {
+        let names = ["notifications", "clipboard-read", "clipboard-write"]
+        return Dictionary(uniqueKeysWithValues: names.map { name in
+            let every = SitePermission.rule(of: name) == .allow && reaches(session.mod, name)
+            let held: Any = every ? true : permitted(session, name: name)
+            return (name, held)
+        })
+    }
+
     // What a site in the web page `id` asks: refused when it asks for nothing the web engine names, for something it
     // is never let have, or for something the mod showing it is not granted the permission of the system's that guards
     // it, let through when it is all it is let have without asking, and otherwise asked of the mod showing it.
@@ -361,9 +372,7 @@ public final class WebPages {
         tab.permitting = { [weak self] tab, origin, name in
             self?.permits(WebSession(mod: tab.mod, name: tab.session), origin: origin, name: name) ?? false
         }
-        tab.permitted = { [weak self] tab, name in
-            self?.permitted(WebSession(mod: tab.mod, name: tab.session), name: name) ?? []
-        }
+        tab.held = { [weak self] tab in self?.held(WebSession(mod: tab.mod, name: tab.session)) ?? [:] }
         tab.reading = { [weak self] tab, origin in await self?.readClipboard(tab, origin: origin) }
         tab.writing = { [weak self] tab, origin, text in
             await self?.writeClipboard(tab, origin: origin, text) ?? false

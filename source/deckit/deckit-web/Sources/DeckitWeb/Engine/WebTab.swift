@@ -18,8 +18,8 @@ import DeckitSystem
 // system cannot verify is let through only where `trusting` says it is trusted. An address of a scheme a page does not
 // show is an app's, handed `goingOut`; a window the page opens is what `windowOpen` gives, and one closing itself is
 // told by `closing`. Its sites' notifications and clipboard are deckit's script's in their world (WebTabScript.site):
-// a notification is shown where `notifying` shows it, `permitting` tells whether a site may have one and `permitted`
-// the sites that may as each document starts, and the clipboard is read by `reading` and written by `writing`.
+// a notification is shown where `notifying` shows it, `permitting` tells whether a site may have one, `held` what
+// sites have as each document starts, and the clipboard is read by `reading` and written by `writing`.
 @MainActor
 final class WebTab: NSObject {
     // MARK: - Property
@@ -56,7 +56,8 @@ final class WebTab: NSObject {
         false
     }
     var permitting: (WebTab, _ origin: String, _ name: String) -> Bool = { _, _, _ in false }
-    var permitted: (WebTab, _ name: String) -> [String] = { _, _ in [] }
+    // For each name a document reads as it starts, true where every site has it, else the origins that have it.
+    var held: (WebTab) -> [String: Any] = { _ in [:] }
     // The clipboard's text, or nil where the site may not read it.
     var reading: (WebTab, _ origin: String) async -> String? = { _, _ in nil }
     // Whether the site wrote `text`, nil for what is no string, to the clipboard.
@@ -74,8 +75,9 @@ final class WebTab: NSObject {
     // The notifications its document showed, by number.
     private var shown: [Int: Shown] = [:]
     private var notifications = 0
-    // The sites the documents of the page start let have notifications, and the words of documents waiting to be.
-    private var allowed: [String] = []
+    // What the documents of the page start with, as `held` tells it, and the words of documents waiting to be let
+    // have notifications.
+    private var starting = "{}"
     private var news: [(origin: String, waiting: CheckedContinuation<Bool, Never>)] = []
 
     // MARK: - Initializer
@@ -99,7 +101,7 @@ final class WebTab: NSObject {
         configuration.userContentController = WKUserContentController()
         // A page opens a window only just after a key or mouse press in it, as a browser blocks a popup otherwise.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        Self.addScripts(to: configuration.userContentController, allowed: [])
+        Self.addScripts(to: configuration.userContentController, held: "{}")
         let view = TabView(frame: .zero, configuration: configuration)
         self.view = view
         super.init()
@@ -303,17 +305,18 @@ final class WebTab: NSObject {
         for each in waiting { each.resume(returning: false) }
     }
 
-    // A document starts with the sites let have notifications as its load is decided.
+    // A document starts with what its site has as its load is decided.
     private func prepare() {
-        let sites = permitted(self, "notifications")
-        guard sites != allowed else { return }
-        allowed = sites
+        let data = try? JSONSerialization.data(withJSONObject: held(self), options: .sortedKeys)
+        let held = data.flatMap { data in String(data: data, encoding: .utf8) } ?? "{}"
+        guard held != starting else { return }
+        starting = held
         let controller = view.configuration.userContentController
         controller.removeAllUserScripts()
-        Self.addScripts(to: controller, allowed: sites)
+        Self.addScripts(to: controller, held: held)
     }
 
-    private static func addScripts(to controller: WKUserContentController, allowed: [String]) {
+    private static func addScripts(to controller: WKUserContentController, held: String) {
         let script = WKUserScript(
             source: WebTabScript.source,
             injectionTime: .atDocumentStart,
@@ -322,7 +325,7 @@ final class WebTab: NSObject {
         )
         controller.addUserScript(script)
         let site = WKUserScript(
-            source: WebTabScript.site(allowed: allowed),
+            source: WebTabScript.site(held: held),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false,
             in: .page
