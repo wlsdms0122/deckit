@@ -41,7 +41,7 @@ final class Connection: Sendable {
         }
     }
 
-    // What the app answers to `body` asked on `channel`; its failure throws its `ModuleError`.
+    // What the app answers to `body` asked on `channel`; its failure throws its `DeckitError`.
     func ask(_ channel: String, _ body: JSONValue) async throws -> JSONValue {
         try await withCheckedThrowingContinuation { continuation in
             let id = asks.withLock { asks in
@@ -90,10 +90,9 @@ final class Connection: Sendable {
         asks.withLock { $0.waiting.removeValue(forKey: id) }
     }
 
-    private static func error(_ json: JSONValue) -> ModuleError {
-        guard case let .object(members) = json else { return ModuleError("\(Value(json))") }
-        let kind: String? = if case let .string(kind)? = members["kind"] { kind } else { nil }
-        let message: String = if case let .string(message)? = members["message"] { message } else { "\(Value(json))" }
-        return ModuleError(kind: kind, message)
+    private static func error(_ json: JSONValue) -> DeckitError {
+        guard case let .object(members) = json else { return DeckitError("\(Value(json))") }
+        let text = { (name: JSONName) -> String? in if case let .string(text)? = members[name] { text } else { nil } }
+        return DeckitError(stage: text("stage"), kind: text("kind"), text("message") ?? "\(Value(json))")
     }
 }

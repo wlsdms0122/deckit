@@ -64,5 +64,25 @@ public enum Value: Equatable, Sendable {
     }
 
     // MARK: - Public
+    // Why it is no value to hand over, or nil: it is none, or holds a number that is not finite.
+    var problem: String? {
+        self == .null ? "it is none" : infinite.map { "\($0) is not a finite number" }
+    }
+
     // MARK: - Private
+    private var infinite: Double? {
+        switch self {
+        case let .number(number):
+            number.isFinite ? nil : number
+
+        case let .array(values):
+            values.lazy.compactMap(\.infinite).first
+
+        case let .object(members):
+            members.values.lazy.compactMap(\.infinite).first
+
+        default:
+            nil
+        }
+    }
 }

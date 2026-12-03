@@ -12,7 +12,7 @@ import DeckitWire
 // A native mod's run in its process, as a page's runner runs a mod: it asks `load`, checks the contract's major, tells
 // what it read, makes the instance once and starts it, and tells the run started; a problem is told against the run,
 // and a start that fails tells it did not start. Asked to stop, it stops the instance once, without waiting on a start
-// still going, and cuts its handle.
+// still going, and cuts its handle. What the app tells the run goes to its handle.
 @MainActor
 final class ModHost {
     // MARK: - Property
@@ -39,6 +39,10 @@ final class ModHost {
     }
 
     func heard(_ envelope: Envelope) {
+        if case let .tell(channel, body) = envelope {
+            handle?.heard(channel, body)
+            return
+        }
         guard case let .ask(id, channel, _) = envelope else { return }
         switch channel {
         case Channels.DeckitRunner.stop.name:

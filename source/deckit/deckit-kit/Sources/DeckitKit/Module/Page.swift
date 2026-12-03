@@ -46,6 +46,10 @@ public struct Page: Sendable {
     // MARK: - Private
     private func ask(_ member: String, _ args: Value...) async throws -> Value {
         let body: JSONValue = .object(["member": .string(member), "args": .array(args.map(\.json))])
-        return Value(try await connection.ask(ModuleChannel.page, body))
+        do {
+            return Value(try await connection.ask(ModuleChannel.page, body))
+        } catch let error as DeckitError {
+            throw ModuleError(kind: error.kind, error.message)
+        }
     }
 }

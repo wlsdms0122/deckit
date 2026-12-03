@@ -9,10 +9,12 @@ import Foundation
 import DeckitKit
 
 // A native mod for the tests of a native run, as its first argument says: it starts and stops (runs), its start
-// throws (refuses), or it starts, then exits (crash).
+// throws (refuses), it starts, then exits (crash), or it counts its starts in a record, hears its own `said` and keeps
+// what it heard in a record, and says `said` once started (handle).
 final class ModFixture: NativeMod {
     // MARK: - Property
     private let mode = CommandLine.arguments.dropFirst().first ?? "runs"
+    private var heard: Off?
 
     // MARK: - Initializer
     required init() {
@@ -29,6 +31,19 @@ final class ModFixture: NativeMod {
             Task {
                 try await Task.sleep(for: .milliseconds(300))
                 exit(3)
+            }
+
+        case "handle":
+            let records = deckit.storage.records
+            if case let .number(count)? = try await records.get("count", .number(0)) {
+                try await records.set("count", .number(count + 1))
+            }
+            heard = try deckit.events.on("\(deckit.id):said") { args in
+                Task { try? await records.set("heard", .array(args)) }
+            }
+            Task {
+                try await Task.sleep(for: .milliseconds(200))
+                try await deckit.events.emit("said", [.string("hi")])
             }
 
         default:

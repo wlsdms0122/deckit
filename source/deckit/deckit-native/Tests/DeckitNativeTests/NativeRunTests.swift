@@ -197,6 +197,28 @@ struct NativeRunTests {
         await maker.endAll()
     }
 
+    @Test("a mod made with the kit keeps its records across a relaunch and hears the event it says")
+    func kitHandle() async throws {
+        // Given
+        let sut = try await runner(["d": "kit handle"])
+        let records = Records(core: core, passage: passage, identity: identity)
+        let events = Events(core: core, passage: passage, identity: identity, runner: sut, log: log)
+
+        // When
+        try await sut.launch("d")
+        let heard = try await record("d", "heard")
+        try await sut.quit("d")
+        try await sut.launch("d")
+        let count = try await record("d", "count", .number(2))
+
+        // Then
+        #expect(heard == .array([.string("hi")]))
+        #expect(count == .number(2))
+        withExtendedLifetime((records, events)) {}
+        await sut.end()
+        await maker.endAll()
+    }
+
     // MARK: - Private
     // A runner over the mods named, each native with the fixture in the mode given, the kit's for a mode `kit <mode>`,
     // or a web mod for none; each native one asks for system.main-process unless `permitted` leaves it out.
@@ -251,6 +273,17 @@ struct NativeRunTests {
             timeout: RunTimeout(launch: launch, end: end),
             log: log
         )
+    }
+
+    // The record `key` of `mod` once one is kept, and `value` where one is given.
+    private func record(_ mod: String, _ key: String, _ value: JSONValue? = nil) async throws -> JSONValue {
+        while true {
+            if let text = try await core.readRecord(mod: mod, key: key) {
+                let kept = try JSONValue(data: Data(text.utf8))
+                if value == nil || kept == value { return kept }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
     }
 
     private func isAlive(_ process: pid_t) -> Bool {
