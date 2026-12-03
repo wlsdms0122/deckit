@@ -95,6 +95,14 @@ let package = Package(
             path: "deckit-system/Tests/DeckitSystemTests"
         ),
         .testTarget(
+            name: "DeckitWebTests",
+            dependencies: [
+                "Deck",
+                "DeckitWeb"
+            ],
+            path: "deckit-web/Tests/DeckitWebTests"
+        ),
+        .testTarget(
             name: "DeckitServerTests",
             dependencies: [
                 "DeckitServer"
