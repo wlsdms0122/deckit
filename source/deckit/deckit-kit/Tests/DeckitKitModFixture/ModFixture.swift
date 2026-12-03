@@ -13,7 +13,10 @@ import DeckitKit
 // what it heard in a record, and says `said` once started (handle), or it exports `make`, which answers a function
 // that says `made` and answers "made", and keeps in a record what it reached of `w` (connects), or it counts its
 // starts in a value and keeps the count in a record (values), or it asks the machine through each member and keeps
-// what each answered, or the kind it was refused with, in the record `machine`, and a press in `pressed` (machine).
+// what each answered, or the kind it was refused with, in the record `machine`, and a press in `pressed` (machine),
+// or it calls its web session `main` on the address its second argument names and its downloads, keeping what each
+// answered, or the kind it was refused with, in the record `web`, or "none" where it has no `web`, and a download it
+// is told of in `told` (web).
 final class ModFixture: NativeMod {
     // MARK: - Property
     private let mode = CommandLine.arguments.dropFirst().first ?? "runs"
@@ -92,6 +95,35 @@ final class ModFixture: NativeMod {
                 try await records.set("machine", .object(kept))
             }
 
+        case "web":
+            let records = deckit.storage.records
+            guard let web = frameworks.web else {
+                Task { try await records.set("web", .string("none")) }
+                return
+            }
+            let address = CommandLine.arguments.dropFirst(2).first ?? ""
+            heard = try web.downloads.onChange { download in
+                Task { try? await records.set("told", download) }
+            }
+            Task {
+                let session = try web.session("main")
+                let echo = { Self.body(try await session.fetch("\(address)/echo", headers: [("x-asked", "yes")])) }
+                var kept: [String: Value] = ["same": .bool(try web.session("main") === session)]
+                kept["misnamed"] = await attempt { _ = try web.session("Main") }
+                kept["set"] = await attempt { Self.field(try await session.fetch("\(address)/set"), "status") }
+                kept["echo"] = await attempt { try await echo() }
+                kept["trust"] = await attempt { try await session.trust([(host: "127.0.0.1", fingerprint: "ab")]) }
+                kept["allow"] = await attempt {
+                    try await session.allow([(address, "notifications"), (address, "microphone")])
+                }
+                kept["revoke"] = await attempt { try await session.revoke([(address, "microphone")]) }
+                kept["clear"] = await attempt { try await session.clear() }
+                kept["cleared"] = await attempt { try await echo() }
+                kept["list"] = await attempt { try await web.downloads.list() }
+                kept["remove"] = await attempt { .bool(try await web.downloads.remove("d")) }
+                try await records.set("web", .object(kept))
+            }
+
         default:
             break
         }
@@ -113,6 +145,19 @@ final class ModFixture: NativeMod {
 
     private func attempt(_ body: () async throws -> Void) async -> Value {
         await attempt { try await body(); return .null }
+    }
+
+    // The text of a fetch's answer's body.
+    private static func body(_ answer: Value) -> Value {
+        guard case let .string(base64) = field(answer, "body"), let data = Data(base64Encoded: base64) else {
+            return .null
+        }
+        return .string(String(decoding: data, as: UTF8.self))
+    }
+
+    private static func field(_ value: Value, _ name: String) -> Value {
+        guard case let .object(members) = value else { return .null }
+        return members[name] ?? .null
     }
 }
 

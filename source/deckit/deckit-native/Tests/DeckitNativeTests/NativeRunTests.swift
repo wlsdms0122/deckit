@@ -6,11 +6,13 @@
 //
 
 import Foundation
+import Network
 import Testing
 import Deck
 import Deckit
 import DeckitSystem
-import DeckitWeb
+import DeckitWire
+@testable import DeckitWeb
 @testable import DeckitNative
 
 // Native runs through the runner, each mod's main the fixture mod in the way the test names: its process stands for
@@ -383,6 +385,72 @@ struct NativeRunTests {
         try await storage.clear(of: "n")
     }
 
+    @Test("a mod made with the kit has its web sessions and downloads where the web engine is stacked, none elsewhere")
+    func kitWeb() async throws {
+        // Given
+        let server = try await Loopback.start()
+        defer { server.stop() }
+        let mode = "kit web \(server.address)"
+        let sut = try await runner(
+            ["o": mode, "m": mode, "n": mode],
+            asking: ["m": WebPages.permissions.map(\.id)]
+        )
+        let machine = RecordingMachine()
+        let keeping = Keeping()
+        let finished = JSONValue.object(["id": .string("d"), "state": .string("finished"), "path": .string("/d")])
+        keeping.values["web-downloads"] = .object(["m": .array([finished])])
+        let setup = Setup(passage: passage, identity: identity)
+        let web = WebPages(
+            passage: passage,
+            identity: identity,
+            key: UUID().uuidString,
+            id: "native-run-tests",
+            keeping: keeping,
+            downloads: root.appending(path: "downloads"),
+            opening: Opening(passage: passage, machine: machine),
+            clipboard: machine
+        )
+        let records = Records(core: core, passage: passage, identity: identity)
+        let download = JSONValue.object(["id": .string("e"), "state": .string("downloading")])
+
+        // When
+        try await sut.launch("o")
+        let none = try await record("o", "web")
+        setup.stack(Layer(name: "web"))
+        try await sut.launch("m")
+        let called = try #require(try await record("m", "web").members)
+        let session = WebSession(mod: "m", name: "main")
+        let allowed = web.permits(session, origin: server.address, name: "notifications")
+        let revoked = web.permits(session, origin: server.address, name: "microphone")
+        passage.tell(try #require(identity.page(of: "m")), on: Channels.WebEngine.downloaded, download)
+        let told = try await record("m", "told")
+        try await sut.launch("n")
+        let refused = try #require(try await record("n", "web").members)
+
+        // Then
+        #expect(none == .string("none"))
+        #expect(called["same"] == .bool(true))
+        #expect(called["misnamed"] == .string("INVALID_ARGUMENT"))
+        #expect(called["set"] == .number(200))
+        #expect(called["echo"] == .string("cookie: a=1; asked: yes"), "a fetch sends the cookies the session keeps")
+        for member in ["trust", "allow", "revoke", "clear"] {
+            #expect(called[JSONName(member)] == .null, "\(member)")
+        }
+        #expect(called["cleared"] == .string("cookie: ; asked: yes"), "a clear empties the session")
+        #expect(called["list"] == .array([finished]))
+        #expect(called["remove"] == .bool(true))
+        #expect(allowed && !revoked)
+        #expect(told == download)
+        for member in ["set", "echo", "trust", "allow", "revoke"] {
+            #expect(refused[JSONName(member)] == .string("NOT_PERMITTED"), "\(member)")
+        }
+        withExtendedLifetime(records) {}
+        await sut.end()
+        await maker.endAll()
+        await web.erase("m")
+        await web.erase("n")
+    }
+
     // MARK: - Private
     // A runner over the mods named, each native with the fixture in the mode given, the kit's for a mode `kit <mode>`,
     // or a web mod for none; each native one asks for system.main-process unless `permitted` leaves it out, and each
@@ -432,7 +500,7 @@ struct NativeRunTests {
             ship: reaching.map { id in ShippedMod(folder: shipped.appending(path: id), system: true) },
             sources: [sources],
             api: try #require(Version("1.0.0")),
-            permissions: [MainProcess.permission] + Self.machinePermissions,
+            permissions: [MainProcess.permission] + Self.machinePermissions + WebPages.permissions,
             fields: [NativeMaking.field]
         )
         _ = try await core.installShipped()
@@ -484,6 +552,90 @@ struct NativeRunTests {
 @MainActor
 private final class Services {
     var kept: [AnyObject] = []
+}
+
+// What the web engine keeps, in memory.
+@MainActor
+private final class Keeping: WebKeeping {
+    var values: [String: JSONValue] = [:]
+
+    func read(_ key: String) -> JSONValue? {
+        values[key]
+    }
+
+    func write(_ key: String, _ value: JSONValue) {
+        values[key] = value
+    }
+}
+
+// A server of the test's own on the machine's loopback, a connection a request: `/set` sets the cookie `a=1`, and any
+// other path answers the cookies and `x-asked` header it was sent.
+private final class Loopback: @unchecked Sendable {
+    // MARK: - Property
+    let address: String
+    private let listener: NWListener
+
+    // MARK: - Initializer
+    private init(listener: NWListener, port: UInt16) {
+        self.listener = listener
+        self.address = "http://127.0.0.1:\(port)"
+    }
+
+    // MARK: - Public
+    static func start() async throws -> Loopback {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            answer(connection, Data())
+        }
+        let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
+            listener.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    listener.stateUpdateHandler = nil
+                    continuation.resume(returning: listener.port?.rawValue ?? 0)
+
+                case let .failed(error):
+                    listener.stateUpdateHandler = nil
+                    continuation.resume(throwing: error)
+
+                default:
+                    break
+                }
+            }
+            listener.start(queue: .global())
+        }
+
+        return Loopback(listener: listener, port: port)
+    }
+
+    func stop() {
+        listener.cancel()
+    }
+
+    // MARK: - Private
+    private static func answer(_ connection: NWConnection, _ read: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, _ in
+            let read = read + (data ?? Data())
+            let text = String(decoding: read, as: UTF8.self)
+            guard text.contains("\r\n\r\n") || done else { return answer(connection, read) }
+            let lines = text.components(separatedBy: "\r\n")
+            let path = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+            let header = { (name: String) in
+                lines.first { line in line.lowercased().hasPrefix(name + ":") }
+                    .map { line in line.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) } ?? ""
+            }
+            let (head, body) = if path == "/set" {
+                ("200 OK\r\nSet-Cookie: a=1; Path=/; Max-Age=600", Data("set".utf8))
+            } else {
+                ("200 OK", Data("cookie: \(header("cookie")); asked: \(header("x-asked"))".utf8))
+            }
+            let answer = Data("HTTP/1.1 \(head)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
+            connection.send(content: answer + body, completion: .contentProcessed { _ in connection.cancel() })
+        }
+    }
 }
 
 // Makes a page for each web mod, keeping which mods it was asked for: a stand-in for a mod `standing` names, exporting
