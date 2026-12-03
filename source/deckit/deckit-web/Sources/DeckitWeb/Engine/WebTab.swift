@@ -18,8 +18,8 @@ import DeckitSystem
 // system cannot verify is let through only where `trusting` says it is trusted. An address of a scheme a page does not
 // show is an app's, handed `goingOut`; a window the page opens is what `windowOpen` gives, and one closing itself is
 // told by `closing`. Its sites' notifications and clipboard are deckit's script's in their world (WebTabScript.site):
-// a notification is shown where `notifying` shows it, `permitting` tells whether a site may have one, and the
-// clipboard is read by `reading` and written by `writing`.
+// a notification is shown where `notifying` shows it, `permitting` tells whether a site may have one and `permitted`
+// the sites that may as each document starts, and the clipboard is read by `reading` and written by `writing`.
 @MainActor
 final class WebTab: NSObject {
     // MARK: - Property
@@ -56,6 +56,7 @@ final class WebTab: NSObject {
         false
     }
     var permitting: (WebTab, _ origin: String, _ name: String) -> Bool = { _, _, _ in false }
+    var permitted: (WebTab, _ name: String) -> [String] = { _, _ in [] }
     // The clipboard's text, or nil where the site may not read it.
     var reading: (WebTab, _ origin: String) async -> String? = { _, _ in nil }
     // Whether the site wrote `text`, nil for what is no string, to the clipboard.
@@ -73,6 +74,9 @@ final class WebTab: NSObject {
     // The notifications its document showed, by number.
     private var shown: [Int: Shown] = [:]
     private var notifications = 0
+    // The sites the documents of the page start let have notifications, and the words of documents waiting to be.
+    private var allowed: [String] = []
+    private var news: [(origin: String, waiting: CheckedContinuation<Bool, Never>)] = []
 
     // MARK: - Initializer
     // A window's `configuration` is WebKit's copy of its opener's, whose scripts and handlers are the opener's: the
@@ -95,20 +99,7 @@ final class WebTab: NSObject {
         configuration.userContentController = WKUserContentController()
         // A page opens a window only just after a key or mouse press in it, as a browser blocks a popup otherwise.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        let script = WKUserScript(
-            source: WebTabScript.source,
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true,
-            in: WebTabScript.world
-        )
-        configuration.userContentController.addUserScript(script)
-        let site = WKUserScript(
-            source: WebTabScript.site,
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: false,
-            in: .page
-        )
-        configuration.userContentController.addUserScript(site)
+        Self.addScripts(to: configuration.userContentController, allowed: [])
         let view = TabView(frame: .zero, configuration: configuration)
         self.view = view
         super.init()
@@ -228,6 +219,13 @@ final class WebTab: NSObject {
         }
     }
 
+    // What a site may have changed: a document waiting to be let have notifications is told once it is.
+    func recheck() {
+        let ready = news.filter { word in permitting(self, word.origin, "notifications") }
+        news.removeAll { word in permitting(self, word.origin, "notifications") }
+        for word in ready { word.waiting.resume(returning: true) }
+    }
+
     // The notification numbered `notification` clicked: once, as soon as its site's word waits for it.
     func click(_ notification: Int) {
         guard shown[notification] != nil else { return }
@@ -254,7 +252,8 @@ final class WebTab: NSObject {
     private func answer(_ origin: String, _ body: [String: Any]) async -> Any? {
         switch body["op"] as? String {
         case "news":
-            return permitting(self, origin, "notifications")
+            if permitting(self, origin, "notifications") { return true }
+            return await withCheckedContinuation { waiting in news.append((origin, waiting)) }
 
         case "show":
             notifications += 1
@@ -289,11 +288,39 @@ final class WebTab: NSObject {
         }
     }
 
-    // The notifications shown go with the document that showed them.
+    // The notifications shown, and the words waiting, go with the document of them.
     private func forget() {
-        let waiting = shown.values.compactMap(\.waiting)
+        let waiting = shown.values.compactMap(\.waiting) + news.map(\.waiting)
         shown = [:]
+        news = []
         for each in waiting { each.resume(returning: false) }
+    }
+
+    // A document starts with the sites let have notifications as its load is decided.
+    private func prepare() {
+        let sites = permitted(self, "notifications")
+        guard sites != allowed else { return }
+        allowed = sites
+        let controller = view.configuration.userContentController
+        controller.removeAllUserScripts()
+        Self.addScripts(to: controller, allowed: sites)
+    }
+
+    private static func addScripts(to controller: WKUserContentController, allowed: [String]) {
+        let script = WKUserScript(
+            source: WebTabScript.source,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: WebTabScript.world
+        )
+        controller.addUserScript(script)
+        let site = WKUserScript(
+            source: WebTabScript.site(allowed: allowed),
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false,
+            in: .page
+        )
+        controller.addUserScript(site)
     }
 
     // The address of the frame an action comes of, as its origin: WebKit gives none for some.
@@ -331,6 +358,7 @@ extension WebTab: WKNavigationDelegate {
         decidePolicyFor action: WKNavigationAction,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
+        prepare()
         guard let url = action.request.url else { return decisionHandler(.allow) }
         if let scheme = url.scheme?.lowercased(), !Self.shown.contains(scheme) {
             decisionHandler(.cancel)

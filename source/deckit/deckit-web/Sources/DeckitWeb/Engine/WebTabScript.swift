@@ -11,8 +11,9 @@ import WebKit
 // icon (`{ op: "icon", url }`) and whether it plays sound (`{ op: "audible", on }`) to the handler `deckit`, keeps its
 // media silent while it is muted (`__deckit.mute(on)`), counts a text's matches (`__deckit.count(text, matchCase)`)
 // and drops the selection (`__deckit.unselect()`). In the page's own world, in every frame, `site` is the page's
-// Notification and clipboard, each call a word to the handler `deckit` there, answered in that frame: whether its site
-// may have notifications (`{ op: "news" }`), a notification shown (`{ op: "show", title, body, silent }`, its number
+// Notification and clipboard, each call a word to the handler `deckit` there, answered in that frame. A document's
+// `permission` starts `granted` where its origin is one of `allowed`; one that starts `default` waits for its site to
+// be let have notifications (`{ op: "news" }`, true once it is), a notification shown (`{ op: "show", title, body, silent }`, its number
 // or false), the click of one (`{ op: "click", notification }`, true once clicked), notifications asked for
 // (`{ op: "request" }`), the clipboard's text read (`{ op: "read" }`, null where refused) and written
 // (`{ op: "write", text }`, whether it was).
@@ -22,13 +23,18 @@ enum WebTabScript {
     static let world = WKContentWorld.world(name: "deckit")
     static let handler = "deckit"
 
-    static let site = """
+    static func site(allowed: [String]) -> String {
+        let origins = (try? JSONSerialization.data(withJSONObject: allowed)).flatMap { data in
+            String(data: data, encoding: .utf8)
+        }
+
+        return """
         (() => {
             const handler = window.webkit?.messageHandlers?.deckit;
             if (!handler || window.__deckitSite) return;
             Object.defineProperty(window, '__deckitSite', { value: true });
             const ask = handler.postMessage.bind(handler);
-            let permission = 'default';
+            let permission = new Set(\(origins ?? "[]")).has(window.origin) ? 'granted' : 'default';
             const fire = (target, type) => {
                 const event = new Event(type);
                 target.dispatchEvent(event);
@@ -85,9 +91,10 @@ enum WebTabScript {
                 }
             }
             Object.defineProperty(window, 'Notification', { value: Notification, writable: true, configurable: true });
-            ask({ op: 'news' }).then((granted) => {
-                if (permission === 'default' && granted === true) permission = 'granted';
-            });
+            if (permission === 'default')
+                ask({ op: 'news' }).then((granted) => {
+                    if (permission === 'default' && granted === true) permission = 'granted';
+                });
             const permissions = navigator.permissions;
             if (permissions && typeof permissions.query === 'function') {
                 const query = permissions.query.bind(permissions);
@@ -115,6 +122,7 @@ enum WebTabScript {
                 });
         })();
         """
+    }
 
     static let source = """
         (() => {

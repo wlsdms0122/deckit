@@ -184,6 +184,7 @@ public final class WebPages {
         }
         passage.answer(Web.allow) { [weak self] payload, page in
             try self?.change("allow", from: page, payload) { key in _ = self?.granted.insert(key) }
+            self?.tabs.values.forEach { tab in tab.recheck() }
             return .null
         }
         // A page already holding a stream keeps it, and one told "granted" keeps believing it: the mod reloads its
@@ -359,6 +360,9 @@ public final class WebPages {
         }
         tab.permitting = { [weak self] tab, origin, name in
             self?.permits(WebSession(mod: tab.mod, name: tab.session), origin: origin, name: name) ?? false
+        }
+        tab.permitted = { [weak self] tab, name in
+            self?.permitted(WebSession(mod: tab.mod, name: tab.session), name: name) ?? []
         }
         tab.reading = { [weak self] tab, origin in await self?.readClipboard(tab, origin: origin) }
         tab.writing = { [weak self] tab, origin, text in
