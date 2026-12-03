@@ -392,6 +392,7 @@ public final class Connected {
         )
         let about = About(version: config.version, source: config.source, name: config.name, home: folders.user)
         let services: [any Sendable] = [
+            PageLog(passage: passage, identity: identity, log: log),
             Records(core: core, passage: passage, identity: identity),
             Values(storage: storage, passage: passage, identity: identity),
             Connections(core: core, passage: passage, identity: identity, runner: runner, requests: requests),
