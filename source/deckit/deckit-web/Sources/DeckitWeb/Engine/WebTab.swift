@@ -12,7 +12,8 @@ import DeckitSystem
 // A web page a mod's page shows, in the page (`inPage`) or apart, keeping what the web keeps in the data store `store`.
 // Each load is asked of `loading` first, a link the page follows too; each change is told by `changed`. A load that
 // fails before anything of it is committed is held as the page's failure until a load commits. What it cannot show,
-// what the server says is a file to keep, and a link to download are handed `downloading`.
+// what the server says is a file to keep, and a link to download are handed `downloading`. Its icon and sound are
+// told by deckit's script in it (WebTabScript); a search in it is told by `found`.
 @MainActor
 final class WebTab: NSObject {
     // MARK: - Property
@@ -28,6 +29,12 @@ final class WebTab: NSObject {
     // Whether a site of `origin` in the page may have `permissions`, by the names the web platform gives each.
     var requesting: (WebTab, _ origin: String, _ permissions: [String]) async -> Bool = { _, _, _ in false }
     var downloading: (WebTab, WKDownload) -> Void = { _, download in download.cancel { _ in } }
+    var found: (WebTab, _ matches: Int, _ active: Int) -> Void = { _, _, _ in }
+    private(set) var muted = false
+    private var icon = ""
+    private var audible = false
+    // The match a search is at, from 1, or 0 for none.
+    private var active = 0
     private var failure: LoadFailure?
     private var provisional = false
     // The address the main frame's load under way asked for.
@@ -43,8 +50,17 @@ final class WebTab: NSObject {
         self.embedder = embedder
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: store)
+        let script = WKUserScript(
+            source: WebTabScript.source,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: WebTabScript.world
+        )
+        configuration.userContentController.addUserScript(script)
         view = WKWebView(frame: .zero, configuration: configuration)
         super.init()
+        let handler = WebTabScriptHandler { [weak self] body in self?.heard(body) }
+        configuration.userContentController.add(handler, contentWorld: WebTabScript.world, name: WebTabScript.handler)
         view.navigationDelegate = self
         view.uiDelegate = self
         let told: @Sendable (WKWebView, Any) -> Void = { [weak self] _, _ in
@@ -55,7 +71,9 @@ final class WebTab: NSObject {
             view.observe(\.title) { view, change in told(view, change) },
             view.observe(\.isLoading) { view, change in told(view, change) },
             view.observe(\.canGoBack) { view, change in told(view, change) },
-            view.observe(\.canGoForward) { view, change in told(view, change) }
+            view.observe(\.canGoForward) { view, change in told(view, change) },
+            view.observe(\.cameraCaptureState) { view, change in told(view, change) },
+            view.observe(\.microphoneCaptureState) { view, change in told(view, change) }
         ]
     }
 
@@ -69,10 +87,18 @@ final class WebTab: NSObject {
         .object([
             "url": .string(view.url?.absoluteString ?? ""),
             "title": .string(view.title ?? ""),
+            "icon": .string(icon),
             "loading": .bool(view.isLoading),
             "canGoBack": .bool(view.canGoBack || (failure != nil && !isBlank)),
             "canGoForward": .bool(view.canGoForward),
             "blank": .bool(isBlank),
+            "audible": .bool(audible),
+            "muted": .bool(muted),
+            "capture": .object([
+                "camera": .bool(view.cameraCaptureState == .active),
+                "microphone": .bool(view.microphoneCaptureState == .active),
+                "screen": .bool(false)
+            ]),
             "failure": failure?.value ?? .null
         ])
     }
@@ -104,11 +130,61 @@ final class WebTab: NSObject {
         }
     }
 
+    func mute(_ on: Bool) {
+        muted = on
+        view.evaluateJavaScript("window.__deckit?.mute(\(on))", in: nil, in: WebTabScript.world) { _ in }
+        changed(self)
+    }
+
+    // A new search starts at the first match; the next goes on from the last, around the page. WebKit finds and shows
+    // a match but does not count them, so deckit's script counts.
+    func find(_ text: String, start: Bool, back: Bool, matchCase: Bool) {
+        guard !text.isEmpty else { return }
+        let configuration = WKFindConfiguration()
+        configuration.backwards = back
+        configuration.caseSensitive = matchCase
+        Task { @MainActor in
+            let counted = try? await view.callAsyncJavaScript(
+                "return window.__deckit?.count(text, matchCase) ?? 0",
+                arguments: ["text": text, "matchCase": matchCase],
+                in: nil,
+                contentWorld: WebTabScript.world
+            )
+            let matches = (counted as? NSNumber)?.intValue ?? 0
+            let result = try? await view.find(text, configuration: configuration)
+            let hit = result?.matchFound ?? false
+            // A search from no match going back starts past the first, at the last.
+            let last = start || active == 0 ? (back ? 1 : 0) : active
+            active = !hit || matches == 0 ? 0 : back ? (last - 2 + matches) % matches + 1 : last % matches + 1
+            found(self, hit ? matches : 0, active)
+        }
+    }
+
+    func stopFind(keepSelection: Bool) {
+        active = 0
+        if !keepSelection {
+            view.evaluateJavaScript("window.__deckit?.unselect()", in: nil, in: WebTabScript.world) { _ in }
+        }
+    }
+
     func close() {
+        view.configuration.userContentController.removeAllScriptMessageHandlers()
         observations = []
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
+    }
+}
+
+extension WebTab {
+    // What deckit's script in the page tells.
+    private func heard(_ body: [String: Any]) {
+        switch body["op"] as? String {
+        case "icon": icon = body["url"] as? String ?? ""
+        case "audible": audible = body["on"] as? Bool ?? false
+        default: return
+        }
+        changed(self)
     }
 }
 
@@ -153,9 +229,13 @@ extension WebTab: WKNavigationDelegate {
         changed(self)
     }
 
+    // A new document starts without the last one's icon or sound, and silent while the page is muted.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         provisional = false
         failure = nil
+        icon = ""
+        audible = false
+        if muted { mute(true) }
         changed(self)
     }
 

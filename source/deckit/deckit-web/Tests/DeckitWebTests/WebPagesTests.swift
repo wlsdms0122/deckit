@@ -306,6 +306,57 @@ struct WebPagesTests {
         #expect(keeping.values["web-downloads"]?.members?["files"]?.items?.count == 2)
     }
 
+    @Test(
+        "a web page tells its icon, sound and capture, is muted, and finds a text around the page",
+        .timeLimit(.minutes(1))
+    )
+    func pageState() async throws {
+        // Given
+        let (web, files, plain) = try make()
+        let page = folder.appending(path: "fruit.html")
+        let html = "<!doctype html><link rel=icon href=icon.png><title>Fruit</title><p>apple apple Apple</p>"
+        try Data(html.utf8).write(to: page)
+        let id = try web.show(in: files, session: "main")
+        let find = { (text: String, start: Bool, back: Bool, matchCase: Bool) in
+            files.tell(Channels.WebEngine.find.name, [
+                "id": .number(Double(id)),
+                "text": .string(text),
+                "start": .bool(start),
+                "back": .bool(back),
+                "matchCase": .bool(matchCase)
+            ])
+        }
+        let found = { (count: Int) in try await files.heard(on: Channels.WebEngine.found, count) }
+
+        // When
+        files.tell(Channels.WebEngine.load.name, ["id": .number(Double(id)), "url": .string(page.absoluteString)])
+        let loaded = try await files.state(of: id) { state in state["icon"] != .string("") && !loading(state) }
+        plain.tell(Channels.WebEngine.mute.name, ["id": .number(Double(id)), "on": .bool(true)])
+        files.tell(Channels.WebEngine.mute.name, ["id": .number(Double(id)), "on": .bool(true)])
+        let muted = try await files.state(of: id) { state in state["muted"] == .bool(true) }
+        find("apple", true, false, false)
+        let first = try await found(1)
+        find("apple", false, false, false)
+        let second = try await found(2)
+        find("apple", false, true, false)
+        let back = try await found(3)
+        find("Apple", true, false, true)
+        let cased = try await found(4)
+        find("pear", true, false, false)
+        let none = try await found(5)
+
+        // Then
+        #expect(loaded["icon"] == .string(folder.appending(path: "icon.png").absoluteString))
+        #expect(loaded["audible"] == .bool(false) && loaded["muted"] == .bool(false))
+        let idle = JSONValue.object(["camera": .bool(false), "microphone": .bool(false), "screen": .bool(false)])
+        #expect(loaded["capture"] == idle)
+        #expect(muted["muted"] == .bool(true))
+        #expect(first["matches"] == .number(3) && first["active"] == .number(1) && first["id"] == .number(Double(id)))
+        #expect(second["active"] == .number(2) && back["active"] == .number(1))
+        #expect(cased["matches"] == .number(1) && none["matches"] == .number(0) && none["active"] == .number(0))
+        #expect(plain.told.isEmpty, "a mod reaches only its own web pages")
+    }
+
     // MARK: - Private
     // The web pages, over a passage two fake mod's pages speak on: `files` granted system.files and `granted`, `plain`
     // nothing.

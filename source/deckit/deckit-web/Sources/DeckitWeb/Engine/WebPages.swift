@@ -33,7 +33,11 @@ public final class WebPages {
         Web.allow,
         Web.revoke,
         Web.permit,
-        Web.asking
+        Web.asking,
+        Web.mute,
+        Web.find,
+        Web.stopFind,
+        Web.found
     ]
     // A web session's name within its mod.
     private static let sessionName = /^[a-z0-9][a-z0-9-]{0,39}$/
@@ -99,6 +103,20 @@ public final class WebPages {
         passage.hear(Web.close) { [weak self] payload, page in
             guard let self, let tab = guest(of: page, payload) else { return }
             close(tab)
+        }
+        passage.hear(Web.mute) { [weak self] payload, page in
+            self?.guest(of: page, payload)?.mute(payload["on"] == .bool(true))
+        }
+        passage.hear(Web.find) { [weak self] payload, page in
+            self?.guest(of: page, payload)?.find(
+                Self.text(payload["text"]),
+                start: payload["start"] == .bool(true),
+                back: payload["back"] == .bool(true),
+                matchCase: payload["matchCase"] == .bool(true)
+            )
+        }
+        passage.hear(Web.stopFind) { [weak self] payload, page in
+            self?.guest(of: page, payload)?.stopFind(keepSelection: payload["keepSelection"] == .bool(true))
         }
         passage.answer(Web.allow) { [weak self] payload, page in
             try self?.change("allow", from: page, payload) { key in _ = self?.granted.insert(key) }
@@ -183,6 +201,16 @@ public final class WebPages {
         tab.requesting = { [weak self] tab, origin, permissions in
             guard let self, let page = tab.embedder else { return false }
             return await request(from: page, id: tab.id, origin: origin, permissions: permissions)
+        }
+        tab.found = { [weak self] tab, matches, active in
+            guard let self, let page = tab.embedder, tabs[tab.id] === tab else { return }
+            let found: [JSONName: JSONValue] = [
+                "id": .number(Double(tab.id)),
+                "matches": .number(Double(matches)),
+                "active": .number(Double(active)),
+                "final": .bool(true)
+            ]
+            passage.tell(page, on: Web.found, .object(found))
         }
         tab.downloading = { [weak self] tab, download in self?.downloads.adopt(download, from: tab) }
         tabs[tab.id] = tab
