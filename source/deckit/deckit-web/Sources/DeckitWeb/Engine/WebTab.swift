@@ -57,7 +57,7 @@ final class WebTab: NSObject {
     }
     var permitting: (WebTab, _ origin: String, _ name: String) -> Bool = { _, _, _ in false }
     // For each name a document reads as it starts, true where every site has it, else the origins that have it.
-    var held: (WebTab) -> [String: Any] = { _ in [:] }
+    var held: (WebTab) -> JSONValue = { _ in .object([:]) }
     // The clipboard's text, or nil where the site may not read it.
     var reading: (WebTab, _ origin: String) async -> String? = { _, _ in nil }
     // Whether the site wrote `text`, nil for what is no string, to the clipboard.
@@ -307,8 +307,8 @@ final class WebTab: NSObject {
 
     // A document starts with what its site has as its load is decided.
     private func prepare() {
-        let data = try? JSONSerialization.data(withJSONObject: held(self), options: .sortedKeys)
-        let held = data.flatMap { data in String(data: data, encoding: .utf8) } ?? "{}"
+        let data = try? JSONWriter().write(held(self))
+        let held = data.map { data in String(decoding: data, as: UTF8.self) } ?? "{}"
         guard held != starting else { return }
         starting = held
         let controller = view.configuration.userContentController

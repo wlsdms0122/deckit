@@ -265,13 +265,13 @@ public final class WebPages {
 
     // What a document of `session` has as it starts, of the names it reads then: true where every site has it, else
     // the sites that have it.
-    func held(_ session: WebSession) -> [String: Any] {
+    func held(_ session: WebSession) -> JSONValue {
         let names = ["notifications", "clipboard-read", "clipboard-write"]
-        return Dictionary(uniqueKeysWithValues: names.map { name in
+        return .object(Dictionary(uniqueKeysWithValues: names.map { name in
             let every = SitePermission.rule(of: name) == .allow && reaches(session.mod, name)
-            let held: Any = every ? true : permitted(session, name: name)
-            return (name, held)
-        })
+            let held: JSONValue = every ? .bool(true) : .array(permitted(session, name: name).map(JSONValue.string))
+            return (JSONName(name), held)
+        }))
     }
 
     // What a site in the web page `id` asks: refused when it asks for nothing the web engine names, for something it
@@ -372,7 +372,7 @@ public final class WebPages {
         tab.permitting = { [weak self] tab, origin, name in
             self?.permits(WebSession(mod: tab.mod, name: tab.session), origin: origin, name: name) ?? false
         }
-        tab.held = { [weak self] tab in self?.held(WebSession(mod: tab.mod, name: tab.session)) ?? [:] }
+        tab.held = { [weak self] tab in self?.held(WebSession(mod: tab.mod, name: tab.session)) ?? .object([:]) }
         tab.reading = { [weak self] tab, origin in await self?.readClipboard(tab, origin: origin) }
         tab.writing = { [weak self] tab, origin, text in
             await self?.writeClipboard(tab, origin: origin, text) ?? false
