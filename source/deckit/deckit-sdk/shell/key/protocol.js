@@ -10,7 +10,7 @@ import * as KEY_PERMISSION from './model/permission.js';
 export const take = CHANNEL.pageToMain(
     'deckit-shell:key-take',
     { id: 'number', keystroke: 'object', scope: 'string' },
-    { reply: true, guard: KEY_PERMISSION.permissionOf }
+    { reply: true, guard: KEY_PERMISSION.PICKER }
 );
 // The sending page lets the chord it took under `id` go.
 export const release = CHANNEL.pageToMain('deckit-shell:key-release', { id: 'number' }, { guard: CHANNEL.GUARD.ANY });

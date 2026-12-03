@@ -24,6 +24,7 @@ async function main() {
         if (!ok) failed.push(`${name}: ${JSON.stringify(detail)}`);
     };
     const { createWindows } = await import(url('deckit-shell', 'shell', 'window', 'main.js'));
+    const CHANNEL = await import(url('deckit-sdk', 'deckit', 'channel', 'index.js'));
     const shell = windowsOver(createWindows);
     const { pages, desktop, sent, host } = shell;
 
@@ -69,7 +70,9 @@ async function main() {
     shell.fromPage('close', pages.a, { id: quiet.id });
 
     const levels = [{ level: 'overlay' }, { level: 'panel' }, { level: 'normal' }, { level: 'constructor' }];
-    const picked = [...levels, { level: 5 }, {}, null, 'overlay'].map(shell.guards['deckit-shell:window-open']);
+    const picked = [...levels, { level: 5 }, {}, null, 'overlay'].map((payload) =>
+        CHANNEL.permissionOf(shell.guards['deckit-shell:window-open'], payload)
+    );
     check(
         'an overlay window and a panel window are each guarded by its permission, picked by its level, and any other ' +
             'window by none',

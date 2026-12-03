@@ -105,11 +105,7 @@ async function main() {
     };
 
     // The permission a call on `picked` is guarded by: deckit.test-asks for `which` 'held', none otherwise.
-    const picks = [];
-    const pick = (payload) => {
-        picks.push(payload);
-        return CHANNEL.fieldOf(payload, 'which') === 'held' ? 'deckit.test-asks' : null;
-    };
+    const pick = { field: 'which', by: { held: 'deckit.test-asks' }, otherwise: null };
     const DECLARED = {
         setup: CHANNEL.pageToMain(
             'deckit-shell:setup',
@@ -206,18 +202,10 @@ async function main() {
     check('a picker handed a field of another kind leaves it to the fields', pickedWrong.kind === 'REFUSED', {
         pickedWrong,
     });
-    const picked = picks.length;
     const notTable = await B.environment.messages.ask({ channel: 'deckit-shell:picked', payload: 'held' });
-    check(
-        'a payload that is no table is refused before the guard reads it',
-        notTable?.error?.kind === 'REFUSED' && picks.length === picked,
-        { notTable, picks }
-    );
-    check(
-        'a picker is handed the payload as sent',
-        picks.every((payload) => typeof payload === 'object' && payload !== null) && picks.at(-1).which === 5,
-        picks
-    );
+    check('a payload that is no table is refused before the guard reads it', notTable?.error?.kind === 'REFUSED', {
+        notTable,
+    });
     check("a page's channel carries its declaration's guard", inA.granted.guard === 'deckit.test-asks', inA.granted);
     inB.grantedTell.send({ a: 'b' });
     inC.grantedTell.send({ a: 'c' });

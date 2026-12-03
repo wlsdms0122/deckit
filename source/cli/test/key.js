@@ -171,13 +171,13 @@ async function main() {
     check(
         "a chord is taken by the permission its scope picks, released, recorded by any page, and a mod's page asks " +
             'whether the app is in front',
-        guarded('take') === KEY_PERMISSION.permissionOf &&
+        guarded('take') === KEY_PERMISSION.PICKER &&
             ['release', 'record', 'stop-recording'].every((name) => guarded(name) === CHANNEL.GUARD.ANY) &&
             guarded('active') === CHANNEL.GUARD.MOD,
         guards
     );
     const picked = [{ scope: 'app' }, { scope: 'global' }, { scope: 'other' }, { scope: 5 }, {}, null, 'global'].map(
-        KEY_PERMISSION.permissionOf
+        (payload) => CHANNEL.permissionOf(KEY_PERMISSION.PICKER, payload)
     );
     check(
         "a chord's scope picks its permission, and what names none the scope app's",

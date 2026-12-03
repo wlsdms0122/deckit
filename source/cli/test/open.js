@@ -16,6 +16,7 @@ async function main() {
     const { createApi } = await import(url('deckit-shell', 'deckit', 'api', 'index.js'));
     const IPC = await import(url('deckit-shell', 'deckit', 'ipc', 'main.js'));
     const OPEN_PERMISSION = await import(url('deckit-sdk', 'deckit', 'open', 'model', 'permission.js'));
+    const CHANNEL = await import(url('deckit-sdk', 'deckit', 'channel', 'index.js'));
     const failed = [];
     let count = 0;
     const check = (name, ok, seen) => {
@@ -149,7 +150,7 @@ async function main() {
         {},
         null,
         'file:///Users/me/a.txt',
-    ].map(OPEN_PERMISSION.permissionOf);
+    ].map((payload) => CHANNEL.permissionOf(OPEN_PERMISSION.PICKER, payload));
     check(
         'a file URL picks system.file-handlers, and anything else none',
         JSON.stringify(picked) === '["system.file-handlers","system.file-handlers",null,null,null,null,null,null]',
