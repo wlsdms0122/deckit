@@ -24,12 +24,16 @@ open class NativeMod {
     // MARK: - Private
 }
 
-// What the layers hand a native mod's start beside its handle.
+// What the layers hand a native mod's start beside its handle: `web` where the app puts the web engine on deckit.
 @MainActor
 public struct Frameworks {
     // MARK: - Property
+    public let web: WebHandle?
+
     // MARK: - Initializer
-    init() {}
+    init(web: WebHandle?) {
+        self.web = web
+    }
 
     // MARK: - Public
     // MARK: - Private

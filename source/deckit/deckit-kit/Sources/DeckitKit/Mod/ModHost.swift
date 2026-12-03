@@ -10,10 +10,11 @@ import Deck
 import DeckitWire
 
 // A native mod's run in its process, as a page's runner runs a mod: it asks `load`, checks the contract's major, tells
-// what it read, begins its connections, makes the instance once and starts it, gives the exports it registered, and
-// tells the run started with them; a problem is told against the run, and a start that fails tells it did not start.
-// Asked to stop, it stops the instance once, without waiting on a start still going, cuts its handle and leaves its
-// connections. What the app tells or asks the run of its connections goes to them, and any other tell to its handle.
+// what it read, asks the layers the app stacks over deckit, begins its connections, makes the instance once and starts
+// it, `web` handed where the web engine is one of the layers, gives the exports it registered, and tells the run
+// started with them; a problem is told against the run, and a start that fails tells it did not start. Asked to stop,
+// it stops the instance once, without waiting on a start still going, cuts its handles and leaves its connections.
+// What the app tells or asks the run of its connections goes to them, and any other tell to its handles.
 @MainActor
 final class ModHost {
     // MARK: - Property
@@ -25,6 +26,7 @@ final class ModHost {
     private var run: JSONValue?
     private var instance: NativeMod?
     private var handle: DeckitHandle?
+    private var web: WebHandle?
     private var ends: Ends?
     private var stopping: Task<Void, Never>?
     private var failures: [String] = []
@@ -42,7 +44,10 @@ final class ModHost {
 
     func heard(_ envelope: Envelope) {
         if case let .tell(channel, body) = envelope {
-            if ends?.heard(channel, body) != true { handle?.heard(channel, body) }
+            if ends?.heard(channel, body) != true {
+                handle?.heard(channel, body)
+                web?.heard(channel, body)
+            }
             return
         }
         guard case let .ask(id, channel, body) = envelope else { return }
@@ -89,6 +94,7 @@ final class ModHost {
             return notStarted("it needs api \(api), this kit speaks \(Self.major)")
         }
         tell(Channels.DeckitRunner.described, ["run": run, "summary": .object([:]), "lifecycles": .number(1)])
+        let layers = await layers()
         guard stopping == nil else { return }
         let name: String = if case let .string(name)? = manifest["name"] { name } else { id }
         let provides: Set<String> = if case let .object(provides)? = manifest["provides"] {
@@ -113,8 +119,10 @@ final class ModHost {
             ends: ends
         )
         let instance = type.init()
+        let web = layers.contains("web") ? WebHandle(handle) : nil
         self.ends = ends
         self.handle = handle
+        self.web = web
         self.instance = instance
         do {
             try await ends.begin()
@@ -122,7 +130,7 @@ final class ModHost {
             return notStarted("its connections did not begin: \(error)")
         }
         do {
-            try await instance.start(handle, Frameworks())
+            try await instance.start(handle, Frameworks(web: web))
         } catch {
             exports.close()
             return notStarted("its start threw: \(error)")
@@ -140,10 +148,21 @@ final class ModHost {
         let stopping = stopping ?? Task {
             await self.instance?.stop()
             self.handle?.cut()
+            self.web?.cut()
             self.ends?.leave()
         }
         self.stopping = stopping
         await stopping.value
+    }
+
+    // The names of the layers the app stacks over deckit on the mod's page; none where it answers none.
+    private func layers() async -> Set<String> {
+        let setup = try? await connection.ask(Channels.DeckitSetup.setup.name, .object([:]))
+        guard case let .object(members)? = setup, case let .array(layers)? = members["layers"] else { return [] }
+        return Set(layers.compactMap { layer in
+            guard case let .object(fields) = layer, case let .string(name)? = fields["name"] else { return nil }
+            return name
+        })
     }
 
     private func notStarted(_ problem: String) {
