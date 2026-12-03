@@ -31,10 +31,10 @@ struct ServerTests {
 
     // MARK: - Test
     @Test("initialize answers where deck keeps the mods and their data, a run's times and the seats' settings")
-    func initializeAnswersFoldersAndTimes() throws {
+    func initializeAnswersFoldersAndTimes() async throws {
         // Given
         // When
-        let response = try send(initializeRequest, to: sut)
+        let response = try await send(initializeRequest, to: sut)
 
         // Then
         #expect(value(in: response, at: "result", "mods") == .string(home + "/mods"))
@@ -44,10 +44,13 @@ struct ServerTests {
     }
 
     @Test("a call before initialize is refused")
-    func callBeforeInitializeIsRefused() throws {
+    func callBeforeInitializeIsRefused() async throws {
         // Given
         // When
-        let response = try send(#"{"jsonrpc":"2.0","id":1,"method":"record/keys","params":{"mod":"notes"}}"#, to: sut)
+        let response = try await send(
+            #"{"jsonrpc":"2.0","id":1,"method":"record/keys","params":{"mod":"notes"}}"#,
+            to: sut
+        )
 
         // Then
         #expect(
@@ -58,12 +61,12 @@ struct ServerTests {
     }
 
     @Test("initialize twice is refused")
-    func secondInitializeIsRefused() throws {
+    func secondInitializeIsRefused() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
 
         // When
-        let response = try send(
+        let response = try await send(
             #"{"jsonrpc":"2.0","id":2,"method":"initialize","params":\#(initializeParams)}"#,
             to: sut
         )
@@ -77,17 +80,17 @@ struct ServerTests {
     }
 
     @Test("a record written is read back as its text")
-    func recordRoundTrips() throws {
+    func recordRoundTrips() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
-        _ = try send(
+        _ = try await send(initializeRequest, to: sut)
+        _ = try await send(
             #"{"jsonrpc":"2.0","id":2,"method":"record/write","#
                 + #""params":{"mod":"notes","key":"tabs","text":"[1,\"a\"]"}}"#,
             to: sut
         )
 
         // When
-        let response = try send(
+        let response = try await send(
             #"{"jsonrpc":"2.0","id":3,"method":"record/read","params":{"mod":"notes","key":"tabs"}}"#,
             to: sut
         )
@@ -97,12 +100,12 @@ struct ServerTests {
     }
 
     @Test("a record never written is read as null")
-    func missingRecordIsNull() throws {
+    func missingRecordIsNull() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
 
         // When
-        let response = try send(
+        let response = try await send(
             #"{"jsonrpc":"2.0","id":2,"method":"record/read","params":{"mod":"notes","key":"tabs"}}"#,
             to: sut
         )
@@ -112,12 +115,12 @@ struct ServerTests {
     }
 
     @Test("a refusal carries its kind")
-    func refusalCarriesItsKind() throws {
+    func refusalCarriesItsKind() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
 
         // When
-        let response = try send(
+        let response = try await send(
             #"{"jsonrpc":"2.0","id":2,"method":"record/read","params":{"mod":"notes","key":"A"}}"#,
             to: sut
         )
@@ -132,12 +135,12 @@ struct ServerTests {
     }
 
     @Test("an unknown method is not found")
-    func unknownMethodIsNotFound() throws {
+    func unknownMethodIsNotFound() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
 
         // When
-        let response = try send(#"{"jsonrpc":"2.0","id":2,"method":"record/burn","params":{}}"#, to: sut)
+        let response = try await send(#"{"jsonrpc":"2.0","id":2,"method":"record/burn","params":{}}"#, to: sut)
 
         // Then
         #expect(
@@ -148,12 +151,12 @@ struct ServerTests {
     }
 
     @Test("params of the wrong shape are invalid")
-    func wrongParamsAreInvalid() throws {
+    func wrongParamsAreInvalid() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
 
         // When
-        let response = try send(#"{"jsonrpc":"2.0","id":2,"method":"record/keys","params":{"key":"a"}}"#, to: sut)
+        let response = try await send(#"{"jsonrpc":"2.0","id":2,"method":"record/keys","params":{"key":"a"}}"#, to: sut)
 
         // Then
         #expect(
@@ -164,12 +167,12 @@ struct ServerTests {
     }
 
     @Test("params of the wrong shape say where")
-    func wrongParamsSayWhere() throws {
+    func wrongParamsSayWhere() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
 
         // When
-        let response = try send(
+        let response = try await send(
             #"{"jsonrpc":"2.0","id":2,"method":"runner/unload","params":{"mods":["a",5]}}"#,
             to: sut
         )
@@ -181,22 +184,23 @@ struct ServerTests {
     }
 
     @Test("a notification is not answered")
-    func notificationIsNotAnswered() throws {
+    func notificationIsNotAnswered() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
 
         // When
-        let response = sut.respond(to: Data(#"{"jsonrpc":"2.0","method":"record/keys","params":{"mod":"notes"}}"#.utf8))
+        let message = #"{"jsonrpc":"2.0","method":"record/keys","params":{"mod":"notes"}}"#
+        let response = await sut.respond(to: Data(message.utf8))
 
         // Then
         #expect(response == nil)
     }
 
     @Test("a line that is no request is a parse error with no id")
-    func unreadableLineIsParseError() throws {
+    func unreadableLineIsParseError() async throws {
         // Given
         // When
-        let response = try send("not json", to: sut)
+        let response = try await send("not json", to: sut)
 
         // Then
         guard case let .object(fields) = response, case let .object(error)? = fields["error"] else {
@@ -208,10 +212,10 @@ struct ServerTests {
     }
 
     @Test("JSON that is no request is an invalid request")
-    func shapelessMessageIsInvalidRequest() throws {
+    func shapelessMessageIsInvalidRequest() async throws {
         // Given
         // When
-        let response = try send(#"{"jsonrpc":"2.0","id":"one"}"#, to: sut)
+        let response = try await send(#"{"jsonrpc":"2.0","id":"one"}"#, to: sut)
 
         // Then
         guard case let .object(fields) = response, case let .object(error)? = fields["error"] else {
@@ -222,16 +226,16 @@ struct ServerTests {
     }
 
     @Test("state written is read back by all, with no params asked")
-    func stateRoundTrips() throws {
+    func stateRoundTrips() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
-        _ = try send(
+        _ = try await send(initializeRequest, to: sut)
+        _ = try await send(
             #"{"jsonrpc":"2.0","id":2,"method":"state/write","params":{"folder":"b","key":"k","text":"[]"}}"#,
             to: sut
         )
 
         // When
-        let response = try send(#"{"jsonrpc":"2.0","id":3,"method":"state/all"}"#, to: sut)
+        let response = try await send(#"{"jsonrpc":"2.0","id":3,"method":"state/all"}"#, to: sut)
 
         // Then
         #expect(
@@ -240,12 +244,12 @@ struct ServerTests {
     }
 
     @Test("initialize refuses deckit.mods handed in, as deckit defines it itself")
-    func initializeRefusesModsPermissionHanded() throws {
+    func initializeRefusesModsPermissionHanded() async throws {
         // Given
         let permission = #"{"id":"deckit.mods","name":"Mods","description":"All of them.","privileged":false}"#
 
         // When
-        let response = try send(
+        let response = try await send(
             #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"home":"\#(home)","#
                 + #""implementations":{},"api":"1.0.0","ship":[],"sources":[],"#
                 + #""permissions":[\#(permission)],"fields":[]}}"#,
@@ -263,10 +267,10 @@ struct ServerTests {
     }
 
     @Test("initialize refuses a field handed in that deckit reads itself, with the kind FIELD")
-    func initializeRefusesOwnFieldHanded() throws {
+    func initializeRefusesOwnFieldHanded() async throws {
         // Given
         // When
-        let response = try send(
+        let response = try await send(
             #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"home":"\#(home)","#
                 + #""implementations":{},"api":"1.0.0","ship":[],"sources":[],"permissions":[],"fields":["main"]}}"#,
             to: sut
@@ -282,14 +286,14 @@ struct ServerTests {
     }
 
     @Test("a mod found that does not load is read with why, its kind NOT_LOADABLE, and one that loads with none")
-    func modNotLoadableIsReadWithItsKind() throws {
+    func modNotLoadableIsReadWithItsKind() async throws {
         // Given
         try mod("a")
         try mod("b", adding: #"colour = "blue""#)
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
 
         // When
-        let response = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
+        let response = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
 
         // Then
         guard case let .array(mods)? = value(in: response, at: "result"), mods.count == 2 else {
@@ -305,18 +309,18 @@ struct ServerTests {
     }
 
     @Test("a mod is read with the ids of the permissions it is granted: those it asks for that are defined here")
-    func modIsReadWithWhatItIsGranted() throws {
+    func modIsReadWithWhatItIsGranted() async throws {
         // Given
         let permission = #"{"id":"host.x","name":"X","description":"What x guards.","privileged":false}"#
         try mod("a", adding: "[permissions]\n\"host.x\" = \"to test\"\n\"host.y\" = \"to test\"")
-        _ = try send(
+        _ = try await send(
             #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"home":"\#(home)","implementations":{},"#
                 + #""api":"1.0.0","ship":[],"sources":["\#(home)source"],"permissions":[\#(permission)],"fields":[]}}"#,
             to: sut
         )
 
         // When
-        let response = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
+        let response = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
 
         // Then
         guard case let .array(mods)? = value(in: response, at: "result"), mods.count == 1 else {
@@ -327,30 +331,33 @@ struct ServerTests {
     }
 
     @Test("what a run contributed comes back with it as deck reads it, and a user connects to its exports")
-    func contributionsRoundTrip() throws {
+    func contributionsRoundTrip() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
         try mod("dep", adding: #"[interfaces]\#nprovides = { "dep/api" = [1] }"#)
         try mod("a", adding: #"[interfaces]\#nuses = { "dep/api" = 1 }"#)
-        _ = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
-        _ = try send(
+        _ = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
+        _ = try await send(
             #"{"jsonrpc":"2.0","id":3,"method":"runner/load","#
                 + #""params":{"mods":["dep"]}}"#,
             to: sut
         )
         let begin = #"{"jsonrpc":"2.0","id":4,"method":"connection/begin","params":"#
-        _ = try send(begin + #"{"mod":"dep","run":1,"lifecycle":0}}"#, to: sut)
+        _ = try await send(begin + #"{"mod":"dep","run":1,"lifecycle":0}}"#, to: sut)
         let contributions = #"{"exportedIn":{"dep/api":0},"awaits":{},"layer":["a"]}"#
         let started = #"{"mod":"dep","run":1,"summary":{"x":true},"contributions":\#(contributions)}"#
 
         // When
-        let response = try send(#"{"jsonrpc":"2.0","id":5,"method":"runner/started","params":\#(started)}"#, to: sut)
-        _ = try send(
+        let response = try await send(
+            #"{"jsonrpc":"2.0","id":5,"method":"runner/started","params":\#(started)}"#,
+            to: sut
+        )
+        _ = try await send(
             #"{"jsonrpc":"2.0","id":6,"method":"runner/load","#
                 + #""params":{"mods":["a"]}}"#,
             to: sut
         )
-        let connected = try send(begin + #"{"mod":"a","run":1,"lifecycle":0}}"#, to: sut)
+        let connected = try await send(begin + #"{"mod":"a","run":1,"lifecycle":0}}"#, to: sut)
 
         // Then
         guard case let .array(effects)? = value(in: response, at: "result"), let told = effects.first else {
@@ -371,33 +378,39 @@ struct ServerTests {
     }
 
     @Test("a system mod granted deckit.reach-mods reaches a mod by id, which launches and connects with its credential")
-    func reachConnectsWithCredential() throws {
+    func reachConnectsWithCredential() async throws {
         // Given
         let ship = home + "ship"
         try mod("t")
         try mod("r", in: ship, adding: "[permissions]\n\"deckit.reach-mods\" = \"to test\"")
-        _ = try send(
+        _ = try await send(
             #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"home":"\#(home)","api":"1.0.0","#
                 + #""ship":[{"folder":"\#(ship)/r","system":true}],"sources":["\#(home)source"],"#
                 + #""permissions":[],"fields":[]}}"#,
             to: sut
         )
-        _ = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/install-shipped"}"#, to: sut)
-        _ = try send(#"{"jsonrpc":"2.0","id":3,"method":"catalog/read"}"#, to: sut)
-        _ = try send(#"{"jsonrpc":"2.0","id":4,"method":"runner/load","params":{"mods":["r"]}}"#, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/install-shipped"}"#, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":3,"method":"catalog/read"}"#, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":4,"method":"runner/load","params":{"mods":["r"]}}"#, to: sut)
         let begin = #"{"jsonrpc":"2.0","id":5,"method":"connection/begin","params":"#
-        _ = try send(begin + #"{"mod":"r","run":1,"lifecycle":0}}"#, to: sut)
+        _ = try await send(begin + #"{"mod":"r","run":1,"lifecycle":0}}"#, to: sut)
         let reach = #"{"mod":"r","run":1,"lifecycle":0,"target":"t"}"#
 
         // When
-        let reached = try send(#"{"jsonrpc":"2.0","id":6,"method":"connection/reach","params":\#(reach)}"#, to: sut)
-        _ = try send(begin + #"{"mod":"t","run":1,"lifecycle":0}}"#, to: sut)
-        let started = try send(
+        let reached = try await send(
+            #"{"jsonrpc":"2.0","id":6,"method":"connection/reach","params":\#(reach)}"#,
+            to: sut
+        )
+        _ = try await send(begin + #"{"mod":"t","run":1,"lifecycle":0}}"#, to: sut)
+        let started = try await send(
             #"{"jsonrpc":"2.0","id":7,"method":"runner/started","#
                 + #""params":{"mod":"t","run":1,"contributions":{"exportedIn":{"t":0},"awaits":{}}}}"#,
             to: sut
         )
-        let released = try send(#"{"jsonrpc":"2.0","id":8,"method":"connection/release","params":\#(reach)}"#, to: sut)
+        let released = try await send(
+            #"{"jsonrpc":"2.0","id":8,"method":"connection/release","params":\#(reach)}"#,
+            to: sut
+        )
 
         // Then
         let connection = #"{"id":1,"name":"t","client":{"mod":"r","run":1,"lifecycle":0},"#
@@ -418,21 +431,24 @@ struct ServerTests {
     }
 
     @Test("a lifecycle that waits is answered as wait, with itself as its client")
-    func waitNamesItsClient() throws {
+    func waitNamesItsClient() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
         try mod("dep", adding: #"[interfaces]\#nprovides = { "dep/api" = [1] }"#)
         try mod("a", adding: #"[interfaces]\#nuses = { "dep/api" = 1 }"#)
-        _ = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
-        _ = try send(#"{"jsonrpc":"2.0","id":3,"method":"runner/load","params":{"mods":["a"]}}"#, to: sut)
-        _ = try send(
+        _ = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":3,"method":"runner/load","params":{"mods":["a"]}}"#, to: sut)
+        _ = try await send(
             #"{"jsonrpc":"2.0","id":4,"method":"connection/begin","params":{"mod":"a","run":1,"lifecycle":0}}"#,
             to: sut
         )
         let started = #"{"mod":"a","run":1,"contributions":{"exportedIn":{},"awaits":{"dep/api":0}}}"#
 
         // When
-        let response = try send(#"{"jsonrpc":"2.0","id":5,"method":"runner/started","params":\#(started)}"#, to: sut)
+        let response = try await send(
+            #"{"jsonrpc":"2.0","id":5,"method":"runner/started","params":\#(started)}"#,
+            to: sut
+        )
 
         // Then
         guard case let .array(effects)? = value(in: response, at: "result") else {
@@ -449,25 +465,25 @@ struct ServerTests {
     }
 
     @Test("a lifecycle using an interface whose owner runs with no exports for it is answered as refuse, at call")
-    func reachWithoutExportsIsRefused() throws {
+    func reachWithoutExportsIsRefused() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
         try mod("dep", adding: #"[interfaces]\#nprovides = { "dep/api" = [1] }"#)
         try mod("a", adding: #"[interfaces]\#nuses = { "dep/api" = 1 }"#)
-        _ = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
-        _ = try send(#"{"jsonrpc":"2.0","id":3,"method":"runner/load","params":{"mods":["a","dep"]}}"#, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":3,"method":"runner/load","params":{"mods":["a","dep"]}}"#, to: sut)
         let begin = #"{"jsonrpc":"2.0","id":4,"method":"connection/begin","params":"#
-        _ = try send(begin + #"{"mod":"a","run":1,"lifecycle":0}}"#, to: sut)
-        _ = try send(begin + #"{"mod":"dep","run":1,"lifecycle":0}}"#, to: sut)
+        _ = try await send(begin + #"{"mod":"a","run":1,"lifecycle":0}}"#, to: sut)
+        _ = try await send(begin + #"{"mod":"dep","run":1,"lifecycle":0}}"#, to: sut)
         let started = #"{"exportedIn":{},"awaits":{}}}}"#
-        _ = try send(
+        _ = try await send(
             #"{"jsonrpc":"2.0","id":5,"method":"runner/started","params":{"mod":"a","run":1,"contributions":"#
                 + started,
             to: sut
         )
 
         // When
-        let response = try send(
+        let response = try await send(
             #"{"jsonrpc":"2.0","id":6,"method":"runner/started","params":{"mod":"dep","run":1,"contributions":"#
                 + started,
             to: sut
@@ -485,22 +501,22 @@ struct ServerTests {
     }
 
     @Test("a lifecycle that waits for a mod whose run fails to launch is answered as wait again, with that refusal")
-    func failedRunIsToldToItsWaiter() throws {
+    func failedRunIsToldToItsWaiter() async throws {
         // Given
-        _ = try send(initializeRequest, to: sut)
+        _ = try await send(initializeRequest, to: sut)
         try mod("dep", adding: #"[interfaces]\#nprovides = { "dep/api" = [1] }"#)
         try mod("a", adding: #"[interfaces]\#nuses = { "dep/api" = 1 }"#)
-        _ = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
-        _ = try send(#"{"jsonrpc":"2.0","id":3,"method":"runner/load","params":{"mods":["a"]}}"#, to: sut)
-        _ = try send(
+        _ = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":3,"method":"runner/load","params":{"mods":["a"]}}"#, to: sut)
+        _ = try await send(
             #"{"jsonrpc":"2.0","id":4,"method":"connection/begin","params":{"mod":"a","run":1,"lifecycle":0}}"#,
             to: sut
         )
         let started = #"{"mod":"a","run":1,"contributions":{"exportedIn":{},"awaits":{}}}"#
-        _ = try send(#"{"jsonrpc":"2.0","id":5,"method":"runner/started","params":\#(started)}"#, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":5,"method":"runner/started","params":\#(started)}"#, to: sut)
 
         // When
-        let failed = try send(
+        let failed = try await send(
             #"{"jsonrpc":"2.0","id":6,"method":"runner/not-started","params":{"mod":"dep","run":1,"problem":"threw"}}"#,
             to: sut
         )
@@ -517,22 +533,22 @@ struct ServerTests {
     }
 
     @Test("a mod at the relaunch limit loads no more until a mod granted deckit.mods asks that it launch")
-    func relaunchLimitResetsAsAsked() throws {
+    func relaunchLimitResetsAsAsked() async throws {
         // Given
         let ship = home + "ship"
         try mod("a")
         try mod("m", in: ship, adding: "[permissions]\n\"deckit.mods\" = \"to test\"")
-        _ = try send(
+        _ = try await send(
             initializeRequest.replacing(#""ship":[]"#, with: #""ship":[{"folder":"\#(ship)/m","system":true}]"#),
             to: sut
         )
-        _ = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/install-shipped"}"#, to: sut)
-        _ = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
-        _ = try send(#"{"jsonrpc":"2.0","id":3,"method":"runner/load","params":{"mods":["m"]}}"#, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/install-shipped"}"#, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":3,"method":"runner/load","params":{"mods":["m"]}}"#, to: sut)
         let load = #"{"jsonrpc":"2.0","id":3,"method":"runner/load","params":{"mods":["a"]}}"#
         for number in 1...5 {
-            _ = try send(load, to: sut)
-            _ = try send(
+            _ = try await send(load, to: sut)
+            _ = try await send(
                 #"{"jsonrpc":"2.0","id":4,"method":"runner/crash","params":{"mod":"a","run":\#(number),"#
                     + #""problem":"its page ended"}}"#,
                 to: sut
@@ -540,12 +556,12 @@ struct ServerTests {
         }
 
         // When
-        let held = try send(load, to: sut)
-        let refused = try send(
+        let held = try await send(load, to: sut)
+        let refused = try await send(
             #"{"jsonrpc":"2.0","id":5,"method":"runner/launch","params":{"mod":"m","by":"a"}}"#,
             to: sut
         )
-        let launched = try send(
+        let launched = try await send(
             #"{"jsonrpc":"2.0","id":6,"method":"runner/launch","params":{"mod":"a","by":"m"}}"#,
             to: sut
         )
@@ -561,15 +577,15 @@ struct ServerTests {
     }
 
     @Test("a launch asked with no by is not checked, and launches a mod at the relaunch limit")
-    func launchWithNoByIsNotChecked() throws {
+    func launchWithNoByIsNotChecked() async throws {
         // Given
         try mod("a")
-        _ = try send(initializeRequest, to: sut)
-        _ = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
+        _ = try await send(initializeRequest, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
         let load = #"{"jsonrpc":"2.0","id":3,"method":"runner/load","params":{"mods":["a"]}}"#
         for number in 1...5 {
-            _ = try send(load, to: sut)
-            _ = try send(
+            _ = try await send(load, to: sut)
+            _ = try await send(
                 #"{"jsonrpc":"2.0","id":4,"method":"runner/crash","params":{"mod":"a","run":\#(number),"#
                     + #""problem":"its page ended"}}"#,
                 to: sut
@@ -577,7 +593,10 @@ struct ServerTests {
         }
 
         // When
-        let launched = try send(#"{"jsonrpc":"2.0","id":5,"method":"runner/launch","params":{"mod":"a"}}"#, to: sut)
+        let launched = try await send(
+            #"{"jsonrpc":"2.0","id":5,"method":"runner/launch","params":{"mod":"a"}}"#,
+            to: sut
+        )
 
         // Then
         guard case let .array(effects)? = value(in: launched, at: "result") else {
@@ -588,7 +607,7 @@ struct ServerTests {
     }
 
     @Test("a file inside a mod's folder is read as its text, and one a link takes outside it as null")
-    func modFileIsRead() throws {
+    func modFileIsRead() async throws {
         // Given
         try mod("a")
         let folder = URL(filePath: home + "source").appending(path: "a")
@@ -598,15 +617,15 @@ struct ServerTests {
             at: folder.appending(path: "outside.css"),
             withDestinationURL: URL(filePath: home + "secret.css")
         )
-        _ = try send(initializeRequest, to: sut)
-        _ = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
+        _ = try await send(initializeRequest, to: sut)
+        _ = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
 
         // When
-        let inside = try send(
+        let inside = try await send(
             #"{"jsonrpc":"2.0","id":3,"method":"catalog/read-file","params":{"mod":"a","path":"page.css"}}"#,
             to: sut
         )
-        let outside = try send(
+        let outside = try await send(
             #"{"jsonrpc":"2.0","id":4,"method":"catalog/read-file","params":{"mod":"a","path":"outside.css"}}"#,
             to: sut
         )
@@ -617,7 +636,7 @@ struct ServerTests {
     }
 
     @Test("a result that cannot be written is answered with an internal error, never dropped")
-    func unwritableResultIsAnswered() throws {
+    func unwritableResultIsAnswered() async throws {
         // Given
         struct Unwritable: Encodable, Sendable {
             func encode(to encoder: any Encoder) throws {
@@ -634,14 +653,14 @@ struct ServerTests {
     }
 
     @Test("a field's table of keys of one canonical form is answered with both, each with its value")
-    func fieldKeysOfOneFormAreAnsweredApart() throws {
+    func fieldKeysOfOneFormAreAnsweredApart() async throws {
         // Given
         try mod("a", adding: "[view]\n\"caf\u{E9}\" = 1\n\"cafe\u{301}\" = 2")
         let initialize = initializeRequest.replacing(#""fields":[]"#, with: #""fields":["view"]"#)
-        _ = try send(initialize, to: sut)
+        _ = try await send(initialize, to: sut)
 
         // When
-        let response = try send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
+        let response = try await send(#"{"jsonrpc":"2.0","id":2,"method":"catalog/read"}"#, to: sut)
 
         // Then
         guard case let .array(mods)? = value(in: response, at: "result"), mods.count == 1 else {
@@ -656,20 +675,26 @@ struct ServerTests {
     }
 
     @Test("with asking set on, a user that proves its key is answered as asking, and sits as it is let")
-    func admissionAsksThenSeats() throws {
+    func admissionAsksThenSeats() async throws {
         // Given
         let privateKey = Curve25519.Signing.PrivateKey()
         let key = privateKey.publicKey.rawRepresentation.base64EncodedString()
         let nonce = Data(repeating: 7, count: 32)
-        _ = try send(initializeRequest, to: sut)
-        _ = try send(#"{"jsonrpc":"2.0","id":2,"method":"user/add","params":{"id":"fable","name":"Fable"}}"#, to: sut)
-        let settings = try send(#"{"jsonrpc":"2.0","id":7,"method":"seat/settings","params":{"asking":true}}"#, to: sut)
-        _ = try send(
+        _ = try await send(initializeRequest, to: sut)
+        _ = try await send(
+            #"{"jsonrpc":"2.0","id":2,"method":"user/add","params":{"id":"fable","name":"Fable"}}"#,
+            to: sut
+        )
+        let settings = try await send(
+            #"{"jsonrpc":"2.0","id":7,"method":"seat/settings","params":{"asking":true}}"#,
+            to: sut
+        )
+        _ = try await send(
             #"{"jsonrpc":"2.0","id":3,"method":"key/add","params":"#
                 + #"{"principal":"fable","scheme":"ed25519","key":"\#(key)","name":"test"}}"#,
             to: sut
         )
-        let challenged = try send(
+        let challenged = try await send(
             #"{"jsonrpc":"2.0","id":4,"method":"authentication/challenge","params":"#
                 + #"{"transport":"t1","nonce":"\#(nonce.base64EncodedString())"}}"#,
             to: sut
@@ -683,12 +708,12 @@ struct ServerTests {
         let signature = try privateKey.signature(for: transcript).base64EncodedString()
 
         // When
-        let asking = try send(
+        let asking = try await send(
             #"{"jsonrpc":"2.0","id":5,"method":"authentication/verify","params":{"transport":"t1","#
                 + #""principal":"fable","scheme":"ed25519","key":"\#(key)","signature":"\#(signature)"}}"#,
             to: sut
         )
-        let seated = try send(
+        let seated = try await send(
             #"{"jsonrpc":"2.0","id":6,"method":"seat/answer","params":{"transport":"t1","allow":true}}"#,
             to: sut
         )
@@ -730,8 +755,8 @@ struct ServerTests {
         }
     }
 
-    private func send(_ message: String, to server: Server) throws -> JSONValue {
-        try json(String(decoding: try #require(server.respond(to: Data(message.utf8))), as: UTF8.self))
+    private func send(_ message: String, to server: Server) async throws -> JSONValue {
+        try json(String(decoding: try #require(await server.respond(to: Data(message.utf8))), as: UTF8.self))
     }
 
     private func json(_ text: String) throws -> JSONValue {

@@ -1,0 +1,81 @@
+// swift-tools-version: 6.3
+
+import PackageDescription
+
+let package = Package(
+    name: "Deckit",
+    platforms: [
+        .macOS(.v14)
+    ],
+    products: [
+        .library(name: "Deck", targets: ["Deck"]),
+        .library(name: "Deckit", targets: ["Deckit"]),
+        .library(name: "DeckitSystem", targets: ["DeckitSystem"]),
+        .executable(name: "deckit", targets: ["DeckitServer"])
+    ],
+    targets: [
+        .target(
+            name: "Deck",
+            path: "deckit/Sources/Deck"
+        ),
+        .target(
+            name: "Deckit",
+            dependencies: [
+                "Deck"
+            ],
+            path: "deckit/Sources/Deckit"
+        ),
+        .target(
+            name: "DeckitSystem",
+            dependencies: [
+                "Deck",
+                "Deckit"
+            ],
+            path: "deckit-system/Sources/DeckitSystem"
+        ),
+        .executableTarget(
+            name: "DeckitServer",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitSystem"
+            ],
+            path: "deckit/Sources/DeckitServer"
+        ),
+        .testTarget(
+            name: "DeckTests",
+            dependencies: [
+                "Deck"
+            ],
+            path: "deckit/Tests/DeckTests"
+        ),
+        .testTarget(
+            name: "DeckitTests",
+            dependencies: [
+                "Deck",
+                "Deckit"
+            ],
+            path: "deckit/Tests/DeckitTests"
+        ),
+        .testTarget(
+            name: "DeckitSystemTests",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitSystem"
+            ],
+            path: "deckit-system/Tests/DeckitSystemTests"
+        ),
+        .testTarget(
+            name: "DeckitServerTests",
+            dependencies: [
+                "DeckitServer"
+            ],
+            path: "deckit/Tests/DeckitServerTests",
+            resources: [
+                .copy("Golden")
+            ]
+        )
+    ],
+    swiftLanguageModes: [.v6]
+)

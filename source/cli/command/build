@@ -13,7 +13,7 @@ WORK="$(mktemp -d "$OUT/.building.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 LIB="$WORK/lib"
 mkdir -p "$LIB/document" "$LIB/mods"
-SOURCE_HASH="$({ find source/deckit/deckit source/deckit/deckit-web source/deckit/deckit-electron source/deckit/deckit-shell source/deckit/deckit-sdk source/deckit/mods source/cli/library.js source/cli/bundle.js source/cli/command/build -type f -not -name .DS_Store -not -path '*/node_modules/*' -not -path '*/.build/*' -not -path '*/.swiftpm/*' -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256; } | shasum -a 256 | cut -c1-12)"
+SOURCE_HASH="$({ find source/deckit/Package.swift source/deckit/deckit source/deckit/deckit-system source/deckit/deckit-web source/deckit/deckit-electron source/deckit/deckit-shell source/deckit/deckit-sdk source/deckit/mods source/cli/library.js source/cli/bundle.js source/cli/command/build -type f -not -name .DS_Store -not -path '*/node_modules/*' -not -path '*/.build/*' -not -path '*/.swiftpm/*' -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256; } | shasum -a 256 | cut -c1-12)"
 
 cp document/EMBEDDING.md document/GUIDELINES.md document/MOD.md document/UI.md "$LIB/document/"
 
@@ -48,8 +48,8 @@ done
 
 # The core, for both kinds of Mac, beside main.js. Its build is kept between runs, and it names no folder of the
 # checkout's: built again from the same sources on the same machine, it is the same bytes.
-CORE_SWIFT=(swift build --package-path source/deckit/deckit --product deckit -c release --arch arm64 --arch x86_64
-  --scratch-path "$OUT/core" -Xswiftc -file-prefix-map -Xswiftc "$PWD/source/deckit/deckit=." -Xlinker -S)
+CORE_SWIFT=(swift build --package-path source/deckit --product deckit -c release --arch arm64 --arch x86_64
+  --scratch-path "$OUT/core" -Xswiftc -file-prefix-map -Xswiftc "$PWD/source/deckit=." -Xlinker -S)
 "${CORE_SWIFT[@]}" --quiet || { echo "the core could not be built: stopping" >&2; exit 1; }
 cp "$("${CORE_SWIFT[@]}" --show-bin-path)/deckit" "$LIB/deckit"
 # WebKit's pages, as a module Node loads (deckit-web.node), beside the core.
