@@ -207,14 +207,22 @@ public final class Runner {
     func ask(
         _ call: @escaping @Sendable (Core) async throws -> [EffectAnswer]
     ) async throws -> [EffectAnswer] {
+        try await ask(call) { effects in effects }
+    }
+
+    // The core's answer to `call`, once the effects it holds were done.
+    func ask<Answer: Sendable>(
+        _ call: @escaping @Sendable (Core) async throws -> Answer,
+        effects: @escaping (Answer) -> [EffectAnswer]
+    ) async throws -> Answer {
         let previous = asked
         let core = core
-        let answered = Task { @MainActor [weak self] () -> Result<[EffectAnswer], any Error> in
+        let answered = Task { @MainActor [weak self] () -> Result<Answer, any Error> in
             await previous.value
             do {
-                let effects = try await call(core)
-                self?.apply(effects)
-                return .success(effects)
+                let answer = try await call(core)
+                self?.apply(effects(answer))
+                return .success(answer)
             } catch {
                 return .failure(error)
             }
