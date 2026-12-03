@@ -30,6 +30,8 @@ struct NativeRunTests {
     private let log: Log
     private let passage: Passage
     private let maker: NativeMaking
+    // The services each runner carries its connections through, kept while the test lasts.
+    private let services = Services()
 
     // MARK: - Initializer
     init() {
@@ -264,8 +266,7 @@ struct NativeRunTests {
             fields: [NativeMaking.field]
         )
         _ = try await core.readCatalog()
-
-        return Runner(
+        let runner = Runner(
             core: core,
             passage: passage,
             identity: identity,
@@ -273,6 +274,11 @@ struct NativeRunTests {
             timeout: RunTimeout(launch: launch, end: end),
             log: log
         )
+        services.kept.append(
+            Connections(core: core, passage: passage, identity: identity, runner: runner, requests: Requests())
+        )
+
+        return runner
     }
 
     // The record `key` of `mod` once one is kept, and `value` where one is given.
@@ -302,6 +308,11 @@ struct NativeRunTests {
             return error as? CallError
         }
     }
+}
+
+@MainActor
+private final class Services {
+    var kept: [AnyObject] = []
 }
 
 // Makes a page for each web mod that never loads, keeping which mods it was asked for.

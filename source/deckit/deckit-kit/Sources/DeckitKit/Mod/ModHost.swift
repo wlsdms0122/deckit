@@ -10,9 +10,10 @@ import Deck
 import DeckitWire
 
 // A native mod's run in its process, as a page's runner runs a mod: it asks `load`, checks the contract's major, tells
-// what it read, makes the instance once and starts it, and tells the run started; a problem is told against the run,
-// and a start that fails tells it did not start. Asked to stop, it stops the instance once, without waiting on a start
-// still going, and cuts its handle. What the app tells the run goes to its handle.
+// what it read, begins its connections, makes the instance once and starts it, gives the exports it registered, and
+// tells the run started with them; a problem is told against the run, and a start that fails tells it did not start.
+// Asked to stop, it stops the instance once, without waiting on a start still going, cuts its handle and leaves its
+// connections. What the app tells or asks the run of its connections goes to them, and any other tell to its handle.
 @MainActor
 final class ModHost {
     // MARK: - Property
@@ -24,6 +25,7 @@ final class ModHost {
     private var run: JSONValue?
     private var instance: NativeMod?
     private var handle: DeckitHandle?
+    private var ends: Ends?
     private var stopping: Task<Void, Never>?
     private var failures: [String] = []
 
@@ -40,10 +42,10 @@ final class ModHost {
 
     func heard(_ envelope: Envelope) {
         if case let .tell(channel, body) = envelope {
-            handle?.heard(channel, body)
+            if ends?.heard(channel, body) != true { handle?.heard(channel, body) }
             return
         }
-        guard case let .ask(id, channel, _) = envelope else { return }
+        guard case let .ask(id, channel, body) = envelope else { return }
         switch channel {
         case Channels.DeckitRunner.stop.name:
             Task {
@@ -52,8 +54,21 @@ final class ModHost {
             }
 
         default:
-            let error: JSONValue = .object(["message": .string("no channel \(channel)"), "kind": .null])
-            connection.send(.failure(id: id, error: error))
+            Task {
+                do {
+                    guard let answer = try await self.ends?.asked(channel, body) else {
+                        throw DeckitError("no channel \(channel)")
+                    }
+                    self.connection.send(.answer(id: id, value: answer))
+                } catch {
+                    let error = error as? DeckitError ?? DeckitError(String(describing: error))
+                    self.connection.send(.failure(id: id, error: .object([
+                        "message": .string(error.message),
+                        "kind": error.kind.map(JSONValue.string) ?? .null,
+                        "stage": error.stage.map(JSONValue.string) ?? .null
+                    ])))
+                }
+            }
         }
     }
 
@@ -76,18 +91,35 @@ final class ModHost {
         tell(Channels.DeckitRunner.described, ["run": run, "summary": .object([:]), "lifecycles": .number(1)])
         guard stopping == nil else { return }
         let name: String = if case let .string(name)? = manifest["name"] { name } else { id }
-        let handle = DeckitHandle(id: id, name: name, connection: connection, run: run)
+        let provides: Set<String> = if case let .object(provides)? = manifest["provides"] {
+            Set(provides.keys.map(\.text))
+        } else {
+            []
+        }
+        let ends = Ends(connection: connection, run: run)
+        let exports = Exports(id: id, provides: provides) { [weak self] problem in self?.fail(problem) }
+        let handle = DeckitHandle(id: id, name: name, connection: connection, run: run, exports: exports, ends: ends)
         let instance = type.init()
+        self.ends = ends
         self.handle = handle
         self.instance = instance
         do {
+            try await ends.begin()
+        } catch {
+            return notStarted("its connections did not begin: \(error)")
+        }
+        do {
             try await instance.start(handle, Frameworks())
         } catch {
+            exports.close()
             return notStarted("its start threw: \(error)")
         }
         guard stopping == nil else { return }
-        let contributions: JSONValue = .object(["exportedIn": .object([:]), "awaits": .object([:])])
-        let summary: JSONValue = .object(["exports": .bool(false)])
+        let exported = exports.close()
+        for (named, export) in exported { ends.give(named, export) }
+        let exportedIn = Dictionary(uniqueKeysWithValues: exported.keys.map { (JSONName($0), JSONValue.number(0)) })
+        let contributions: JSONValue = .object(["exportedIn": .object(exportedIn), "awaits": ends.awaited()])
+        let summary: JSONValue = .object(["exports": .bool(!exported.isEmpty)])
         tell(Channels.DeckitRunner.started, ["run": run, "contributions": contributions, "summary": summary])
     }
 
@@ -95,6 +127,7 @@ final class ModHost {
         let stopping = stopping ?? Task {
             await self.instance?.stop()
             self.handle?.cut()
+            self.ends?.leave()
         }
         self.stopping = stopping
         await stopping.value

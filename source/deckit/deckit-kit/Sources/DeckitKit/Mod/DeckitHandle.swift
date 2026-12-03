@@ -18,15 +18,19 @@ public final class DeckitHandle {
     public let name: String
     public private(set) lazy var storage = Storage(records: Records(self))
     public private(set) lazy var events = Events(self)
+    public let exports: Exports
+    public let dependencies: Dependencies
 
     let run: JSONValue
     private let connection: Connection
     private var isCut = false
 
     // MARK: - Initializer
-    init(id: String, name: String, connection: Connection, run: JSONValue) {
+    init(id: String, name: String, connection: Connection, run: JSONValue, exports: Exports, ends: Ends) {
         self.id = id
         self.name = name
+        self.exports = exports
+        self.dependencies = Dependencies(ends)
         self.connection = connection
         self.run = run
     }
