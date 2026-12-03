@@ -67,6 +67,12 @@ public final class DeckitHandle {
         return try await connection.ask(channel.name, .object(body))
     }
 
+    // What the app answers at once, the main actor held until then, as a page's sync ask holds the page.
+    func askSync(_ channel: Channel, _ body: [JSONName: JSONValue]) throws -> JSONValue {
+        guard !isCut else { throw DeckitError.call("ENDED", "the handle's lifecycle has ended") }
+        return try connection.askSync(channel.name, .object(body))
+    }
+
     func tell(_ channel: Channel, _ body: [JSONName: JSONValue]) throws {
         guard !isCut else { throw DeckitError.call("ENDED", "the handle's lifecycle has ended") }
         connection.send(.tell(channel: channel.name, body: .object(body)))

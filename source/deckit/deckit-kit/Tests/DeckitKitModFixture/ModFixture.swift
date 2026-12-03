@@ -63,8 +63,8 @@ final class ModFixture: NativeMod {
 
         case "values":
             let values = deckit.storage.values
-            if case let .number(count)? = try await values.get("count", .number(0)) {
-                try await values.set("count", .number(count + 1))
+            if case let .number(count)? = try values.get("count", .number(0)) {
+                try values.set("count", .number(count + 1))
                 try await deckit.storage.records.set("count", .number(count + 1))
             }
 

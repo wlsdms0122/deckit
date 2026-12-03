@@ -80,26 +80,26 @@ public final class Values {
 
     // MARK: - Public
     // The value under `key`, or `fallback` where none is kept.
-    public func get(_ key: String, _ fallback: Value? = nil) async throws -> Value? {
-        let value = Value(try await ask("get", key))
+    public func get(_ key: String, _ fallback: Value? = nil) throws -> Value? {
+        let value = Value(try ask("get", key))
         return value == .null ? fallback : value
     }
 
-    public func set(_ key: String, _ value: Value) async throws {
+    public func set(_ key: String, _ value: Value) throws {
         if let problem = value.problem {
             throw DeckitError.call("INVALID_ARGUMENT", "storage.values.set: \(problem)")
         }
-        _ = try await ask("set", key, value.json)
+        _ = try ask("set", key, value.json)
     }
 
-    public func remove(_ key: String) async throws {
-        _ = try await ask("remove", key)
+    public func remove(_ key: String) throws {
+        _ = try ask("remove", key)
     }
 
     // MARK: - Private
-    private func ask(_ member: String, _ key: String, _ value: JSONValue? = nil) async throws -> JSONValue {
+    private func ask(_ member: String, _ key: String, _ value: JSONValue? = nil) throws -> JSONValue {
         var body: [JSONName: JSONValue] = ["member": .string(member), "key": .string(key)]
         body["value"] = value
-        return try await handle.ask(Channels.DeckitRecord.values, body)
+        return try handle.askSync(Channels.DeckitRecord.values, body)
     }
 }
