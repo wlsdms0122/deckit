@@ -117,6 +117,7 @@ public final class Connected {
         let seats: Seats
         let web: WebPages?
         let mainProcess: MainProcess?
+        let native: NativeMaking?
         let services: [any Sendable]
     }
 
@@ -181,7 +182,7 @@ public final class Connected {
         self.folders = folders
         self.permissions = Self.permissions + (mainProcess ? [MainProcess.permission] : [])
             + (web ? WebPages.permissions : []) + permissions
-        self.fields = fields
+        self.fields = (mainProcess ? [NativeMaking.field] : []) + fields
         self.web = web
         self.mainProcess = mainProcess
         id = config.id
@@ -196,10 +197,10 @@ public final class Connected {
     }
 
     // MARK: - Public
-    // Deckit connected to the host app and started: the mods' modules on it where `mainProcess` is set and the web
-    // engine where `web` is, their layers stacked first, then `layers` over deckit on each mod's page; `permissions`
-    // and `fields` are those the layers define after deckit's own, the modules' and the web engine's, and the manifest
-    // fields they name.
+    // Deckit connected to the host app and started: the mods' modules and native runs on it where `mainProcess` is
+    // set and the web engine where `web` is, their layers stacked first, then `layers` over deckit on each mod's page;
+    // `permissions` and `fields` are those the layers define after deckit's own, the native layer's and the web
+    // engine's, and the manifest fields they name.
     public static func connect(
         machine: Machine,
         config: Config,
@@ -291,11 +292,13 @@ public final class Connected {
         try dialog.serve(whose: whose, asked: asked, withdrawn: withdrawn)
     }
 
-    // Every run asked to end as the app quits: returns once each has ended, and its modules too.
+    // Every run asked to end as the app quits: returns once each has ended, and its modules and every native process
+    // left too.
     public func quit() async {
         guard let started = try? await started.value else { return }
         await started.runner.end()
         await started.mainProcess?.whenEnded()
+        await started.native?.endAll()
     }
 
     // MARK: - Private
@@ -334,11 +337,15 @@ public final class Connected {
                 reaching: machine.reaching
             )
             : nil
+        let maker = web.map { web in WebMaking(maker: machine.maker, web: web) } ?? machine.maker
+        let native = self.mainProcess
+            ? NativeMaking(maker: maker, passage: passage, log: { name, line in log.info(line, from: name) })
+            : nil
         let runner = Runner(
             core: core,
             passage: passage,
             identity: identity,
-            maker: web.map { web in WebMaking(maker: machine.maker, web: web) } ?? machine.maker,
+            maker: native ?? maker,
             timeout: kept.timeout,
             log: log
         )
@@ -398,7 +405,15 @@ public final class Connected {
         await mods.start()
         outside.start()
 
-        return Started(runner: runner, mods: mods, seats: seats, web: web, mainProcess: mainProcess, services: services)
+        return Started(
+            runner: runner,
+            mods: mods,
+            seats: seats,
+            web: web,
+            mainProcess: mainProcess,
+            native: native,
+            services: services
+        )
     }
 
     // The web engine's layer, handed the prefix the mod's sessions are spelled under, keeping what the web pages keep
