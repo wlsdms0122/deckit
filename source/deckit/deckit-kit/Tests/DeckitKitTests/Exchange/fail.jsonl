@@ -1,0 +1,6 @@
+{"app":{"channel":"start","body":{"id":"fixture","data":"/fixture/data"},"id":1}}
+{"module":{"id":1,"value":{"methods":[["answer"],["block"],["closed"],["deep","answer"],["emit"],["fail"]]}}}
+{"app":{"channel":"call","body":{"method":["fail"],"args":[]},"id":2}}
+{"module":{"id":2,"error":{"message":"\"a/b\" cannot be a name: no / or :","kind":"NAME"}}}
+{"app":{"channel":"call","body":{"method":["nothing"],"args":[]},"id":3}}
+{"module":{"id":3,"error":{"message":"no method nothing","kind":null}}}

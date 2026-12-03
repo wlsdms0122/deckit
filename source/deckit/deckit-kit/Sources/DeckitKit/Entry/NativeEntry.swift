@@ -40,7 +40,7 @@ public enum NativeEntry {
         }
         reading.name = "deckit.kit.connection"
         reading.start()
-        dispatchMain()
+        while true { RunLoop.main.run(mode: .default, before: .distantFuture) }
     }
 
     // MARK: - Private

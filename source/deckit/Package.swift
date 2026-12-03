@@ -80,6 +80,14 @@ let package = Package(
             ],
             path: "deckit-kit/Sources/DeckitKit"
         ),
+        // A module the tests of both sides of the wire start.
+        .executableTarget(
+            name: "DeckitKitFixture",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "deckit-kit/Tests/DeckitKitFixture"
+        ),
         .executableTarget(
             name: "DeckitServer",
             dependencies: [
@@ -143,6 +151,19 @@ let package = Package(
             path: "deckit-native/Tests/DeckitNativeTests",
             resources: [
                 .copy("Fixture/fixture.sh")
+            ]
+        ),
+        .testTarget(
+            name: "DeckitKitTests",
+            dependencies: [
+                "Deck",
+                "DeckitWire",
+                "DeckitNative",
+                "DeckitKitFixture"
+            ],
+            path: "deckit-kit/Tests/DeckitKitTests",
+            resources: [
+                .copy("Exchange")
             ]
         ),
         .testTarget(

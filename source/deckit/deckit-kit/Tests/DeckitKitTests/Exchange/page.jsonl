@@ -1,0 +1,6 @@
+{"app":{"channel":"start","body":{"id":"fixture","data":"/fixture/data"},"id":1}}
+{"module":{"id":1,"value":{"methods":[["answer"],["block"],["closed"],["deep","answer"],["emit"],["fail"]]}}}
+{"app":{"channel":"call","body":{"method":["closed"],"args":[]},"id":2}}
+{"module":{"channel":"page","body":{"member":"isClosed","args":[]},"id":1}}
+{"app":{"id":1,"value":true}}
+{"module":{"id":2,"value":true}}
