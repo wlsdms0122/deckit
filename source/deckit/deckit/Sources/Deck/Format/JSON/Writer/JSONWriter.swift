@@ -7,60 +7,158 @@
 
 import Foundation
 
-// A value as JSON text, each member of an object under its own name, two names of one canonical form as two, and the
-// members of an object in a fixed order of their names. `options` lay the text out: compact with none.
+// A value as JSON text in UTF-8, each string by its Unicode scalars, each member of an object under its own name, two
+// names of one canonical form as two. The members of an object are in the order of their names compared numerically
+// and without case, ties broken by their characters. `options` lay the text out: compact with none.
 public struct JSONWriter {
+    public struct Options: OptionSet, Sendable {
+        // MARK: - Property
+        // Each member and item on a line of its own, indented by two spaces a level, a name and its value apart by
+        // " : ", and an empty array or object with an empty line inside.
+        public static let prettyPrinted = Options(rawValue: 1 << 0)
+        // "/" written as itself, not escaped.
+        public static let withoutEscapingSlashes = Options(rawValue: 1 << 1)
+
+        public let rawValue: Int
+
+        // MARK: - Initializer
+        public init(rawValue: Int) {
+            self.rawValue = rawValue
+        }
+    }
+
     // MARK: - Property
-    private let options: JSONSerialization.WritingOptions
+    private static let locale = Locale(identifier: "")
+
+    private let options: Options
 
     // MARK: - Initializer
-    public init(options: JSONSerialization.WritingOptions = []) {
-        self.options = options.union([.sortedKeys, .fragmentsAllowed])
+    public init(options: Options = []) {
+        self.options = options
     }
 
     // MARK: - Public
     public func write(_ value: any Encodable) throws -> Data {
         let node = JSONNode()
         try value.encode(to: JSONNodeEncoder(node: node, codingPath: []))
-        let mark = Data("<\(UUID().uuidString)>".utf8)
-        var text = try JSONSerialization.data(withJSONObject: object(of: node, mark: mark), options: options)
-        while let found = text.range(of: mark) {
-            text.replaceSubrange(found, with: Data("\u{FEFF}".utf8))
-        }
-        return text
+        var text = ""
+        write(node, level: 0, into: &text)
+        return Data(text.utf8)
     }
 
     // MARK: - Private
-    // The node as JSONSerialization writes it. An object is an NSMutableDictionary, which holds two names apart while
-    // their UTF-16 code units differ, and a node that holds nothing is an empty object. JSONSerialization drops a
-    // U+FEFF that begins a string value: that one is held as `mark`, put back in the text written.
-    private func object(of node: JSONNode, mark: Data) -> Any {
+    // A node that holds nothing is an empty object.
+    private func write(_ node: JSONNode, level: Int, into text: inout String) {
         switch node.content {
         case .null:
-            return NSNull()
+            text += "null"
 
         case let .bool(value):
-            return NSNumber(value: value)
+            text += value ? "true" : "false"
 
         case let .number(value):
-            return value
+            text += Self.text(of: value)
 
         case let .string(value):
-            guard value.unicodeScalars.first == "\u{FEFF}" else { return value }
-            return String(decoding: mark, as: UTF8.self) + String(value.unicodeScalars.dropFirst())
+            write(value, into: &text)
 
         case let .array(nodes):
-            return nodes.map { node in object(of: node, mark: mark) }
+            write(nodes.map { node in (nil, node) }, open: "[", close: "]", level: level, into: &text)
 
         case let .object(nodes):
-            let members = NSMutableDictionary()
-            for (name, node) in nodes {
-                members[name.text] = object(of: node, mark: mark)
-            }
-            return members
+            let members = nodes
+                .sorted { member, other in Self.precedes(member.key.text, other.key.text) }
+                .map { name, node in (name.text as String?, node) }
+            write(members, open: "{", close: "}", level: level, into: &text)
 
         case .empty:
-            return NSDictionary()
+            write([], open: "{", close: "}", level: level, into: &text)
         }
+    }
+
+    // The members of an array or an object: an item has no name.
+    private func write(
+        _ members: [(String?, JSONNode)],
+        open: String,
+        close: String,
+        level: Int,
+        into text: inout String
+    ) {
+        let pretty = options.contains(.prettyPrinted)
+        text += pretty ? open + "\n" : open
+        for (offset, (name, node)) in members.enumerated() {
+            if offset > 0 {
+                text += pretty ? ",\n" : ","
+            }
+            if pretty {
+                text += String(repeating: " ", count: (level + 1) * 2)
+            }
+            if let name {
+                write(name, into: &text)
+                text += pretty ? " : " : ":"
+            }
+            write(node, level: level + 1, into: &text)
+        }
+        if pretty {
+            text += "\n" + String(repeating: " ", count: level * 2)
+        }
+        text += close
+    }
+
+    private func write(_ string: String, into text: inout String) {
+        text += "\""
+        for scalar in string.unicodeScalars {
+            switch scalar {
+            case "\"":
+                text += "\\\""
+
+            case "\\":
+                text += "\\\\"
+
+            case "/" where !options.contains(.withoutEscapingSlashes):
+                text += "\\/"
+
+            case "\u{8}":
+                text += "\\b"
+
+            case "\t":
+                text += "\\t"
+
+            case "\n":
+                text += "\\n"
+
+            case "\u{C}":
+                text += "\\f"
+
+            case "\r":
+                text += "\\r"
+
+            case "\u{0}"..."\u{1F}":
+                text += "\\u00" + (scalar.value < 0x10 ? "0" : "") + String(scalar.value, radix: 16)
+
+            default:
+                text.unicodeScalars.append(scalar)
+            }
+        }
+        text += "\""
+    }
+
+    // A floating point number with 17 significant digits, an integer as itself.
+    private static func text(of number: NSNumber) -> String {
+        switch UInt8(bitPattern: number.objCType.pointee) {
+        case UInt8(ascii: "d"), UInt8(ascii: "f"):
+            String(format: "%.17g", number.doubleValue)
+
+        case UInt8(ascii: "Q"):
+            String(number.uint64Value)
+
+        default:
+            String(number.int64Value)
+        }
+    }
+
+    private static func precedes(_ name: String, _ other: String) -> Bool {
+        let options: String.CompareOptions = [.numeric, .caseInsensitive, .forcedOrdering]
+        return name.compare(other, options: options, range: nil, locale: locale) == .orderedAscending
     }
 }

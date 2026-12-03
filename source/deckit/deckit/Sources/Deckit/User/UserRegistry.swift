@@ -15,7 +15,7 @@ public final class UserRegistry {
     static let name = "user"
     private let principalState: PrincipalState
     private let store: Store
-    private let writer = JSONWriter(options: [.sortedKeys])
+    private let writer = JSONWriter()
 
     // MARK: - Initializer
     init(principalState: PrincipalState, store: Store) throws {

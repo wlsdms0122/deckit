@@ -64,7 +64,7 @@ public final class AuthorizedKeyStore {
     // A principal with no key keeps no file.
     private func write(_ keys: [AuthorizedKey], principal: String) throws {
         guard !keys.isEmpty else { return try store.remove(file(of: principal)) }
-        let text = String(decoding: try JSONWriter(options: [.sortedKeys]).write(keys), as: UTF8.self)
+        let text = String(decoding: try JSONWriter().write(keys), as: UTF8.self)
         try store.write(text, to: file(of: principal))
     }
 
