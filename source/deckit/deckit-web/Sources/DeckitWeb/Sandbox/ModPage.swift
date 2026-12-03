@@ -14,7 +14,7 @@ import DeckitSystem
 // A mod's page at `deckit://<mod>.mod/`, served from the mod's folder, keeping what the web keeps in the data store
 // `store`, every document of it starting with `script` in deckit's world, the page's own world seeing none of it. What
 // it tells and asks crosses on the carriers `deck-tell`, `deck-ask` and `deck-ask-sync` to its listener, and on any
-// other carrier to its environment.
+// other carrier to its environment. It takes the pointer only inside its `inputRegion` while it has one.
 @MainActor
 public final class ModPage: Page {
     // MARK: - Property
@@ -23,10 +23,17 @@ public final class ModPage: Page {
 
     public let mod: String
     public let store: UUID
-    public let view: WKWebView
+    public var view: NSView { web }
+    // The rects that take the pointer, from its top left; nil, all of it.
+    public var inputRegion: [CGRect]? {
+        get { web.inputRegion }
+        set { web.inputRegion = newValue }
+    }
+
     public weak var listener: (any PageListener)?
     public weak var environment: (any PageEnvironment)?
     public var isGone: Bool { closed || navigation.ended }
+    let web: WebPageView
     private let messages: Messages
     private let navigation = PageNavigation()
     private let opening = PageOpening()
@@ -53,7 +60,7 @@ public final class ModPage: Page {
             WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Messages.world)
         )
         content.add(MessageHandler(messages), contentWorld: Messages.world, name: Messages.handler)
-        view = WebPageView(frame: .zero, configuration: configuration)
+        web = WebPageView(frame: .zero, configuration: configuration)
         Self.open[store, default: 0] += 1
         messages.told = { [weak self] carrier, body in
             guard let self else { return }
@@ -79,8 +86,8 @@ public final class ModPage: Page {
             guard let environment else { throw Unheard(channel: carrier) }
             return try await environment.page(self, asked: body, on: carrier)
         }
-        view.navigationDelegate = navigation
-        view.uiDelegate = opening
+        web.navigationDelegate = navigation
+        web.uiDelegate = opening
         opening.open = { [weak self] configuration, url in self?.surface(configuration, url: url) }
         navigation.ending = { [weak self] ending in
             guard let self else { return }
@@ -94,7 +101,7 @@ public final class ModPage: Page {
     public var address: URL { URL(string: "\(ModScheme.name)://\(mod).mod/")! }
 
     public func load() {
-        view.load(URLRequest(url: address))
+        web.load(URLRequest(url: address))
     }
 
     // `message` to deckit's world, unless the page is closed.
@@ -105,7 +112,7 @@ public final class ModPage: Page {
     // `message` to deckit's world on the carrier `carrier`, unless the page is closed.
     public func tell(_ message: JSONValue, on carrier: String) {
         guard !closed else { return }
-        view.callAsyncJavaScript(
+        web.callAsyncJavaScript(
             messages.tellSource(message, on: carrier),
             arguments: [:],
             in: nil,
@@ -117,10 +124,10 @@ public final class ModPage: Page {
     public func close() {
         guard !closed else { return }
         closed = true
-        view.stopLoading()
-        view.configuration.userContentController.removeAllScriptMessageHandlers()
-        view.configuration.userContentController.removeAllUserScripts()
-        view.removeFromSuperview()
+        web.stopLoading()
+        web.configuration.userContentController.removeAllScriptMessageHandlers()
+        web.configuration.userContentController.removeAllUserScripts()
+        web.removeFromSuperview()
         for surface in surfaces.values { surface.close() }
         Self.open[store, default: 1] -= 1
         if Self.open[store] == 0 { Self.open[store] = nil }
