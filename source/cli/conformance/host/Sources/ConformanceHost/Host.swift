@@ -319,7 +319,7 @@ final class Host {
     // A view, a mod's page on the base web or a web page it shows apart, shown in a borderless window of the host's off
     // every screen, never key, filled by it, so that it draws and takes input, as do the web pages laid over a mod's
     // page: once for each `owner`.
-    private func showInWindow(_ view: WKWebView, of owner: ObjectIdentifier) {
+    private func showInWindow(_ view: NSView, of owner: ObjectIdentifier) {
         guard setup.base == "web", windows[owner] == nil else { return }
         let window = NSWindow(
             contentRect: NSRect(x: -10000, y: -10000, width: 800, height: 600),
@@ -468,7 +468,7 @@ final class Host {
 
     // `view` seen, its animation frames running, in a window off every screen, which the system takes for covered:
     // WebKit's setting where it has it.
-    private static func seen(_ view: WKWebView) {
+    private static func seen(_ view: NSView) {
         let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
         guard view.responds(to: selector) else { return }
         typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
