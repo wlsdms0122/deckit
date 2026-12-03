@@ -90,7 +90,7 @@ final class Connection: Sendable {
         asks.withLock { $0.waiting.removeValue(forKey: id) }
     }
 
-    private static func error(_ json: JSONValue) -> DeckitError {
+    static func error(_ json: JSONValue) -> DeckitError {
         guard case let .object(members) = json else { return DeckitError("\(Value(json))") }
         let text = { (name: JSONName) -> String? in if case let .string(text)? = members[name] { text } else { nil } }
         return DeckitError(stage: text("stage"), kind: text("kind"), text("message") ?? "\(Value(json))")

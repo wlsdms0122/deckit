@@ -8,7 +8,7 @@
 import Foundation
 import Deck
 
-// What crosses between a module and the app: JSON's kinds.
+// What crosses between a mod or a module and the app: JSON's kinds, and on a connection a function.
 public enum Value: Equatable, Sendable {
     case null
     case bool(Bool)
@@ -16,8 +16,10 @@ public enum Value: Equatable, Sendable {
     case string(String)
     case array([Value])
     case object([String: Value])
+    case function(Function)
 
     // MARK: - Property
+    // Its JSON, a function none.
     public var json: JSONValue {
         switch self {
         case .null:
@@ -37,6 +39,9 @@ public enum Value: Equatable, Sendable {
 
         case let .object(members):
             .object(Dictionary(uniqueKeysWithValues: members.map { (JSONName($0.key), $0.value.json) }))
+
+        case .function:
+            .null
         }
     }
 
@@ -64,22 +69,26 @@ public enum Value: Equatable, Sendable {
     }
 
     // MARK: - Public
-    // Why it is no value to hand over, or nil: it is none, or holds a number that is not finite.
+    // Why it is no value to hand over where values alone go, or nil: it is none, or holds a number that is not finite or
+    // a function.
     var problem: String? {
-        self == .null ? "it is none" : infinite.map { "\($0) is not a finite number" }
+        self == .null ? "it is none" : inner
     }
 
     // MARK: - Private
-    private var infinite: Double? {
+    private var inner: String? {
         switch self {
         case let .number(number):
-            number.isFinite ? nil : number
+            number.isFinite ? nil : "\(number) is not a finite number"
 
         case let .array(values):
-            values.lazy.compactMap(\.infinite).first
+            values.lazy.compactMap(\.inner).first
 
         case let .object(members):
-            members.values.lazy.compactMap(\.infinite).first
+            members.values.lazy.compactMap(\.inner).first
+
+        case .function:
+            "a function is not a value"
 
         default:
             nil

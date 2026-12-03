@@ -185,6 +185,7 @@ let package = Package(
             dependencies: [
                 "Deck",
                 "DeckitWire",
+                "DeckitKit",
                 "DeckitNative",
                 "DeckitKitFixture"
             ],
