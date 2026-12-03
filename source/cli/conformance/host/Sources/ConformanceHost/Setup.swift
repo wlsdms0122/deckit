@@ -27,6 +27,10 @@ struct Setup: Decodable {
     let clipboard: String
     // The app the machine has for each scheme.
     let apps: [String: String]
+    // The folders the person chooses in each dialog of folders.
+    let chosen: [String]
+    // The host app's look, light or dark.
+    let appearance: String
     let fields: [String]
     let mainProcess: Bool
     let permissions: [Permission]

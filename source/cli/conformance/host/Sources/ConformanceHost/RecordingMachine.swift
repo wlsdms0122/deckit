@@ -10,16 +10,18 @@ import Deck
 import Deckit
 import DeckitSystem
 import DeckitWeb
+import DeckitShell
 
 // The machine as the conformance host gives it, keeping each thing it is asked for a look and reaching none of the
 // person's: it opens no address, keeping each one; shows no notification, keeping each one and pressing it when asked;
 // keeps the clipboard in a file of the run's; knows the app for an address of a scheme only where the case names one;
-// takes no ask to sit; hears no page's dialog; keeps what the web engine keeps in a file of the host app's folder; and
+// takes no ask to sit; hears no page's dialog; keeps what the web engine keeps in a file of the host app's folder;
 // lets a request fetched through a web session reach no address but on the loopback address, where the runner serves
-// the case's sites.
+// the case's sites; shows no dialog of folders, the person choosing the folders the case names; shows no path where it
+// lies, keeping each one; and has a screen of its own, in the look the case names.
 @MainActor
 final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpening, MachineApp, MachineSitting,
-    MachineDialogs, WebKeeping, WebReaching {
+    MachineDialogs, WebKeeping, WebReaching, MachineFolders, MachineReveal, MachineScreen {
     // MARK: - Property
     // What encodeURIComponent leaves as it is.
     private static let unreserved = CharacterSet(
@@ -28,20 +30,30 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
 
     let app: (name: String, version: String)
     let engines: [Engine] = []
+    // The screen's one display, which nothing of the person's shows.
+    let areas = [Rect(x: 0, y: 0, width: 1280, height: 800)]
+    var pointerArea: Rect { areas[0] }
+    private(set) var dark: Bool
     // Each address handed to open outside the app, `{ url, activates }`, in the order handed.
     private(set) var opened: [JSONValue] = []
     // Each notification handed to show and its press, in the order handed.
     private(set) var shown: [(notification: MachineNotification, pressed: @MainActor () -> Void)] = []
+    // Each path handed to show where it lies, in the order handed.
+    private(set) var revealed: [String] = []
     private let clipboard: URL
     private let apps: [String: String]
     private let keptFile: URL
     private var kept: [String: JSONValue]
+    private let chosen: [String]
+    private var changed: [@MainActor () -> Void] = []
 
     // MARK: - Initializer
     init(app: (name: String, version: String), setup: Setup) {
         self.app = app
         clipboard = URL(filePath: setup.clipboard)
         apps = setup.apps
+        chosen = setup.chosen
+        dark = setup.appearance == "dark"
         keptFile = URL(filePath: setup.electron).appending(path: "web.json")
         kept = (try? Data(contentsOf: keptFile))
             .flatMap { data in try? JSONDecoder().decode([String: JSONValue].self, from: data) } ?? [:]
@@ -107,6 +119,27 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
     func write(_ key: String, _ value: JSONValue) {
         kept[key] = value
         if let data = try? JSONEncoder().encode(kept) { try? data.write(to: keptFile, options: .atomic) }
+    }
+
+    // The folders the case names, the first alone where the dialog takes one, none where it names none, as a person
+    // who cancels.
+    func chooseFolders(title: String, button: String, message: String, multiple: Bool) async -> [String] {
+        multiple ? chosen : Array(chosen.prefix(1))
+    }
+
+    func reveal(_ path: String) {
+        revealed.append(path)
+    }
+
+    func appearance(_ changed: @escaping @MainActor () -> Void) {
+        self.changed.append(changed)
+    }
+
+    // The look turns dark, or light.
+    func turn(dark: Bool) {
+        guard dark != self.dark else { return }
+        self.dark = dark
+        changed.forEach { changed in changed() }
     }
 
     // MARK: - Private

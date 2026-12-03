@@ -23,7 +23,8 @@ let package = Package(
                 .product(name: "Deckit", package: "deckit"),
                 .product(name: "DeckitWire", package: "deckit"),
                 .product(name: "DeckitSystem", package: "deckit"),
-                .product(name: "DeckitWeb", package: "deckit")
+                .product(name: "DeckitWeb", package: "deckit"),
+                .product(name: "DeckitShell", package: "deckit")
             ],
             path: "Sources/ConformanceHost"
         )

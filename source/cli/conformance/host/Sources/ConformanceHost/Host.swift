@@ -12,14 +12,16 @@ import Deckit
 import DeckitWire
 import DeckitSystem
 import DeckitWeb
+import DeckitShell
 
 // The conformance runner's host app: deckit connected over the recording machine, set up as the case's [host] says,
-// with the host's layer stacked over it on each mod's page (conformance/page.js), on the base system, or on the base
-// web over the web engine. On the base web it shows a mod's page in a window of its own once its layer shows a web
-// page there, and a web page shown apart in another, and presses a web page its layer showed with WebKit's input, as a
-// person's press comes. It reaches deckit only through what connect answers, and talks to the runner over its socket:
-// it says once whether the start settled or was refused, answers each input and look it is asked, an input once no run
-// is between two states, and quits when asked.
+// with the host's layer stacked over it on each mod's page (conformance/page.js), on the base system, on the base web
+// over the web engine, or on the base shell over the shell over the web engine. On the base web it shows a mod's page
+// in a window of its own once its layer shows a web page there, and a web page shown apart in another, and presses a
+// web page its layer showed with WebKit's input, as a person's press comes. On the base shell it hands the shell the
+// look the case names, and turns it as asked. It reaches deckit only through what connect answers, and talks to the
+// runner over its socket: it says once whether the start settled or was refused, answers each input and look it is
+// asked, an input once no run is between two states, and quits when asked.
 @MainActor
 final class Host {
     // MARK: - Property
@@ -36,6 +38,7 @@ final class Host {
     private var socket: RunnerSocket?
     private var machine: RecordingMachine?
     private var deckit: Connected?
+    private var shell: Attach?
     private var settled = false
     private var windows: [ObjectIdentifier: NSWindow] = [:] // each view shown in a window of the host's, by its owner
     private var showed: [Double: WKWebView] = [:] // a show's place -> the web page it showed
@@ -80,9 +83,10 @@ final class Host {
 
     // Deckit connected as the case's [host] says, everything it is handed before the start part of starting it.
     private func connect() throws -> Connected {
-        guard setup.base == "system" || setup.base == "web" else {
-            throw CallError("this host runs the bases system and web, not \(setup.base)")
+        guard ["system", "web", "shell"].contains(setup.base) else {
+            throw CallError("this host runs the bases system, web and shell, not \(setup.base)")
         }
+        let shell = setup.base == "shell"
         let library = folder.appending(path: "deckit")
         let described = try JSONDecoder().decode(
             [String: JSONValue].self,
@@ -95,7 +99,7 @@ final class Host {
         self.machine = machine
         let key = try runKey()
 
-        return Connected.connect(
+        let deckit = Connected.connect(
             machine: Connected.Machine(
                 clipboard: machine,
                 notifications: machine,
@@ -122,12 +126,19 @@ final class Host {
                 sources: setup.sources.map { source in URL(filePath: source, directoryHint: .isDirectory) },
                 downloads: URL(filePath: setup.downloads, directoryHint: .isDirectory)
             ),
-            web: setup.base == "web",
+            web: setup.base != "system",
             mainProcess: setup.mainProcess,
-            layers: [Layer(name: "conformance")],
-            permissions: setup.permissions,
-            fields: setup.fields
+            layers: (shell ? [Attach.layer] : []) + [Layer(name: "conformance")],
+            permissions: (shell ? Attach.permissions : []) + setup.permissions,
+            fields: (shell ? Attach.fields : []) + setup.fields
         )
+        if shell {
+            let attach = Attach(folders: machine, reveal: machine)
+            try attach.bind(deckit.channels)
+            self.shell = attach
+        }
+
+        return deckit
     }
 
     // The run's data key, kept in the host app's own folder of data from the run's first start: every data store is
@@ -198,6 +209,10 @@ final class Host {
 
             case "answer":
                 return none("the host holds no ask of \(asked["party"].flatMap(Self.text) ?? "")")
+
+            case "appearance" where shell != nil:
+                machine?.turn(dark: asked["appearance"] == .string("dark"))
+                return .object([:])
 
             default:
                 return none("this host answers no input \(input) on the base \(setup.base)")
@@ -338,7 +353,10 @@ final class Host {
                 ])
             }))
 
-        case "revealed", "windows":
+        case "revealed":
+            return answers(.array(machine.revealed.map(JSONValue.string)))
+
+        case "windows":
             return answers(.array([]))
 
         case "heard", "delegated":
