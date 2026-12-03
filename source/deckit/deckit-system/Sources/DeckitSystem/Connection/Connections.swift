@@ -12,7 +12,8 @@ import DeckitWire
 // Connections between mods, as the core judges them: the core says which stand and whether a message on one goes, and
 // what crosses goes from page to page through here, never read. A connection is handed to its client while it stands,
 // and so is one its service refused, with why: one that ended while its exports were asked for is left out. The
-// service is handed the client's name and credential; the client, the name alone.
+// service is handed the client's name and credential; the client, the name alone. A reach by id and a call are told
+// `requests` as the asking mod's of the other.
 @MainActor
 public final class Connections {
     // MARK: - Property
@@ -22,6 +23,7 @@ public final class Connections {
     private let passage: Passage
     private let identity: Identity
     private let runner: Runner
+    private let requests: Requests
     // The ids of the connections that stand, as the core told them.
     private var standing: Set<Int> = []
 
@@ -42,11 +44,12 @@ public final class Connections {
     ]
 
     // MARK: - Initializer
-    public init(core: Core, passage: Passage, identity: Identity, runner: Runner) {
+    public init(core: Core, passage: Passage, identity: Identity, runner: Runner, requests: Requests) {
         self.core = core
         self.passage = passage
         self.identity = identity
         self.runner = runner
+        self.requests = requests
         passage.declare(Self.channels)
         listen()
         runner.handleEffects { [weak self] answer in self?.act(answer) }
@@ -163,6 +166,7 @@ public final class Connections {
             let mod = try identity.mod(from: page).id
             let (run, lifecycle) = (Int(payload["run"]?.number ?? 0), Int(payload["lifecycle"]?.number ?? 0))
             let target = payload["target"]?.text ?? ""
+            requests.tell(from: mod, to: target)
             try await runner.ask { core in try await core.reach(target, from: mod, run: run, lifecycle: lifecycle) }
 
             return .null
@@ -179,6 +183,7 @@ public final class Connections {
         passage.answer(Channels.DeckitConnection.call) { [weak self] payload, page in
             guard let self else { return .null }
             let other = try await route(payload, from: page)
+            requests.tell(from: try identity.mod(from: page).id, to: other.principal)
             guard let callee = identity.page(of: other.principal) else { throw ConnectionError.ended }
 
             return try await passage.ask(callee, on: Channels.DeckitConnection.called, .object([

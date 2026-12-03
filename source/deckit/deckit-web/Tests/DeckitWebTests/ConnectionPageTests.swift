@@ -85,6 +85,7 @@ struct ConnectionPageTests {
         let log = Log(folder: home.appending(path: "logs"), name: "test")
         let identity = Identity()
         let passage = Passage(identity: identity, log: log)
+        passage.declare([Self.call, Self.heard])
         let setup = Setup(passage: passage, identity: identity)
         setup.stack(Layer(name: "conformance"))
         let maker = Maker(key: key, script: try Self.script())
@@ -97,7 +98,7 @@ struct ConnectionPageTests {
             log: log
         )
         let services: [AnyObject] = [
-            Connections(core: core, passage: passage, identity: identity, runner: runner),
+            Connections(core: core, passage: passage, identity: identity, runner: runner, requests: Requests()),
             Events(core: core, passage: passage, identity: identity, runner: runner, log: log),
             Records(core: core, passage: passage, identity: identity)
         ]

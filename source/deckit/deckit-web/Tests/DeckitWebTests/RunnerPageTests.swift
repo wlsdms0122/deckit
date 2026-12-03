@@ -75,6 +75,7 @@ struct RunnerPageTests {
         var told: [String] = []
         sut.observe { notification, run in told.append("\(notification) \(run.mod) \(run.number) \(run.state)") }
         var begun: [JSONName: JSONValue] = [:]
+        passage.declare([Channels.DeckitConnection.begin, Channels.DeckitOpen.open])
         passage.answer(Channels.DeckitConnection.begin) { payload, _ in
             begun = payload
             return .array([])

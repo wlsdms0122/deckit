@@ -12,9 +12,10 @@ import Deckit
 import DeckitWire
 @testable import DeckitSystem
 
-// Connections, events and records between pages that stand in for the mods' on the real core: `a`, a system mod
-// granted deckit.reach-mods, and `b`, granted nothing, with its exports for those that reach it by id opened in
-// lifecycle 0, both running, each lifecycle 0 of their runs begun.
+// Connections, events, records, contributions and requests between pages that stand in for the mods' on the real core:
+// `a`, a system mod granted deckit.reach-mods and providing `x/api`, and `b`, granted nothing, contributing to
+// `x/api`, with its exports for those that reach it by id opened in lifecycle 0, both running, each lifecycle 0 of
+// their runs begun.
 @MainActor
 @Suite("Connections, events and records", .serialized)
 final class ConnectionTests {
@@ -25,6 +26,9 @@ final class ConnectionTests {
     private let maker = FakeMaker()
     // What answers the pages, held for the test.
     private var services: [AnyObject] = []
+    private let requests = Requests()
+    // Each request told, as `from>to`.
+    private var told: [String] = []
 
     // MARK: - Test
     @Test("a reach by id connects the mods, a call across it is answered by the other end, and its release ends it")
@@ -86,6 +90,25 @@ final class ConnectionTests {
         #expect(released == .object(["value": .null]))
         #expect(ends == [.object(["id": id]), .object(["id": id])])
         #expect(after.members?["error"]?.members?["kind"] == .string("ENDED"))
+        #expect(told == ["a>b", "a>b"])
+    }
+
+    @Test("what mods contribute to an interface is handed its owner, each entry with its mod, and no other mod")
+    func contributions() async throws {
+        // Given
+        let (a, b) = try await started()
+
+        // When
+        let owned = await a.ask("deckit-shell:contributions", .object(["interface": .string("x/api")]))
+        let notOwned = await b.ask("deckit-shell:contributions", .object(["interface": .string("x/api")]))
+
+        // Then
+        #expect(owned == .object(["value": .array([.object([
+            "mod": .object(["name": .string("b")]),
+            "credential": .object(["mod": .string("b"), "permissions": .array([])]),
+            "entry": .object(["title": .string("B")])
+        ])])]))
+        #expect(notOwned.members?["error"]?.members?["kind"] == .string("NOT_OWNER"))
     }
 
     @Test("a reach the core or the guard refuses is answered with its kind")
@@ -201,7 +224,8 @@ final class ConnectionTests {
     // `a` and `b` launched, the services bound, each run's lifecycle 0 begun.
     private func started() async throws -> (FakePage, FakePage) {
         let sources = root.appending(path: "source")
-        for (id, permissions) in [("a", "[permissions]\n\"deckit.reach-mods\" = \"Reaches.\"\n"), ("b", "")] {
+        let provider = "[permissions]\n\"deckit.reach-mods\" = \"Reaches.\"\n[interfaces]\nprovides = { \"x/api\" = [1] }\n"
+        for (id, permissions) in [("a", provider), ("b", "[[contributes.\"x/api\"]]\ntitle = \"B\"\n")] {
             let folder = sources.appending(path: id)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let manifest = "id = \"\(id)\"\nversion = \"1.0.0\"\napi = \"1.0.0\"\nmain = \"main.js\"\n\(permissions)"
@@ -233,11 +257,13 @@ final class ConnectionTests {
             log: log
         )
         services = [
-            Connections(core: core, passage: passage, identity: identity, runner: runner),
+            Connections(core: core, passage: passage, identity: identity, runner: runner, requests: requests),
+            Contributions(core: core, passage: passage, identity: identity),
             Events(core: core, passage: passage, identity: identity, runner: runner, log: log),
             Records(core: core, passage: passage, identity: identity),
             runner
         ]
+        _ = requests.onRequest { [weak self] request in self?.told.append("\(request.from)>\(request.to)") }
         try await runner.launch("a")
         try await runner.launch("b")
         let a = try #require(maker.pages["a"]?.last)
