@@ -15,7 +15,8 @@ let package = Package(
         .library(name: "DeckitWeb", targets: ["DeckitWeb"]),
         .library(name: "DeckitNative", targets: ["DeckitNative"]),
         .library(name: "DeckitKit", targets: ["DeckitKit"]),
-        .executable(name: "deckit", targets: ["DeckitServer"])
+        .executable(name: "deckit", targets: ["DeckitServer"]),
+        .executable(name: "packages-Package", targets: ["PackagesPackage"])
     ],
     targets: [
         .target(
@@ -90,6 +91,16 @@ let package = Package(
                 "DeckitKit"
             ],
             path: "deckit-kit/Tests/DeckitKitFixture"
+        ),
+        // Packages' module, which deckit build places in that mod's folder as native/Package.
+        .executableTarget(
+            name: "PackagesPackage",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitKit"
+            ],
+            path: "mods/packages/native/Package"
         ),
         .executableTarget(
             name: "DeckitServer",

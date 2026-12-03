@@ -1,20 +1,34 @@
 // The packages mod (mods/packages) over a stand-in for deckit: the version requirements package.toml writes, the
-// versions each takes, the package file of a folder as its main process module reads it, the dependencies read against
-// the mods installed, and deckit/packages installing through deckit.mods, dry or refused while one is unmet.
-// Exits 1 with a line for each check that failed.
+// versions each takes, the package file of a folder as its native module (native/Package), built first, reads it,
+// the dependencies read against the mods installed, and deckit/packages installing through deckit.mods, dry or
+// refused while one is unmet. Exits 1 with a line for each check that failed.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
+const { pathToFileURL } = require('url');
+const { isDeepStrictEqual } = require('util');
 
 const MOD = path.join(__dirname, '..', '..', 'deckit', 'mods', 'packages');
 const { requirementOf, takes } = require(path.join(MOD, 'src', 'requirement', 'requirement.js'));
 const { dependenciesOf, unmetOf } = require(path.join(MOD, 'src', 'dependency', 'dependency.js'));
 const { packages } = require(path.join(MOD, 'src', 'packages', 'packages.js'));
-const packageFile = require(path.join(MOD, 'main-process', 'package', 'package.js'));
+const CORE = path.join(__dirname, '..', '..', 'deckit');
+const SCRATCH = path.join(__dirname, '..', '..', '..', '.build', 'core-test');
+const PRODUCT = 'packages-Package';
+
+// The binding is a file of a package, which requires Node's modules as Electron's main process runs it.
+globalThis.require = require;
 
 const json = (value) => JSON.stringify(value);
 
 async function main() {
+    const swift = ['--quiet', '--package-path', CORE, '--scratch-path', SCRATCH, '--product', PRODUCT];
+    execFileSync('swift', ['build', ...swift], { stdio: 'inherit' });
+    const bin = execFileSync('swift', ['build', '--show-bin-path', ...swift], { encoding: 'utf8' }).trim();
+    const { spawnModule } = await import(
+        pathToFileURL(path.join(CORE, 'deckit-electron', 'main-process', 'native.js')).href
+    );
     const failed = [];
     let count = 0;
     const check = (name, ok, seen) => {
@@ -78,7 +92,16 @@ async function main() {
         { id: 'notes', mod: { id: 'notes', version: '0.9.0' } },
         { id: 'calendar', refusal: { stage: 'read', kind: 'NOT_LOADABLE', message: 'no main.js' } },
     ];
-    const read = dependenciesOf({ dependencies: { forge: '1.0', notes: '^1', calendar: '2' } }, found);
+    // How the module reads a package file whose `dependencies` table holds `pairs`.
+    const readOf = (pairs) => ({ file: { dependencies: Object.fromEntries(pairs) }, dependencies: pairs });
+    const read = dependenciesOf(
+        readOf([
+            ['forge', '1.0'],
+            ['notes', '^1'],
+            ['calendar', '2'],
+        ]),
+        found
+    );
     check(
         'each dependency, with the version installed and whether it is taken',
         json(read) ===
@@ -89,20 +112,20 @@ async function main() {
             ]),
         read
     );
-    check('no table, no dependencies', json(dependenciesOf({}, found)) === '[]');
+    check('no table, no dependencies', json(dependenciesOf({ file: {} }, found)) === '[]');
     check(
         'a dependencies that is no table is refused',
-        thrown(() => dependenciesOf({ dependencies: ['forge'] }, found))?.kind === 'NOT_LOADABLE'
+        thrown(() => dependenciesOf({ file: { dependencies: ['forge'] } }, found))?.kind === 'NOT_LOADABLE'
     );
     check(
         'a requirement not written so is refused',
-        json(thrown(() => dependenciesOf({ dependencies: { forge: '>1' } }, found))) ===
+        json(thrown(() => dependenciesOf(readOf([['forge', '>1']]), found))) ===
             json({ message: 'package.toml: forge = ">1" is no version requirement', kind: 'NOT_LOADABLE' }),
-        thrown(() => dependenciesOf({ dependencies: { forge: '>1' } }, found))
+        thrown(() => dependenciesOf(readOf([['forge', '>1']]), found))
     );
     check(
         'a requirement of no text is refused',
-        thrown(() => dependenciesOf({ dependencies: { forge: { version: '1' } } }, found))?.kind === 'NOT_LOADABLE'
+        thrown(() => dependenciesOf(readOf([['forge', { version: '1' }]]), found))?.kind === 'NOT_LOADABLE'
     );
     const unmet = unmetOf(read);
     check(
@@ -114,7 +137,7 @@ async function main() {
     check('one unmet', unmetOf(read.slice(2))?.message === 'unmet dependency: calendar 2 is not installed');
     check('none unmet, no refusal', unmetOf(read.slice(0, 1)) === null && unmetOf([]) === null);
 
-    // The package file of a folder, as the main process module reads it.
+    // The package file of a folder, as the native module reads it.
     const folders = fs.mkdtempSync(path.join(os.tmpdir(), 'deckit-packages-test-'));
     const folderOf = (name, text) => {
         const folder = path.join(folders, name);
@@ -122,17 +145,25 @@ async function main() {
         if (text !== null) fs.writeFileSync(path.join(folder, 'package.toml'), text);
         return folder;
     };
-    const file = packageFile({ files: { refuse: (kind, message) => Object.assign(new Error(message), { kind }) } });
+    const module = spawnModule(path.join(bin, PRODUCT), { log: (line) => process.stderr.write(`${line}\n`) });
+    await module.start({ id: 'packages', data: folders });
+    const file = { read: (folder) => module.call(['read'], [folder]) };
     const bot = await file.read(path.join(__dirname, '..', '..', 'deckit', 'mods', 'bot'));
-    check("bot's package file names forge", json(bot) === json({ dependencies: { forge: '1.0' } }), bot);
+    check("bot's package file names forge", isDeepStrictEqual(bot, readOf([['forge', '1.0']])), bot);
     const none = await file.read(folderOf('none', null));
-    check('a folder with no package file holds nothing', json(none) === '{}', none);
+    check('a folder with no package file holds nothing', json(none) === '{"file":{}}', none);
     const quoted = await file.read(
-        folderOf('quoted', '# what it needs\n[dependencies]\n"com.example" = ">=1.2, <2" # a range\nforge = "1"\n')
+        folderOf('quoted', '# what it needs\n[dependencies]\nforge = "1"\n"com.example" = ">=1.2, <2" # a range\n')
     );
     check(
-        'a package file read as TOML',
-        json(quoted) === json({ dependencies: { 'com.example': '>=1.2, <2', forge: '1' } }),
+        'a package file read as TOML, its dependencies in the order written',
+        isDeepStrictEqual(
+            quoted,
+            readOf([
+                ['forge', '1'],
+                ['com.example', '>=1.2, <2'],
+            ])
+        ),
         quoted
     );
     const broken = await rejection(file.read(folderOf('broken', '[dependencies]\nforge = 1.0\n')));
@@ -144,16 +175,21 @@ async function main() {
 
     fs.writeFileSync(path.join(folders, 'file'), '');
     const named = await file.read(path.join(folders, 'file'));
-    check('a folder that names a file holds nothing', json(named) === '{}', named);
+    check('a folder that names a file holds nothing', json(named) === '{"file":{}}', named);
     fs.mkdirSync(path.join(folderOf('folder', null), 'package.toml'));
     const unread = await rejection(file.read(path.join(folders, 'folder')));
     check('a package file that does not read is refused', unread?.kind === 'NOT_LOADABLE', unread);
+    module.close();
+    await module.exited;
 
     // deckit/packages over a stand-in for deckit.mods, with the folders' package files as the module reads them.
     const files = {
-        '/m/ready': { dependencies: { forge: '1.0' } },
-        '/m/early': { dependencies: { notes: '^1', calendar: '2' } },
-        '/m/plain': {},
+        '/m/ready': readOf([['forge', '1.0']]),
+        '/m/early': readOf([
+            ['notes', '^1'],
+            ['calendar', '2'],
+        ]),
+        '/m/plain': { file: {} },
     };
     const asked = [];
     const deckit = {
@@ -167,7 +203,7 @@ async function main() {
             list: async () => found,
         },
     };
-    const service = packages(deckit, { read: async (folder) => files[folder] ?? {} });
+    const service = packages(deckit, { read: async (folder) => files[folder] ?? { file: {} } });
     const client = (permissions) =>
         service.exportsFor({ credential: { mod: 'settings', permissions }, mod: { name: 'Settings' } });
     const settings = client(['deckit.mods']);

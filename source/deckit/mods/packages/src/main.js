@@ -4,7 +4,7 @@ const { packages, INTERFACE } = require('./packages/packages.js');
 // installed at versions their requirements take. It has no view, and launches as a client connects to it.
 class Packages {
     async start(deckit, { mainProcess }) {
-        const file = await mainProcess.start('main-process/package/package.js');
+        const file = await mainProcess.start('native/Package');
         const service = packages(deckit, file);
         deckit.exports.register(INTERFACE, { connect: (connection) => service.exportsFor(connection) });
     }
