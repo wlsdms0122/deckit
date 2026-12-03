@@ -20,7 +20,7 @@ public final class Runner {
     private let passage: Passage
     private let identity: Identity
     private let maker: any PageMaker
-    private let timeout: RunTimeout
+    let timeout: RunTimeout
     private let log: Log
     private var sandboxes: [String: Sandbox] = [:]
     private var observers: [(LifecycleNotification, ModRun) -> Void] = []
