@@ -26,6 +26,8 @@ public final class Runner {
     private var observers: [(LifecycleNotification, ModRun) -> Void] = []
     private var effectHandlers: [(EffectAnswer) -> Void] = []
     private var waiters: [Waiter] = []
+    // Mod id -> how many reloads are bringing it back.
+    private var reloading: [String: Int] = [:]
     // Settled once the core has answered all that was asked of it, and its effects were done.
     private var asked: Task<Void, Never> = Task {}
 
@@ -121,6 +123,24 @@ public final class Runner {
         await until { (ending?.state ?? .notRunning) == .notRunning }
     }
 
+    // The mods named terminate, or are not running, and then each launches as `launch` does, `by` the mod that asks,
+    // their runs saying meanwhile that they load again. Returns once each has launched again, or failed to.
+    public func relaunch(_ ids: [String], by asker: String? = nil) async throws {
+        mark(ids, relaunches: true)
+        defer { mark(ids, relaunches: false) }
+        try await unload(ids)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for id in ids { group.addTask { try await self.launch(id, by: asker) } }
+            try await group.waitForAll()
+        }
+    }
+
+    // Every mod with a sandbox terminates and loads again.
+    public func relaunchAll() async throws {
+        let ids = Array(sandboxes.keys)
+        try await reload(ids, ids)
+    }
+
     // The mod a sandbox is open for.
     func mod(of id: String) -> Mod? {
         sandboxes[id]?.mod
@@ -160,6 +180,38 @@ public final class Runner {
     }
 
     // MARK: - Private
+    // Each mod named loads, and one whose run terminates once that run has ended, as the core keeps it. One launching
+    // or running is left as it is, one at the relaunch limit too. Returns once each has launched, or failed to.
+    private func load(_ ids: [String]) async throws {
+        guard !ids.isEmpty else { return }
+        let before = ids.map(runOf)
+        try await ask { core in try await core.load(ids) }
+
+        await until { [weak self] in
+            before.allSatisfy { run in run?.state != .terminating }
+                && ids.allSatisfy { id in self?.runOf(id)?.state != .launching }
+        }
+    }
+
+    // The mods named in `unloading` unload, and then each mod in `ids` loads, the runs of those that have one saying
+    // meanwhile that they load again.
+    private func reload(_ unloading: [String], _ ids: [String]) async throws {
+        mark(ids, relaunches: true)
+        defer { mark(ids, relaunches: false) }
+        try await unload(unloading)
+        try await load(ids)
+    }
+
+    // A reload starting or ending for the mods: their latest runs say they load again while any reload is bringing
+    // them back.
+    private func mark(_ ids: [String], relaunches: Bool) {
+        for id in Set(ids) {
+            let count = reloading[id, default: 0] + (relaunches ? 1 : -1)
+            reloading[id] = count > 0 ? count : nil
+            sandboxes[id]?.run?.relaunches = count > 0
+        }
+    }
+
     // Every effect is done, then what waits on what the core told.
     private func apply(_ effects: [EffectAnswer]) {
         for answer in effects { act(answer) }
@@ -216,7 +268,7 @@ public final class Runner {
     private func tell(_ notification: LifecycleNotification, _ told: Run, refusal: (any Refusal)?) {
         guard let sandbox = sandboxes[told.principal] else { return }
         if notification == .willLaunch {
-            sandbox.run = ModRun(mod: told.principal, number: told.number)
+            sandbox.run = ModRun(mod: told.principal, number: told.number, relaunches: reloading[told.principal] != nil)
             limitLaunch(told.principal, told.number)
         }
         guard let run = sandbox.run else { return }

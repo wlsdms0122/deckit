@@ -13,7 +13,8 @@ import DeckitWire
 @testable import DeckitSystem
 
 // The runner doing the core's effects on pages that stand in for a mod's: each page, as it loads, asks what it runs
-// and says it started, as a mod's page does, unless the test says otherwise. The mods `a` and `b` are read in place.
+// and says it started, as a mod's page does, unless the test says otherwise. The mods `a`, `b` and `c`, a background
+// mod, are read in place.
 @MainActor
 @Suite("Runner", .serialized)
 struct RunnerTests {
@@ -126,12 +127,70 @@ struct RunnerTests {
         #expect(quit == .object(["value": .null]))
     }
 
+    @Test("a background mod whose run fails is launched again by the core until its relaunch limit, and a launch then")
+    func failedRelaunches() async throws {
+        // Given
+        let sut = try await runner()
+        try await sut.start()
+        let page = try #require(maker.pages["c"]?.first)
+
+        // When
+        for number in 1...5 {
+            let run = try #require(sut.runOf("c"))
+            #expect(run.number == number && run.state == .running)
+            page.listener?.page(page, ended: .gone("oom"))
+            try await until { run.state == .notRunning && (number == 5 || sut.runOf("c")?.state == .running) }
+        }
+        let limited = try #require(sut.runOf("c"))
+        try await sut.launch("c")
+
+        // Then
+        #expect(limited.number == 5 && limited.failed)
+        #expect(limited.refusal?.kind == "RELAUNCH_LIMIT")
+        #expect(sut.runOf("c")?.number == 6 && sut.runOf("c")?.state == .running)
+        #expect(maker.pages["c"]?.count == 1 && page.loads == 6)
+    }
+
+    @Test("a mod relaunched ends, then launches, its runs saying meanwhile that it loads again")
+    func relaunchEndsThenLaunches() async throws {
+        // Given
+        let sut = try await runner()
+        try await sut.launch("a")
+        var told: [String] = []
+        sut.observe { notification, run in told.append("\(notification) \(run.number) \(run.relaunches)") }
+
+        // When
+        try await sut.relaunch(["a"])
+
+        // Then
+        #expect(told == ["willTerminate 1 true", "didTerminate 1 true", "willLaunch 2 true", "didLaunch 2 true"])
+        #expect(sut.runOf("a")?.relaunches == false)
+        #expect(sut.runOf("a")?.state == .running)
+    }
+
+    @Test("every mod with a sandbox relaunched ends and loads again")
+    func relaunchAll() async throws {
+        // Given
+        let sut = try await runner()
+        try await sut.launch("a")
+        try await sut.launch("b")
+
+        // When
+        try await sut.relaunchAll()
+
+        // Then
+        #expect(sut.runOf("a")?.number == 2 && sut.runOf("a")?.state == .running)
+        #expect(sut.runOf("b")?.number == 2 && sut.runOf("b")?.state == .running)
+        #expect(sut.runs().allSatisfy { run in !run.relaunches })
+    }
+
     // MARK: - Private
     private func runner(end: TimeInterval = 5) async throws -> Runner {
-        for id in ["a", "b"] {
+        for id in ["a", "b", "c"] {
             let folder = root.appending(path: "source").appending(path: id)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let manifest = "id = \"\(id)\"\nversion = \"1.0.0\"\napi = \"1.0.0\"\nmain = \"main.js\"\n"
+            let background = id == "c" ? "background = \"to test\"\n" : ""
+            let manifest = "id = \"\(id)\"\nversion = \"1.0.0\"\napi = \"1.0.0\"\nmain = \"main.js\"\n" + background
             try Data(manifest.utf8).write(to: folder.appending(path: "manifest.toml"))
             try Data("// \(id)".utf8).write(to: folder.appending(path: "main.js"))
         }

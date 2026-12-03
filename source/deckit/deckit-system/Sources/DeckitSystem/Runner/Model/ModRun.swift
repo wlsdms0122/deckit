@@ -12,7 +12,8 @@ import Deck
 // whatever holds it reads it as it is now. `summary` is what it contributes as a person reads it and `contributions`
 // what it contributes, as its page last reported them; `problem` the first one recorded against it, or why it failed
 // or crashed; `failed` whether it failed or crashed rather than ending as asked; `refusal` what it is refused with at
-// launch once it ended without launching or its mod is at the relaunch limit; `launchedAt` when it came to run.
+// launch once it ended without launching or its mod is at the relaunch limit; `launchedAt` when it came to run;
+// `relaunches` whether the runner loads the mod again once it has ended.
 @MainActor
 public final class ModRun {
     // MARK: - Property
@@ -25,11 +26,13 @@ public final class ModRun {
     public private(set) var failed = false
     public private(set) var refusal: CallError?
     public private(set) var launchedAt: Date?
+    public internal(set) var relaunches: Bool
 
     // MARK: - Initializer
-    init(mod: String, number: Int) {
+    init(mod: String, number: Int, relaunches: Bool) {
         self.mod = mod
         self.number = number
+        self.relaunches = relaunches
     }
 
     // MARK: - Public
