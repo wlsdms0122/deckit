@@ -14,10 +14,12 @@ import DeckitWeb
 // The machine as the conformance host gives it, keeping each thing it is asked for a look and reaching none of the
 // person's: it opens no address, keeping each one; shows no notification, keeping each one and pressing it when asked;
 // keeps the clipboard in a file of the run's; knows the app for an address of a scheme only where the case names one;
-// takes no ask to sit; hears no page's dialog; and keeps what the web engine keeps in a file of the host app's folder.
+// takes no ask to sit; hears no page's dialog; keeps what the web engine keeps in a file of the host app's folder; and
+// lets a request fetched through a web session reach no address but on the loopback address, where the runner serves
+// the case's sites.
 @MainActor
 final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpening, MachineApp, MachineSitting,
-    MachineDialogs, WebKeeping {
+    MachineDialogs, WebKeeping, WebReaching {
     // MARK: - Property
     // What encodeURIComponent leaves as it is.
     private static let unreserved = CharacterSet(
@@ -92,6 +94,10 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
 
     func watch(_ page: any Page, ended: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
         {}
+    }
+
+    func reach(_ url: URL) throws {
+        guard url.host() == "127.0.0.1" else { throw CallError("\(url.absoluteString) is not on the loopback address") }
     }
 
     func read(_ key: String) -> JSONValue? {

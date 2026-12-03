@@ -26,9 +26,11 @@ public final class Connected {
         let transport: any MachineTransport
         let dialogs: any MachineDialogs
         let keeping: any WebKeeping
+        let reaching: (any WebReaching)?
         let maker: any PageMaker
 
-        // `keeping` keeps what the web pages kept, and `maker` makes each mod's page.
+        // `keeping` keeps what the web pages kept, `reaching` says where a request fetched through a web session may
+        // go, anywhere where none is given, and `maker` makes each mod's page.
         public init(
             clipboard: any MachineClipboard,
             notifications: any MachineNotifications,
@@ -38,6 +40,7 @@ public final class Connected {
             transport: any MachineTransport,
             dialogs: any MachineDialogs,
             keeping: any WebKeeping,
+            reaching: (any WebReaching)? = nil,
             maker: any PageMaker
         ) {
             self.clipboard = clipboard
@@ -48,6 +51,7 @@ public final class Connected {
             self.transport = transport
             self.dialogs = dialogs
             self.keeping = keeping
+            self.reaching = reaching
             self.maker = maker
         }
     }
@@ -110,7 +114,7 @@ public final class Connected {
         let runner: Runner
         let mods: Mods
         let seats: Seats
-        let web: WebPages
+        let web: WebPages?
         let services: [any Sendable]
     }
 
@@ -146,6 +150,7 @@ public final class Connected {
     private let folders: Folders
     private let permissions: [Permission]
     private let fields: [String]
+    private let web: Bool
     private let system: DeckitSystem
     private let identity = Identity()
     private let passage: Passage
@@ -162,6 +167,7 @@ public final class Connected {
         machine: Machine,
         config: Config,
         folders: Folders,
+        web: Bool,
         layers: [Layer],
         permissions: [Permission],
         fields: [String]
@@ -169,24 +175,28 @@ public final class Connected {
         self.machine = machine
         self.config = config
         self.folders = folders
-        self.permissions = Self.permissions + permissions
+        self.permissions = Self.permissions + (web ? WebPages.permissions : []) + permissions
         self.fields = fields
+        self.web = web
         id = config.id
         name = config.name
         system = DeckitSystem(id: config.id, home: folders.home, user: folders.user)
         passage = Passage(identity: identity, log: system.log)
         setup = Setup(passage: passage, identity: identity)
-        for layer in layers { setup.stack(layer) }
         dialog = Dialogs(core: system.core, identity: identity, machine: machine.dialogs)
+        if web { setup.stack(webLayer()) }
+        for layer in layers { setup.stack(layer) }
     }
 
     // MARK: - Public
-    // Deckit connected to the host app and started: `layers` stack over deckit on each mod's page, and `permissions`
-    // and `fields` are those the layers define after deckit's own, and the manifest fields they name.
+    // Deckit connected to the host app and started: the web engine on it where `web` is set, its layer stacked first,
+    // then `layers` over deckit on each mod's page; `permissions` and `fields` are those the layers define after
+    // deckit's own and the web engine's, and the manifest fields they name.
     public static func connect(
         machine: Machine,
         config: Config,
         folders: Folders,
+        web: Bool = false,
         layers: [Layer] = [],
         permissions: [Permission] = [],
         fields: [String] = []
@@ -195,6 +205,7 @@ public final class Connected {
             machine: machine,
             config: config,
             folders: folders,
+            web: web,
             layers: layers,
             permissions: permissions,
             fields: fields
@@ -256,8 +267,8 @@ public final class Connected {
         try await started.value.seats
     }
 
-    // The web pages mods' pages show.
-    public func web() async throws -> WebPages {
+    // The web pages mods' pages show, nil where the web engine is not on deckit.
+    public func web() async throws -> WebPages? {
         try await started.value.web
     }
 
@@ -337,16 +348,19 @@ public final class Connected {
             log: log
         )
         let opening = Opening(passage: passage, machine: machine.opening)
-        let web = WebPages(
-            passage: passage,
-            identity: identity,
-            key: config.key,
-            id: config.id,
-            keeping: machine.keeping,
-            downloads: folders.downloads,
-            opening: opening,
-            clipboard: machine.clipboard
-        )
+        let web = self.web
+            ? WebPages(
+                passage: passage,
+                identity: identity,
+                key: config.key,
+                id: config.id,
+                keeping: machine.keeping,
+                downloads: folders.downloads,
+                opening: opening,
+                clipboard: machine.clipboard,
+                reaching: machine.reaching
+            )
+            : nil
         let about = About(version: config.version, source: config.source, name: config.name, home: folders.user)
         let services: [any Sendable] = [
             Records(core: core, passage: passage, identity: identity),
@@ -364,5 +378,19 @@ public final class Connected {
         outside.start()
 
         return Started(runner: runner, mods: mods, seats: seats, web: web, services: services)
+    }
+
+    // The web engine's layer, handed the prefix the mod's sessions are spelled under, keeping what the web pages keep
+    // of each mod.
+    private func webLayer() -> Layer {
+        let id = config.id
+        return Layer(
+            name: "web",
+            setup: { mod in .object(["sessions": .string("persist:\(id):\(mod):")]) },
+            keeps: Layer.Keeps(
+                kept: { [weak self] mod in (try? await self?.started.value.web)??.kept(mod) ?? false },
+                erase: { [weak self] mod in await (try? await self?.started.value.web)??.erase(mod) }
+            )
+        )
     }
 }

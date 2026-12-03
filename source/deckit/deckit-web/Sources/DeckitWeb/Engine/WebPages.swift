@@ -7,6 +7,7 @@
 
 import WebKit
 import Deck
+import Deckit
 import DeckitWire
 import DeckitSystem
 
@@ -15,7 +16,7 @@ import DeckitSystem
 // data store of its own, named under the app's data `key` and deckit's `id`. A document takes the web pages it showed
 // with it as it ends. What they download is written to `downloads` and kept in `keeping`; a download, and an app's
 // address a site goes to, is opened by `opening`; a site's clipboard is `clipboard`. The sessions a mod used are kept
-// in `keeping` too, so their data goes with the mod.
+// in `keeping` too, so their data goes with the mod. A request fetched through a session goes where `reaching` lets it.
 @MainActor
 public final class WebPages {
     // MARK: - Property
@@ -47,6 +48,32 @@ public final class WebPages {
         Web.trust,
         Web.refused
     ]
+    // The permissions the web engine checks, as a person reads them before installing.
+    public static let permissions = [
+        Permission(
+            id: "system.files",
+            name: "Files",
+            description: "It can open files in its own pages, where it can read what they hold."
+        ),
+        Permission(
+            id: "system.network",
+            name: "Network",
+            description: "It can read any address on the web or your network, "
+                + "past the rules that keep one site from reading another."
+        ),
+        Permission(
+            id: "system.certificates",
+            name: "Certificates",
+            description: "It can accept a certificate that cannot be verified, for one site, so that site's pages load."
+        ),
+        Permission(
+            id: "system.site-permissions",
+            name: "Site Permissions",
+            description: "It can let a site's pages use the camera, the microphone, notifications, your location, "
+                + "the apps links open in and, as far as its clipboard permissions reach, what you copied, "
+                + "and take that back."
+        )
+    ]
     // The state's key: mod id -> the names of the web sessions it used.
     private static let sessions = "web-sessions"
     // A cookie with no expiry would sign the person out of every site at each launch; a browser restoring its session
@@ -77,6 +104,7 @@ public final class WebPages {
     private var stores: [WebSession: WKWebsiteDataStore] = [:]
     private var keepers: [WebSession: CookieKeeper] = [:]
     private let keeping: any WebKeeping
+    private let reaching: (any WebReaching)?
     private let downloads: WebDownloads
     private let opening: Opening
     private let clipboard: any MachineClipboard
@@ -90,9 +118,11 @@ public final class WebPages {
         keeping: any WebKeeping,
         downloads: URL,
         opening: Opening,
-        clipboard: any MachineClipboard
+        clipboard: any MachineClipboard,
+        reaching: (any WebReaching)? = nil
     ) {
         self.passage = passage
+        self.reaching = reaching
         self.identity = identity
         self.key = key
         self.id = id
@@ -166,6 +196,7 @@ public final class WebPages {
             let session = try session(of: page, payload)
             let url = Self.text(payload["url"])
             guard Site.isWeb(url) else { throw Self.invalid("fetch", "\(url) is no web address") }
+            if let address = URL(string: url) { try reaching?.reach(address) }
             use(session)
 
             return try await WebFetch(store: store(of: session), limit: Self.fetchLimit).answer(payload)

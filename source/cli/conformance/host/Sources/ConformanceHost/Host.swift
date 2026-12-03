@@ -13,7 +13,8 @@ import DeckitSystem
 import DeckitWeb
 
 // The conformance runner's host app: deckit connected over the recording machine, set up as the case's [host] says,
-// with the host's layer stacked over it on each mod's page (conformance/page.js), on the base system alone. It reaches
+// with the host's layer stacked over it on each mod's page (conformance/page.js), on the base system, or on the base
+// web over the web engine. It reaches
 // deckit only through what connect answers, and talks to the runner over its socket: it says once whether the start
 // settled or was refused, answers each input and look it is asked, an input once no run is between two states, and quits
 // when asked.
@@ -71,7 +72,9 @@ final class Host {
 
     // Deckit connected as the case's [host] says, everything it is handed before the start part of starting it.
     private func connect() throws -> Connected {
-        guard setup.base == "system" else { throw CallError("this host runs the base system alone, not \(setup.base)") }
+        guard setup.base == "system" || setup.base == "web" else {
+            throw CallError("this host runs the bases system and web, not \(setup.base)")
+        }
         guard !setup.mainProcess else { throw CallError("this host runs no main process module") }
         let library = folder.appending(path: "deckit")
         let described = try JSONDecoder().decode(
@@ -94,6 +97,7 @@ final class Host {
                 transport: SocketTransport(),
                 dialogs: machine,
                 keeping: machine,
+                reaching: machine,
                 maker: PageMaking(storage: ModStorage(key: setup.id, id: setup.id), script: script)
             ),
             config: Connected.Config(
@@ -110,6 +114,7 @@ final class Host {
                 sources: setup.sources.map { source in URL(filePath: source, directoryHint: .isDirectory) },
                 downloads: URL(filePath: setup.downloads, directoryHint: .isDirectory)
             ),
+            web: setup.base == "web",
             layers: [Layer(name: "conformance")],
             permissions: setup.permissions,
             fields: setup.fields
