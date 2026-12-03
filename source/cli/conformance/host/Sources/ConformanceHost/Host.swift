@@ -238,7 +238,7 @@ final class Host {
                 return .object(refuses)
             }
             if what == "run" { return await runOf(mod) }
-            return (try? JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(one.manifest)))
+            return (try? JSONValue(encoding: one.manifest))
                 .map(answers) ?? none("the manifest of \(mod) did not encode")
 
         default:

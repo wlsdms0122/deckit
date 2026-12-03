@@ -9,26 +9,32 @@ import Foundation
 
 // A value as JSON text, each member of an object under its own name, two names of one canonical form as two, and the
 // members of an object in a fixed order of their names. `options` lay the text out: compact with none.
-package struct JSONWriter {
+public struct JSONWriter {
     // MARK: - Property
     private let options: JSONSerialization.WritingOptions
 
     // MARK: - Initializer
-    package init(options: JSONSerialization.WritingOptions = []) {
+    public init(options: JSONSerialization.WritingOptions = []) {
         self.options = options.union([.sortedKeys, .fragmentsAllowed])
     }
 
     // MARK: - Public
-    package func write(_ value: any Encodable) throws -> Data {
+    public func write(_ value: any Encodable) throws -> Data {
         let node = JSONNode()
         try value.encode(to: JSONNodeEncoder(node: node, codingPath: []))
-        return try JSONSerialization.data(withJSONObject: object(of: node), options: options)
+        let mark = Data("<\(UUID().uuidString)>".utf8)
+        var text = try JSONSerialization.data(withJSONObject: object(of: node, mark: mark), options: options)
+        while let found = text.range(of: mark) {
+            text.replaceSubrange(found, with: Data("\u{FEFF}".utf8))
+        }
+        return text
     }
 
     // MARK: - Private
     // The node as JSONSerialization writes it. An object is an NSMutableDictionary, which holds two names apart while
-    // their UTF-16 code units differ, and a node that holds nothing is an empty object.
-    private func object(of node: JSONNode) -> Any {
+    // their UTF-16 code units differ, and a node that holds nothing is an empty object. JSONSerialization drops a
+    // U+FEFF that begins a string value: that one is held as `mark`, put back in the text written.
+    private func object(of node: JSONNode, mark: Data) -> Any {
         switch node.content {
         case .null:
             return NSNull()
@@ -40,15 +46,16 @@ package struct JSONWriter {
             return value
 
         case let .string(value):
-            return value
+            guard value.unicodeScalars.first == "\u{FEFF}" else { return value }
+            return String(decoding: mark, as: UTF8.self) + String(value.unicodeScalars.dropFirst())
 
         case let .array(nodes):
-            return nodes.map(object(of:))
+            return nodes.map { node in object(of: node, mark: mark) }
 
         case let .object(nodes):
             let members = NSMutableDictionary()
             for (name, node) in nodes {
-                members[name.text] = object(of: node)
+                members[name.text] = object(of: node, mark: mark)
             }
             return members
 

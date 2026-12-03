@@ -48,7 +48,7 @@ final class RunnerSocket {
     }
 
     func say(_ message: JSONValue) {
-        guard var line = try? JSONEncoder().encode(message) else { return }
+        guard var line = try? JSONWriter().write(message) else { return }
         line.append(0x0A)
         connection.send(content: line, completion: .contentProcessed { _ in })
     }
