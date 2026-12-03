@@ -197,20 +197,18 @@ final class WebTab: NSObject {
         let configuration = WKFindConfiguration()
         configuration.backwards = back
         configuration.caseSensitive = matchCase
-        Task { @MainActor in
-            let counted = try? await view.callAsyncJavaScript(
-                "return window.__deckit?.count(text, matchCase) ?? 0",
-                arguments: ["text": text, "matchCase": matchCase],
-                in: nil,
-                contentWorld: WebTabScript.world
-            )
+        let quoted = String(decoding: (try? JSONEncoder().encode(text)) ?? Data("\"\"".utf8), as: UTF8.self)
+        run("window.__deckit?.count(\(quoted), \(matchCase)) ?? 0") { [self] counted in
             let matches = (counted as? NSNumber)?.intValue ?? 0
-            let result = try? await view.find(text, configuration: configuration)
-            let hit = result?.matchFound ?? false
-            // A search from no match going back starts past the first, at the last.
-            let last = start || active == 0 ? (back ? 1 : 0) : active
-            active = !hit || matches == 0 ? 0 : back ? (last - 2 + matches) % matches + 1 : last % matches + 1
-            found(self, hit ? matches : 0, active)
+            view.find(text, configuration: configuration) { [self] result in
+                MainActor.assumeIsolated {
+                    // A search from no match going back starts past the first, at the last.
+                    let last = start || active == 0 ? (back ? 1 : 0) : active
+                    let hit = result.matchFound && matches > 0
+                    active = !hit ? 0 : back ? (last - 2 + matches) % matches + 1 : last % matches + 1
+                    found(self, result.matchFound ? matches : 0, active)
+                }
+            }
         }
     }
 
@@ -291,10 +289,13 @@ final class WebTab: NSObject {
     }
 
     // Deckit's script `source` run in its world in the main frame, giving the page no user activation, which WebKit's
-    // public ways to run one give.
-    private func run(_ source: String) {
+    // public ways to run one give; `answer` takes what it answers, or nothing.
+    private func run(_ source: String, answer: @escaping @MainActor (Any?) -> Void = { _ in }) {
         unsafeBitCast(view, to: Gestureless.self)
-            .evaluate(source, url: nil, frame: nil, world: WebTabScript.world, gesture: false) { _, _ in }
+            .evaluate(source, url: nil, frame: nil, world: WebTabScript.world, gesture: false) { value, _ in
+                nonisolated(unsafe) let value = value
+                MainActor.assumeIsolated { answer(value) }
+            }
     }
 
     // The notifications shown, and the words waiting, go with the document of them.
