@@ -24,6 +24,9 @@ public final class Runner {
     private let log: Log
     private var sandboxes: [String: Sandbox] = [:]
     private var observers: [(LifecycleNotification, ModRun) -> Void] = []
+    private var problemListeners: [(ModRun) -> Void] = []
+    // Mod id -> its latest run that launched, while the mod is in the catalog the runs were last reconciled with.
+    private var launched: [String: ModRun] = [:]
     private var effectHandlers: [(EffectAnswer) -> Void] = []
     private var waiters: [Waiter] = []
     // Mod id -> how many reloads are bringing it back.
@@ -88,9 +91,19 @@ public final class Runner {
         sandboxes[mod]?.run
     }
 
+    // The mod's latest run that launched, ended or not.
+    public func launchedOf(_ mod: String) -> ModRun? {
+        launched[mod]
+    }
+
     // `observer(notification, run)` is told each of the lifecycle's notifications, for every run.
     public func observe(_ observer: @escaping (LifecycleNotification, ModRun) -> Void) {
         observers.append(observer)
+    }
+
+    // `listener(run)` is told each problem kept against a run.
+    public func onProblem(_ listener: @escaping (ModRun) -> Void) {
+        problemListeners.append(listener)
     }
 
     // `handler(effect)` is handed each effect the core answers that is not the runner's to do, and does those that are
@@ -179,6 +192,7 @@ public final class Runner {
         let current = mods.reduce(into: [String: Mod]()) { current, mod in current[mod.manifest.id] = mod }
         let stale = sandboxes.filter { id, sandbox in current[id]?.revision != sandbox.mod.revision }.map(\.key)
         let changed = stale.filter { id in current[id] != nil && (runOf(id)?.state ?? .notRunning) != .notRunning }
+        launched = launched.filter { id, _ in current[id] != nil }
         try await ask { core in try await core.reconnect() }
         try await reload(stale, changed)
     }
@@ -276,8 +290,10 @@ public final class Runner {
         case let .tell(notification, run):
             tell(notification, run, refusal: answer.refusal)
 
-        case let .keep(run):
-            sandboxes[run.principal]?.run?.update(run, refusal: answer.refusal)
+        case let .keep(told):
+            guard let run = sandboxes[told.principal]?.run else { return }
+            run.update(told, refusal: answer.refusal)
+            for listener in problemListeners { listener(run) }
 
         case let .stop(principal, number):
             stop(principal, number)
@@ -316,6 +332,7 @@ public final class Runner {
         }
         guard let run = sandbox.run else { return }
         run.update(told, refusal: refusal)
+        if notification == .didLaunch { launched[run.mod] = run }
         for observer in observers { observer(notification, run) }
     }
 

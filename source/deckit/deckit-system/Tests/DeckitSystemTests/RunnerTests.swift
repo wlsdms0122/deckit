@@ -289,6 +289,29 @@ struct RunnerTests {
         #expect(sut.runOf("a")?.number == 2 && sut.runOf("a")?.state == .running)
     }
 
+    @Test("a problem kept against a run is told, and its latest launched run is kept while its mod is in the catalog")
+    func problemAndLaunched() async throws {
+        // Given
+        let sut = try await runner()
+        var problems: [String] = []
+        sut.onProblem { run in problems.append("\(run.mod) \(run.number) \(run.problem ?? "")") }
+        try await sut.launch("a")
+        let run = try #require(sut.runOf("a"))
+        let page = try #require(maker.pages["a"]?.first)
+
+        // When
+        page.tell("deckit-shell:mod-problem", .object(["run": .number(1), "problem": .string("it slipped")]))
+        try await until { !problems.isEmpty }
+        try await sut.quit("a")
+        let ended = sut.launchedOf("a")
+        try await sut.reconcile(try await core.readCatalog().filter { mod in mod.manifest.id != "a" })
+
+        // Then
+        #expect(problems == ["a 1 it slipped"])
+        #expect(ended === run && run.state == .notRunning)
+        #expect(sut.launchedOf("a") == nil)
+    }
+
     // MARK: - Private
     private func runner(end: TimeInterval = 5) async throws -> Runner {
         try write("a")
