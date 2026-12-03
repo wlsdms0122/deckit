@@ -1,0 +1,372 @@
+//
+//  Runner.swift
+//  DeckitSystem
+//
+//  Created by JSilver on 12/3/26.
+//
+
+import Foundation
+import Deck
+import Deckit
+import DeckitWire
+
+// The mods' runs, as the core decides when a mod runs: what is asked of the runs and what happens to a page is told
+// the core, and the effects the core answers are done here in the order it answered them. A run's page says how it
+// starts by its channels, each message carrying the run's number `load` answered.
+@MainActor
+public final class Runner {
+    // MARK: - Property
+    private let core: Core
+    private let passage: Passage
+    private let identity: Identity
+    private let maker: any PageMaker
+    private let timeout: RunTimeout
+    private let log: Log
+    private var sandboxes: [String: Sandbox] = [:]
+    private var observers: [(LifecycleNotification, ModRun) -> Void] = []
+    private var effectHandler: (EffectAnswer) -> Void = { _ in }
+    private var waiters: [Waiter] = []
+    // Settled once the core has answered all that was asked of it, and its effects were done.
+    private var asked: Task<Void, Never> = Task {}
+
+    // MARK: - Initializer
+    public init(
+        core: Core,
+        passage: Passage,
+        identity: Identity,
+        maker: any PageMaker,
+        timeout: RunTimeout,
+        log: Log
+    ) {
+        self.core = core
+        self.passage = passage
+        self.identity = identity
+        self.maker = maker
+        self.timeout = timeout
+        self.log = log
+        listen()
+    }
+
+    // MARK: - Public
+    // The core launches the background mods. Returns once each has launched, or failed to.
+    public func start() async throws {
+        let effects = try await ask { core in try await core.start() }
+        let launching = effects.compactMap { answer -> String? in
+            guard case let .tell(.willLaunch, run) = answer.effect else { return nil }
+            return run.principal
+        }
+
+        await until { [weak self] in
+            guard let self else { return true }
+            return launching.allSatisfy { id in runOf(id)?.state != .launching }
+        }
+    }
+
+    // Each mod's latest run.
+    public func runs() -> [ModRun] {
+        sandboxes.values.compactMap(\.run)
+    }
+
+    public func runOf(_ mod: String) -> ModRun? {
+        sandboxes[mod]?.run
+    }
+
+    // `observer(notification, run)` is told each of the lifecycle's notifications, for every run.
+    public func observe(_ observer: @escaping (LifecycleNotification, ModRun) -> Void) {
+        observers.append(observer)
+    }
+
+    // `handler(effect)` does each effect the core answers that is not the runner's to do.
+    public func handleEffects(with handler: @escaping (EffectAnswer) -> Void) {
+        effectHandler = handler
+    }
+
+    // The mod launches as asked, `by` the mod that asks or the shell for none, and one whose run terminates once that
+    // run has ended. One launching or running is left as it is. Returns once it has launched, or ended; throws what
+    // the run it asked for is refused with at launch where it did not launch.
+    public func launch(_ id: String, by asker: String? = nil) async throws {
+        let before = runOf(id)
+        let effects = try await ask { core in try await core.launch(id, by: asker) }
+        let launched = effects.contains { answer in
+            guard case let .tell(.willLaunch, run) = answer.effect else { return false }
+            return run.principal == id
+        }
+        var run = launched ? runOf(id) : nil
+        if let before, before.state == .terminating {
+            await until { before.state != .terminating }
+            run = runOf(id) === before ? nil : runOf(id)
+        }
+        let waited = run
+        await until { [weak self] in (waited ?? self?.runOf(id))?.state != .launching }
+
+        if let refusal = run?.refusal { throw refusal }
+    }
+
+    // The mods named terminate. Returns once the run each had has ended, whether or not it launches again.
+    public func unload(_ ids: [String]) async throws {
+        guard !ids.isEmpty else { return }
+        let ending = ids.map(runOf)
+        _ = try await ask { core in try await core.unload(ids) }
+
+        await until { ending.allSatisfy { run in (run?.state ?? .notRunning) == .notRunning } }
+    }
+
+    // The mod quits as asked, as `unload` ends it, `by` refused as `launch` refuses it. Returns once the run it had
+    // has ended.
+    public func quit(_ id: String, by asker: String? = nil) async throws {
+        let ending = runOf(id)
+        _ = try await ask { core in try await core.quit(id, by: asker) }
+
+        await until { (ending?.state ?? .notRunning) == .notRunning }
+    }
+
+    // MARK: - Private
+    // What the core answers is done before anything asked after it is.
+    @discardableResult
+    private func ask(
+        _ call: @escaping @Sendable (Core) async throws -> [EffectAnswer]
+    ) async throws -> [EffectAnswer] {
+        let previous = asked
+        let core = core
+        let answered = Task { @MainActor [weak self] () -> Result<[EffectAnswer], any Error> in
+            await previous.value
+            do {
+                let effects = try await call(core)
+                self?.apply(effects)
+                return .success(effects)
+            } catch {
+                return .failure(error)
+            }
+        }
+        asked = Task { _ = await answered.value }
+
+        return try await answered.value.get()
+    }
+
+    private func send(_ call: @escaping @Sendable (Core) async throws -> [EffectAnswer], _ what: String) {
+        Task { [weak self] in
+            do {
+                try await self?.ask(call)
+            } catch {
+                self?.log.error("the core did not take \(what): \(error)")
+            }
+        }
+    }
+
+    // Every effect is done, then what waits on what the core told.
+    private func apply(_ effects: [EffectAnswer]) {
+        for answer in effects { act(answer) }
+        let done = waiters.filter { waiter in waiter.done() }
+        waiters.removeAll { waiter in waiter.done() }
+        for waiter in done { waiter.resume.resume() }
+    }
+
+    private func act(_ answer: EffectAnswer) {
+        switch answer.effect {
+        case let .open(job):
+            guard let mod = answer.found else { return effectHandler(answer) }
+            open(mod, granted: job.permissions)
+
+        case let .loadPage(principal):
+            guard let sandbox = sandboxes[principal], !sandbox.loadedItself else { return }
+            sandbox.page.load()
+
+        case let .tell(notification, run):
+            tell(notification, run, refusal: answer.refusal)
+
+        case let .keep(run):
+            sandboxes[run.principal]?.run?.update(run, refusal: answer.refusal)
+
+        case let .stop(principal, number):
+            stop(principal, number)
+
+        case let .kill(principal):
+            guard let sandbox = sandboxes[principal] else { return }
+            sandbox.page.close()
+            sandbox.page = makePage(for: sandbox.mod, granted: sandbox.granted)
+            sandbox.loadedItself = false
+
+        case let .close(principal):
+            sandboxes.removeValue(forKey: principal)?.page.close()
+
+        case .connect, .disconnect, .deliver, .wait, .refuse:
+            effectHandler(answer)
+        }
+    }
+
+    private func until(_ done: @escaping () -> Bool) async {
+        guard !done() else { return }
+        await withCheckedContinuation { continuation in
+            waiters.append(Waiter(done: done, resume: continuation))
+        }
+    }
+
+    // A run is one object from willLaunch on.
+    private func tell(_ notification: LifecycleNotification, _ told: Run, refusal: (any Refusal)?) {
+        guard let sandbox = sandboxes[told.principal] else { return }
+        if notification == .willLaunch {
+            sandbox.run = ModRun(mod: told.principal, number: told.number)
+            limitLaunch(told.principal, told.number)
+        }
+        guard let run = sandbox.run else { return }
+        run.update(told, refusal: refusal)
+        for observer in observers { observer(notification, run) }
+    }
+
+    private func open(_ mod: Mod, granted: [String]) {
+        let page = makePage(for: mod, granted: granted)
+        sandboxes[mod.manifest.id] = Sandbox(mod: mod, granted: granted, page: page)
+    }
+
+    // The sandbox's page, known as the mod's before it loads, so what it asks as it starts is the mod's. A page that
+    // did not load, or whose process ended, crashes the run it hosts.
+    private func makePage(for mod: Mod, granted: [String]) -> any Page {
+        let page = maker.page(for: mod)
+        let id = mod.manifest.id
+        page.listener = passage
+        identity.add(page, mod: PageMod(id: id, granted: granted))
+        identity.watch(page) { [weak self] ending in
+            guard let self, let sandbox = sandboxes[id] else { return }
+            switch ending {
+            case let .failed(why):
+                sandbox.loadedItself = false
+                crash(sandbox.run, "its page did not load (\(why))")
+
+            case let .gone(why):
+                sandbox.loadedItself = false
+                crash(sandbox.run, "its page ended (\(why))")
+
+            case .replaced, .destroyed:
+                break
+            }
+        }
+
+        return page
+    }
+
+    // A run whose code has not started in the time the core gives a launch has timed out.
+    private func limitLaunch(_ id: String, _ number: Int) {
+        let seconds = timeout.launch
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, let run = runOf(id), run.number == number, run.state == .launching else { return }
+            send({ core in try await core.timedOut(id, run: number) }, "a timeout")
+        }
+    }
+
+    // The run's end asked of its page, each of its lifecycles within its own limit. The core is told once the page
+    // answered, its time ran out or the page is gone.
+    private func stop(_ id: String, _ number: Int) {
+        let sandbox = sandboxes[id]
+        let limit = timeout.end * Double(sandbox?.lifecycles ?? 1)
+        Task { [weak self] in
+            if let sandbox, let passage = self?.passage {
+                _ = try? await passage.ask(sandbox.page, on: Channels.DeckitRunner.stop, timeout: limit)
+            }
+            self?.send({ core in try await core.stopped(id, run: number) }, "a stop")
+        }
+    }
+
+    private func crash(_ run: ModRun?, _ problem: String) {
+        guard let run, run.state != .notRunning, runOf(run.mod) === run else { return }
+        log.warn("\(run.mod): \(problem)")
+        let (id, number) = (run.mod, run.number)
+        send({ core in try await core.crashed(id, run: number, problem: problem) }, "a crash")
+    }
+
+    // A page that loaded again by itself runs again, in the document it loaded: the run it had ended with the
+    // document it ran in.
+    private func loadAgain(_ sandbox: Sandbox) async throws {
+        await asked.value
+        guard let run = sandbox.run, run.state != .launching else { return }
+        sandbox.loadedItself = true
+        defer { sandbox.loadedItself = false }
+        let (id, number) = (run.mod, run.number)
+        if run.state != .notRunning {
+            try await ask { core in try await core.crashed(id, run: number, problem: "its page loaded again") }
+        }
+        try await ask { core in try await core.load([id]) }
+    }
+
+    // The sandbox of the mod a page's message is from, while `number` is its latest run's.
+    private func sandbox(of page: any Page, run number: Int?) throws -> Sandbox? {
+        let mod = try identity.mod(from: page)
+        guard let sandbox = sandboxes[mod.id], number == nil || sandbox.run?.number == number else { return nil }
+        return sandbox
+    }
+
+    private func listen() {
+        passage.answer(Channels.DeckitRunner.load) { [weak self] _, page in
+            guard let self, let sandbox = try sandbox(of: page, run: nil) else {
+                throw CallError("no run of this page", kind: "REFUSED")
+            }
+            if sandbox.run?.state != .launching { try await loadAgain(sandbox) }
+            sandbox.loadedItself = false
+            guard let run = sandbox.run, run.state == .launching else {
+                throw CallError(sandbox.run?.problem ?? "it does not launch", kind: "REFUSED")
+            }
+            // A document of a run that has not ended, replaced, is one the page loads by itself.
+            identity.whenEnds(page) { [weak self, weak sandbox] ending in
+                guard let self, let sandbox, runOf(run.mod) === run, run.state != .notRunning else { return }
+                guard ending == .replaced || ending == .destroyed else { return }
+                if ending == .replaced && sandbox.page === page { sandbox.loadedItself = true }
+                crash(run, "its page went away")
+            }
+            sandbox.lifecycles = 1
+            let source = try sandbox.mod.entry.map { entry in try String(contentsOf: entry, encoding: .utf8) }
+
+            return .object([
+                "manifest": try JSONValue(encoding: sandbox.mod.manifest),
+                "granted": .array(sandbox.granted.map(JSONValue.string)),
+                "end": .number(timeout.end * 1000),
+                "source": .string(source ?? ""),
+                "run": .number(Double(run.number))
+            ])
+        }
+        passage.hear(Channels.DeckitRunner.described) { [weak self] payload, page in
+            guard let sandbox = try? self?.sandbox(of: page, run: payload["run"]?.number.map(Int.init)) else { return }
+            sandbox.lifecycles = max(1, payload["lifecycles"]?.number.map(Int.init) ?? 1)
+            sandbox.run?.report(summary: payload["summary"])
+        }
+        passage.hear(Channels.DeckitRunner.started) { [weak self] payload, page in
+            guard let self, let mod = identity.mod(of: page), let number = payload["run"]?.number.map(Int.init) else {
+                return
+            }
+            if let sandbox = try? sandbox(of: page, run: number) {
+                sandbox.run?.report(summary: payload["summary"], contributions: payload["contributions"])
+            }
+            let contribution = Contribution(payload["contributions"])
+            send({ core in try await core.started(mod.id, run: number, contributions: contribution) }, "a start")
+        }
+        passage.hear(Channels.DeckitRunner.problem) { [weak self] payload, page in
+            guard let self, let mod = identity.mod(of: page), let number = payload["run"]?.number.map(Int.init) else {
+                return
+            }
+            let problem = payload["problem"]?.text ?? ""
+            send({ core in try await core.report(mod.id, run: number, problem: problem) }, "a problem")
+        }
+        passage.hear(Channels.DeckitRunner.notStarted) { [weak self] payload, page in
+            guard let self, let mod = identity.mod(of: page), let number = payload["run"]?.number.map(Int.init) else {
+                return
+            }
+            let problem = payload["problem"]?.text ?? ""
+            send({ core in try await core.notStarted(mod.id, run: number, problem: problem) }, "a start refused")
+        }
+        // A run's own quit answers once its end is asked, not once it has ended: its code ends with it.
+        passage.answer(Channels.DeckitRunner.quit) { [weak self] payload, page in
+            guard let self, let sandbox = try sandbox(of: page, run: payload["run"]?.number.map(Int.init)),
+                let run = sandbox.run
+            else {
+                return .null
+            }
+            let id = run.mod
+            do {
+                try await ask { core in try await core.unload([id]) }
+            } catch {
+                log.error("\(id) did not quit: \(error)")
+            }
+
+            return .null
+        }
+    }
+}
