@@ -162,7 +162,152 @@ struct CoreTests {
         #expect(try await sut.readRecord(mod: "a", key: "last") == "49")
     }
 
+    @Test("a run is opened, launched, started, ended and killed by the effects the runner answers, and fails to start")
+    func runnerAnswersEffects() async throws {
+        // Given
+        try await initializeAndRead()
+
+        // When
+        let load = try await sut.load(["a"])
+        let started = try await sut.started("a", run: 1, contributions: contributions)
+        let problem = try await sut.report("a", run: 1, problem: "slow")
+        let unload = try await sut.unload(["a"])
+        let stopped = try await sut.stopped("a", run: 1)
+        _ = try await sut.load(["b"])
+        let notStarted = try await sut.notStarted("b", run: 1, problem: "threw")
+        let quit = await refusal { try await sut.quit("x", by: nil) }
+
+        // Then
+        #expect(load.map(\.line) == ["open a", "tell willLaunch a 1 launching", "loadPage a"])
+        #expect(load.first?.found?.manifest.id == "a")
+        #expect(started.map(\.line) == ["tell didLaunch a 1 running"])
+        #expect(problem.map(\.line) == ["keep a 1 slow"])
+        #expect(unload.map(\.line) == ["tell willTerminate a 1 terminating", "stop a 1"])
+        #expect(stopped.map(\.line) == ["tell didTerminate a 1 notRunning", "kill a"])
+        #expect(notStarted.map(\.line) == ["tell didFailToLaunch b 1 notRunning", "kill b"])
+        #expect(notStarted.first?.refusal?.kind == "NOT_LAUNCHED")
+        #expect(notStarted.first?.refusal?.stage == "launch")
+        #expect(quit?.kind == "NOT_INSTALLED")
+    }
+
+    @Test("a lifecycle begun is connected to the exports it uses, routed both ways, and hears what its job names")
+    func connectionsAndEventsAreAnswered() async throws {
+        // Given
+        try await initializeAndRead()
+        _ = try await sut.load(["a", "b"])
+        _ = try await sut.begin("a", run: 1, lifecycle: 0)
+        _ = try await sut.started("a", run: 1, contributions: contributions)
+
+        // When
+        let begun = try await sut.begin("b", run: 1, lifecycle: 0)
+        let toService = try await sut.route(from: "b", run: 1, connection: 1)
+        let toClient = try await sut.route(from: "a", run: 1, connection: 1)
+        let notAnEnd = await refusal { try await sut.route(from: "c", run: 1, connection: 1) }
+        let second = try await sut.begin("b", run: 1, lifecycle: 1)
+        try await sut.refuse(2)
+        let ended = try await sut.ended("b", run: 1, lifecycle: 1)
+        let reach = await refusal { try await sut.reach("a", from: "b", run: 1, lifecycle: 0) }
+        try await sut.listen("b", run: 1, names: ["a:saved", "a/api:changed"])
+        let event = try await sut.emit("saved", from: "a", run: 1)
+        let signal = try await sut.emit("a/api:changed", from: "a", run: 1)
+
+        // Then
+        #expect(begun.map(\.line) == ["1 a/api b#1@0 -> a#1@0"])
+        #expect(toService == Endpoint(principal: "a", run: 1, lifecycle: 0))
+        #expect(toClient == Endpoint(principal: "b", run: 1, lifecycle: 0))
+        #expect(notAnEnd?.kind == "NOT_AN_END")
+        #expect(second.map(\.line) == ["2 a/api b#1@1 -> a#1@0"])
+        #expect(ended.isEmpty)
+        #expect(reach?.kind == "NOT_PERMITTED")
+        #expect(event == EventDelivery(name: "a:saved", listeners: []))
+        #expect(signal == EventDelivery(name: "a/api:changed", listeners: ["b"]))
+    }
+
+    @Test("a user is added and listed, a mod's id is refused as a user, and a user removed is no user")
+    func usersAreAddedAndRemoved() async throws {
+        // Given
+        try await initializeAndRead()
+
+        // When
+        try await sut.addUser(User(id: "u", name: "User"))
+        let mod = await refusal { try await sut.addUser(User(id: "a", name: "A")) }
+        let users = try await sut.users()
+        let removed = try await sut.removeUser("u")
+        let again = await refusal { try await sut.removeUser("u") }
+
+        // Then
+        #expect(mod?.kind == "REFUSED")
+        #expect(users == [User(id: "u", name: "User")])
+        #expect(removed.isEmpty)
+        #expect(again?.kind == "NOT_FOUND")
+        #expect(try await sut.users().isEmpty)
+    }
+
+    @Test("a user sits at the local seat once, the seats' settings are changed by what is given, and nothing waits")
+    func seatsAreOpenedAndSet() async throws {
+        // Given
+        try await initializeAndRead()
+        let user = User(id: "u", name: "User")
+        try await sut.addUser(user)
+
+        // When
+        let seat = try await sut.openLocalSeat(for: "u")
+        let twice = await refusal { try await sut.openLocalSeat(for: "u") }
+        let seats = try await sut.seats()
+        let unchanged = try await sut.setSeatSettings(idleTime: nil, asking: nil)
+        let asking = try await sut.setSeatSettings(idleTime: nil, asking: true)
+        let negative = await refusal { try await sut.setSeatSettings(idleTime: -1, asking: nil) }
+        let both = try await sut.setSeatSettings(idleTime: 45, asking: false)
+        let reserved = await refusal { try await sut.writeState(folder: nil, key: "seats", text: "{}") }
+        let answer = await refusal { try await sut.answer(transport: "t1", allow: true) }
+
+        // Then
+        #expect(seat == Seat(id: "local", user: user, local: true))
+        #expect(twice?.kind == "ALREADY_RUNNING")
+        #expect(seats == [seat])
+        #expect(unchanged == SeatSettings(idleTime: 300, asking: false))
+        #expect(asking == SeatSettings(idleTime: 300, asking: true))
+        #expect(negative?.kind == "INVALID_ARGUMENT")
+        #expect(both == SeatSettings(idleTime: 45, asking: false))
+        #expect(reserved?.kind == "RESERVED")
+        #expect(answer?.kind == "NOT_FOUND")
+    }
+
+    @Test("a listed mod's storage is counted, and what is erased stays uncleared until it is cleared")
+    func storageIsCountedAndErased() async throws {
+        // Given
+        try await initializeAndRead()
+        try await sut.writeRecord(mod: "a", key: "tabs", text: "[1]")
+
+        // When
+        let usage = try await sut.usage("a")
+        let unlisted = await refusal { try await sut.usage("x") }
+        try await sut.erase("a")
+        let erased = try await sut.usage("a")
+        let uncleared = try await sut.uncleared()
+        try await sut.cleared("a")
+
+        // Then
+        #expect(usage.records.count == 1)
+        #expect(usage.data.count == 0)
+        #expect(unlisted?.kind == "NOT_INSTALLED")
+        #expect(erased.records.count == 0)
+        #expect(uncleared == ["a"])
+        #expect(try await sut.uncleared().isEmpty)
+    }
+
     // MARK: - Private
+    // `a`'s exports for `a/api`, opened in its first lifecycle.
+    private var contributions: Contribution {
+        Contribution(exportedIn: ["a/api": 0], awaits: [:])
+    }
+
+    // The core initialized, with the catalog read as the calls that run or count a mod ask it.
+    private func initializeAndRead() async throws {
+        _ = try await initialize()
+        _ = try await sut.readCatalog()
+    }
+
     private func initialize() async throws -> InitializeResult {
         try writeMod("a", in: "source", adding: "[interfaces]\nprovides = { \"a/api\" = [1] }")
         try writeMod("b", in: "source", adding: "[interfaces]\nuses = { \"a/api\" = 1 }")
