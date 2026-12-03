@@ -1,0 +1,85 @@
+//
+//  Attach.swift
+//  DeckitShell
+//
+//  Created by JSilver on 12/4/26.
+//
+
+import Foundation
+import Deck
+import Deckit
+import DeckitSystem
+
+// How a host app puts the shell on deckit, once, as it connects: it hands connect the shell's `layer`, the manifest
+// `fields` the shell reads of a mod and the `permissions` it defines. The layer stacks over deckit on each mod's page,
+// which so learns the shell is attached and stacks the shell's lifecycle over the system's: attach(shell, deckit,
+// frameworks) once the mod has started, detach() as its run ends, the handle `shell` refused ENDED after.
+@MainActor
+public enum Attach {
+    // MARK: - Property
+    // The shell's name among the layers stacked over deckit on a mod's page.
+    public static let layer = Layer(name: "shell")
+    // The manifest fields the shell reads of a mod, whether it runs or not: what it is on the desktop, the parent of
+    // its view, its icon, the words it is found by, then the styles it gives the pages.
+    public static let fields = ["activationPolicy", "view", "icon", "keywords", "styles"]
+    // The permissions the shell defines, in the order a person reads them: the windows', the keys', the look's, the
+    // seats', then the spaces'.
+    public static let permissions = [
+        Permission(
+            id: "system.overlay-windows",
+            name: "Overlay Windows",
+            description: "It can show a window of its own over every app's, on every desktop, "
+                + "whichever app is in front."
+        ),
+        Permission(
+            id: "deckit.panel-windows",
+            name: "Panel Windows",
+            description: "It can show a window of its own in the bar across the top of the app's window, and one over "
+                + "the desktop, under a spot a mod names for it or at a top corner."
+        ),
+        Permission(
+            id: "deckit.app-keys",
+            name: "App Keys",
+            description: "Its keys work wherever you are in the app, whatever is in front, "
+                + "and are taken from every page there."
+        ),
+        Permission(
+            id: "system.global-keys",
+            name: "Global Keys",
+            description: "Its keys work in every app, this one in front or not, and are taken from all of them."
+        ),
+        Permission(
+            id: "deckit.shell-keys",
+            name: "Shell Keys",
+            description: "It can change the keys of the app's desktop.",
+            privileged: true
+        ),
+        Permission(
+            id: "deckit.styles",
+            name: "Styles",
+            description: "It can change how every page in the app looks, other mods' among them, "
+                + "and so read what they show."
+        ),
+        Permission(
+            id: "deckit.fonts",
+            name: "Fonts",
+            description: "It can change the fonts and the text size every mod writes text in."
+        ),
+        Permission(
+            id: "deckit.seats",
+            name: "Seats",
+            description: "It can see who sits at the desktop, and show the view of one that sits.",
+            privileged: true
+        ),
+        Permission(
+            id: "deckit.spaces",
+            name: "Spaces",
+            description: "It can see the spaces, every window in each and who is where, and make, remove, name and "
+                + "order them, and move you and a window between them.",
+            privileged: true
+        )
+    ]
+
+    // MARK: - Public
+    // MARK: - Private
+}
