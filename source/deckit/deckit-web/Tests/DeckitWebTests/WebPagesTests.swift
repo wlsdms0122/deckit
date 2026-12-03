@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/3/26.
 //
 
+import AppKit
 import Foundation
 import Network
 import Testing
@@ -505,9 +506,22 @@ struct WebPagesTests {
             files.tell(Channels.WebEngine.load.name, ["id": .number(Double(id)), "url": .string(url)])
             _ = try await files.state(of: id) { state in !loading(state) && state["url"] == .string(url) }
         }
-        // Run as a script WebKit takes as coming of a press in the page.
+        // Run once the page is pressed, as a script WebKit takes as coming of the press.
         let run = { (id: Int, script: String) in
-            _ = try? await web.view(of: id)?.evaluateJavaScript("void (\(script))")
+            let view = web.view(of: id)
+            let press = NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+            if let press { view?.mouseDown(with: press) }
+            _ = try? await view?.evaluateJavaScript("void (\(script))")
         }
         let permit = { (question: [JSONName: JSONValue], allow: Bool) in
             files.tell(Channels.WebEngine.permit.name, ["ask": question["ask"] ?? .null, "allow": .bool(allow)])

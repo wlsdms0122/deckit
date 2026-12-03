@@ -804,4 +804,3 @@ private struct Question {
     let tab: Int
     var waiting: [CheckedContinuation<Bool, Never>]
 }
-
