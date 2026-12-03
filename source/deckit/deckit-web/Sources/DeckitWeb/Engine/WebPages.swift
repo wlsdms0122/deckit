@@ -90,6 +90,8 @@ public final class WebPages {
     private let id: String
     private var tabs: [Int: WebTab] = [:]
     private var sequence = 0
+    // The windows handed to their mod's pages that none has shown yet, by id.
+    private var handed: Set<Int> = []
     // mod|session|origin|permission: what a mod let a site have in one of its sessions, until the app quits. A refusal
     // is not kept, so a page refused by mistake can ask again once reloaded.
     private var granted: Set<String> = []
@@ -225,6 +227,11 @@ public final class WebPages {
     // Answers its id.
     public func show(in page: any Page, session: String) throws -> Int {
         try open(in: page, session: session, inPage: true).id
+    }
+
+    // The ids of the web pages the mod's page `page` shows, in the page or apart.
+    public func shown(by page: any Page) -> Set<Int> {
+        Set(tabs.values.filter { tab in tab.embedder === page }.map(\.id))
     }
 
     // The view of the web page `id`, while it is there.
@@ -430,6 +437,7 @@ public final class WebPages {
             in: page
         )
         told["page"] = .number(Double(tab.id))
+        handed.insert(tab.id)
         passage.tell(page, on: Web.opening, .object(told))
 
         return tab
@@ -508,6 +516,7 @@ public final class WebPages {
 
     private func close(_ tab: WebTab) {
         guard tabs.removeValue(forKey: tab.id) != nil else { return }
+        handed.remove(tab.id)
         tab.close()
         for (id, question) in questions where question.tab == tab.id { settle(id, false) }
         for key in refused.keys {
@@ -707,9 +716,10 @@ public final class WebPages {
 // The web pages a mod's page shows in itself, as deckit-electron/web/renderer.js asks for them: `web-show`
 // `{ partition, url }` answers the id of a web page of the mod's session `partition` spells, loaded at `url`, laid in
 // the mod's page and hidden until `web-place` `{ id, frame, visible }` places it, by the frame of its element in the
-// page; `web-focus` and `web-unfocus` `{ id }` hand it the keyboard and take it back, and `web-remove` `{ id }` closes
-// it. The page is told `web-told` `{ id, event }` as the web page takes the keyboard (`focus`), is pressed in
-// (`press`), or closes itself (`close`).
+// page, and `{ page }` answers `page`, a window handed to the mod's page, laid in it the same way, once. `web-focus`
+// and `web-unfocus` `{ id }` hand it the keyboard and take it back, and `web-remove` `{ id }` closes it. The page is
+// told `web-told` `{ id, event }` as the web page takes the keyboard (`focus`), is pressed in (`press`), or closes
+// itself (`close`).
 extension WebPages: PageEnvironment {
     // The mod's page `page` shows its web pages through the web engine.
     public func embed(_ page: ModPage) {
@@ -742,24 +752,34 @@ extension WebPages: PageEnvironment {
         }
     }
 
-    // A web page no session of the mod's names is not shown: null.
+    // A web page no session of the mod's names, or `page` no window handed to the mod's page, is not shown: null.
     public func page(_ page: ModPage, asked body: JSONValue, on carrier: String) async throws -> JSONValue {
         guard carrier == "web-show" else { throw Unheard(channel: carrier) }
-        guard case let .object(payload) = body, payload["page"] == nil else { return .null }
+        guard case let .object(payload) = body else { return .null }
+        if case let .number(id) = payload["page"] {
+            guard let tab = tabs[Int(id)], tab.embedder === page, handed.remove(tab.id) != nil else { return .null }
+            lay(tab, in: page)
+            return .number(Double(tab.id))
+        }
         let spelled = Self.text(payload["partition"]).split(separator: ":", omittingEmptySubsequences: false)
         guard spelled.count == 4, spelled[0] == "persist", spelled[1] == id, spelled[2] == page.mod,
             let tab = try? open(in: page, session: String(spelled[3]), inPage: true)
         else {
             return .null
         }
-        tab.view.isHidden = true
-        page.view.addSubview(tab.view)
-        tab.pressed = { tab in Self.told(tab, "press") }
-        tab.focused = { tab in Self.told(tab, "focus") }
+        lay(tab, in: page)
         let url = Self.text(payload["url"])
         if !Site.isBlank(url), let address = URL(string: url) { tab.load(address) }
 
         return .number(Double(tab.id))
+    }
+
+    // The web page `tab` laid in the mod's page `page`, hidden until it is placed.
+    private func lay(_ tab: WebTab, in page: ModPage) {
+        tab.view.isHidden = true
+        page.view.addSubview(tab.view)
+        tab.pressed = { tab in Self.told(tab, "press") }
+        tab.focused = { tab in Self.told(tab, "focus") }
     }
 
     private static func told(_ tab: WebTab, _ event: String) {
@@ -784,3 +804,4 @@ private struct Question {
     let tab: Int
     var waiting: [CheckedContinuation<Bool, Never>]
 }
+

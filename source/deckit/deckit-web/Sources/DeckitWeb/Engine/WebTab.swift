@@ -438,13 +438,15 @@ extension WebTab: WKNavigationDelegate {
 }
 
 extension WebTab: WKUIDelegate {
-    // `origin` is the opening frame's; a window opened with the command key held opens behind.
+    // `origin` is the opening frame's; a window opened with the command key held opens behind. Each press or key in
+    // the page opens at most one window.
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
         for action: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
+        guard (webView as? TabView)?.spend() == true else { return nil }
         let url = action.request.url?.absoluteString ?? ""
         let origin = Self.origin(of: action) ?? webView.url?.absoluteString ?? ""
         return windowOpen(self, url, origin, !action.modifierFlags.contains(.command), configuration)?.view
@@ -476,14 +478,28 @@ extension WebTab: WKUIDelegate {
     }
 }
 
-// A web page's view, telling of the mouse's button pressed in it and of the keyboard it takes.
+// A web page's view, telling of the mouse's button pressed in it and of the keyboard it takes, and holding whether
+// its last press or key has opened a window.
 private final class TabView: WKWebView {
     var pressed: () -> Void = {}
     var focused: () -> Void = {}
+    private var unspent = false
 
     override func mouseDown(with event: NSEvent) {
+        unspent = true
         pressed()
         super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        unspent = true
+        super.keyDown(with: event)
+    }
+
+    // Whether a window may open: once for each press or key.
+    func spend() -> Bool {
+        defer { unspent = false }
+        return unspent
     }
 
     override func becomeFirstResponder() -> Bool {

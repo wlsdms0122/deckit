@@ -16,10 +16,10 @@ import DeckitWeb
 // The conformance runner's host app: deckit connected over the recording machine, set up as the case's [host] says,
 // with the host's layer stacked over it on each mod's page (conformance/page.js), on the base system, or on the base
 // web over the web engine. On the base web it shows a mod's page in a window of its own once its layer shows a web
-// page there, and presses a web page its layer showed with WebKit's input, as a person's press comes. It reaches
-// deckit only through what connect answers, and talks to the runner over its socket: it says once whether the start
-// settled or was refused, answers each input and look it is asked, an input once no run is between two states, and quits
-// when asked.
+// page there, and a web page shown apart in another, and presses a web page its layer showed with WebKit's input, as a
+// person's press comes. It reaches deckit only through what connect answers, and talks to the runner over its socket:
+// it says once whether the start settled or was refused, answers each input and look it is asked, an input once no run
+// is between two states, and quits when asked.
 @MainActor
 final class Host {
     // MARK: - Property
@@ -37,7 +37,7 @@ final class Host {
     private var machine: RecordingMachine?
     private var deckit: Connected?
     private var settled = false
-    private var windows: [ObjectIdentifier: NSWindow] = [:] // each mod's page shown in a window of the host's
+    private var windows: [ObjectIdentifier: NSWindow] = [:] // each view shown in a window of the host's, by its owner
     private var showed: [Double: WKWebView] = [:] // a show's place -> the web page it showed
 
     // MARK: - Initializer
@@ -231,8 +231,9 @@ final class Host {
         let (running, none) = await runningPage(of: asked["mod"].flatMap(Self.text) ?? "")
         guard let deckit, let running else { return none }
         guard let page = running as? ModPage else { return self.none("the page of the run shows no web pages") }
-        showInWindow(page)
-        let before = Set(Self.webPages(of: page).map(ObjectIdentifier.init))
+        showInWindow(page.view, of: ObjectIdentifier(page))
+        let web = try? await deckit.web()
+        let before = web?.shown(by: page) ?? []
         let came: JSONValue
         do {
             let payload = asked.filter { name, _ in !["input", "mod", "id"].contains(name) }
@@ -245,8 +246,12 @@ final class Host {
                 "message": .string(refusal.message)
             ])
         }
-        let made = Self.webPages(of: page).first { view in !before.contains(ObjectIdentifier(view)) }
-        if let made, let step = asked["step"].flatMap(Self.number) { showed[step] = made }
+        let made = (web?.shown(by: page) ?? []).subtracting(before).compactMap { id in web?.view(of: id) }.first
+        if let made, let step = asked["step"].flatMap(Self.number) {
+            if made.superview == nil { showInWindow(made, of: ObjectIdentifier(made)) }
+            Self.seen(made)
+            showed[step] = made
+        }
 
         return came
     }
@@ -282,10 +287,11 @@ final class Host {
             ?? self.none("the layer did not answer quiet")
     }
 
-    // A mod's page, on the base web, shown in a borderless window of the host's off every screen, never key, filled by
-    // it, so that the web pages laid over it draw and take input: once.
-    private func showInWindow(_ page: ModPage) {
-        guard setup.base == "web", windows[ObjectIdentifier(page)] == nil else { return }
+    // A view, a mod's page on the base web or a web page it shows apart, shown in a borderless window of the host's off
+    // every screen, never key, filled by it, so that it draws and takes input, as do the web pages laid over a mod's
+    // page: once for each `owner`.
+    private func showInWindow(_ view: WKWebView, of owner: ObjectIdentifier) {
+        guard setup.base == "web", windows[owner] == nil else { return }
         let window = NSWindow(
             contentRect: NSRect(x: -10000, y: -10000, width: 800, height: 600),
             styleMask: [.borderless],
@@ -293,13 +299,14 @@ final class Host {
             defer: false
         )
         window.isReleasedWhenClosed = false
+        Self.seen(view)
         if let content = window.contentView {
-            page.view.frame = content.bounds
-            page.view.autoresizingMask = [.width, .height]
-            content.addSubview(page.view)
+            view.frame = content.bounds
+            view.autoresizingMask = [.width, .height]
+            content.addSubview(view)
         }
         window.orderFrontRegardless()
-        windows[ObjectIdentifier(page)] = window
+        windows[owner] = window
     }
 
     // The notification at the place `place` in what shown answers pressed, `{}`, or `{ none }` where there is none.
@@ -413,9 +420,13 @@ final class Host {
         }
     }
 
-    // The web pages laid in the mod's page `page`.
-    private static func webPages(of page: ModPage) -> [WKWebView] {
-        page.view.subviews.compactMap { view in view as? WKWebView }
+    // `view` seen, its animation frames running, in a window off every screen, which the system takes for covered:
+    // WebKit's setting where it has it.
+    private static func seen(_ view: WKWebView) {
+        let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        guard view.responds(to: selector) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(view.method(for: selector), to: Setter.self)(view, selector, false)
     }
 
     private func answers(_ value: JSONValue) -> JSONValue {
