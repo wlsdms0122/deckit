@@ -98,6 +98,11 @@ public final class Passage: PageListener {
         bind(channel, listener)
     }
 
+    // Whether `name` is a channel main answers asked sync.
+    public func answersSync(_ name: String) -> Bool {
+        answers[name]?.channel.sync ?? false
+    }
+
     public func tell(_ page: any Page, on channel: Channel, _ payload: JSONValue = .object([:])) {
         declared(channel)
         send(page, on: channel, payload)

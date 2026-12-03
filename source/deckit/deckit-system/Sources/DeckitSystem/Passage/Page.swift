@@ -16,8 +16,14 @@ public protocol Page: AnyObject {
     var listener: (any PageListener)? { get set }
     // Whether its document is gone and not replaced: closed, or its process ended.
     var isGone: Bool { get }
+    // Whether it runs the source its mod's main names, handed it as it loads, or code of its own.
+    var runsSource: Bool { get }
 
     func load()
     func tell(_ message: JSONValue)
     func close()
+}
+
+extension Page {
+    public var runsSource: Bool { true }
 }

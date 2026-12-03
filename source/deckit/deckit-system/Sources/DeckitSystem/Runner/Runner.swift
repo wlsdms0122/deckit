@@ -491,7 +491,9 @@ public final class Runner {
                 crash(run, "its page went away")
             }
             sandbox.lifecycles = 1
-            let source = try sandbox.mod.entry.map { entry in try String(contentsOf: entry, encoding: .utf8) }
+            let source = try sandbox.mod.entry.map { entry in
+                page.runsSource ? try String(contentsOf: entry, encoding: .utf8) : ""
+            }
 
             return .object([
                 "manifest": try JSONValue(encoding: sandbox.mod.manifest),
