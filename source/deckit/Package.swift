@@ -82,6 +82,7 @@ let package = Package(
             name: "DeckitShell",
             dependencies: [
                 "Deck",
+                "DeckitWire",
                 "DeckitSystem",
                 "DeckitWeb",
                 "DeckitNative"
