@@ -15,7 +15,7 @@ import DeckitWeb
 // The conformance runner's host app: deckit connected over the recording machine, set up as the case's [host] says,
 // with the host's layer stacked over it on each mod's page (conformance/page.js), on the base system alone. It reaches
 // deckit only through what connect answers, and talks to the runner over its socket: it says once whether the start
-// settled or was refused, answers each call and look it is asked, a call once no run is between two states, and quits
+// settled or was refused, answers each input and look it is asked, an input once no run is between two states, and quits
 // when asked.
 @MainActor
 final class Host {
@@ -158,6 +158,16 @@ final class Host {
             case "press":
                 return press(asked["notification"].flatMap(Self.number) ?? 0)
 
+            case "parties":
+                return await partiesSettled(asked["attached"])
+
+            // The machine takes no ask to sit: none is held to name or answer.
+            case "asked":
+                return .object([:])
+
+            case "answer":
+                return none("the host holds no ask of \(asked["party"].flatMap(Self.text) ?? "")")
+
             default:
                 return none("this host answers no input \(input) on the base \(setup.base)")
             }
@@ -268,6 +278,23 @@ final class Host {
         let running = try? await deckit.runs().first { one in one.run.mod == mod && one.run.state == .running }
         guard let page = running?.page else { return (nil, none("no run of \(mod) is running")) }
         return (page, .null)
+    }
+
+    // Returns `{}` once deckit has taken what the parties did: of each principal a party proved, `{ principal, open }`,
+    // the run is not ending while the party's end of its transport connection is `open`, and has ended once it is not.
+    private func partiesSettled(_ attached: JSONValue?) async -> JSONValue {
+        guard case let .array(each) = attached else { return .object([:]) }
+        let parties = each.map(Self.members).map { party in
+            (principal: party["principal"].flatMap(Self.text) ?? "", open: party["open"] == .bool(true))
+        }
+        while let runs = try? await deckit?.runs(),
+            parties.contains(where: { party in
+                let state = runs.first { one in one.run.mod == party.principal }?.run.state ?? .notRunning
+                return party.open ? state == .terminating : state != .notRunning
+            }) {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return .object([:])
     }
 
     // Returns once no run is between two states: each has started, or has ended.

@@ -24,6 +24,9 @@ public final class SocketTransport: MachineTransport {
         }
     }()
 
+    // Each socket listening, kept until it stops.
+    private var listeners: [ObjectIdentifier: SocketListener] = [:]
+
     // MARK: - Initializer
     public init() {}
 
@@ -35,7 +38,14 @@ public final class SocketTransport: MachineTransport {
     ) throws -> () -> Void {
         _ = Self.removedAtExit
         let listener = try SocketListener(path: path, limit: limit, opened: opened)
-        return { MainActor.assumeIsolated { listener.stop() } }
+        let key = ObjectIdentifier(listener)
+        listeners[key] = listener
+        return { [weak self] in
+            MainActor.assumeIsolated {
+                self?.listeners[key] = nil
+                listener.stop()
+            }
+        }
     }
 
     // MARK: - Private
