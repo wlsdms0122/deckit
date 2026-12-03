@@ -94,6 +94,7 @@ final class Host {
         let script = try String(contentsOf: folder.appending(path: setup.preload), encoding: .utf8)
         let machine = RecordingMachine(app: (name: "Deckit conformance", version: version), setup: setup)
         self.machine = machine
+        let key = try runKey()
 
         return Connected.connect(
             machine: Connected.Machine(
@@ -106,13 +107,13 @@ final class Host {
                 dialogs: machine,
                 keeping: machine,
                 reaching: machine,
-                maker: PageMaking(storage: ModStorage(key: setup.id, id: setup.id), script: script)
+                maker: PageMaking(storage: ModStorage(key: key, id: setup.id), script: script)
             ),
             config: Connected.Config(
                 id: setup.id,
                 name: "Deckit conformance",
                 api: api,
-                key: setup.id,
+                key: key,
                 version: version,
                 source: described["source"].flatMap(Self.text) ?? ""
             ),
@@ -127,6 +128,17 @@ final class Host {
             permissions: setup.permissions,
             fields: setup.fields
         )
+    }
+
+    // The run's data key, kept in the host app's own folder of data from the run's first start: every data store is
+    // named under it, so a run sees no other run's web data.
+    private func runKey() throws -> String {
+        let file = URL(filePath: setup.electron, directoryHint: .isDirectory).appending(path: "key")
+        if let kept = try? String(contentsOf: file, encoding: .utf8) { return kept }
+        let key = UUID().uuidString
+        try key.write(to: file, atomically: true, encoding: .utf8)
+
+        return key
     }
 
     private func settle(_ came: JSONValue) {

@@ -86,10 +86,17 @@ function assemble(archive, to) {
     return built;
 }
 
-// What WebKit keeps for Electron's app: the stores a run made go with it.
-function webKitStores() {
-    const plist = path.join(ELECTRON.electronApp(), 'Contents', 'Info.plist');
-    const id = execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', plist], { encoding: 'utf8' }).trim();
+// The name WebKit keeps each host app's data under: Electron's app's bundle identifier, the Swift host's program name.
+const WEBKIT_NAMES = {
+    electron: () => {
+        const plist = path.join(ELECTRON.electronApp(), 'Contents', 'Info.plist');
+        return execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', plist], { encoding: 'utf8' }).trim();
+    },
+    swift: () => 'deckit-conformance-host',
+};
+
+// What WebKit keeps for the host app WebKit knows by `id`: the stores the runs made go with them.
+function webKitStores(id) {
     const folder = path.join(require('os').homedir(), 'Library', 'WebKit', id, 'WebsiteDataStore');
     const list = () => (fs.existsSync(folder) ? fs.readdirSync(folder) : []);
     const before = new Set(list());
@@ -136,7 +143,7 @@ const main = async () => {
         execFileSync(path.join(__dirname, 'build'), { cwd: root, stdio: 'inherit' });
         assemble(APP.builtArchive(), hostApp);
         launch = HOSTS[host](hostApp);
-        clean = webKitStores();
+        clean = webKitStores(WEBKIT_NAMES[host]());
     }
 
     const counts = { passed: 0, failed: 0, 'too old': 0, 'not laid out': 0 };
