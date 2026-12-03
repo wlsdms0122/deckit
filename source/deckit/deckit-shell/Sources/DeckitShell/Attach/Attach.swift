@@ -89,7 +89,11 @@ public final class Attach {
         return true
     }
 
+    // The theme the pages wear, which the host app gives.
+    public let theme = Theme()
+
     private let files: Files
+    private let style = Style()
 
     // MARK: - Initializer
     public init(folders: any MachineFolders, reveal: any MachineReveal) {
@@ -100,6 +104,8 @@ public final class Attach {
     public func bind(_ channels: LayerChannels) throws {
         try files.bind(channels)
         try overlay.bind(channels)
+        try theme.bind(channels)
+        try style.bind(channels)
     }
 
     // MARK: - Private

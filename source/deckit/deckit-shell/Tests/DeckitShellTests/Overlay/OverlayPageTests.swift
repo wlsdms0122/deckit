@@ -15,7 +15,8 @@ import DeckitWeb
 @testable import DeckitShell
 
 // The overlay a mod's real page opens beside itself, in a window off screen that is never shown, in an app that is
-// never activated: the page asks main for its overlay through the passage, then opens it by the name answered.
+// never activated: the page asks main for its overlay through the passage, then opens it by the name answered, told
+// on `opening` first as deckit's page script tells it.
 @Suite("Overlay on a page", .serialized)
 @MainActor
 struct OverlayPageTests {
@@ -40,18 +41,20 @@ struct OverlayPageTests {
         page.listener = passage
         identity.add(page, mod: PageMod(id: "a", granted: []))
         window.contentView?.addSubview(page.view)
-        page.view.loadHTMLString("<p>a</p>", baseURL: nil)
+        page.view.loadHTMLString("<p>a</p>", baseURL: page.address)
         while page.view.isLoading { try await Task.sleep(for: .milliseconds(20)) }
-        let refused = try await page.view.evaluateJavaScript("window.open('', 'deckit-overlay') === null") as? Bool
+        let open = "((name) => { const asking = new XMLHttpRequest(); asking.open('POST', '/', false); "
+            + "asking.send(JSON.stringify({ channel: 'opening', body: { name }, document: 'a', after: 0 })); "
+            + "return window.open('', name); })('deckit-overlay')"
+        let refused = try await page.view.evaluateJavaScript("\(open) === null") as? Bool
 
         // When
         let asked = JSONValue.object(["channel": .string(Channels.ShellOverlay.open.name), "payload": .object([:])])
         let answer = await passage.page(page, asked: asked, sync: true)
         let opened = try await page.view.evaluateJavaScript(
-            "window.overlay = window.open('', 'deckit-overlay'); window.overlay !== null"
+            "window.overlay = \(open); window.overlay !== null"
         ) as? Bool
-        let again = try await page.view.evaluateJavaScript("window.open('', 'deckit-overlay') === window.overlay")
-            as? Bool
+        let again = try await page.view.evaluateJavaScript("\(open) === window.overlay") as? Bool
 
         // Then
         #expect(refused == true, "a page opens no window before main allows it its overlay")

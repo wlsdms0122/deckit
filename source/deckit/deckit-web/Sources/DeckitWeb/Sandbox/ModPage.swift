@@ -30,7 +30,8 @@ public final class ModPage: Page {
     private let messages: Messages
     private let navigation = PageNavigation()
     private let opening = PageOpening()
-    private var allowed: [(name: String, opened: (SurfacePage) -> Void)] = [] // in the order allowed
+    private var allowed: [String: (SurfacePage) -> Void] = [:] // a name -> who is told of the surface it opens
+    private var target: String? // the name the page's window.open under way targets, as the page tells it
     private var surfaces: [String: SurfacePage] = [:] // a name -> the surface open by it
     private var closed = false
 
@@ -58,6 +59,8 @@ public final class ModPage: Page {
             guard let self else { return }
             if carrier == "deck-tell" {
                 listener?.page(self, told: body)
+            } else if carrier == "opened" {
+                target = nil
             } else {
                 environment?.page(self, told: body, on: carrier)
             }
@@ -67,6 +70,11 @@ public final class ModPage: Page {
             if carrier == "deck-ask" || carrier == "deck-ask-sync" {
                 guard let listener else { throw Unheard(channel: carrier) }
                 return await listener.page(self, asked: body, sync: carrier == "deck-ask-sync")
+            }
+            if carrier == "opening" {
+                target = nil
+                if case let .object(payload) = body, case let .string(name)? = payload["name"] { target = name }
+                return .null
             }
             guard let environment else { throw Unheard(channel: carrier) }
             return try await environment.page(self, asked: body, on: carrier)
@@ -121,10 +129,10 @@ public final class ModPage: Page {
 
     // The page may open the document `name` beside itself by `window.open('', name)`, one at a time, `opened(surface)`
     // told once it is open; allowed again, `opened` is the one told from then on. WebKit tells no name a window is
-    // opened by, so a blank window the page opens is the first name allowed that is not open; any other is no window.
+    // opened by: the page tells it on `opening` `{ name }` before its window.open and `opened` after; a window of any
+    // other name, or of an address, is no window.
     public func allowSurface(_ name: String, opened: @escaping (SurfacePage) -> Void) {
-        allowed.removeAll { $0.name == name }
-        allowed.append((name, opened))
+        allowed[name] = opened
     }
 
     // The data store named `name` under `key`, a key of the app's own data: a UUID made from them, as WebKit names a
@@ -148,8 +156,10 @@ public final class ModPage: Page {
 
     // MARK: - Private
     private func surface(_ configuration: WKWebViewConfiguration, url: URL?) -> WKWebView? {
-        guard !closed, [nil, "", "about:blank"].contains(url?.absoluteString),
-            let (name, opened) = allowed.first(where: { surfaces[$0.name] == nil })
+        let name = target
+        target = nil
+        guard !closed, [nil, "", "about:blank"].contains(url?.absoluteString), let name, surfaces[name] == nil,
+            let opened = allowed[name]
         else { return nil }
         let surface = SurfacePage(name: name, configuration: configuration)
         surfaces[name] = surface
