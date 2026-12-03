@@ -81,6 +81,7 @@ let package = Package(
         .target(
             name: "DeckitShell",
             dependencies: [
+                "Deck",
                 "DeckitSystem",
                 "DeckitWeb",
                 "DeckitNative"
@@ -195,6 +196,7 @@ let package = Package(
         .testTarget(
             name: "DeckitShellTests",
             dependencies: [
+                "Deck",
                 "DeckitShell"
             ],
             path: "deckit-shell/Tests/DeckitShellTests"
