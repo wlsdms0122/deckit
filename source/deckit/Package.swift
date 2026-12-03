@@ -92,6 +92,14 @@ let package = Package(
             ],
             path: "deckit-kit/Tests/DeckitKitFixture"
         ),
+        // A native mod the tests of a native run launch.
+        .executableTarget(
+            name: "DeckitKitModFixture",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "deckit-kit/Tests/DeckitKitModFixture"
+        ),
         // Packages' module, which deckit build places in that mod's folder as native/Package.
         .executableTarget(
             name: "PackagesPackage",
@@ -163,7 +171,8 @@ let package = Package(
                 "DeckitWire",
                 "DeckitSystem",
                 "DeckitNative",
-                "DeckitKitFixture"
+                "DeckitKitFixture",
+                "DeckitKitModFixture"
             ],
             path: "deckit-native/Tests/DeckitNativeTests",
             resources: [

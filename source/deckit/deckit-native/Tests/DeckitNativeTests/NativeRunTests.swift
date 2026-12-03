@@ -18,6 +18,11 @@ import DeckitSystem
 @Suite("NativeRun", .timeLimit(.minutes(1)))
 struct NativeRunTests {
     // MARK: - Property
+    // The kit's mod fixture, built beside the tests' bundle.
+    private static let kit = Bundle(for: WebMaker.self).bundleURL.deletingLastPathComponent().appending(
+        path: "DeckitKitModFixture"
+    )
+
     private let root = FileManager.default.temporaryDirectory.appending(path: "native-run-tests-\(UUID().uuidString)")
     private let core = Core()
     private let identity = Identity()
@@ -159,9 +164,42 @@ struct NativeRunTests {
         #expect(processes.allSatisfy { !isAlive($0) })
     }
 
+    @Test("a mod made with the kit starts, ends at its stop in time, refuses with its problem, and relaunches")
+    func kitRuns() async throws {
+        // Given
+        let sut = try await runner(["a": "kit runs", "b": "kit crash", "c": "kit refuses"])
+        var told: [String] = []
+        sut.observe { notification, run in told.append("\(run.mod) \(notification) \(run.number)") }
+
+        // When
+        try await sut.launch("a")
+        let state = sut.runOf("a")?.state
+        let process = try #require(maker.processes("a").first)
+        let clock = ContinuousClock()
+        let quitting = clock.now
+        try await sut.quit("a")
+        let quit = clock.now - quitting
+        try await sut.launch("b")
+        let first = try #require(maker.processes("b").first)
+        try await until { told.contains("b didTerminate 1") }
+        try await sut.launch("b")
+        let second = maker.processes("b").last
+        let refusal = await thrown { try await sut.launch("c") }
+
+        // Then
+        #expect(state == .running)
+        #expect(quit < .seconds(2))
+        try await until { !isAlive(process) }
+        #expect(second != nil && second != first)
+        #expect(refusal != nil)
+        #expect(sut.runOf("c")?.problem == "its start threw: it refuses")
+        await sut.end()
+        await maker.endAll()
+    }
+
     // MARK: - Private
-    // A runner over the mods named, each native with the fixture in the mode given, or a web mod for none; each
-    // native one asks for system.main-process unless `permitted` leaves it out.
+    // A runner over the mods named, each native with the fixture in the mode given, the kit's for a mode `kit <mode>`,
+    // or a web mod for none; each native one asks for system.main-process unless `permitted` leaves it out.
     private func runner(
         _ mods: [String: String?],
         permitted: Set<String>? = nil,
@@ -179,7 +217,12 @@ struct NativeRunTests {
                     manifest += "[permissions]\n\"system.main-process\" = \"to test\"\n"
                 }
                 let main = folder.appending(path: "main")
-                let script = "#!/bin/sh\nexec /bin/sh '\(fixture.path(percentEncoded: false))' \(mode)\n"
+                let run = if mode.hasPrefix("kit ") {
+                    "'\(Self.kit.path(percentEncoded: false))' \(mode.dropFirst(4))"
+                } else {
+                    "/bin/sh '\(fixture.path(percentEncoded: false))' \(mode)"
+                }
+                let script = "#!/bin/sh\nexec \(run)\n"
                 try Data(script.utf8).write(to: main)
                 try FileManager.default.setAttributes(
                     [.posixPermissions: 0o755],
