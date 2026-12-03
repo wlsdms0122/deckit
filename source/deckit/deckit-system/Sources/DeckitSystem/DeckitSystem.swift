@@ -24,7 +24,7 @@ public final class DeckitSystem: Sendable {
     }
 
     // MARK: - Public
-    // The core initialized in deckit's folder (`Core.initialize`), said in the log.
+    // The core initialized in deckit's folder (`Core.initialize`), said in the log, then the mods loaded.
     public func start(
         ship: [ShippedMod],
         sources: [URL],
@@ -41,8 +41,27 @@ public final class DeckitSystem: Sendable {
             fields: fields
         )
         log.info("start, the core in \(home.folder.path(percentEncoded: false))")
+        await loadMods()
         return result
     }
 
     // MARK: - Private
+    // What the app ships installed, then the mods read. Mods the core could not read are none, and the log says why.
+    private func loadMods() async {
+        do {
+            for report in try await core.installShipped() {
+                if let problem = report.problem {
+                    log.warn("\(report.outcome) \(report.id): \(problem)")
+                } else {
+                    log.info("\(report.outcome) \(report.id)")
+                }
+            }
+            for mod in try await core.readCatalog() {
+                guard let problem = mod.problem else { continue }
+                log.warn("mod \(mod.manifest.id) not loaded: \(CallError(problem).message)")
+            }
+        } catch {
+            log.error("the mods were not read: \(error)")
+        }
+    }
 }

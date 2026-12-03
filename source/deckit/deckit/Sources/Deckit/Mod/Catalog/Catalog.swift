@@ -24,7 +24,7 @@ public final class Catalog {
     // Mod id -> how many times it was installed while deck ran.
     private var installs: [String: Int] = [:]
     // The mods as they were last read: what runs.
-    private(set) var lastRead: [Mod] = []
+    public private(set) var lastRead: [Mod] = []
     // Each interface a mod provides or uses, as the mods were last read, by name.
     public private(set) var interfaces: [InterfaceQueue] = []
     // Those of them that load, in their order.

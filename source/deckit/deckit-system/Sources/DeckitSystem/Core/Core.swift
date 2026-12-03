@@ -92,6 +92,11 @@ public actor Core {
         try current().readCatalog()
     }
 
+    // The mods as the catalog was last read, whether they load or not.
+    public func lastRead() throws -> [Mod] {
+        try current().catalog.lastRead
+    }
+
     public func interfaces() throws -> [InterfaceQueue] {
         try current().catalog.interfaces
     }
