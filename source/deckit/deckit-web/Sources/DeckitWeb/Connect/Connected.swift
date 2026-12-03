@@ -229,7 +229,7 @@ public final class Connected {
         try await started.value.mods.onRemoved(listener)
     }
 
-    // Each mod's latest run and the page it runs on.
+    // Each mod's latest run and the mod's page: the one the run runs on, or the next run's once it ended.
     public func runs() async throws -> [(run: ModRun, page: (any Page)?)] {
         let runner = try await started.value.runner
         return runner.runs().map { run in (run, identity.page(of: run.mod)) }
