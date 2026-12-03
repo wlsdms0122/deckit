@@ -49,6 +49,7 @@ let package = Package(
             ],
             path: "deckit-web/Sources/DeckitWeb",
             sources: [
+                "Engine",
                 "Messages",
                 "Sandbox",
                 "SchemeAnswer.swift",
