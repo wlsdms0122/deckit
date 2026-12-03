@@ -14,11 +14,10 @@ import DeckitWeb
 // The machine as the conformance host gives it, keeping each thing it is asked for a look and reaching none of the
 // person's: it opens no address, keeping each one; shows no notification, keeping each one and pressing it when asked;
 // keeps the clipboard in a file of the run's; knows the app for an address of a scheme only where the case names one;
-// takes no ask to sit; hears no transport connection and no page's dialog; and keeps what the web engine keeps in a
-// file of the host app's folder.
+// takes no ask to sit; hears no page's dialog; and keeps what the web engine keeps in a file of the host app's folder.
 @MainActor
 final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpening, MachineApp, MachineSitting,
-    MachineTransport, MachineDialogs, WebKeeping {
+    MachineDialogs, WebKeeping {
     // MARK: - Property
     // What encodeURIComponent leaves as it is.
     private static let unreserved = CharacterSet(
@@ -87,14 +86,6 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
 
     func ask(toSit user: User) async throws -> Bool {
         false
-    }
-
-    func listen(
-        at path: String,
-        limit: Int,
-        opened: @escaping @MainActor (any TransportConnection) -> TransportListener
-    ) throws -> () -> Void {
-        {}
     }
 
     func dialogs(_ answer: @escaping @MainActor (any Page, PageDialog) async -> JSONValue?) {}

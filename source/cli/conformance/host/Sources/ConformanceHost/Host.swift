@@ -91,7 +91,7 @@ final class Host {
                 opening: machine,
                 app: machine,
                 sitting: machine,
-                transport: machine,
+                transport: SocketTransport(),
                 dialogs: machine,
                 keeping: machine,
                 maker: PageMaking(storage: ModStorage(key: setup.id, id: setup.id), script: script)
