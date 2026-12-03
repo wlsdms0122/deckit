@@ -35,7 +35,10 @@ struct ManifestReader {
     ) throws {
         var ids: Set<TOMLKey> = []
         for permission in permissions {
-            guard ids.insert(TOMLKey(permission.id)).inserted else {
+            guard ids.insert(TOMLKey(permission.id)).inserted,
+                  !Self.isBlank(permission.name),
+                  !Self.isBlank(permission.description)
+            else {
                 throw ManifestError.permissionDefined(permission.id)
             }
         }
@@ -57,7 +60,7 @@ struct ManifestReader {
         let raw = (try? parser.parse(text)) ?? [:]
         let named: String? = if case let .string(id) = raw["id"], !id.isEmpty { id } else { nil }
         let id = named ?? fallback
-        let name = if case let .string(name) = raw["name"], !isBlank(name) { name } else { id }
+        let name = if case let .string(name) = raw["name"], !Self.isBlank(name) { name } else { id }
         let asked = if case let .table(asked) = raw["permissions"] { asked } else { [TOMLKey: TOMLValue]() }
 
         return Manifest(
@@ -98,7 +101,7 @@ struct ManifestReader {
             return problem
         }
         if let name = raw["name"] {
-            guard case let .string(name) = name, !isBlank(name) else { return "name must be text" }
+            guard case let .string(name) = name, !Self.isBlank(name) else { return "name must be text" }
         }
         guard case let .string(version) = raw["version"], Version(version) != nil else {
             return raw["version"].map { version in "version must be written as \"MAJOR.MINOR.PATCH\", not \(version)" }
@@ -147,7 +150,7 @@ struct ManifestReader {
     // The reason it asks to run in the background, when it asks.
     private func backgroundProblem(_ raw: [TOMLKey: TOMLValue]) -> String? {
         guard let written = raw["background"] else { return nil }
-        guard case let .string(reason) = written, !isBlank(reason) else {
+        guard case let .string(reason) = written, !Self.isBlank(reason) else {
             return "background must be the reason the mod asks to run in the background, as text, as "
                 + "background = \"Shows notifications as they come\""
         }
@@ -237,7 +240,7 @@ struct ManifestReader {
         let unexplained = asked
             .filter { _, reason in
                 guard case let .string(reason) = reason else { return true }
-                return isBlank(reason)
+                return Self.isBlank(reason)
             }
             .keys
             .sorted()
@@ -365,7 +368,7 @@ struct ManifestReader {
     }
 
     // Holding no scalar value but those of the property White_Space.
-    private func isBlank(_ text: String) -> Bool {
+    private static func isBlank(_ text: String) -> Bool {
         text.unicodeScalars.allSatisfy(\.properties.isWhitespace)
     }
 }

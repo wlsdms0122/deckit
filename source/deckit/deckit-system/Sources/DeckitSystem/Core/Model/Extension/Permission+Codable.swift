@@ -25,7 +25,7 @@ extension Permission: Codable {
             id: try container.decode(String.self, forKey: .id),
             name: try container.decode(String.self, forKey: .name),
             description: try container.decode(String.self, forKey: .description),
-            privileged: try container.decode(Bool.self, forKey: .privileged)
+            privileged: try container.decodeIfPresent(Bool.self, forKey: .privileged) ?? false
         )
     }
 
