@@ -20,6 +20,11 @@ extension JSONValue {
         return number
     }
 
+    var items: [JSONValue]? {
+        guard case let .array(items) = self else { return nil }
+        return items
+    }
+
     var members: [JSONName: JSONValue]? {
         guard case let .object(members) = self else { return nil }
         return members

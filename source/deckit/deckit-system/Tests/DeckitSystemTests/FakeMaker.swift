@@ -11,13 +11,15 @@ import Deckit
 @testable import DeckitSystem
 
 // Makes a FakePage for each mod that loads as a mod's page does: it asks what it runs, then says it started, or that
-// it did not, and answers its end when asked.
+// it did not, and answers its end when asked, and what else it is asked as the test says.
 @MainActor
 final class FakeMaker: PageMaker {
     var pages: [String: [FakePage]] = [:]
     var loaded: [String: JSONValue] = [:]
     var starts: [String: Bool] = [:]
     var answersStop: [String: Bool] = [:]
+    // What the page of the mod `id` answers a question main asks it, other than its end, or nil for none.
+    var answer: (_ id: String, _ question: JSONValue) -> [JSONName: JSONValue]? = { _, _ in nil }
 
     func page(for mod: Mod) -> any Page {
         let id = mod.manifest.id
@@ -40,10 +42,12 @@ final class FakeMaker: PageMaker {
             }
         }
         page.heard = { [weak self] page, message in
-            guard message.members?["channel"] == .string("deckit-shell:mod-stop"), self?.answersStop[id] ?? true else {
-                return
+            guard let self, message.members?["id"] != nil else { return }
+            if message.members?["channel"] == .string("deckit-shell:mod-stop") {
+                if answersStop[id] ?? true { page.answer(message, with: ["value": .null]) }
+            } else if let answer = answer(id, message) {
+                page.answer(message, with: answer)
             }
-            page.answer(message, with: ["value": .null])
         }
         pages[id, default: []].append(page)
 

@@ -24,7 +24,7 @@ public final class Runner {
     private let log: Log
     private var sandboxes: [String: Sandbox] = [:]
     private var observers: [(LifecycleNotification, ModRun) -> Void] = []
-    private var effectHandler: (EffectAnswer) -> Void = { _ in }
+    private var effectHandlers: [(EffectAnswer) -> Void] = []
     private var waiters: [Waiter] = []
     // Settled once the core has answered all that was asked of it, and its effects were done.
     private var asked: Task<Void, Never> = Task {}
@@ -76,9 +76,10 @@ public final class Runner {
         observers.append(observer)
     }
 
-    // `handler(effect)` does each effect the core answers that is not the runner's to do.
+    // `handler(effect)` is handed each effect the core answers that is not the runner's to do, and does those that are
+    // its own.
     public func handleEffects(with handler: @escaping (EffectAnswer) -> Void) {
-        effectHandler = handler
+        effectHandlers.append(handler)
     }
 
     // The mod launches as asked, `by` the mod that asks or the shell for none, and one whose run terminates once that
@@ -120,10 +121,14 @@ public final class Runner {
         await until { (ending?.state ?? .notRunning) == .notRunning }
     }
 
-    // MARK: - Private
+    // The mod a sandbox is open for.
+    func mod(of id: String) -> Mod? {
+        sandboxes[id]?.mod
+    }
+
     // What the core answers is done before anything asked after it is.
     @discardableResult
-    private func ask(
+    func ask(
         _ call: @escaping @Sendable (Core) async throws -> [EffectAnswer]
     ) async throws -> [EffectAnswer] {
         let previous = asked
@@ -143,7 +148,8 @@ public final class Runner {
         return try await answered.value.get()
     }
 
-    private func send(_ call: @escaping @Sendable (Core) async throws -> [EffectAnswer], _ what: String) {
+    // What the core answers to `call` is done in turn, and a refusal logged as `what` not taken.
+    func send(_ call: @escaping @Sendable (Core) async throws -> [EffectAnswer], _ what: String) {
         Task { [weak self] in
             do {
                 try await self?.ask(call)
@@ -153,6 +159,7 @@ public final class Runner {
         }
     }
 
+    // MARK: - Private
     // Every effect is done, then what waits on what the core told.
     private func apply(_ effects: [EffectAnswer]) {
         for answer in effects { act(answer) }
@@ -164,7 +171,7 @@ public final class Runner {
     private func act(_ answer: EffectAnswer) {
         switch answer.effect {
         case let .open(job):
-            guard let mod = answer.found else { return effectHandler(answer) }
+            guard let mod = answer.found else { return handOver(answer) }
             open(mod, granted: job.permissions)
 
         case let .loadPage(principal):
@@ -190,8 +197,12 @@ public final class Runner {
             sandboxes.removeValue(forKey: principal)?.page.close()
 
         case .connect, .disconnect, .deliver, .wait, .refuse:
-            effectHandler(answer)
+            handOver(answer)
         }
+    }
+
+    private func handOver(_ answer: EffectAnswer) {
+        for handler in effectHandlers { handler(answer) }
     }
 
     private func until(_ done: @escaping () -> Bool) async {
