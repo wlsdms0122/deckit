@@ -184,7 +184,7 @@ final class WebTab: NSObject {
 
     func mute(_ on: Bool) {
         muted = on
-        view.evaluateJavaScript("window.__deckit?.mute(\(on))", in: nil, in: WebTabScript.world) { _ in }
+        run("window.__deckit?.mute(\(on))")
         changed(self)
     }
 
@@ -215,7 +215,7 @@ final class WebTab: NSObject {
     func stopFind(keepSelection: Bool) {
         active = 0
         if !keepSelection {
-            view.evaluateJavaScript("window.__deckit?.unselect()", in: nil, in: WebTabScript.world) { _ in }
+            run("window.__deckit?.unselect()")
         }
     }
 
@@ -288,6 +288,13 @@ final class WebTab: NSObject {
         }
     }
 
+    // Deckit's script `source` run in its world in the main frame, giving the page no user activation, which WebKit's
+    // public ways to run one give.
+    private func run(_ source: String) {
+        unsafeBitCast(view, to: Gestureless.self)
+            .evaluate(source, url: nil, frame: nil, world: WebTabScript.world, gesture: false) { _, _ in }
+    }
+
     // The notifications shown, and the words waiting, go with the document of them.
     private func forget() {
         let waiting = shown.values.compactMap(\.waiting) + news.map(\.waiting)
@@ -343,6 +350,19 @@ extension WebTab {
         }
         changed(self)
     }
+}
+
+// WebKit's way to run a script that says whether it gives a user activation.
+@objc private protocol Gestureless {
+    @objc(_evaluateJavaScript:withSourceURL:inFrame:inContentWorld:withUserGesture:completionHandler:)
+    func evaluate(
+        _ source: String,
+        url: URL?,
+        frame: WKFrameInfo?,
+        world: WKContentWorld,
+        gesture: Bool,
+        completion: @escaping @Sendable (Any?, (any Error)?) -> Void
+    )
 }
 
 // A notification a site showed, and its word waiting for its click.
