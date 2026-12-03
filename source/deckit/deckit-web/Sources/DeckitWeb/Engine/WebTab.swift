@@ -11,7 +11,8 @@ import DeckitSystem
 
 // A web page a mod's page shows, in the page (`inPage`) or apart, keeping what the web keeps in the data store `store`.
 // Each load is asked of `loading` first, a link the page follows too; each change is told by `changed`. A load that
-// fails before anything of it is committed is held as the page's failure until a load commits.
+// fails before anything of it is committed is held as the page's failure until a load commits. What it cannot show,
+// what the server says is a file to keep, and a link to download are handed `downloading`.
 @MainActor
 final class WebTab: NSObject {
     // MARK: - Property
@@ -26,6 +27,7 @@ final class WebTab: NSObject {
     var changed: (WebTab) -> Void = { _ in }
     // Whether a site of `origin` in the page may have `permissions`, by the names the web platform gives each.
     var requesting: (WebTab, _ origin: String, _ permissions: [String]) async -> Bool = { _, _, _ in false }
+    var downloading: (WebTab, WKDownload) -> Void = { _, download in download.cancel { _ in } }
     private var failure: LoadFailure?
     private var provisional = false
     // The address the main frame's load under way asked for.
@@ -116,12 +118,34 @@ extension WebTab: WKNavigationDelegate {
         decidePolicyFor action: WKNavigationAction,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
+        if action.shouldPerformDownload { return decisionHandler(.download) }
         guard action.targetFrame?.isMainFrame == true, let url = action.request.url else {
             return decisionHandler(.allow)
         }
         let allowed = loading(self, url, webView.url, true) == .load
         if allowed { requested = url }
         decisionHandler(allowed ? .allow : .cancel)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor response: WKNavigationResponse,
+        decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
+    ) {
+        let disposition = (response.response as? HTTPURLResponse)?
+            .value(forHTTPHeaderField: "Content-Disposition")?
+            .trimmingCharacters(in: .whitespaces)
+            .lowercased()
+        let attachment = disposition?.hasPrefix("attachment") ?? false
+        decisionHandler(attachment || !response.canShowMIMEType ? .download : .allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        downloading(self, download)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        downloading(self, download)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {

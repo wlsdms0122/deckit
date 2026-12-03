@@ -20,6 +20,8 @@ struct WebPagesTests {
     // MARK: - Property
     private let folder = FileManager.default.temporaryDirectory.appending(path: "web-pages-tests-\(UUID().uuidString)")
     private let identity = Identity()
+    private let keeping = Keeping()
+    private let machine = Machine()
 
     // MARK: - Test
     @Test("what loads, and where")
@@ -154,7 +156,7 @@ struct WebPagesTests {
         #expect(!undecided, "a mod without system.site-permissions refuses")
         #expect(kept, "what was allowed is not asked again")
         #expect(await pending.value == false, "a question whose page goes is refused")
-        #expect(files.asking.count == 2)
+        #expect(files.heard(on: Channels.WebEngine.asking).count == 2)
     }
 
     @Test("what a site may have: unasked, asked, checked, never, and what the system guards")
@@ -187,7 +189,7 @@ struct WebPagesTests {
         _ = await allow(files, [entry("https://a.com", "clipboard-read")])
         #expect(!web.permits(session, origin: "https://a.com", name: "clipboard-read"))
         #expect(web.permitted(session, name: "clipboard-read").isEmpty)
-        #expect(files.asking.isEmpty, "what the system guards is refused unasked")
+        #expect(files.heard(on: Channels.WebEngine.asking).isEmpty, "what the system guards is refused unasked")
 
         // When
         let clipboard = ["system.files", "system.site-permissions", "system.clipboard-read", "system.clipboard-write"]
@@ -242,13 +244,83 @@ struct WebPagesTests {
         #expect(kind(unpermitted) != nil, "a mod without system.site-permissions lets nothing")
     }
 
+    @Test(
+        "a download is asked of the mod showing it, written under its name made unique, kept, opened and forgotten",
+        .timeLimit(.minutes(1))
+    )
+    func downloads() async throws {
+        // Given
+        let old = JSONValue.object(["id": .string("old"), "state": .string("downloading")])
+        keeping.values["web-downloads"] = .object(["files": .array([old])])
+        let (web, files, plain) = try make(granted: ["system.file-handlers"])
+        let downloads = folder.appending(path: "downloads")
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        let report = folder.appending(path: "report.deckitdata")
+        try Data("a,b\n1,2\n".utf8).write(to: report)
+        let id = try web.show(in: files, session: "main")
+        let load = {
+            files.tell(Channels.WebEngine.load.name, ["id": .number(Double(id)), "url": .string(report.absoluteString)])
+        }
+        let save = { (page: Embedder, ask: [JSONName: JSONValue], save: Bool) in
+            page.tell(Channels.WebEngine.save.name, ["ask": ask["ask"] ?? .null, "save": .bool(save)])
+        }
+        let finished = { (download: [JSONName: JSONValue]) in download["state"] == .string("finished") }
+
+        // When
+        load()
+        let refused = try await files.heard(on: Channels.WebEngine.saving, 1)
+        save(files, refused, false)
+        load()
+        let asked = try await files.heard(on: Channels.WebEngine.saving, 2)
+        save(plain, asked, true)
+        save(files, asked, true)
+        let first = try await files.heard(on: Channels.WebEngine.downloaded, 1, finished)
+        load()
+        save(files, try await files.heard(on: Channels.WebEngine.saving, 3), true)
+        let second = try await files.heard(on: Channels.WebEngine.downloaded, 2, finished)
+        let listed = await files.ask(Channels.WebEngine.downloads.name, [:])
+        let others = await plain.ask(Channels.WebEngine.downloads.name, [:])
+        let opened = await files.ask(Channels.WebEngine.openDownload.name, ["id": first["id"] ?? .null])
+        let removed = await files.ask(Channels.WebEngine.removeDownload.name, ["id": first["id"] ?? .null])
+        let again = await files.ask(Channels.WebEngine.removeDownload.name, ["id": first["id"] ?? .null])
+
+        // Then
+        let written = downloads.appending(path: "report.deckitdata")
+        #expect(refused["name"] == .string("report.deckitdata") && refused["url"] == .string(report.absoluteString))
+        #expect(refused["id"] == .number(Double(id)))
+        #expect(try String(contentsOf: written, encoding: .utf8) == "a,b\n1,2\n")
+        #expect(first["path"] == .string(written.path) && second["name"] == .string("report (2).deckitdata"))
+        #expect(
+            !FileManager.default.fileExists(atPath: downloads.appending(path: "report (3).deckitdata").path),
+            "one refused is not written"
+        )
+        let told = files.heard(on: Channels.WebEngine.downloaded)
+        #expect(told.allSatisfy { download in download["path"] != .string("") }, "one refused is not told")
+        let ids = listed.members?["value"]?.items?.compactMap { download in download.members?["id"] }
+        #expect(ids == [second["id"], first["id"], .string("old")].compactMap { id in id })
+        let quit = listed.members?["value"]?.items?.last?.members
+        #expect(quit?["state"] == .string("failed") && quit?["error"] == .string("Deckit quit before it finished."))
+        #expect(others.members?["value"] == .array([]), "a mod has only its own downloads")
+        #expect(opened.members?["value"] == .bool(true) && machine.opened == [written.path])
+        #expect(removed.members?["value"] == .bool(true) && again.members?["value"] == .bool(false))
+        #expect(keeping.values["web-downloads"]?.members?["files"]?.items?.count == 2)
+    }
+
     // MARK: - Private
     // The web pages, over a passage two fake mod's pages speak on: `files` granted system.files and `granted`, `plain`
     // nothing.
     private func make(granted: [String] = []) throws -> (WebPages, Embedder, Embedder) {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let passage = Passage(identity: identity, log: Log(folder: folder.appending(path: "logs"), name: "test"))
-        let web = WebPages(passage: passage, identity: identity, key: UUID().uuidString, id: "test")
+        let web = WebPages(
+            passage: passage,
+            identity: identity,
+            key: UUID().uuidString,
+            id: "test",
+            keeping: keeping,
+            downloads: folder.appending(path: "downloads"),
+            opening: Opening(passage: passage, machine: machine)
+        )
         let files = Embedder(listener: passage)
         let plain = Embedder(listener: passage)
         identity.add(files, mod: PageMod(id: "files", granted: ["system.files"] + granted))
@@ -269,6 +341,34 @@ struct WebPagesTests {
         let file = folder.appending(path: name)
         try Data("<!doctype html><title>\(title)</title><p>\(title)</p>".utf8).write(to: file)
         return file
+    }
+}
+
+// What the web engine keeps, in memory.
+@MainActor
+private final class Keeping: WebKeeping {
+    var values: [String: JSONValue] = [:]
+
+    func read(_ key: String) -> JSONValue? {
+        values[key]
+    }
+
+    func write(_ key: String, _ value: JSONValue) {
+        values[key] = value
+    }
+}
+
+// The machine opening outside the app, which keeps what it was handed instead.
+@MainActor
+private final class Machine: MachineOpening {
+    private(set) var opened: [String] = []
+
+    func open(web address: String, activates: Bool) async throws {
+        opened.append(address)
+    }
+
+    func open(file path: String, activates: Bool) async throws {
+        opened.append(path)
     }
 }
 
@@ -311,18 +411,28 @@ private final class Embedder: Page {
         return await listener?.page(self, asked: message, sync: false) ?? .null
     }
 
-    // What main asked of the page, as each question was put.
-    var asking: [[JSONName: JSONValue]] {
-        told.filter { message in message.channel == Channels.WebEngine.asking.name }.map(\.payload)
+    // What main told the page on `channel`, in order.
+    func heard(on channel: Channel) -> [[JSONName: JSONValue]] {
+        told.filter { message in message.channel == channel.name }.map(\.payload)
     }
 
     // The `count`th question main asked of the page, waited for 10 s at most.
     func asked(_ count: Int) async throws -> [JSONName: JSONValue] {
+        try await heard(on: Channels.WebEngine.asking, count)
+    }
+
+    // The `count`th message main told the page on `channel` once `holds` holds of it, waited for 10 s at most.
+    func heard(
+        on channel: Channel,
+        _ count: Int,
+        _ holds: ([JSONName: JSONValue]) -> Bool = { _ in true }
+    ) async throws -> [JSONName: JSONValue] {
         for _ in 0..<500 {
-            if asking.count >= count { return asking[count - 1] }
+            let heard = heard(on: channel).filter(holds)
+            if heard.count >= count { return heard[count - 1] }
             try await Task.sleep(for: .milliseconds(20))
         }
-        throw Unheard(channel: Channels.WebEngine.asking.name)
+        throw Unheard(channel: channel.name)
     }
 
     // The state last told of the web page `id` once `holds` holds of it, waited for 10 s at most.
@@ -341,6 +451,11 @@ private final class Embedder: Page {
 extension JSONValue {
     fileprivate var members: [JSONName: JSONValue]? {
         if case let .object(members) = self { return members }
+        return nil
+    }
+
+    fileprivate var items: [JSONValue]? {
+        if case let .array(items) = self { return items }
         return nil
     }
 

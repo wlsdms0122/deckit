@@ -13,7 +13,8 @@ import DeckitSystem
 // The web pages mods' pages show, main's side (deckit-shell/web/engine/main.js), each a page of its own, never on
 // screen. A mod's page reaches only the web pages it shows, by the id each is handed out with; a mod's session is a
 // data store of its own, named under the app's data `key` and deckit's `id`. A document takes the web pages it showed
-// with it as it ends.
+// with it as it ends. What they download is written to `downloads` and kept in `keeping`; a download is opened by
+// `opening`.
 @MainActor
 public final class WebPages {
     // MARK: - Property
@@ -50,13 +51,29 @@ public final class WebPages {
     // web page id|origin|sorted permissions -> the question up for them
     private var questionFor: [String: Int] = [:]
     private var asks = 0
+    private let downloads: WebDownloads
 
     // MARK: - Initializer
-    public init(passage: Passage, identity: Identity, key: String, id: String) {
+    public init(
+        passage: Passage,
+        identity: Identity,
+        key: String,
+        id: String,
+        keeping: any WebKeeping,
+        downloads: URL,
+        opening: Opening
+    ) {
         self.passage = passage
         self.identity = identity
         self.key = key
         self.id = id
+        self.downloads = WebDownloads(
+            passage: passage,
+            identity: identity,
+            keeping: keeping,
+            folder: downloads,
+            opening: opening
+        )
         passage.declare(Self.channels)
         passage.answer(Web.window) { [weak self] payload, page in
             guard let self else { throw CallError("the web is gone") }
@@ -167,6 +184,7 @@ public final class WebPages {
             guard let self, let page = tab.embedder else { return false }
             return await request(from: page, id: tab.id, origin: origin, permissions: permissions)
         }
+        tab.downloading = { [weak self] tab, download in self?.downloads.adopt(download, from: tab) }
         tabs[tab.id] = tab
         identity.whenEnds(page) { [weak self, weak tab] _ in
             guard let self, let tab else { return }
@@ -208,6 +226,7 @@ public final class WebPages {
         guard tabs.removeValue(forKey: tab.id) != nil else { return }
         tab.close()
         for (id, question) in questions where question.tab == tab.id { settle(id, false) }
+        downloads.closed(tab.id)
         if let page = tab.embedder { passage.tell(page, on: Web.closed, .object(["id": .number(Double(tab.id))])) }
     }
 
