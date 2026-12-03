@@ -10,14 +10,17 @@ import Deck
 import Deckit
 @testable import DeckitSystem
 
-// Makes a FakePage for each mod that loads as a mod's page does: it asks what it runs, then says it started, or that
-// it did not, and answers its end when asked, and what else it is asked as the test says.
+// Makes a FakePage for each mod that loads as a mod's page does: it asks what it runs, then says it started with the
+// exports the test says it opened, or that it did not, and answers its end when asked, and what else it is asked as
+// the test says.
 @MainActor
 final class FakeMaker: PageMaker {
     var pages: [String: [FakePage]] = [:]
     var loaded: [String: JSONValue] = [:]
     var starts: [String: Bool] = [:]
     var answersStop: [String: Bool] = [:]
+    // The lifecycle the mod `id` opened its exports in, by the name they are reached by.
+    var exportedIn: [String: [String: Int]] = [:]
     // What the page of the mod `id` answers a question main asks it, other than its end, or nil for none.
     var answer: (_ id: String, _ question: JSONValue) -> [JSONName: JSONValue]? = { _, _ in nil }
 
@@ -30,9 +33,12 @@ final class FakeMaker: PageMaker {
                 self?.loaded[id] = answer.members?["value"]
                 guard let run = answer.members?["value"]?.members?["run"] else { return }
                 if self?.starts[id] ?? true {
+                    let exported = (self?.exportedIn[id] ?? [:]).reduce(into: [JSONName: JSONValue]()) { all, one in
+                        all[JSONName(one.key)] = .number(Double(one.value))
+                    }
                     page.tell("deckit-shell:mod-started", .object([
                         "run": run,
-                        "contributions": .object(["exportedIn": .object([:]), "awaits": .object([:])]),
+                        "contributions": .object(["exportedIn": .object(exported), "awaits": .object([:])]),
                         "summary": .object([:])
                     ]))
                 } else {
