@@ -82,6 +82,9 @@ public final class Seats {
         idleTime = kept.idleTime
         passage.declare(Self.channels)
         listen()
+        runner.onOutside { [weak self] run in
+            if run.state == .notRunning { self?.close(user: run.mod) }
+        }
     }
 
     // MARK: - Public

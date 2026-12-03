@@ -190,6 +190,7 @@ final class OutsideConnection: Page {
 
     private func authenticate(_ proof: [JSONName: JSONValue]) async throws -> JSONValue {
         state = .verifying
+        let withdraw = runner.offer(transport: name, page: self)
         do {
             let admitted = try await seats.admit(
                 SeatProof(
@@ -207,12 +208,7 @@ final class OutsideConnection: Page {
                 return job
             }.first
             guard let job else { throw CallError("no run was opened", kind: "REFUSED", stage: "call") }
-            let run = admitted.effects.lazy.compactMap { answer -> Int? in
-                guard case let .tell(.willLaunch, run) = answer.effect, run.principal == job.principal else {
-                    return nil
-                }
-                return run.number
-            }.first
+            let run = runner.runOf(job.principal)?.number
             self.run = run
             state = .bound
             connection.limit(OutsideWire.limitAfter)
@@ -229,6 +225,7 @@ final class OutsideConnection: Page {
                 ])
             ])
         } catch {
+            withdraw()
             throw Closing(error: error)
         }
     }

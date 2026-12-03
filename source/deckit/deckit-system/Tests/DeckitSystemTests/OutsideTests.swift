@@ -13,8 +13,9 @@ import Deckit
 import DeckitWire
 @testable import DeckitSystem
 
-// The outside over the real core and the fake transport, from cli/test/outside-wire.js: a party arrives, initializes,
-// and proves it is `fable` by a key the test signs with; what it asks then is held to its method's fields.
+// The outside over the real core and the fake transport, from cli/test/outside-wire.js and cli/test/socket.js: a party
+// arrives, initializes, and proves it is `fable` by a key the test signs with; what it asks then is held to its
+// method's fields, and the run it hosts is asked and told as a page's is.
 @MainActor
 @Suite("Outside", .serialized)
 final class OutsideTests {
@@ -28,6 +29,8 @@ final class OutsideTests {
     private let passage: Passage
     private let runner: Runner
     private let seats: Seats
+    private let records: Records
+    private let events: Events
     private let sut: Outside
     private var asked = 0
 
@@ -52,6 +55,8 @@ final class OutsideTests {
             name: "Host",
             log: log
         )
+        records = Records(core: core, passage: passage, identity: identity)
+        events = Events(core: core, passage: passage, identity: identity, runner: runner, log: log)
         sut = Outside(
             core: core,
             passage: passage,
@@ -185,6 +190,81 @@ final class OutsideTests {
         #expect(cases.count == 23)
     }
 
+    @Test("what is well formed reaches what answers or hears it, as the run the connection hosts")
+    func passing() async throws {
+        // Given
+        let party = try await started()
+        _ = try await authenticate(party)
+
+        // When
+        let keys = await ask(party, "record/keys")
+        let read = await ask(party, "record/read", .object(["key": .string("note")]))
+        let told = await ask(party, "event/listen", .object(["names": .array([.string("fable:ping")])]))
+
+        // Then
+        #expect(keys.members?["error"] == nil && keys.members?["result"] != nil, "\(keys)")
+        #expect(read.members?["error"] == nil && read.members?["result"] == .null, "\(read)")
+        #expect(told.members?["error"] == nil && told.members?["result"] == .bool(true), "\(told)")
+    }
+
+    @Test("runner/stop is asked of the party, and its answer ends the run")
+    func stop() async throws {
+        // Given
+        let party = try await started()
+        _ = try await authenticate(party)
+        _ = await ask(party, "runner/started", .object(["contributions": .object([:])]))
+        try await until { self.runner.runOf("fable")?.state == .running }
+        var stops = 0
+        party.heard = { message in
+            guard message.members?["method"] == .string("runner/stop"), let id = message.members?["id"] else { return }
+            stops += 1
+            Task { @MainActor in self.send(party, ["id": id, "result": .string("stopping")]) }
+        }
+
+        // When
+        try await runner.unload(["fable"])
+
+        // Then
+        #expect(stops == 1)
+        #expect(runner.runOf("fable")?.state ?? .notRunning == .notRunning)
+    }
+
+    @Test("an output the user's seat watches is told the party as a notification")
+    func output() async throws {
+        // Given
+        let teller = try seats.serve(tells: ["changes": SeatTell(fields: [], on: true)])
+        let party = try await started()
+        _ = try await authenticate(party)
+        let seat = try #require(seats.list().first { seat in seat.user.id == "fable" })
+
+        // When
+        try teller.tell(seat, of: "changes")
+
+        // Then
+        let told = party.sent.last?.members
+        #expect(told?["method"] == .string("seat/output") && told?["id"] == nil)
+        #expect(told?["params"] == .object(["of": .string("changes")]))
+    }
+
+    @Test("the party's leave ends its run once, and its user's seat closes")
+    func leave() async throws {
+        // Given
+        let party = try await started()
+        _ = try await authenticate(party)
+        var closed: [String] = []
+        _ = seats.onClose { seat in closed.append(seat.user.id) }
+        var ended = 0
+        runner.onOutside { run in if run.state == .notRunning { ended += 1 } }
+
+        // When
+        party.leave()
+        try await until { ended > 0 }
+
+        // Then
+        #expect(ended == 1)
+        #expect(closed == ["fable"])
+    }
+
     // MARK: - Private
     // The core started with `fable` kept, its key the test's, and a party arrived and initialized.
     private func started() async throws -> FakeConnection {
@@ -243,6 +323,21 @@ final class OutsideTests {
                 continuation.resume(returning: message)
             }
             party.receive(line)
+        }
+    }
+
+    // `party` sends `message`, as JSON-RPC 2.0.
+    private func send(_ party: FakeConnection, _ message: [JSONName: JSONValue]) {
+        var message = message
+        message["jsonrpc"] = .string("2.0")
+        party.receive(String(decoding: (try? JSONEncoder().encode(JSONValue.object(message))) ?? Data(), as: UTF8.self))
+    }
+
+    // Returns once `done()`, or after 5 seconds.
+    private func until(_ done: () async -> Bool) async throws {
+        for _ in 0..<500 {
+            if await done() { return }
+            try await Task.sleep(for: .milliseconds(10))
         }
     }
 

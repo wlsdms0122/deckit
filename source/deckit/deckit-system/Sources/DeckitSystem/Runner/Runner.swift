@@ -23,6 +23,11 @@ public final class Runner {
     let timeout: RunTimeout
     private let log: Log
     private var sandboxes: [String: Sandbox] = [:]
+    // A transport connection's name -> the page that hosts a run on it, while the core verifies whose it is.
+    private var offered: [String: any Page] = [:]
+    // Principal -> the run a transport connection hosts for it.
+    private var hosted: [String: Hosted] = [:]
+    private var outsideListeners: [(ModRun) -> Void] = []
     private var observers: [(LifecycleNotification, ModRun) -> Void] = []
     private var problemListeners: [(ModRun) -> Void] = []
     // Mod id -> its latest run that launched, while the mod is in the catalog the runs were last reconciled with.
@@ -87,8 +92,9 @@ public final class Runner {
         sandboxes.values.compactMap(\.run)
     }
 
+    // The latest run of a mod, or of a principal a transport connection hosts.
     public func runOf(_ mod: String) -> ModRun? {
-        sandboxes[mod]?.run
+        sandboxes[mod]?.run ?? hosted[mod]?.run
     }
 
     // The mod's latest run that launched, ended or not.
@@ -96,14 +102,19 @@ public final class Runner {
         launched[mod]
     }
 
-    // `observer(notification, run)` is told each of the lifecycle's notifications, for every run.
+    // `observer(notification, run)` is told each of the lifecycle's notifications, for every mod's run.
     public func observe(_ observer: @escaping (LifecycleNotification, ModRun) -> Void) {
         observers.append(observer)
     }
 
-    // `listener(run)` is told each problem kept against a run.
+    // `listener(run)` is told each problem kept against a mod's run.
     public func onProblem(_ listener: @escaping (ModRun) -> Void) {
         problemListeners.append(listener)
+    }
+
+    // `listener(run)` is told of a run a transport connection hosts each time the core tells of it.
+    public func onOutside(_ listener: @escaping (ModRun) -> Void) {
+        outsideListeners.append(listener)
     }
 
     // `handler(effect)` is handed each effect the core answers that is not the runner's to do, and does those that are
@@ -178,7 +189,7 @@ public final class Runner {
         ends += 1
         defer { ends -= 1 }
         do {
-            try await unload(Array(sandboxes.keys))
+            try await unload(Array(sandboxes.keys) + Array(hosted.keys))
         } catch {
             log.error("the mods were not stopped as the app quit: \(error)")
         }
@@ -195,6 +206,13 @@ public final class Runner {
         launched = launched.filter { id, _ in current[id] != nil }
         try await ask { core in try await core.reconnect() }
         try await reload(stale, changed)
+    }
+
+    // A transport connection that arrived offers to host a run while the core verifies whose it is: the core opens the
+    // run on it by the name `transport`. Answers what withdraws the offer.
+    func offer(transport: String, page: any Page) -> () -> Void {
+        offered[transport] = page
+        return { [weak self] in self?.offered[transport] = nil }
     }
 
     // The mod a sandbox is open for.
@@ -288,6 +306,9 @@ public final class Runner {
     private func act(_ answer: EffectAnswer) {
         switch answer.effect {
         case let .open(job):
+            if case let .transport(name) = job.host, let page = offered.removeValue(forKey: name) {
+                return host(job.principal, on: page, granted: job.permissions)
+            }
             guard let mod = answer.found else { return handOver(answer) }
             open(mod, granted: job.permissions)
 
@@ -299,14 +320,16 @@ public final class Runner {
             tell(notification, run, refusal: answer.refusal)
 
         case let .keep(told):
-            guard let run = sandboxes[told.principal]?.run else { return }
+            guard let run = runOf(told.principal) else { return }
             run.update(told, refusal: answer.refusal)
+            guard sandboxes[told.principal] != nil else { return }
             for listener in problemListeners { listener(run) }
 
         case let .stop(principal, number):
             stop(principal, number)
 
         case let .kill(principal):
+            hosted[principal]?.page.close()
             guard let sandbox = sandboxes[principal] else { return }
             sandbox.page.close()
             sandbox.page = makePage(for: sandbox.mod, granted: sandbox.granted)
@@ -314,6 +337,7 @@ public final class Runner {
 
         case let .close(principal):
             sandboxes.removeValue(forKey: principal)?.page.close()
+            hosted.removeValue(forKey: principal)?.page.close()
 
         case .connect, .disconnect, .deliver, .wait, .refuse:
             handOver(answer)
@@ -331,8 +355,18 @@ public final class Runner {
         }
     }
 
-    // A run is one object from willLaunch on.
+    // A run is one object from willLaunch on. What follows the mods' runs is told of a mod's run alone.
     private func tell(_ notification: LifecycleNotification, _ told: Run, refusal: (any Refusal)?) {
+        if let hosted = hosted[told.principal] {
+            if notification == .willLaunch {
+                hosted.run = ModRun(mod: told.principal, number: told.number, relaunches: false)
+                limitLaunch(told.principal, told.number)
+            }
+            guard let run = hosted.run else { return }
+            run.update(told, refusal: refusal)
+            for listener in outsideListeners { listener(run) }
+            return
+        }
         guard let sandbox = sandboxes[told.principal] else { return }
         if notification == .willLaunch {
             sandbox.run = ModRun(mod: told.principal, number: told.number, relaunches: reloading[told.principal] != nil)
@@ -347,6 +381,18 @@ public final class Runner {
     private func open(_ mod: Mod, granted: [String]) {
         let page = makePage(for: mod, granted: granted)
         sandboxes[mod.manifest.id] = Sandbox(mod: mod, granted: granted, page: page)
+    }
+
+    // The run of a transport connection the core verified: the connection is the principal's from now on, with the
+    // permissions its job holds, and a run it hosts crashes as it closes.
+    private func host(_ principal: String, on page: any Page, granted: [String]) {
+        let hosted = Hosted(page: page)
+        self.hosted[principal] = hosted
+        identity.add(page, mod: PageMod(id: principal, granted: granted))
+        identity.watch(page) { [weak self, weak hosted] ending in
+            guard ending == .destroyed else { return }
+            self?.crash(hosted?.run, "its transport connection closed")
+        }
     }
 
     // The sandbox's page, known as the mod's before it loads, so what it asks as it starts is the mod's. A page that
@@ -389,10 +435,11 @@ public final class Runner {
     // answered, its time ran out or the page is gone.
     private func stop(_ id: String, _ number: Int) {
         let sandbox = sandboxes[id]
+        let page = sandbox?.page ?? hosted[id]?.page
         let limit = timeout.end * Double(sandbox?.lifecycles ?? 1)
         Task { [weak self] in
-            if let sandbox, let passage = self?.passage {
-                _ = try? await passage.ask(sandbox.page, on: Channels.DeckitRunner.stop, timeout: limit)
+            if let page, let passage = self?.passage {
+                _ = try? await passage.ask(page, on: Channels.DeckitRunner.stop, timeout: limit)
             }
             self?.send({ core in try await core.stopped(id, run: number) }, "a stop")
         }
@@ -463,8 +510,8 @@ public final class Runner {
             guard let self, let mod = identity.mod(of: page), let number = payload["run"]?.number.map(Int.init) else {
                 return
             }
-            if let sandbox = try? sandbox(of: page, run: number) {
-                sandbox.run?.report(summary: payload["summary"], contributions: payload["contributions"])
+            if let run = runOf(mod.id), run.number == number {
+                run.report(summary: payload["summary"], contributions: payload["contributions"])
             }
             let contribution = Contribution(payload["contributions"])
             send({ core in try await core.started(mod.id, run: number, contributions: contribution) }, "a start")
@@ -485,12 +532,9 @@ public final class Runner {
         }
         // A run's own quit answers once its end is asked, not once it has ended: its code ends with it.
         passage.answer(Channels.DeckitRunner.quit) { [weak self] payload, page in
-            guard let self, let sandbox = try sandbox(of: page, run: payload["run"]?.number.map(Int.init)),
-                let run = sandbox.run
-            else {
-                return .null
-            }
-            let id = run.mod
+            guard let self else { return .null }
+            let id = try identity.mod(from: page).id
+            guard let run = runOf(id), run.number == payload["run"]?.number.map(Int.init) else { return .null }
             do {
                 try await ask { core in try await core.unload([id]) }
             } catch {
