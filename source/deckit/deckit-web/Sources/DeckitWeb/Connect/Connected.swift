@@ -9,6 +9,7 @@ import Foundation
 import Deck
 import Deckit
 import DeckitSystem
+import DeckitNative
 
 // Deckit in the app's process, made of its parts (deckit-shell/deckit/connect/main.js), and what a host app reaches of
 // it (deckit-shell/deckit/api/index.js). It starts as it is connected: the core, then the services over the passage,
@@ -115,6 +116,7 @@ public final class Connected {
         let mods: Mods
         let seats: Seats
         let web: WebPages?
+        let mainProcess: MainProcess?
         let services: [any Sendable]
     }
 
@@ -151,6 +153,7 @@ public final class Connected {
     private let permissions: [Permission]
     private let fields: [String]
     private let web: Bool
+    private let mainProcess: Bool
     private let system: DeckitSystem
     private let identity = Identity()
     private let passage: Passage
@@ -168,6 +171,7 @@ public final class Connected {
         config: Config,
         folders: Folders,
         web: Bool,
+        mainProcess: Bool,
         layers: [Layer],
         permissions: [Permission],
         fields: [String]
@@ -175,28 +179,33 @@ public final class Connected {
         self.machine = machine
         self.config = config
         self.folders = folders
-        self.permissions = Self.permissions + (web ? WebPages.permissions : []) + permissions
+        self.permissions = Self.permissions + (mainProcess ? [MainProcess.permission] : [])
+            + (web ? WebPages.permissions : []) + permissions
         self.fields = fields
         self.web = web
+        self.mainProcess = mainProcess
         id = config.id
         name = config.name
         system = DeckitSystem(id: config.id, home: folders.home, user: folders.user)
         passage = Passage(identity: identity, log: system.log)
         setup = Setup(passage: passage, identity: identity)
         dialog = Dialogs(core: system.core, identity: identity, machine: machine.dialogs)
+        if mainProcess { setup.stack(MainProcess.layer) }
         if web { setup.stack(webLayer()) }
         for layer in layers { setup.stack(layer) }
     }
 
     // MARK: - Public
-    // Deckit connected to the host app and started: the web engine on it where `web` is set, its layer stacked first,
-    // then `layers` over deckit on each mod's page; `permissions` and `fields` are those the layers define after
-    // deckit's own and the web engine's, and the manifest fields they name.
+    // Deckit connected to the host app and started: the mods' modules on it where `mainProcess` is set and the web
+    // engine where `web` is, their layers stacked first, then `layers` over deckit on each mod's page; `permissions`
+    // and `fields` are those the layers define after deckit's own, the modules' and the web engine's, and the manifest
+    // fields they name.
     public static func connect(
         machine: Machine,
         config: Config,
         folders: Folders,
         web: Bool = false,
+        mainProcess: Bool = false,
         layers: [Layer] = [],
         permissions: [Permission] = [],
         fields: [String] = []
@@ -206,6 +215,7 @@ public final class Connected {
             config: config,
             folders: folders,
             web: web,
+            mainProcess: mainProcess,
             layers: layers,
             permissions: permissions,
             fields: fields
@@ -281,10 +291,11 @@ public final class Connected {
         try dialog.serve(whose: whose, asked: asked, withdrawn: withdrawn)
     }
 
-    // Every run asked to end as the app quits: returns once each has ended.
+    // Every run asked to end as the app quits: returns once each has ended, and its modules too.
     public func quit() async {
         guard let started = try? await started.value else { return }
         await started.runner.end()
+        await started.mainProcess?.whenEnded()
     }
 
     // MARK: - Private
@@ -331,6 +342,16 @@ public final class Connected {
             timeout: kept.timeout,
             log: log
         )
+        let mainProcess = self.mainProcess
+            ? MainProcess(
+                core: core,
+                passage: passage,
+                identity: identity,
+                runner: runner,
+                timeout: kept.timeout,
+                log: log
+            )
+            : nil
         let requests = Requests()
         let mods = Mods(
             core: core,
@@ -377,7 +398,7 @@ public final class Connected {
         await mods.start()
         outside.start()
 
-        return Started(runner: runner, mods: mods, seats: seats, web: web, services: services)
+        return Started(runner: runner, mods: mods, seats: seats, web: web, mainProcess: mainProcess, services: services)
     }
 
     // The web engine's layer, handed the prefix the mod's sessions are spelled under, keeping what the web pages keep

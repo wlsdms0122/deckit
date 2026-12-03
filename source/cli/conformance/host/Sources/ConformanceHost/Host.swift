@@ -83,7 +83,6 @@ final class Host {
         guard setup.base == "system" || setup.base == "web" else {
             throw CallError("this host runs the bases system and web, not \(setup.base)")
         }
-        guard !setup.mainProcess else { throw CallError("this host runs no main process module") }
         let library = folder.appending(path: "deckit")
         let described = try JSONDecoder().decode(
             [String: JSONValue].self,
@@ -124,6 +123,7 @@ final class Host {
                 downloads: URL(filePath: setup.downloads, directoryHint: .isDirectory)
             ),
             web: setup.base == "web",
+            mainProcess: setup.mainProcess,
             layers: [Layer(name: "conformance")],
             permissions: setup.permissions,
             fields: setup.fields
