@@ -28,7 +28,7 @@ struct OverlayPageTests {
         let identity = Identity()
         let folder = FileManager.default.temporaryDirectory.appending(path: "overlay-page-\(UUID().uuidString)")
         let passage = Passage(identity: identity, log: Log(folder: folder, name: "test"))
-        let attach = Attach(folders: RecordingMachine(), reveal: RecordingMachine())
+        let attach = Attach(folders: RecordingMachine(), reveal: RecordingMachine(), stage: Stage())
         try attach.bind(passage.layerChannels)
         NSApplication.shared.setActivationPolicy(.prohibited)
         let window = NSWindow(

@@ -39,6 +39,8 @@ final class Host {
     private var machine: RecordingMachine?
     private var deckit: Connected?
     private var shell: Attach?
+    // The window the desktop fills on the base shell, the machine's screen's size, off every screen and never shown.
+    private var desktopWindow: HostWindow?
     private var settled = false
     private var windows: [ObjectIdentifier: NSWindow] = [:] // each view shown in a window of the host's, by its owner
     private var showed: [Double: WKWebView] = [:] // a show's place -> the web page it showed
@@ -98,6 +100,7 @@ final class Host {
         let machine = RecordingMachine(app: (name: "Deckit conformance", version: version), setup: setup)
         self.machine = machine
         let key = try runKey()
+        let attach = shell ? Attach(folders: machine, reveal: machine, stage: desktopStage()) : nil
 
         let deckit = Connected.connect(
             machine: Connected.Machine(
@@ -128,17 +131,28 @@ final class Host {
             ),
             web: setup.base != "system",
             mainProcess: setup.mainProcess,
-            layers: (shell ? [Attach.layer] : []) + [Layer(name: "conformance")],
+            layers: (attach.map { [$0.layer] } ?? []) + [Layer(name: "conformance")],
             permissions: (shell ? Attach.permissions : []) + setup.permissions,
             fields: (shell ? Attach.fields : []) + setup.fields
         )
-        if shell {
-            let attach = Attach(folders: machine, reveal: machine)
+        if let attach {
             try attach.bind(deckit.channels)
             self.shell = attach
         }
 
         return deckit
+    }
+
+    // A stage that fills the desktop's window, 1280 by 800.
+    private func desktopStage() -> Stage {
+        let window = HostWindow(size: CGSize(width: 1280, height: 800), title: "Deckit conformance", activates: false)
+        window.frame = CGRect(origin: CGPoint(x: -40000, y: -38000), size: window.frame.size)
+        window.hide()
+        desktopWindow = window
+        let stage = Stage()
+        stage.place(in: window)
+
+        return stage
     }
 
     // The run's data key, kept in the host app's own folder of data from the run's first start: every data store is
@@ -357,7 +371,21 @@ final class Host {
             return answers(.array(machine.revealed.map(JSONValue.string)))
 
         case "windows":
-            return answers(.array([]))
+            return answers(.array((shell?.desktop.windowsNow() ?? []).map { seen in
+                .object([
+                    "mod": .string(seen.mod),
+                    "name": seen.name.map(JSONValue.string) ?? .null,
+                    "level": .string("normal"),
+                    "frame": .object([
+                        "x": .number(seen.frame.x),
+                        "y": .number(seen.frame.y),
+                        "width": .number(seen.frame.width),
+                        "height": .number(seen.frame.height)
+                    ]),
+                    "key": .bool(seen.key),
+                    "minimized": .bool(seen.minimized)
+                ])
+            }))
 
         case "heard", "delegated":
             let (page, none) = await runningPage(of: mod)

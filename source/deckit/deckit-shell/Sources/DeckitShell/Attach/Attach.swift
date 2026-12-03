@@ -14,13 +14,14 @@ import DeckitWeb
 // How a host app puts the shell on deckit, once, as it connects: it hands connect the shell's `layer`, the manifest
 // `fields` the shell reads of a mod and the `permissions` it defines. The layer stacks over deckit on each mod's page,
 // which so learns the shell is attached and stacks the shell's lifecycle over the system's: attach(shell, deckit,
-// frameworks) once the mod has started, detach() as its run ends, the handle `shell` refused ENDED after. Once deckit
-// is connected, `bind(channels)` binds the shell's channels in the passage, answered over the machine's seam.
+// frameworks) once the mod has started, detach() as its run ends, the handle `shell` refused ENDED after. The layer
+// keeps of a mod the frames its windows were left at. Once deckit is connected, `bind(channels)` binds the shell's
+// channels in the passage, answered over the machine's seam. The desktop is laid on the stage the host app hands.
 @MainActor
 public final class Attach {
     // MARK: - Property
     // The shell's name among the layers stacked over deckit on a mod's page.
-    public static let layer = Layer(name: "shell")
+    public static let name = "shell"
     // The manifest fields the shell reads of a mod, whether it runs or not: what it is on the desktop, the parent of
     // its view, its icon, the words it is found by, then the styles it gives the pages.
     public static let fields = ["activationPolicy", "view", "icon", "keywords", "styles"]
@@ -83,30 +84,51 @@ public final class Attach {
     ]
 
     // The overlay over each page, opened beside a mod's page as its own engine opens a window.
-    public let overlay = Overlay { page, name, onOpen in
-        guard let page = page as? ModPage else { return false }
-        page.allowSurface(name) { surface in onOpen(surface) }
-        return true
-    }
+    public let overlay: Overlay
+    public let desktop: Desktop
 
     // The theme the pages wear, which the host app gives.
     public let theme = Theme()
 
+    public var layer: Layer {
+        Layer(name: Self.name, keeps: Layer.Keeps(
+            kept: { [desktop] id in desktop.keepsFramesOf(id) },
+            erase: { [desktop] id in desktop.forgetFramesOf(id) }
+        ))
+    }
+
     private let files: Files
     private let style = Style()
+    private let windows: Windows
 
     // MARK: - Initializer
-    public init(folders: any MachineFolders, reveal: any MachineReveal) {
+    public init(folders: any MachineFolders, reveal: any MachineReveal, stage: any DesktopStage) {
+        let overlay = Overlay(allowSurface: Self.allowSurface)
+        let desktop = Desktop(stage: stage, overlay: overlay)
         files = Files(folders: folders, reveal: reveal)
+        self.overlay = overlay
+        self.desktop = desktop
+        windows = Windows(desktop: desktop, allowSurface: Self.allowSurface) { page in (page as? ModPage)?.mod }
     }
 
     // MARK: - Public
     public func bind(_ channels: LayerChannels) throws {
         try files.bind(channels)
         try overlay.bind(channels)
+        try windows.bind(channels)
         try theme.bind(channels)
         try style.bind(channels)
     }
 
     // MARK: - Private
+    // A document opened beside a mod's page as its own engine opens a window.
+    private static func allowSurface(
+        _ page: any Page,
+        _ name: String,
+        _ onOpen: @escaping (any OverlaySurface) -> Void
+    ) -> Bool {
+        guard let page = page as? ModPage else { return false }
+        page.allowSurface(name) { surface in onOpen(surface) }
+        return true
+    }
 }
