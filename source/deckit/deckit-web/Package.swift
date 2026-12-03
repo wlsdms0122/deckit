@@ -20,6 +20,7 @@ let package = Package(
             ],
             // The pages of the root package's DeckitWeb, which runs without Node.
             exclude: [
+                "Engine",
                 "Messages",
                 "Sandbox"
             ],
