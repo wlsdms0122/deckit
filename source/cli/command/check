@@ -48,6 +48,9 @@ const DECLARES = '\\b\\w+\\.(?:pageToMain|mainToPage)\\(';
 const ROOT_FILES = ['main.js', 'renderer.js', 'package.json'];
 // What the SDK's root holds beside its concept folders: its package.json, which says its entries.
 const SDK_ROOT_FILES = ['package.json'];
+// What a package's root may hold beside its scripts: a Swift target's folders, Sources/ and Tests/, which hold no
+// script.
+const SWIFT_FOLDERS = ['Sources', 'Tests'];
 // The entry a mod's manifest names.
 const TOML_MAIN = /^main\s*=\s*"([^"]+)"/m;
 // The files the shell's main bundle carries.
@@ -346,7 +349,8 @@ function checkPlaces() {
 }
 
 // A folder is a module (its files, and model/ for what supports them) or a group (folders only). A package's root
-// is a group that also holds its package.json and what puts the package together on each side: main.js and renderer.js.
+// is a group that also holds its package.json and what puts the package together on each side: main.js and renderer.js,
+// and may hold a Swift target's SWIFT_FOLDERS.
 function checkFolders() {
     for (const name of LIBRARY.PACKAGES)
         checkFolder(name, name === SDK ? SDK_ROOT_FILES : ROOT_FILES, { scripts: true });
@@ -358,9 +362,11 @@ function checkFolder(folder, rootFiles, { scripts }) {
     const entries = fs
         .readdirSync(path.join(LIBRARY.DECKIT, folder), { withFileTypes: true })
         .filter(({ name }) => name !== '.DS_Store');
-    const folders = entries.filter((entry) => entry.isDirectory()).map(({ name }) => name);
-    const below = folders.filter((name) => name !== 'model');
     const root = rootFiles !== null;
+    const folders = entries
+        .filter((entry) => entry.isDirectory() && !(root && scripts && SWIFT_FOLDERS.includes(entry.name)))
+        .map(({ name }) => name);
+    const below = folders.filter((name) => name !== 'model');
     const held = entries.filter((entry) => entry.isFile() && !(root && rootFiles.includes(entry.name)));
     if (scripts)
         for (const { name } of held)

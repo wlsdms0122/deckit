@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "DeckitWeb", targets: ["DeckitWeb"]),
         .library(name: "DeckitNative", targets: ["DeckitNative"]),
         .library(name: "DeckitKit", targets: ["DeckitKit"]),
+        .library(name: "DeckitShell", targets: ["DeckitShell"]),
         .executable(name: "deckit", targets: ["DeckitServer"]),
         .executable(name: "packages-Package", targets: ["PackagesPackage"])
     ],
@@ -75,6 +76,16 @@ let package = Package(
                 "DeckitSystem"
             ],
             path: "deckit-native/Sources/DeckitNative"
+        ),
+        // The shell's Swift side, beside the scripts of deckit-shell's package.
+        .target(
+            name: "DeckitShell",
+            dependencies: [
+                "DeckitSystem",
+                "DeckitWeb",
+                "DeckitNative"
+            ],
+            path: "deckit-shell/Sources/DeckitShell"
         ),
         .target(
             name: "DeckitKit",
@@ -180,6 +191,13 @@ let package = Package(
                 .copy("Fixture/fixture.sh"),
                 .copy("Fixture/mod.sh")
             ]
+        ),
+        .testTarget(
+            name: "DeckitShellTests",
+            dependencies: [
+                "DeckitShell"
+            ],
+            path: "deckit-shell/Tests/DeckitShellTests"
         ),
         .testTarget(
             name: "DeckitKitTests",
