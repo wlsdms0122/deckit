@@ -19,6 +19,7 @@ import DeckitSystem
 struct WebPagesTests {
     // MARK: - Property
     private let folder = FileManager.default.temporaryDirectory.appending(path: "web-pages-tests-\(UUID().uuidString)")
+    private let identity = Identity()
 
     // MARK: - Test
     @Test("what loads, and where")
@@ -123,19 +124,145 @@ struct WebPagesTests {
         #expect(plain.told.isEmpty)
     }
 
+    @Test("a site asks the mod showing it, once per question, and has only what it is let have")
+    func asking() async throws {
+        // Given
+        let (web, files, plain) = try make(granted: ["system.site-permissions"])
+        let id = try web.show(in: files, session: "main")
+        let other = try web.show(in: plain, session: "main")
+        let request = { (page: Embedder, id: Int, origin: String, permissions: [String]) in
+            Task { await web.request(from: page, id: id, origin: origin, permissions: permissions) }
+        }
+
+        // When
+        let first = request(files, id, "https://a.com", ["camera"])
+        let second = request(files, id, "https://a.com", ["camera"])
+        let question = try await files.asked(1)
+        plain.tell(Channels.WebEngine.permit.name, ["ask": question["ask"] ?? .null, "allow": .bool(true)])
+        files.tell(Channels.WebEngine.permit.name, ["ask": question["ask"] ?? .null, "allow": .bool(true)])
+        let joined = (await first.value, await second.value)
+        let undecided = await request(plain, other, "https://a.com", ["camera"]).value
+        _ = await allow(files, [entry("https://a.com", "microphone")])
+        let kept = await request(files, id, "https://a.com", ["microphone"]).value
+        let pending = request(files, id, "https://a.com", ["geolocation"])
+        _ = try await files.asked(2)
+        files.tell(Channels.WebEngine.close.name, ["id": .number(Double(id))])
+
+        // Then
+        #expect(question["id"] == .number(Double(id)) && question["permissions"] == .array([.string("camera")]))
+        #expect(joined.0 && joined.1, "a page asking again joins the question up, answered by the mod showing it")
+        #expect(!undecided, "a mod without system.site-permissions refuses")
+        #expect(kept, "what was allowed is not asked again")
+        #expect(await pending.value == false, "a question whose page goes is refused")
+        #expect(files.asking.count == 2)
+    }
+
+    @Test("what a site may have: unasked, asked, checked, never, and what the system guards")
+    func permits() async throws {
+        // Given
+        let (web, files, _) = try make(granted: ["system.site-permissions"])
+        let id = try web.show(in: files, session: "main")
+        let session = WebSession(mod: "files", name: "main")
+        let request = { (origin: String, permissions: [String]) in
+            await web.request(from: files, id: id, origin: origin, permissions: permissions)
+        }
+        _ = await allow(files, [entry("https://a.com", "notifications")])
+
+        // Then
+        #expect(web.permits(nil, origin: "https://b.com", name: "fullscreen"))
+        #expect(!web.permits(session, origin: "https://b.com", name: "midi"))
+        #expect(web.permits(session, origin: "https://a.com", name: "notifications"))
+        #expect(!web.permits(WebSession(mod: "files", name: "other"), origin: "https://a.com", name: "notifications"))
+        #expect(!web.permits(session, origin: "https://b.com", name: "notifications"))
+        #expect(web.permitted(session, name: "notifications") == ["https://a.com"])
+        #expect(await request("https://a.com", []) == false)
+        #expect(await request("https://a.com", ["camera", "midi"]) == false)
+        #expect(await request("https://a.com", ["fullscreen"]))
+        #expect(web.permits(session, origin: "https://a.com", name: "local-network-access"))
+        #expect(await request("https://a.com", ["local-network-access"]) == false)
+        #expect(!web.permits(session, origin: "https://a.com", name: "clipboard-write"))
+        #expect(!web.permits(nil, origin: "https://a.com", name: "clipboard-write"))
+        #expect(await request("https://a.com", ["clipboard-write"]) == false)
+        #expect(await request("https://a.com", ["clipboard-read"]) == false)
+        _ = await allow(files, [entry("https://a.com", "clipboard-read")])
+        #expect(!web.permits(session, origin: "https://a.com", name: "clipboard-read"))
+        #expect(web.permitted(session, name: "clipboard-read").isEmpty)
+        #expect(files.asking.isEmpty, "what the system guards is refused unasked")
+
+        // When
+        let clipboard = ["system.files", "system.site-permissions", "system.clipboard-read", "system.clipboard-write"]
+        identity.add(files, mod: PageMod(id: "files", granted: clipboard))
+
+        // Then
+        #expect(web.permits(session, origin: "https://a.com", name: "clipboard-write"))
+        #expect(await request("https://a.com", ["clipboard-write"]))
+        #expect(web.permitted(session, name: "clipboard-read") == ["https://a.com"])
+        let reading = Task { await request("https://b.com", ["clipboard-read"]) }
+        let question = try await files.asked(1)
+        files.tell(Channels.WebEngine.permit.name, ["ask": question["ask"] ?? .null, "allow": .bool(true)])
+        #expect(await reading.value && question["permissions"] == .array([.string("clipboard-read")]))
+    }
+
+    @Test("a mod lets a site have what it is asked for and takes it back, and a misfit changes nothing")
+    func allowing() async throws {
+        // Given
+        let (web, files, plain) = try make(granted: ["system.site-permissions"])
+        let session = WebSession(mod: "files", name: "main")
+        let kind = { (answer: JSONValue) in answer.members?["error"]?.members?["kind"] }
+        let misfits: [[JSONValue]] = [
+            [
+                entry("https://b.com", "camera"),
+                entry("https://b.com", "fullscreen")
+            ],
+            [entry("https://b.com/page", "camera")],
+            [entry("https://b.com", "open:https")],
+            [entry("https://b.com", "open:")],
+            [.object(["origin": .string("https://b.com")])],
+            [.string("https://b.com")]
+        ]
+
+        // When
+        _ = await allow(files, [entry("https://a.com", "notifications")])
+        let revoked = await files.ask(
+            Channels.WebEngine.revoke.name,
+            ["name": .string("main"), "entries": .array([entry("https://a.com", "notifications")])]
+        )
+        var refused: [JSONValue?] = []
+        for entries in misfits { refused.append(kind(await allow(files, entries))) }
+        let app = await allow(files, [entry("https://b.com", "open:zoommtg")])
+        let misnamed = await files.ask(Channels.WebEngine.revoke.name, ["name": .string("A"), "entries": .array([])])
+        let unpermitted = await allow(plain, [])
+
+        // Then
+        #expect(kind(revoked) == nil && !web.permits(session, origin: "https://a.com", name: "notifications"))
+        #expect(refused.allSatisfy { kind in kind == .string("INVALID_ARGUMENT") })
+        #expect(!web.permits(session, origin: "https://b.com", name: "camera"), "a misfit lets nothing")
+        #expect(app.members?["value"] == .null && web.permitted(session, name: "open:zoommtg") == ["https://b.com"])
+        #expect(kind(misnamed) == .string("INVALID_ARGUMENT"))
+        #expect(kind(unpermitted) != nil, "a mod without system.site-permissions lets nothing")
+    }
+
     // MARK: - Private
-    // The web pages, over a passage two fake mod's pages speak on: `files` granted system.files, `plain` nothing.
-    private func make() throws -> (WebPages, Embedder, Embedder) {
+    // The web pages, over a passage two fake mod's pages speak on: `files` granted system.files and `granted`, `plain`
+    // nothing.
+    private func make(granted: [String] = []) throws -> (WebPages, Embedder, Embedder) {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let identity = Identity()
         let passage = Passage(identity: identity, log: Log(folder: folder.appending(path: "logs"), name: "test"))
         let web = WebPages(passage: passage, identity: identity, key: UUID().uuidString, id: "test")
         let files = Embedder(listener: passage)
         let plain = Embedder(listener: passage)
-        identity.add(files, mod: PageMod(id: "files", granted: ["system.files"]))
+        identity.add(files, mod: PageMod(id: "files", granted: ["system.files"] + granted))
         identity.add(plain, mod: PageMod(id: "plain", granted: []))
 
         return (web, files, plain)
+    }
+
+    private func allow(_ page: Embedder, _ entries: [JSONValue]) async -> JSONValue {
+        await page.ask(Channels.WebEngine.allow.name, ["name": .string("main"), "entries": .array(entries)])
+    }
+
+    private func entry(_ origin: String, _ permission: String) -> JSONValue {
+        .object(["origin": .string(origin), "permission": .string(permission)])
     }
 
     private func write(_ name: String, title: String) throws -> URL {
@@ -182,6 +309,20 @@ private final class Embedder: Page {
     func ask(_ channel: String, _ payload: [JSONName: JSONValue]) async -> JSONValue {
         let message = JSONValue.object(["channel": .string(channel), "payload": .object(payload)])
         return await listener?.page(self, asked: message, sync: false) ?? .null
+    }
+
+    // What main asked of the page, as each question was put.
+    var asking: [[JSONName: JSONValue]] {
+        told.filter { message in message.channel == Channels.WebEngine.asking.name }.map(\.payload)
+    }
+
+    // The `count`th question main asked of the page, waited for 10 s at most.
+    func asked(_ count: Int) async throws -> [JSONName: JSONValue] {
+        for _ in 0..<500 {
+            if asking.count >= count { return asking[count - 1] }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw Unheard(channel: Channels.WebEngine.asking.name)
     }
 
     // The state last told of the web page `id` once `holds` holds of it, waited for 10 s at most.

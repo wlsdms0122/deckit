@@ -28,7 +28,11 @@ public final class WebPages {
         Web.close,
         Web.changed,
         Web.closed,
-        Web.leaving
+        Web.leaving,
+        Web.allow,
+        Web.revoke,
+        Web.permit,
+        Web.asking
     ]
     // A web session's name within its mod.
     private static let sessionName = /^[a-z0-9][a-z0-9-]{0,39}$/
@@ -39,6 +43,13 @@ public final class WebPages {
     private let id: String
     private var tabs: [Int: WebTab] = [:]
     private var sequence = 0
+    // mod|session|origin|permission: what a mod let a site have in one of its sessions, until the app quits. A refusal
+    // is not kept, so a page refused by mistake can ask again once reloaded.
+    private var granted: Set<String> = []
+    private var questions: [Int: Question] = [:]
+    // web page id|origin|sorted permissions -> the question up for them
+    private var questionFor: [String: Int] = [:]
+    private var asks = 0
 
     // MARK: - Initializer
     public init(passage: Passage, identity: Identity, key: String, id: String) {
@@ -72,6 +83,20 @@ public final class WebPages {
             guard let self, let tab = guest(of: page, payload) else { return }
             close(tab)
         }
+        passage.answer(Web.allow) { [weak self] payload, page in
+            try self?.change("allow", from: page, payload) { key in _ = self?.granted.insert(key) }
+            return .null
+        }
+        // A page already holding a stream keeps it, and one told "granted" keeps believing it: the mod reloads its
+        // pages of that origin.
+        passage.answer(Web.revoke) { [weak self] payload, page in
+            try self?.change("revoke", from: page, payload) { key in _ = self?.granted.remove(key) }
+            return .null
+        }
+        passage.hear(Web.permit) { [weak self] payload, page in
+            guard let self, case let .number(id) = payload["ask"], questions[Int(id)]?.embedder === page else { return }
+            settle(Int(id), payload["allow"] == .bool(true))
+        }
     }
 
     // MARK: - Public
@@ -84,6 +109,44 @@ public final class WebPages {
     // The view of the web page `id`, while it is there.
     public func view(of id: Int) -> WKWebView? {
         tabs[id]?.view
+    }
+
+    // Whether a site may have `name` in `session`, or in one that is no mod's for nil: what it is let have without
+    // asking, or what the mod let it have when it is asked, each only while the mod is granted the permission of the
+    // system's that guards it, where one does.
+    func permits(_ session: WebSession?, origin: String, name: String) -> Bool {
+        let rule = SitePermission.rule(of: name)
+        if rule == .refuse || !reaches(session?.mod, name) { return false }
+        if rule != .ask { return true }
+        guard let session else { return false }
+
+        return granted.contains(Self.key(session, Site.origin(of: origin), name))
+    }
+
+    // The sites that may have `name` in `session`.
+    func permitted(_ session: WebSession, name: String) -> [String] {
+        guard reaches(session.mod, name) else { return [] }
+        let prefix = "\(session.mod)|\(session.name)|"
+        let suffix = "|\(name)"
+
+        return granted.filter { key in key.hasPrefix(prefix) && key.hasSuffix(suffix) }
+            .map { key in String(key.dropFirst(prefix.count).dropLast(suffix.count)) }
+            .sorted()
+    }
+
+    // What a site in the web page `id` asks: refused when it asks for nothing the web engine names, for something it
+    // is never let have, or for something the mod showing it is not granted the permission of the system's that guards
+    // it, let through when it is all it is let have without asking, and otherwise asked of the mod showing it.
+    func request(from embedder: any Page, id: Int, origin: String, permissions: [String]) async -> Bool {
+        let rules = permissions.map(SitePermission.rule(of:))
+        if permissions.isEmpty || rules.contains(where: { rule in rule == .refuse || rule == .checked }) {
+            return false
+        }
+        let mod = identity.mod(of: embedder)?.id
+        guard permissions.allSatisfy({ name in reaches(mod, name) }) else { return false }
+        if rules.allSatisfy({ rule in rule == .allow }) { return true }
+
+        return await ask(embedder, id: id, origin: origin, permissions: permissions)
     }
 
     // MARK: - Private
@@ -100,6 +163,10 @@ public final class WebPages {
             self?.verdict(tab, to: to, from: from, followed: followed) ?? .refuse
         }
         tab.changed = { [weak self] tab in self?.report(tab) }
+        tab.requesting = { [weak self] tab, origin, permissions in
+            guard let self, let page = tab.embedder else { return false }
+            return await request(from: page, id: tab.id, origin: origin, permissions: permissions)
+        }
         tabs[tab.id] = tab
         identity.whenEnds(page) { [weak self, weak tab] _ in
             guard let self, let tab else { return }
@@ -140,11 +207,115 @@ public final class WebPages {
     private func close(_ tab: WebTab) {
         guard tabs.removeValue(forKey: tab.id) != nil else { return }
         tab.close()
+        for (id, question) in questions where question.tab == tab.id { settle(id, false) }
         if let page = tab.embedder { passage.tell(page, on: Web.closed, .object(["id": .number(Double(tab.id))])) }
+    }
+
+    // Whether a site of the mod `mod`, or of no mod's for nil, may have `name` as the system guards it: always where no
+    // permission of the system's guards it, else only while the mod is granted that permission.
+    private func reaches(_ mod: String?, _ name: String) -> Bool {
+        guard let guarded = SitePermission.guardOf(name) else { return true }
+        guard let mod, let page = identity.page(of: mod) else { return false }
+
+        return identity.mod(of: page)?.granted.contains(guarded) ?? false
+    }
+
+    // What the mod in `page` lets sites have in one of its sessions, changed by `apply` of each entry's key, each entry
+    // `{ origin, permission }`: `origin` a web origin, and `permission` one a site is asked for. Nothing changes where
+    // one entry is not of that shape.
+    private func change(
+        _ member: String,
+        from page: any Page,
+        _ payload: [JSONName: JSONValue],
+        apply: (String) -> Void
+    ) throws {
+        let mod = try identity.mod(from: page).id
+        let name = Self.text(payload["name"])
+        guard name.wholeMatch(of: Self.sessionName) != nil else {
+            throw CallError("\"\(name)\" is no session's name", kind: "INVALID_ARGUMENT", stage: "call")
+        }
+        guard case let .array(entries) = payload["entries"] else { throw Self.invalid(member, "entries is no array") }
+        var keys: [String] = []
+        for (index, entry) in entries.enumerated() {
+            guard case let .object(fields) = entry else { throw Self.invalid(member, "entries[\(index)] is no table") }
+            guard case let .string(origin) = fields["origin"], case let .string(permission) = fields["permission"]
+            else {
+                throw Self.invalid(member, "entries[\(index)] is { origin, permission }, each a string")
+            }
+            if Site.origin(of: origin) != origin {
+                throw Self.invalid(member, "entries[\(index)] has \(origin), no web origin")
+            }
+            if !SitePermission.isAsked(permission) {
+                throw Self.invalid(member, "entries[\(index)] has \(permission), no permission a site is asked for")
+            }
+            keys.append(Self.key(WebSession(mod: mod, name: name), origin, permission))
+        }
+        keys.forEach(apply)
+    }
+
+    // One question per web page, site and set of permissions: a page asking again before it is answered joins the
+    // question already up. Only a mod holding system.site-permissions is asked; for any other the site is refused.
+    // A question whose web page closes is refused.
+    private func ask(_ embedder: any Page, id: Int, origin: String, permissions: [String]) async -> Bool {
+        let decides = identity.mod(of: embedder)?.granted.contains("system.site-permissions") ?? false
+        guard !origin.isEmpty, !permissions.isEmpty, decides, let tab = tabs[id] else { return false }
+        let session = WebSession(mod: tab.mod, name: tab.session)
+        if permissions.allSatisfy({ name in granted.contains(Self.key(session, origin, name)) }) { return true }
+        let key = ([String(id), origin] + permissions.sorted()).joined(separator: "|")
+
+        return await withCheckedContinuation { waiting in
+            if let up = questionFor[key] {
+                questions[up]?.waiting.append(waiting)
+                return
+            }
+            asks += 1
+            questions[asks] = Question(embedder: embedder, key: key, tab: id, waiting: [waiting])
+            questionFor[key] = asks
+            passage.tell(
+                embedder,
+                on: Web.asking,
+                .object([
+                    "id": .number(Double(id)),
+                    "ask": .number(Double(asks)),
+                    "origin": .string(origin),
+                    "permissions": .array(permissions.map(JSONValue.string))
+                ])
+            )
+        }
+    }
+
+    private func settle(_ id: Int, _ allowed: Bool) {
+        guard let question = questions.removeValue(forKey: id) else { return }
+        questionFor[question.key] = nil
+        for waiting in question.waiting { waiting.resume(returning: allowed) }
+    }
+
+    // A mod's id and a session's name hold no `|`.
+    private static func key(_ session: WebSession, _ origin: String, _ permission: String) -> String {
+        "\(session.mod)|\(session.name)|\(origin)|\(permission)"
+    }
+
+    private static func invalid(_ member: String, _ problem: String) -> CallError {
+        CallError("web.session.\(member): \(problem)", kind: "INVALID_ARGUMENT", stage: "call")
     }
 
     private static func text(_ value: JSONValue?) -> String {
         if case let .string(text) = value { return text }
         return ""
     }
+}
+
+// A web session of a mod's, by its name.
+struct WebSession: Hashable {
+    let mod: String
+    let name: String
+}
+
+// What a site asks the mod's page `embedder` showing the web page `tab`, and who waits for the answer.
+@MainActor
+private struct Question {
+    weak var embedder: (any Page)?
+    let key: String
+    let tab: Int
+    var waiting: [CheckedContinuation<Bool, Never>]
 }

@@ -24,6 +24,8 @@ final class WebTab: NSObject {
     // What becomes of a load of `to` from `from`, `followed` for a link the page follows.
     var loading: (WebTab, _ to: URL, _ from: URL?, _ followed: Bool) -> LoadVerdict = { _, _, _, _ in .refuse }
     var changed: (WebTab) -> Void = { _ in }
+    // Whether a site of `origin` in the page may have `permissions`, by the names the web platform gives each.
+    var requesting: (WebTab, _ origin: String, _ permissions: [String]) async -> Bool = { _, _, _ in false }
     private var failure: LoadFailure?
     private var provisional = false
     // The address the main frame's load under way asked for.
@@ -42,6 +44,7 @@ final class WebTab: NSObject {
         view = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         view.navigationDelegate = self
+        view.uiDelegate = self
         let told: @Sendable (WKWebView, Any) -> Void = { [weak self] _, _ in
             MainActor.assumeIsolated { self.map { tab in tab.changed(tab) } }
         }
@@ -103,6 +106,7 @@ final class WebTab: NSObject {
         observations = []
         view.stopLoading()
         view.navigationDelegate = nil
+        view.uiDelegate = nil
     }
 }
 
@@ -153,5 +157,28 @@ extension WebTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         changed(self)
+    }
+}
+
+extension WebTab: WKUIDelegate {
+    // The camera and the microphone a site asks for, asked as the asking frame's site.
+    func webView(
+        _ webView: WKWebView,
+        requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo,
+        type: WKMediaCaptureType,
+        decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
+    ) {
+        let permissions = switch type {
+        case .camera: ["camera"]
+        case .microphone: ["microphone"]
+        case .cameraAndMicrophone: ["camera", "microphone"]
+        @unknown default: [String]()
+        }
+        let port = origin.port == 0 ? "" : ":\(origin.port)"
+        let site = Site.origin(of: "\(origin.protocol)://\(origin.host)\(port)")
+        Task { @MainActor in
+            decisionHandler(await requesting(self, site, permissions) ? .grant : .deny)
+        }
     }
 }
