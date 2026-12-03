@@ -49,6 +49,14 @@ final class FakeMachine: MachineClipboard, MachineNotifications, MachineOpening,
         asked.append("file \(path) \(activates)")
     }
 
+    func app(for address: String) -> String {
+        ""
+    }
+
+    func open(app address: String) async throws {
+        asked.append("app \(address)")
+    }
+
     func restart() {
         asked.append("restart")
     }

@@ -9,8 +9,9 @@ import Foundation
 import Deck
 import DeckitWire
 
-// Opening outside the app, with the machine: the web in the browser, and a file in its app. What may open a file is
-// held to system.file-handlers before it asks (the open channel's guard).
+// Opening outside the app, with the machine: the web in the browser, a file in its app, and an address of another
+// scheme in the app that opens it. What may open a file is held to system.file-handlers before it asks (the open
+// channel's guard).
 @MainActor
 public final class Opening {
     // MARK: - Property
@@ -57,6 +58,16 @@ public final class Opening {
             throw unsupported
         }
         try await machine.open(file: path, activates: activates)
+    }
+
+    // The name of the app that opens addresses of the scheme of `url`, as a person reads it, or "" for none.
+    public func app(for url: String) -> String {
+        machine.app(for: url)
+    }
+
+    // `url` opened in the app that opens addresses of its scheme.
+    public func open(app url: String) async throws {
+        try await machine.open(app: url)
     }
 
     // MARK: - Private

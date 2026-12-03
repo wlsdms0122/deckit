@@ -13,8 +13,8 @@ import DeckitSystem
 // The web pages mods' pages show, main's side (deckit-shell/web/engine/main.js), each a page of its own, never on
 // screen. A mod's page reaches only the web pages it shows, by the id each is handed out with; a mod's session is a
 // data store of its own, named under the app's data `key` and deckit's `id`. A document takes the web pages it showed
-// with it as it ends. What they download is written to `downloads` and kept in `keeping`; a download is opened by
-// `opening`. The sessions a mod used are kept in `keeping` too, so their data goes with the mod.
+// with it as it ends. What they download is written to `downloads` and kept in `keeping`; a download, and an app's
+// address a site goes to, is opened by `opening`. The sessions a mod used are kept in `keeping` too, so their data goes with the mod.
 @MainActor
 public final class WebPages {
     // MARK: - Property
@@ -30,6 +30,7 @@ public final class WebPages {
         Web.changed,
         Web.closed,
         Web.leaving,
+        Web.opening,
         Web.allow,
         Web.revoke,
         Web.permit,
@@ -70,6 +71,7 @@ public final class WebPages {
     private var stores: [WebSession: WKWebsiteDataStore] = [:]
     private let keeping: any WebKeeping
     private let downloads: WebDownloads
+    private let opening: Opening
 
     // MARK: - Initializer
     public init(
@@ -86,6 +88,7 @@ public final class WebPages {
         self.key = key
         self.id = id
         self.keeping = keeping
+        self.opening = opening
         self.downloads = WebDownloads(
             passage: passage,
             identity: identity,
@@ -252,14 +255,22 @@ public final class WebPages {
         let session = try session(of: page, name)
         use(session)
         sequence += 1
-        let tab = WebTab(
-            id: sequence,
-            mod: session.mod,
-            session: session.name,
-            inPage: inPage,
-            embedder: page,
-            store: store(of: session)
+
+        return adopt(
+            WebTab(
+                id: sequence,
+                mod: session.mod,
+                session: session.name,
+                inPage: inPage,
+                embedder: page,
+                store: store(of: session)
+            ),
+            in: page
         )
+    }
+
+    // A web page the mod's page `page` shows, which goes with its document.
+    private func adopt(_ tab: WebTab, in page: any Page) -> WebTab {
         tab.loading = { [weak self] tab, to, from, followed in
             self?.verdict(tab, to: to, from: from, followed: followed) ?? .refuse
         }
@@ -280,6 +291,14 @@ public final class WebPages {
         }
         tab.downloading = { [weak self] tab, download in self?.downloads.adopt(download, from: tab) }
         tab.trusting = { [weak self] tab, certificate in self?.trusts(tab, certificate) ?? false }
+        tab.goingOut = { [weak self] tab, url, origin in
+            guard let self, let page = tab.embedder else { return }
+            Task { await self.openApp(from: page, id: tab.id, url: url, origin: Site.origin(of: origin)) }
+        }
+        tab.windowOpen = { [weak self] tab, url, origin, activates, configuration in
+            self?.windowOpen(tab, url: url, origin: origin, activates: activates, configuration: configuration)
+        }
+        tab.closing = { [weak self] tab in self?.close(tab) }
         tabs[tab.id] = tab
         identity.whenEnds(page) { [weak self, weak tab] _ in
             guard let self, let tab else { return }
@@ -310,6 +329,72 @@ public final class WebPages {
         }
 
         return verdict
+    }
+
+    // A web page's window.open, which WebKit lets through only just after a key or mouse press in it. An app's address
+    // is the same question as one gone to, asked as the opening frame's. A file page's popup would share its session,
+    // so it is none, and an address it opens is handed to its mod's page (`opening`) to open. Any other is a web page
+    // of the opener's session in the mod's page, handed to it as one (`opening` with `page`).
+    private func windowOpen(
+        _ opener: WebTab,
+        url: String,
+        origin: String,
+        activates: Bool,
+        configuration: WKWebViewConfiguration
+    ) -> WebTab? {
+        guard let page = opener.embedder, tabs[opener.id] === opener else { return nil }
+        let blank = Site.isBlank(url)
+        if !blank, !Site.isWeb(url) {
+            Task { await openApp(from: page, id: opener.id, url: url, origin: Site.origin(of: origin)) }
+            return nil
+        }
+        var told: [JSONName: JSONValue] = [
+            "id": .number(Double(opener.id)),
+            "url": .string(url),
+            "activates": .bool(activates)
+        ]
+        if Site.isFile(opener.view.url?.absoluteString ?? "") {
+            if !blank { passage.tell(page, on: Web.opening, .object(told)) }
+            return nil
+        }
+        sequence += 1
+        let session = WebSession(mod: opener.mod, name: opener.session)
+        let tab = adopt(
+            WebTab(
+                id: sequence,
+                mod: session.mod,
+                session: session.name,
+                inPage: true,
+                embedder: page,
+                store: store(of: session),
+                configuration: configuration
+            ),
+            in: page
+        )
+        told["page"] = .number(Double(tab.id))
+        passage.tell(page, on: Web.opening, .object(told))
+
+        return tab
+    }
+
+    // An app's address a site in the web page `id` goes to, by a link or window.open, opened in its app once the mod
+    // lets the site have that app, asked as `origin`, the site of the frame that goes there. Answers whether it opened.
+    @discardableResult
+    func openApp(from embedder: any Page, id: Int, url: String, origin: String) async -> Bool {
+        let scheme = URLComponents(string: url)?.scheme?.lowercased() ?? ""
+        guard SitePermission.opensOut(scheme) else { return false }
+        let app = opening.app(for: url)
+        guard !app.isEmpty else { return false }
+        let about: [JSONName: JSONValue] = ["app": .string(app), "url": .string(url)]
+        guard await ask(embedder, id: id, origin: origin, permissions: ["open:\(scheme)"], about: about) else {
+            return false
+        }
+        do {
+            try await opening.open(app: url)
+            return true
+        } catch {
+            return false
+        }
     }
 
     private func report(_ tab: WebTab) {
@@ -460,7 +545,14 @@ public final class WebPages {
     // One question per web page, site and set of permissions: a page asking again before it is answered joins the
     // question already up. Only a mod holding system.site-permissions is asked; for any other the site is refused.
     // A question whose web page closes is refused.
-    private func ask(_ embedder: any Page, id: Int, origin: String, permissions: [String]) async -> Bool {
+    // `about` is told with the question.
+    private func ask(
+        _ embedder: any Page,
+        id: Int,
+        origin: String,
+        permissions: [String],
+        about: [JSONName: JSONValue] = [:]
+    ) async -> Bool {
         let decides = identity.mod(of: embedder)?.granted.contains("system.site-permissions") ?? false
         guard !origin.isEmpty, !permissions.isEmpty, decides, let tab = tabs[id] else { return false }
         let session = WebSession(mod: tab.mod, name: tab.session)
@@ -475,16 +567,13 @@ public final class WebPages {
             asks += 1
             questions[asks] = Question(embedder: embedder, key: key, tab: id, waiting: [waiting])
             questionFor[key] = asks
-            passage.tell(
-                embedder,
-                on: Web.asking,
-                .object([
-                    "id": .number(Double(id)),
-                    "ask": .number(Double(asks)),
-                    "origin": .string(origin),
-                    "permissions": .array(permissions.map(JSONValue.string))
-                ])
-            )
+            let question: [JSONName: JSONValue] = [
+                "id": .number(Double(id)),
+                "ask": .number(Double(asks)),
+                "origin": .string(origin),
+                "permissions": .array(permissions.map(JSONValue.string))
+            ]
+            passage.tell(embedder, on: Web.asking, .object(question.merging(about) { asked, _ in asked }))
         }
     }
 

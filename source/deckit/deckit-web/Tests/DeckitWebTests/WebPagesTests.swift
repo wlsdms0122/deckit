@@ -487,6 +487,64 @@ struct WebPagesTests {
         #expect(body(echoed) == "cookie: ; asked: ", "what a mod's sessions stored goes with its data")
     }
 
+    @Test(
+        "an app's address is asked of the mod as the going frame's site, opened once allowed; a popup is a page handed",
+        .timeLimit(.minutes(1))
+    )
+    func goingOut() async throws {
+        // Given
+        let (web, files, _) = try make(granted: ["system.site-permissions"])
+        defer { withExtendedLifetime(web) {} }
+        let server = try await Server.start()
+        defer { server.stop() }
+        let unpressed = folder.appending(path: "unpressed.html")
+        try Data("<!doctype html><script>window.open('https://a.com/')</script>".utf8).write(to: unpressed)
+        let site = try web.show(in: files, session: "main")
+        let file = try web.show(in: files, session: "main")
+        let load = { (id: Int, url: String) in
+            files.tell(Channels.WebEngine.load.name, ["id": .number(Double(id)), "url": .string(url)])
+            _ = try await files.state(of: id) { state in !loading(state) && state["url"] == .string(url) }
+        }
+        // Run as a script WebKit takes as coming of a press in the page.
+        let run = { (id: Int, script: String) in
+            _ = try? await web.view(of: id)?.evaluateJavaScript("void (\(script))")
+        }
+        let permit = { (question: [JSONName: JSONValue], allow: Bool) in
+            files.tell(Channels.WebEngine.permit.name, ["ask": question["ask"] ?? .null, "allow": .bool(allow)])
+        }
+        try await load(site, server.address + "/page")
+        try await load(file, unpressed.absoluteString)
+
+        // When
+        try await run(site, "location.href = 'zoommtg://link'")
+        let linked = try await files.asked(1)
+        permit(linked, true)
+        try await Task.sleep(for: .milliseconds(200))
+        let openedLink = machine.opened
+        try await run(site, "window.open('zoommtg://join')")
+        let joined = try await files.asked(2)
+        permit(joined, false)
+        try await run(site, "window.open('noapp://x')")
+        try await run(site, "window.open('about:blank')")
+        let handed = try await files.heard(on: Channels.WebEngine.opening, 1)
+        try await run(file, "window.open('https://b.com/')")
+        try await run(file, "window.open('')")
+        let fileOpening = try await files.heard(on: Channels.WebEngine.opening, 2)
+        try await Task.sleep(for: .milliseconds(200))
+
+        // Then
+        #expect(linked["origin"] == .string(server.address) && linked["app"] == .string("zoom.us"))
+        #expect(linked["permissions"] == .array([.string("open:zoommtg")]) && linked["id"] == .number(Double(site)))
+        #expect(openedLink == ["zoommtg://link"], "an app allowed opens")
+        #expect(joined["url"] == .string("zoommtg://join") && machine.opened == ["zoommtg://link"], "one refused not")
+        #expect(files.heard(on: Channels.WebEngine.asking).count == 2, "no app, no question")
+        #expect(handed["id"] == .number(Double(site)) && handed["url"] == .string("about:blank"))
+        #expect(handed["page"].flatMap { page in page.number.flatMap { id in web.view(of: id) } } != nil)
+        #expect(fileOpening["url"] == .string("https://b.com/") && fileOpening["page"] == nil)
+        #expect(fileOpening["id"] == .number(Double(file)))
+        #expect(files.heard(on: Channels.WebEngine.opening).count == 2, "without a press, or blank of a file, none")
+    }
+
     // MARK: - Private
     // The web pages, over a passage two fake mod's pages speak on: `files` granted system.files and `granted`, `plain`
     // nothing.
@@ -550,6 +608,14 @@ private final class Machine: MachineOpening {
 
     func open(file path: String, activates: Bool) async throws {
         opened.append(path)
+    }
+
+    func app(for address: String) -> String {
+        address.hasPrefix("zoommtg:") ? "zoom.us" : ""
+    }
+
+    func open(app address: String) async throws {
+        opened.append(address)
     }
 }
 

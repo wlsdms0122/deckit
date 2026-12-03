@@ -15,10 +15,15 @@ import DeckitSystem
 // fails before anything of it is committed is held as the page's failure until a load commits. What it cannot show,
 // what the server says is a file to keep, and a link to download are handed `downloading`. Its icon and sound are
 // told by deckit's script in it (WebTabScript); a search in it is told by `found`. A server whose certificate the
-// system cannot verify is let through only where `trusting` says it is trusted.
+// system cannot verify is let through only where `trusting` says it is trusted. An address of a scheme a page does not
+// show is an app's, handed `goingOut`; a window the page opens is what `windowOpen` gives, and one closing itself is
+// told by `closing`.
 @MainActor
 final class WebTab: NSObject {
     // MARK: - Property
+    // What a page goes to itself; any other scheme is an app's.
+    private static let shown: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
+
     let id: Int
     let mod: String
     let session: String
@@ -34,6 +39,13 @@ final class WebTab: NSObject {
     var found: (WebTab, _ matches: Int, _ active: Int) -> Void = { _, _, _ in }
     // Whether a certificate is trusted, `{ url, host, error, fingerprint, subject, issuer }`.
     var trusting: (WebTab, _ certificate: [JSONName: JSONValue]) -> Bool = { _, _ in false }
+    // An app's address the page goes to, `origin` the site of the frame that goes there.
+    var goingOut: (WebTab, _ url: String, _ origin: String) -> Void = { _, _, _ in }
+    // The page for a window the page opens at `url`, made with WebKit's `configuration`, or nil for none.
+    var windowOpen: (WebTab, _ url: String, _ origin: String, _ activates: Bool, WKWebViewConfiguration) -> WebTab? = {
+        _, _, _, _, _ in nil
+    }
+    var closing: (WebTab) -> Void = { _ in }
     private(set) var muted = false
     private var icon = ""
     private var audible = false
@@ -46,14 +58,26 @@ final class WebTab: NSObject {
     private var observations: [NSKeyValueObservation] = []
 
     // MARK: - Initializer
-    init(id: Int, mod: String, session: String, inPage: Bool, embedder: any Page, store: WKWebsiteDataStore) {
+    // A window's `configuration` is WebKit's copy of its opener's, whose scripts and handlers are the opener's: the
+    // page's own are set before the view is made.
+    init(
+        id: Int,
+        mod: String,
+        session: String,
+        inPage: Bool,
+        embedder: any Page,
+        store: WKWebsiteDataStore,
+        configuration: WKWebViewConfiguration = WKWebViewConfiguration()
+    ) {
         self.id = id
         self.mod = mod
         self.session = session
         self.inPage = inPage
         self.embedder = embedder
-        let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
+        configuration.userContentController = WKUserContentController()
+        // A page opens a window only just after a key or mouse press in it, as a browser blocks a popup otherwise.
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let script = WKUserScript(
             source: WebTabScript.source,
             injectionTime: .atDocumentStart,
@@ -178,6 +202,16 @@ final class WebTab: NSObject {
         view.navigationDelegate = nil
         view.uiDelegate = nil
     }
+
+    // MARK: - Private
+    // The address of the frame an action comes of, as its origin: WebKit gives none for some.
+    private static func origin(of action: WKNavigationAction) -> String? {
+        (action.value(forKey: "sourceFrame") as? WKFrameInfo).map { frame in
+            let origin = frame.securityOrigin
+            let port = origin.port == 0 ? "" : ":\(origin.port)"
+            return "\(origin.protocol)://\(origin.host)\(port)"
+        }
+    }
 }
 
 extension WebTab {
@@ -198,10 +232,13 @@ extension WebTab: WKNavigationDelegate {
         decidePolicyFor action: WKNavigationAction,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
-        if action.shouldPerformDownload { return decisionHandler(.download) }
-        guard action.targetFrame?.isMainFrame == true, let url = action.request.url else {
-            return decisionHandler(.allow)
+        guard let url = action.request.url else { return decisionHandler(.allow) }
+        if let scheme = url.scheme?.lowercased(), !Self.shown.contains(scheme) {
+            decisionHandler(.cancel)
+            return goingOut(self, url.absoluteString, Self.origin(of: action) ?? webView.url?.absoluteString ?? "")
         }
+        if action.shouldPerformDownload { return decisionHandler(.download) }
+        guard action.targetFrame?.isMainFrame == true else { return decisionHandler(.allow) }
         let allowed = loading(self, url, webView.url, true) == .load
         if allowed { requested = url }
         decisionHandler(allowed ? .allow : .cancel)
@@ -301,6 +338,22 @@ extension WebTab: WKNavigationDelegate {
 }
 
 extension WebTab: WKUIDelegate {
+    // `origin` is the opening frame's; a window opened with the command key held opens behind.
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for action: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        let url = action.request.url?.absoluteString ?? ""
+        let origin = Self.origin(of: action) ?? webView.url?.absoluteString ?? ""
+        return windowOpen(self, url, origin, !action.modifierFlags.contains(.command), configuration)?.view
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        closing(self)
+    }
+
     // The camera and the microphone a site asks for, asked as the asking frame's site.
     func webView(
         _ webView: WKWebView,
