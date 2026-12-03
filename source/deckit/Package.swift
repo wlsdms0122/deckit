@@ -12,6 +12,7 @@ let package = Package(
         .library(name: "Deckit", targets: ["Deckit"]),
         .library(name: "DeckitWire", targets: ["DeckitWire"]),
         .library(name: "DeckitSystem", targets: ["DeckitSystem"]),
+        .library(name: "DeckitWeb", targets: ["DeckitWeb"]),
         .executable(name: "deckit", targets: ["DeckitServer"])
     ],
     targets: [
@@ -37,6 +38,21 @@ let package = Package(
                 "Deckit"
             ],
             path: "deckit-system/Sources/DeckitSystem"
+        ),
+        // The folder of deckit-web's own package, a module Node loads: what of it runs without Node.
+        .target(
+            name: "DeckitWeb",
+            dependencies: [
+                "Deck"
+            ],
+            path: "deckit-web/Sources/DeckitWeb",
+            sources: [
+                "Messages",
+                "Sandbox",
+                "SchemeAnswer.swift",
+                "WebPageView.swift",
+                "PointerRelay.swift"
+            ]
         ),
         .executableTarget(
             name: "DeckitServer",
