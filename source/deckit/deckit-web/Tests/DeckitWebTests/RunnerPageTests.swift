@@ -113,7 +113,7 @@ struct RunnerPageTests {
 
 // Makes each mod's page with page.js, in a window off screen that is never shown.
 @MainActor
-private final class Maker: PageMaker {
+final class Maker: PageMaker {
     private let key: String
     private let script: String
     private let window: NSWindow
