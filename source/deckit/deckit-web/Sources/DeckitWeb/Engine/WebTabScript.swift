@@ -11,15 +11,17 @@ import WebKit
 // icon (`{ op: "icon", url }`) and whether it plays sound (`{ op: "audible", on }`) to the handler `deckit`, keeps its
 // media silent while it is muted (`__deckit.mute(on)`), counts a text's matches (`__deckit.count(text, matchCase)`)
 // and drops the selection (`__deckit.unselect()`). In the page's own world, in every frame and in each frame a page
-// reaches by its element, `site` is the page's Notification, clipboard and clipboard commands, each call a word to the
-// handler `deckit` there, answered in that frame. What a document has as it starts is `held`: for each name, true where
-// every site has it, else the origins that have it. A document's `permission` starts `granted` where it has
-// `notifications`; one that starts `default` waits for its site to be let have them (`{ op: "news" }`, true once it
-// is). The commands `copy` and `cut` answer false where it has no `clipboard-write`, and `paste` where it has no
-// `clipboard-read`. The other words: a notification shown (`{ op: "show", title, body, silent }`, its number or
-// false), the click of one (`{ op: "click", notification }`, true once clicked), notifications asked for
-// (`{ op: "request" }`), the clipboard's text read (`{ op: "read" }`, null where refused) and written
-// (`{ op: "write", text }`, whether it was).
+// reaches by its element, `site` is the page's Notification, clipboard, clipboard commands and taking of the screen,
+// each call a word to the handler `deckit` there, answered in that frame. What a document has as it starts is `held`:
+// for each name, true where every site has it, else the origins that have it. A document's `permission` starts
+// `granted` where it has `notifications`; one that starts `default` waits for its site to be let have them
+// (`{ op: "news" }`, true once it is). The commands `copy` and `cut` answer false where it has no `clipboard-write`,
+// and `paste` where it has no `clipboard-read`. `getDisplayMedia`, there where the engine gives no `mediaDevices`
+// too, is refused with InvalidStateError without a user activation, else asked (`{ op: "display" }`, true where it
+// may) and the engine's own called on a yes, NotSupportedError where it has none. The other words: a notification
+// shown (`{ op: "show", title, body, silent }`, its number or false), the click of one (`{ op: "click", notification
+// }`, true once clicked), notifications asked for (`{ op: "request" }`), the clipboard's text read (`{ op: "read" }`,
+// null where refused) and written (`{ op: "write", text }`, whether it was).
 @MainActor
 enum WebTabScript {
     // MARK: - Property
@@ -138,6 +140,33 @@ enum WebTabScript {
                             state: permission === 'default' ? 'prompt' : permission,
                         }))
                         : query(about);
+                }
+                const devices = window.MediaDevices?.prototype;
+                const activation = window.navigator.userActivation;
+                const active =
+                    activation && Object.getOwnPropertyDescriptor(Object.getPrototypeOf(activation), 'isActive');
+                if (devices) {
+                    const own = window.navigator.mediaDevices;
+                    const display = devices.getDisplayMedia;
+                    if (!own)
+                        Object.defineProperty(window.navigator, 'mediaDevices', {
+                            value: Object.create(devices), enumerable: true, configurable: true,
+                        });
+                    Object.defineProperty(devices, 'getDisplayMedia', {
+                        value: function (...rest) {
+                            if (!active?.get?.call(activation))
+                                return Promise.reject(
+                                    new DOMException('getDisplayMedia needs a user activation', 'InvalidStateError')
+                                );
+                            return ask({ op: 'display' }).then((yes) => {
+                                if (yes !== true)
+                                    throw new DOMException('The site may not take the screen', 'NotAllowedError');
+                                if (!own || !display) throw new DOMException('No screen to take', 'NotSupportedError');
+                                return display.apply(this, rest);
+                            });
+                        },
+                        writable: true, configurable: true,
+                    });
                 }
                 const clipboard = window.navigator.clipboard;
                 if (!clipboard) return;

@@ -277,6 +277,9 @@ final class WebTab: NSObject {
         case "request":
             return await requesting(self, origin, ["notifications"])
 
+        case "display":
+            return await requesting(self, origin, ["display-capture"])
+
         case "read":
             return await reading(self, origin)
 

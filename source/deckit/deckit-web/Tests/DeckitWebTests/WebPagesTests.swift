@@ -661,6 +661,40 @@ struct WebPagesTests {
         #expect(refusal == "NotAllowedError")
     }
 
+    @Test(
+        "a site takes the screen only with a user activation, asked of the mod, refused on its no",
+        .timeLimit(.minutes(1))
+    )
+    func siteScreen() async throws {
+        // Given
+        let (web, files, _) = try make(granted: ["system.site-permissions"])
+        defer { withExtendedLifetime(web) {} }
+        let server = try await Server.start()
+        defer { server.stop() }
+        let id = try web.show(in: files, session: "main")
+        let url = server.address + "/screen"
+        files.tell(Channels.WebEngine.load.name, ["id": .number(Double(id)), "url": .string(url)])
+        let view = try #require(web.view(of: id))
+        let take = "navigator.mediaDevices.getDisplayMedia({ video: true }).then(() => 'taken', (error) => error.name)"
+
+        // When
+        let loaded = try await files.state(of: id) { state in
+            state["url"] == .string(url) && state["title"] != .string("")
+        }
+        // WebKit's public way to run a script gives the page a user activation.
+        let refused = Task {
+            try await view.callAsyncJavaScript("return await \(take)", arguments: [:], in: nil, contentWorld: .page)
+                as? String
+        }
+        let question = try await files.asked(1)
+        files.tell(Channels.WebEngine.permit.name, ["ask": question["ask"] ?? .null, "allow": .bool(false)])
+
+        // Then
+        #expect(loaded["title"] == .string("InvalidStateError"))
+        #expect(question["permissions"] == .array([.string("display-capture")]))
+        #expect(try await refused.value == "NotAllowedError")
+    }
+
     // MARK: - Private
     // The web pages, over a passage two fake mod's pages speak on: `files` granted system.files and `granted`, `plain`
     // nothing.
@@ -760,6 +794,12 @@ private final class Server: @unchecked Sendable {
     }
 
     // MARK: - Public
+    // A page that takes the screen as it loads, its title what it was answered.
+    static let screen = """
+        <!doctype html><title></title><script>navigator.mediaDevices.getDisplayMedia({ video: true })
+            .then(() => document.title = 'taken', (error) => document.title = error.name)</script>
+        """
+
     static func start() async throws -> Server {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -810,6 +850,7 @@ private final class Server: @unchecked Sendable {
             case "/session": ("200 OK\r\nSet-Cookie: s=1; Path=/", Data("session".utf8))
             case "/redirect": ("302 Found\r\nLocation: /echo", Data())
             case "/large": ("200 OK", Data(count: 5 * 1024 * 1024))
+            case "/screen": ("200 OK\r\nContent-Type: text/html", Data(Self.screen.utf8))
             default: ("200 OK", Data("cookie: \(header("cookie")); asked: \(header("x-asked"))".utf8))
             }
             let answer = Data("HTTP/1.1 \(head)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
