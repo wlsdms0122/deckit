@@ -255,6 +255,11 @@ public struct WindowManager<Seat: Hashable, ID: Hashable, Space: Hashable> {
         seatOrder.filter { seats[$0]!.key == id }
     }
 
+    // The least size the window takes.
+    public func minimumOf(_ id: ID) -> Size? {
+        windows[id]?.minimum
+    }
+
     public func frameOf(_ id: ID) -> Rect? {
         windows[id]?.frame
     }

@@ -57,6 +57,7 @@ public final class Windows {
     func bind(_ channels: LayerChannels) throws {
         self.channels = channels
         desktop.onState = { [weak self] id, state in self?.tell(id, state) }
+        desktop.onCloseAsked = { [weak self] id in self?.close(id) }
         try channels.answer(Channels.ShellWindow.open) { [weak self] payload, page in
             guard let self else { throw CallError("the shell has ended") }
             return try open(page, .object(payload))

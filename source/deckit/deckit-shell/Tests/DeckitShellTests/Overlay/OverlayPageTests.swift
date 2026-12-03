@@ -126,9 +126,11 @@ struct OverlayPageTests {
     }
 
     // The pages laid on `stage`, bottom to top, each with its frame.
+    // The pages laid on the stage but the windows' frames and buttons.
     private static func pages(_ stage: Stage) -> [(page: ObjectIdentifier, frame: Rect)] {
         stage.laid.compactMap { laid in
-            guard case let .page(page, frame, _, _, _, _) = laid else { return nil }
+            guard case let .page(page, frame, _, _, _, _) = laid, !(page is WindowFrame), !(page is WindowButtons)
+            else { return nil }
             return (ObjectIdentifier(page), frame)
         }
     }

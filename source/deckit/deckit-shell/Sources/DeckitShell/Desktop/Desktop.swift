@@ -22,13 +22,13 @@ extension Stage: DesktopStage {}
 
 // The desktop in the host window, the local seat's view of it, as large as the stage it is laid on: each mod's page
 // with a window there at its front window, taking no pointer, so what its overlay draws for a window lands over it,
-// then each normal window's content in the seat's order, under the title bar of a titled one, then the overlay of
-// each page laid that shows anything (Overlay.withOverlays). A window opens where its mod left the window of its
-// name, or cascaded from the key window, or from the front window where none is key, at its size no smaller than its
-// minimum, brought forward as orderFront brings it. The frames the windows were left at are kept in `state`, by
-// mod and name with the level they were left at, read once it is, and the desktop goes on with them whether it keeps
-// them or refuses the write. Its content hears its state as it changes (`onState`), a window
-// that resigns key before one that becomes key, and listeners hear each change (`onChange`).
+// then each normal window in the seat's order, its frame, its content under the title bar of a titled one and its
+// buttons over it, then the overlay of each page laid that shows anything (Overlay.withOverlays). A window opens where
+// its mod left the window of its name, or cascaded from the key window, or from the front window where none is key, at
+// its size no smaller than its minimum, brought forward as orderFront brings it. The frames the windows were left at
+// are kept in `state`, by mod and name with the level they were left at, read once it is, and the desktop goes on with
+// them whether it keeps them or refuses the write. Its content hears its state as it changes (`onState`), a window that
+// resigns key before one that becomes key, and listeners hear each change (`onChange`).
 @MainActor
 public final class Desktop {
     // MARK: - Property
@@ -52,6 +52,7 @@ public final class Desktop {
         public let minimized: Bool
     }
 
+    @MainActor
     private final class Window {
         let id: Int
         let mod: String
@@ -61,14 +62,26 @@ public final class Desktop {
         var content: (any StagePage)?
         var title: String
         var told: State?
+        let frame: WindowFrame
+        let buttons: WindowButtons
 
-        init(id: Int, mod: String, name: String?, bar: Layout.Bar, page: (any StagePage)?, title: String) {
+        init(
+            id: Int,
+            mod: String,
+            name: String?,
+            bar: Layout.Bar,
+            page: (any StagePage)?,
+            title: String,
+            hand: Desktop
+        ) {
             self.id = id
             self.mod = mod
             self.name = name
             self.bar = bar
             self.page = page
             self.title = title
+            frame = WindowFrame(id, bar: bar, hand: hand)
+            buttons = WindowButtons(id, bar: bar, hand: hand)
         }
     }
 
@@ -81,6 +94,10 @@ public final class Desktop {
 
     // `onState(id, state)`: the content of the window `id` hears its state.
     public var onState: (Int, State) -> Void = { _, _ in }
+    // `onCloseAsked(id)`: the person clicked the window's close button; the window closes as its owner closes it.
+    public var onCloseAsked: (Int) -> Void = { _ in }
+    // What the person set a double click on a title bar to do: zoom, minimize, or nothing.
+    public var actionOnDoubleClick: () -> Layout.Button? = { .zoom }
     private let stage: any DesktopStage
     private let overlay: Overlay
     private var manager = WindowManager<String, Int, Int>()
@@ -126,7 +143,7 @@ public final class Desktop {
         let least = Layout.minimumOf(minimum, bar: bar)
         let sized = Size(width: max(size.width, least.width), height: max(size.height, least.height))
         let frame = Layout.placed(size: sized, restored: restored, after: after, desktop: area, bar: bar.height)
-        windows[id] = Window(id: id, mod: mod, name: name, bar: bar, page: page, title: title)
+        windows[id] = Window(id: id, mod: mod, name: name, bar: bar, page: page, title: title, hand: self)
         manager.open(by: Self.local, id, frame: frame, minimum: least, space: Self.space)
         orderFront(id, activates: activates)
     }
@@ -139,6 +156,8 @@ public final class Desktop {
 
     public func close(_ id: Int) {
         guard let window = windows.removeValue(forKey: id) else { return }
+        window.frame.close()
+        window.buttons.close()
         manager.close(by: Self.local, id)
         if !windows.values.contains(where: { $0.mod == window.mod }) { activation.cancelAttention(window.mod) }
         update()
@@ -157,13 +176,6 @@ public final class Desktop {
         update()
     }
 
-    // The person pressed in the window: their input reached its mod, and it comes in front as the key window.
-    public func press(_ id: Int) {
-        guard let window = windows[id] else { return }
-        activation.input(Self.local, window.mod)
-        manager.orderFront(by: Self.local, id)
-        update()
-    }
 
     // The person's input reached `mod`, or no mod.
     public func input(_ mod: String?) {
@@ -225,6 +237,10 @@ public final class Desktop {
         }
     }
 
+    // The mod active at the desktop, and the mods that ask for the person's attention.
+    public var active: String? { activation.activeOf(Self.local) }
+    public var attention: [String] { activation.attentionOf(Self.local) }
+
     // Whether a frame a window of `mod` was left at is kept.
     public func keepsFramesOf(_ mod: String) -> Bool {
         kept()[mod] != nil
@@ -269,10 +285,26 @@ public final class Desktop {
             fronts[key] = (page, frame)
         }
         let under = pages.compactMap { fronts[$0] }.map { Stage.Layer.page($0.page, rect: $0.frame, input: []) }
-        let contents = view.compactMap { window, frame in
-            window.content.map { Stage.Layer.page($0, rect: Layout.contentOf(frame, bar: window.bar)) }
-        }
-        stage.lay(overlay.withOverlays(under + contents))
+        let key = manager.keyOf(Self.local)
+        let windows = view.flatMap { window, frame in framed(window, at: frame, key: window.id == key) }
+        stage.lay(overlay.withOverlays(under + windows))
+    }
+
+    // A window as it is laid: its frame, taking a press on the window and on the reaches that resize it, its content,
+    // and its buttons over the content.
+    private func framed(_ window: Window, at frame: Rect, key: Bool) -> [Stage.Layer] {
+        let parts = Layout.partsOf(frame)
+        let reaches = window.bar.enabled[.zoom] == true ? parts.edges.map(\.rect) : []
+        window.frame.draw(frame: frame, title: window.title, key: key)
+        window.buttons.draw(key: key)
+        let room = WindowButtons.roomOf(window.bar)
+        let content = window.content.map { Stage.Layer.page($0, rect: Layout.contentOf(frame, bar: window.bar)) }
+        let laid: [Stage.Layer?] = [
+            .page(window.frame, rect: parts.rect, input: [parts.window] + reaches),
+            content,
+            .page(window.buttons, rect: Rect(x: frame.x, y: frame.y, size: room.size), input: room.input)
+        ]
+        return laid.compactMap { $0 }
     }
 
     // Each content told its state as it changed: one that resigns key first.
@@ -334,5 +366,101 @@ public final class Desktop {
             Layout.kept(frame, desktop: area, bar: windows[id]?.bar.height ?? Layout.titleBarHeight)
         }
         update()
+    }
+}
+
+// The person's hand on a normal window, as the frame takes it and as a driver gives it: none on a window minimized or
+// gone. Each reaches the window's mod as the person's input and brings the window in front as the key window first.
+extension Desktop: FrameHand {
+    // A press in the window.
+    public func press(_ id: Int) {
+        byHand(id) { _ in }
+    }
+
+    // A click of the button `button` of its title bar, where it acts: close asks the window's owner to close it.
+    public func click(_ id: Int, _ button: Layout.Button) {
+        byHand(id) { window in clicked(window, button) }
+    }
+
+    // A drag of its title bar by `by`, let go: its edges land on those they come within Layout.snap of, under the
+    // host's bar; a tiled one leaves its tile as it starts to move, at the frame it had, the pointer held where it
+    // grabbed it across the title bar. Let go with the pointer at a side of the tile area, a resizable window takes
+    // the tile there; otherwise it is left where its title bar can be reached.
+    public func move(_ id: Int, by: Point) {
+        byHand(id) { window in
+            guard var from = manager.frameOf(id) else { return }
+            var grab = Point(x: (from.width / 2).rounded(), y: (window.bar.height / 2).rounded())
+            if by != Point(x: 0, y: 0), manager.tileNameOf(id) != nil, let before = manager.standardFrameOf(id) {
+                let across = (grab.x * before.width / from.width).rounded()
+                from = Rect(x: from.x + grab.x - across, y: from.y, width: before.width, height: before.height)
+                grab.x = across
+                manager.untile(by: Self.local, id, frame: from)
+            }
+            let tileArea = Layout.tiledIn(area)
+            let goes = Rect(x: from.x + by.x, y: from.y + by.y, width: from.width, height: from.height)
+            let sides: Set<Layout.Side> = [.top, .bottom, .left, .right]
+            let snapped = Layout.snapped(goes, sides: sides, others: others(id), area: tileArea)
+            let frame = Layout.underBar(snapped, desktop: area, moved: true)
+            let pointer = Point(x: from.x + grab.x + by.x, y: from.y + grab.y + by.y)
+            if window.bar.enabled[.zoom] == true, let tile = Layout.dropAt(pointer, area: tileArea) {
+                manager.tile(by: Self.local, id, tile, frame: Layout.tileOf(tile, area: tileArea))
+            } else {
+                manager.setFrame(by: Self.local, id, Layout.kept(frame, desktop: area, bar: window.bar.height))
+            }
+            remember(id)
+        }
+    }
+
+    // A drag of its edge or corner `edge` by `by`, let go: the sides it moves land on the edges they come within
+    // Layout.snap of, under the host's bar, never below the window's minimum, the window kept where its title bar can
+    // be reached. A window that is not resizable takes none.
+    public func resize(_ id: Int, edge: Layout.Edge, by: Point) {
+        byHand(id) { window in
+            guard window.bar.enabled[.zoom] == true, let from = manager.frameOf(id) else { return }
+            let minimum = manager.minimumOf(id) ?? Layout.minimum
+            let resized = Layout.resized(from, edge: edge, dx: by.x, dy: by.y, minimum: minimum)
+            let met = Layout.snapped(
+                resized,
+                sides: edge.sides,
+                others: others(id),
+                area: Layout.tiledIn(area),
+                minimum: minimum
+            )
+            let frame = Layout.underBar(met, desktop: area, moved: false)
+            manager.setFrame(by: Self.local, id, Layout.kept(frame, desktop: area, bar: window.bar.height))
+            remember(id)
+        }
+    }
+
+    // A double click on its title bar does what the person set it to, where the window's button for it acts.
+    public func doubleClick(_ id: Int) {
+        byHand(id) { window in
+            guard let action = actionOnDoubleClick(), action != .close else { return }
+            clicked(window, action)
+        }
+    }
+
+    private func byHand(_ id: Int, _ handler: (Window) -> Void) {
+        guard let window = windows[id], !manager.isMinimized(Self.local, id) else { return }
+        activation.input(Self.local, window.mod)
+        manager.orderFront(by: Self.local, id)
+        handler(window)
+        update()
+    }
+
+    private func clicked(_ window: Window, _ button: Layout.Button) {
+        guard window.bar.enabled[button] == true else { return }
+        switch button {
+        case .close: onCloseAsked(window.id)
+        case .minimize: manager.minimize(by: Self.local, window.id)
+        case .zoom:
+            manager.zoom(by: Self.local, window.id, area: Layout.tiledIn(area))
+            remember(window.id)
+        }
+    }
+
+    // The frames of the other windows on the desktop.
+    private func others(_ id: Int) -> [Rect] {
+        manager.viewOf(Self.local).filter { $0.id != id }.map(\.frame)
     }
 }

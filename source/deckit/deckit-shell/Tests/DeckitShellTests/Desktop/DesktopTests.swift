@@ -62,7 +62,8 @@ struct DesktopTests {
         desktop.press(1)
         // Then
         let laid = stage.laid.compactMap { layer -> String? in
-            guard case let .page(laid, rect, _, input, _, _) = layer else { return nil }
+            guard case let .page(laid, rect, _, input, _, _) = layer, [page, one, two].contains(where: { $0 === laid })
+            else { return nil }
             let name = laid === page ? "page" : laid === one ? "one" : "two"
             return "\(name) \(Int(rect.x)),\(Int(rect.y)),\(Int(rect.width)),\(Int(rect.height))"
                 + (input == [] ? " none" : "")
