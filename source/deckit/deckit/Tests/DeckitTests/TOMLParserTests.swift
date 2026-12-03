@@ -61,6 +61,38 @@ struct TOMLParserTests {
         )
     }
 
+    @Test("a table keeps its keys in the order written, and is equal to one of the same pairs in another order")
+    func tablesKeepTheOrderWritten() throws {
+        // Given
+        let text = """
+            zeta = 1
+            alpha = { y = 2, b = 3 }
+
+            [dependencies]
+            notes = "^1"
+            forge = "1.0"
+            """
+
+        // When
+        let table = try sut.parse(text)
+
+        // Then
+        #expect(table.keys == ["zeta", "alpha", "dependencies"])
+        guard case let .table(inline)? = table["alpha"], case let .table(dependencies)? = table["dependencies"] else {
+            Issue.record("alpha and dependencies are read as tables")
+            return
+        }
+        #expect(inline.keys == ["y", "b"])
+        #expect(dependencies.map(\.key) == ["notes", "forge"])
+        #expect(
+            table == [
+                "dependencies": .table(["forge": .string("1.0"), "notes": .string("^1")]),
+                "zeta": .integer(1),
+                "alpha": .table(["b": .integer(3), "y": .integer(2)])
+            ]
+        )
+    }
+
     @Test("arrays of tables are read under headers of bare and quoted keys apart at dots, a table on the way made")
     func arraysOfTablesAreRead() throws {
         // Given

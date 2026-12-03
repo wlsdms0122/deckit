@@ -61,7 +61,7 @@ struct ManifestReader {
         let named: String? = if case let .string(id) = raw["id"], !id.isEmpty { id } else { nil }
         let id = named ?? fallback
         let name = if case let .string(name) = raw["name"], !Self.isBlank(name) { name } else { id }
-        let asked = if case let .table(asked) = raw["permissions"] { asked } else { [TOMLKey: TOMLValue]() }
+        let asked = if case let .table(asked) = raw["permissions"] { asked } else { TOMLTable() }
 
         return Manifest(
             id: id,
@@ -75,13 +75,13 @@ struct ManifestReader {
             uses: used(of: raw["interfaces"]),
             permissions: requests(of: asked),
             contributes: contributed(of: raw["contributes"]),
-            fields: byName(raw.filter { key, _ in fields.contains(key) }.mapValues(JSONValue.init))
+            fields: byName(raw.mapValues(JSONValue.init).filter { key, _ in fields.contains(key) })
         )
     }
 
     // What is wrong with a manifest, or nil: of a mod that is not a `system` mod, asking for a privileged permission.
     func problem(of text: String, system: Bool) -> String? {
-        let raw: [TOMLKey: TOMLValue]
+        let raw: TOMLTable
         do {
             raw = try parser.parse(text)
         } catch {
@@ -138,7 +138,7 @@ struct ManifestReader {
     }
 
     // A path inside the mod's folder, "/" separated; whether a file is there is the folder's to say.
-    private func mainProblem(_ raw: [TOMLKey: TOMLValue]) -> String? {
+    private func mainProblem(_ raw: TOMLTable) -> String? {
         let example = "main = \"dist/main.js\""
         guard case let .string(main) = raw["main"] else {
             return "\(file) needs main, the file deck runs, as \(example)"
@@ -148,7 +148,7 @@ struct ManifestReader {
     }
 
     // The reason it asks to run in the background, when it asks.
-    private func backgroundProblem(_ raw: [TOMLKey: TOMLValue]) -> String? {
+    private func backgroundProblem(_ raw: TOMLTable) -> String? {
         guard let written = raw["background"] else { return nil }
         guard case let .string(reason) = written, !Self.isBlank(reason) else {
             return "background must be the reason the mod asks to run in the background, as text, as "
@@ -183,7 +183,7 @@ struct ManifestReader {
 
     // The interfaces it provides, each at the majors it speaks of it, each greater than the one before it, and those it
     // uses, each at the major it speaks: `provides = { "other/name" = [1, 2] }` and `uses = { "other/name" = 1 }`.
-    private func interfacesProblem(_ raw: [TOMLKey: TOMLValue]) -> String? {
+    private func interfacesProblem(_ raw: TOMLTable) -> String? {
         guard let written = raw["interfaces"] else { return nil }
 
         let provides = "provides = { \"other/name\" = [1] }"
@@ -231,7 +231,7 @@ struct ManifestReader {
         return nil
     }
 
-    private func permissionsProblem(_ raw: [TOMLKey: TOMLValue], system: Bool) -> String? {
+    private func permissionsProblem(_ raw: TOMLTable, system: Bool) -> String? {
         guard let written = raw["permissions"] else { return nil }
 
         let example = "[permissions] table of name = \"why it is needed\", such as \"deckit.mods\" = \"…\""
@@ -242,7 +242,7 @@ struct ManifestReader {
                 guard case let .string(reason) = reason else { return true }
                 return Self.isBlank(reason)
             }
-            .keys
+            .map(\.key)
             .sorted()
         guard unexplained.isEmpty else {
             return "permission \(quoted(unexplained.map(\.text))) needs the reason it is asked for, as text"
@@ -259,7 +259,7 @@ struct ManifestReader {
 
     // Each interface by the entries declared to it, each a table whose shape is the interface's to define:
     // `[[contributes."other/name"]]`.
-    private func contributesProblem(_ raw: [TOMLKey: TOMLValue]) -> String? {
+    private func contributesProblem(_ raw: TOMLTable) -> String? {
         guard let written = raw["contributes"] else { return nil }
 
         let example = "[[contributes.\"other/name\"]] tables"
@@ -281,7 +281,7 @@ struct ManifestReader {
     }
 
     // Those defined here first, in the order defined, then those not defined, by id as keys come one after another.
-    private func requests(of asked: [TOMLKey: TOMLValue]) -> [PermissionRequest] {
+    private func requests(of asked: TOMLTable) -> [PermissionRequest] {
         let requests = asked.sorted { one, other in one.key < other.key }.map { id, reason in
             PermissionRequest(
                 id: id.text,
