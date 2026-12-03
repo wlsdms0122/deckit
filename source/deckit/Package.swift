@@ -159,6 +159,7 @@ let package = Package(
             name: "DeckitNativeTests",
             dependencies: [
                 "Deck",
+                "Deckit",
                 "DeckitWire",
                 "DeckitSystem",
                 "DeckitNative",
@@ -166,7 +167,8 @@ let package = Package(
             ],
             path: "deckit-native/Tests/DeckitNativeTests",
             resources: [
-                .copy("Fixture/fixture.sh")
+                .copy("Fixture/fixture.sh"),
+                .copy("Fixture/mod.sh")
             ]
         ),
         .testTarget(
