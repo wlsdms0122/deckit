@@ -9,6 +9,7 @@ import AppKit
 import Foundation
 import Testing
 import Deck
+import DeckitSystem
 @testable import DeckitWeb
 
 // A script mod of a conformance case run in its page, booted with page.js (deckit build writes it into .build/), in a
@@ -63,20 +64,17 @@ struct ModPageTests {
             defer: false
         )
         let page = ModPage(mod: "mod-b", folder: folder, store: store, script: script)
-        page.delegate = main
+        page.listener = main
         window.contentView?.addSubview(page.view)
         page.load()
 
         try await until { main.told.contains { $0.channel == "deckit-shell:mod-started" } }
         let asked = main.asked.map { "\($0.carrier) \($0.channel)" }
-        #expect(asked.starts(with: ["deck-ask-sync deckit-shell:page-setup", "deck-ask-sync deckit-shell:mod-load"]))
-        #expect(asked.contains("deck-ask deckit-shell:connection-begin"))
+        #expect(asked.starts(with: ["sync deckit-shell:page-setup", "sync deckit-shell:mod-load"]))
+        #expect(asked.contains("async deckit-shell:connection-begin"))
         #expect(main.opened == ["https://example.com/started"])
 
-        page.tell(
-            .object(["channel": .string("deckit-shell:mod-stop"), "id": .number(1), "payload": .object([:])]),
-            on: "deck-tell"
-        )
+        page.tell(.object(["channel": .string("deckit-shell:mod-stop"), "id": .number(1), "payload": .object([:])]))
         try await until { main.told.contains { $0.channel == "deckit-shell:mod-stop" } }
         #expect(main.told.first { $0.channel == "deckit-shell:mod-stop" }?.body["id"] == .number(1))
 
@@ -91,7 +89,7 @@ struct ModPageTests {
 
 // What main answers a page, as deckit-shell's main sides would, for one mod with no layers, granted nothing.
 @MainActor
-private final class Main: ModPageDelegate {
+private final class Main: PageListener {
     struct Arrival {
         let carrier: String
         let channel: String
@@ -107,12 +105,14 @@ private final class Main: ModPageDelegate {
         self.source = source
     }
 
-    func modPage(_ page: ModPage, told body: JSONValue, on channel: String) {
-        told.append(Self.arrival(body, on: channel))
+    func page(_ page: any Page, told message: JSONValue) {
+        told.append(Self.arrival(message, on: "async"))
     }
 
-    func modPage(_ page: ModPage, asked body: JSONValue, on channel: String) async throws -> JSONValue {
-        let arrival = Self.arrival(body, on: channel)
+    func page(_ page: any Page, ended ending: PageEnding) {}
+
+    func page(_ page: any Page, asked message: JSONValue, sync: Bool) async -> JSONValue {
+        let arrival = Self.arrival(message, on: sync ? "sync" : "async")
         asked.append(arrival)
         switch arrival.channel {
         case "deckit-shell:page-setup":

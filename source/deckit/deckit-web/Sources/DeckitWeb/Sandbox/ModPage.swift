@@ -9,19 +9,13 @@ import AppKit
 import CryptoKit
 import WebKit
 import Deck
-
-// What hears a mod's page: each tell it posts, and each ask, sync or not, answered with the value `asked` returns or
-// refused with what it throws. The page waits on a sync ask until it is answered.
-@MainActor
-public protocol ModPageDelegate: AnyObject {
-    func modPage(_ page: ModPage, told body: JSONValue, on channel: String)
-    func modPage(_ page: ModPage, asked body: JSONValue, on channel: String) async throws -> JSONValue
-}
+import DeckitSystem
 
 // A mod's page at `deckit://<mod>.mod/`, served from the mod's folder, keeping what the web keeps in the data store
-// `store`, every document of it starting with `script` in deckit's world, the page's own world seeing none of it.
+// `store`, every document of it starting with `script` in deckit's world, the page's own world seeing none of it. What
+// it tells and asks crosses on the carriers `deck-tell`, `deck-ask` and `deck-ask-sync`.
 @MainActor
-public final class ModPage {
+public final class ModPage: Page {
     // MARK: - Property
     // How many pages of each data store are open: a store is removed only once none is.
     private static var open: [UUID: Int] = [:]
@@ -29,8 +23,10 @@ public final class ModPage {
     public let mod: String
     public let store: UUID
     public let view: WKWebView
-    public weak var delegate: (any ModPageDelegate)?
+    public weak var listener: (any PageListener)?
+    public var isGone: Bool { closed || navigation.ended }
     private let messages: Messages
+    private let navigation = PageNavigation()
     private var closed = false
 
     // MARK: - Initializer
@@ -52,15 +48,24 @@ public final class ModPage {
         content.add(MessageHandler(messages), contentWorld: Messages.world, name: Messages.handler)
         view = WebPageView(frame: .zero, configuration: configuration)
         Self.open[store, default: 0] += 1
-        messages.told = { [weak self] channel, body in
-            guard let self else { return }
-            delegate?.modPage(self, told: body, on: channel)
+        messages.told = { [weak self] carrier, body in
+            guard let self, carrier == "deck-tell" else { return }
+            listener?.page(self, told: body)
         }
-        messages.asked = { [weak self] channel, body in
-            guard let self, let delegate else { throw Unheard(channel: channel) }
-            return try await delegate.modPage(self, asked: body, on: channel)
+        messages.asked = { [weak self] carrier, body in
+            guard let self, let listener, carrier == "deck-ask" || carrier == "deck-ask-sync" else {
+                throw Unheard(channel: carrier)
+            }
+            return await listener.page(self, asked: body, sync: carrier == "deck-ask-sync")
+        }
+        view.navigationDelegate = navigation
+        navigation.ending = { [weak self] ending in
+            guard let self else { return }
+            listener?.page(self, ended: ending)
         }
     }
+
+    // MARK: - Lifecycle
 
     // MARK: - Public
     public var address: URL { URL(string: "\(ModScheme.name)://\(mod).mod/")! }
@@ -69,11 +74,11 @@ public final class ModPage {
         view.load(URLRequest(url: address))
     }
 
-    // `body` on `channel` to deckit's world, unless the page is closed.
-    public func tell(_ body: JSONValue, on channel: String) {
+    // `message` to deckit's world, unless the page is closed.
+    public func tell(_ message: JSONValue) {
         guard !closed else { return }
         view.callAsyncJavaScript(
-            messages.tellSource(body, on: channel),
+            messages.tellSource(message, on: "deck-tell"),
             arguments: [:],
             in: nil,
             in: Messages.world
@@ -90,6 +95,7 @@ public final class ModPage {
         view.removeFromSuperview()
         Self.open[store, default: 1] -= 1
         if Self.open[store] == 0 { Self.open[store] = nil }
+        listener?.page(self, ended: .destroyed)
     }
 
     // The data store named `name` under `key`, a key of the app's own data: a UUID made from them, as WebKit names a
