@@ -545,6 +545,31 @@ struct WebPagesTests {
         #expect(files.heard(on: Channels.WebEngine.opening).count == 2, "without a press, or blank of a file, none")
     }
 
+    @Test("a cookie a site sets to last the session lasts 14 days", .timeLimit(.minutes(1)))
+    func cookieLifetime() async throws {
+        // Given
+        let (web, files, _) = try make()
+        defer { withExtendedLifetime(web) {} }
+        let server = try await Server.start()
+        defer { server.stop() }
+        let id = try web.show(in: files, session: "main")
+        let url = server.address + "/session"
+
+        // When
+        files.tell(Channels.WebEngine.load.name, ["id": .number(Double(id)), "url": .string(url)])
+        _ = try await files.state(of: id) { state in !loading(state) && state["url"] == .string(url) }
+        let cookies = try #require(web.view(of: id)?.configuration.websiteDataStore.httpCookieStore)
+        var kept: HTTPCookie?
+        for _ in 0..<100 where kept == nil {
+            kept = await cookies.allCookies().first { cookie in cookie.name == "s" && !cookie.isSessionOnly }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        // Then
+        let lasts = try #require(kept?.expiresDate).timeIntervalSinceNow
+        #expect(abs(lasts - 14 * 24 * 60 * 60) < 60)
+    }
+
     // MARK: - Private
     // The web pages, over a passage two fake mod's pages speak on: `files` granted system.files and `granted`, `plain`
     // nothing.
@@ -619,7 +644,8 @@ private final class Machine: MachineOpening {
     }
 }
 
-// A server of the test's own on the machine's loopback, a connection a request: `/set` sets the cookie `a=1`, `/echo`
+// A server of the test's own on the machine's loopback, a connection a request: `/set` sets the cookie `a=1`, `/session`
+// the cookie `s=1` with no expiry, `/echo`
 // answers the cookies and `x-asked` header it was sent, `/redirect` sends to `/echo`, `/large` answers 5 MiB.
 private final class Server: @unchecked Sendable {
     // MARK: - Property
@@ -680,6 +706,7 @@ private final class Server: @unchecked Sendable {
             }
             let (head, body): (String, Data) = switch path {
             case "/set": ("200 OK\r\nSet-Cookie: a=1; Path=/; Max-Age=600", Data("set".utf8))
+            case "/session": ("200 OK\r\nSet-Cookie: s=1; Path=/", Data("session".utf8))
             case "/redirect": ("302 Found\r\nLocation: /echo", Data())
             case "/large": ("200 OK", Data(count: 5 * 1024 * 1024))
             default: ("200 OK", Data("cookie: \(header("cookie")); asked: \(header("x-asked"))".utf8))

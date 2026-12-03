@@ -46,6 +46,9 @@ public final class WebPages {
     ]
     // The state's key: mod id -> the names of the web sessions it used.
     private static let sessions = "web-sessions"
+    // A cookie with no expiry would sign the person out of every site at each launch; a browser restoring its session
+    // keeps them, so here it is given a lifetime.
+    private static let cookieLifetime: TimeInterval = 60 * 60 * 24 * 14
     // `fetch` reads in the app's process, and a huge answer would be held whole there.
     private static let fetchLimit = 4 * 1024 * 1024
     // A web session's name within its mod.
@@ -69,6 +72,7 @@ public final class WebPages {
     // The same key -> the web pages refused under it -> the address each was loading.
     private var refused: [String: [Int: String]] = [:]
     private var stores: [WebSession: WKWebsiteDataStore] = [:]
+    private var keepers: [WebSession: CookieKeeper] = [:]
     private let keeping: any WebKeeping
     private let downloads: WebDownloads
     private let opening: Opening
@@ -466,13 +470,15 @@ public final class WebPages {
         try session(of: page, Self.text(payload["name"]))
     }
 
-    // One store a session, its pages' and its fetches': a store let go loses what was written in it meanwhile.
+    // One store a session, its pages' and its fetches': a store let go loses what was written in it meanwhile. The
+    // cookies its sites set to last the session last `cookieLifetime`.
     private func store(of session: WebSession) -> WKWebsiteDataStore {
         if let store = stores[session] { return store }
         let store = WKWebsiteDataStore(
             forIdentifier: ModPage.store(key: key, name: "persist:\(id):\(session.mod):\(session.name)")
         )
         stores[session] = store
+        keepers[session] = CookieKeeper(store: store.httpCookieStore, lifetime: Self.cookieLifetime)
 
         return store
     }

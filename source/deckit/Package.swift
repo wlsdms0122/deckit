@@ -53,6 +53,7 @@ let package = Package(
                 "Messages",
                 "Sandbox",
                 "SchemeAnswer.swift",
+                "CookieKeeper.swift",
                 "WebPageView.swift",
                 "PointerRelay.swift"
             ]
