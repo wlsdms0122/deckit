@@ -242,22 +242,13 @@ final class Ends {
     // are not.
     private func connect(_ asked: [JSONName: JSONValue]) throws -> JSONValue {
         guard let name = asked["name"]?.text, let export = exporting[name] else { return .null }
-        let credential = asked["credential"]?.members
-        let permissions: [String] = if case let .array(all)? = credential?["permissions"] {
-            all.compactMap(\.text)
-        } else {
-            []
-        }
-        let connection = Exports.Connection(
-            mod: .init(name: asked["mod"]?.members?["name"]?.text ?? ""),
-            credential: .init(mod: credential?["mod"]?.text ?? "", permissions: permissions)
-        )
-        let exports = try export.connect(connection)
+        let connected = Exports.Connection(asked)
+        let exports = try export.connect(connected)
         let id = Int(asked["id"]?.number ?? 0)
-        let end = ConnectionEnd(id: id, name: name, dependent: false, connection: self.connection, run: run)
+        let end = ConnectionEnd(id: id, name: name, dependent: false, connection: connection, run: run)
         let described = try end.describe(exports)
         ends[id] = end
-        exported[id] = (export, connection)
+        exported[id] = (export, connected)
         return described
     }
 

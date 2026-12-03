@@ -12,7 +12,8 @@ import DeckitKit
 // throws (refuses), it starts, then exits (crash), or it counts its starts in a record, hears its own `said` and keeps
 // what it heard in a record, and says `said` once started (handle), or it exports `make`, which answers a function
 // that says `made` and answers "made", and keeps in a record what it reached of `w` (connects), or it counts its
-// starts in a value and keeps the count in a record (values).
+// starts in a value and keeps the count in a record (values), or it asks the machine through each member and keeps
+// what each answered, or the kind it was refused with, in the record `machine`, and a press in `pressed` (machine).
 final class ModFixture: NativeMod {
     // MARK: - Property
     private let mode = CommandLine.arguments.dropFirst().first ?? "runs"
@@ -68,6 +69,29 @@ final class ModFixture: NativeMod {
                 try await deckit.storage.records.set("count", .number(count + 1))
             }
 
+        case "machine":
+            let records = deckit.storage.records
+            Task {
+                let file = deckit.fileURL("/a b/c#d")
+                var kept: [String: Value] = ["file": .string(file), "path": .string(deckit.filePath(file))]
+                kept["write"] = await attempt { try await deckit.clipboard.writeText("copied") }
+                kept["read"] = await attempt { .string(try await deckit.clipboard.readText()) }
+                kept["web"] = await attempt { try await deckit.openExternal("https://Example.com") }
+                kept["open"] = await attempt { try await deckit.openExternal(file, activates: false) }
+                kept["list"] = await attempt { try await deckit.mods.list() }
+                kept["onChange"] = await attempt { _ = try deckit.mods.onChange {} }
+                kept["contributions"] = await attempt {
+                    .number(Double(try await deckit.exports.contributions("x").count))
+                }
+                kept["empty"] = await attempt { _ = try await deckit.notifications.show() }
+                kept["show"] = await attempt {
+                    let shown = try await deckit.notifications.show(title: "t", body: "b")
+                    _ = shown.onPress { Task { try await records.set("pressed", .bool(true)) } }
+                    return .bool(shown.shown)
+                }
+                try await records.set("machine", .object(kept))
+            }
+
         default:
             break
         }
@@ -78,6 +102,18 @@ final class ModFixture: NativeMod {
     }
 
     // MARK: - Private
+    // What `body` answered, or the kind of its refusal.
+    private func attempt(_ body: () async throws -> Value) async -> Value {
+        do {
+            return try await body()
+        } catch {
+            return .string((error as? DeckitError)?.kind ?? "\(error)")
+        }
+    }
+
+    private func attempt(_ body: () async throws -> Void) async -> Value {
+        await attempt { try await body(); return .null }
+    }
 }
 
 private struct Refused: Error, CustomStringConvertible {

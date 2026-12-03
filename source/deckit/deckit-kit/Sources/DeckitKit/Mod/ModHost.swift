@@ -98,7 +98,20 @@ final class ModHost {
         }
         let ends = Ends(connection: connection, run: run)
         let exports = Exports(id: id, provides: provides) { [weak self] problem in self?.fail(problem) }
-        let handle = DeckitHandle(id: id, name: name, connection: connection, run: run, exports: exports, ends: ends)
+        let granted: Set<String> = if case let .array(granted)? = members["granted"] {
+            Set(granted.compactMap { if case let .string(each) = $0 { each } else { nil } })
+        } else {
+            []
+        }
+        let handle = DeckitHandle(
+            id: id,
+            name: name,
+            connection: connection,
+            run: run,
+            granted: granted,
+            exports: exports,
+            ends: ends
+        )
         let instance = type.init()
         self.ends = ends
         self.handle = handle

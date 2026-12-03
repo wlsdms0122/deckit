@@ -6,6 +6,8 @@
 //
 
 import Foundation
+import Deck
+import DeckitWire
 
 // `deckit.exports`: the exports the mod opens by name, an interface its manifest provides or its own id, each once,
 // registered in `start` alone. A registration refused is told against the run, as a page's is.
@@ -25,9 +27,35 @@ public final class Exports {
 
         public let mod: Mod
         public let credential: Credential
+
+        // A mod as the app describes one: `{ mod: { name }, credential: { mod, permissions } }`.
+        init(_ described: [JSONName: JSONValue]) {
+            let text = { (value: JSONValue?) -> String? in if case let .string(text)? = value { text } else { nil } }
+            let mod: [JSONName: JSONValue] = if case let .object(mod)? = described["mod"] { mod } else { [:] }
+            let credential: [JSONName: JSONValue] = if case let .object(credential)? = described["credential"] {
+                credential
+            } else {
+                [:]
+            }
+            let permissions: [String] = if case let .array(all)? = credential["permissions"] {
+                all.compactMap(text)
+            } else {
+                []
+            }
+            self.mod = Mod(name: text(mod["name"]) ?? "")
+            self.credential = Credential(mod: text(credential["mod"]) ?? "", permissions: permissions)
+        }
+    }
+
+    // What `contributions` answers each of: the declaring mod's name and credential, and the entry it declared.
+    public struct Contribution {
+        public let mod: Connection.Mod
+        public let credential: Connection.Credential
+        public let entry: Value
     }
 
     // MARK: - Property
+    weak var handle: DeckitHandle?
     private let id: String
     private let provides: Set<String>
     private let fail: @MainActor (String) -> Void
@@ -60,6 +88,24 @@ public final class Exports {
             return fail("\(label) is called once for each name, and \(own ? "its own id" : named) has its exports")
         }
         registered[named] = Ends.Export(connect: connect, disconnect: disconnect)
+    }
+
+    // What mods declare to `interface`, an interface the mod owns now; refused NOT_OWNER once it does not, and as the
+    // app refuses it.
+    public func contributions(_ interface: String) async throws -> [Contribution] {
+        guard let handle else { throw DeckitError.call("ENDED", "the handle's lifecycle has ended") }
+        let asked: [JSONName: JSONValue] = ["interface": .string(interface)]
+        let declared = try await handle.ask(Channels.DeckitContribution.contributions, asked)
+        guard case let .array(declared) = declared else { return [] }
+        return declared.compactMap { each in
+            guard case let .object(members) = each else { return nil }
+            let connection = Connection(members)
+            return Contribution(
+                mod: connection.mod,
+                credential: connection.credential,
+                entry: Value(members["entry"] ?? .null)
+            )
+        }
     }
 
     // MARK: - Internal

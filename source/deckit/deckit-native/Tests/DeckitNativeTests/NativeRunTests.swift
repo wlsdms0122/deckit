@@ -23,6 +23,13 @@ struct NativeRunTests {
     private static let kit = Bundle(for: WebMaker.self).bundleURL.deletingLastPathComponent().appending(
         path: "DeckitKitModFixture"
     )
+    // The permissions of the machine's channels, which a mod asks for as it does those of the app.
+    private static let machinePermissions = [
+        Permission(id: "system.file-handlers", name: "File Handlers", description: "to test"),
+        Permission(id: "system.clipboard-read", name: "Clipboard Read", description: "to test"),
+        Permission(id: "system.clipboard-write", name: "Clipboard Write", description: "to test"),
+        Permission(id: "system.notifications", name: "Notifications", description: "to test")
+    ]
 
     private let root = FileManager.default.temporaryDirectory.appending(path: "native-run-tests-\(UUID().uuidString)")
     private let core = Core()
@@ -308,14 +315,83 @@ struct NativeRunTests {
         try await storage.clear(of: "v")
     }
 
+    @Test("a mod made with the kit reaches the machine on a page's channels, and is refused as a page is")
+    func kitMachine() async throws {
+        // Given
+        let machine = RecordingMachine()
+        let sut = try await runner(
+            ["m": "kit machine", "n": "kit machine"],
+            reaching: ["m"],
+            asking: ["m": Self.machinePermissions.map(\.id) + ["deckit.mods"]]
+        )
+        let storage = ModStorage(key: UUID().uuidString, id: "native-run-tests")
+        let services: [AnyObject] = [
+            Records(core: core, passage: passage, identity: identity),
+            Clipboard(passage: passage, machine: machine),
+            Notifications(passage: passage, machine: machine, log: log),
+            Opening(passage: passage, machine: machine),
+            Contributions(core: core, passage: passage, identity: identity),
+            Mods(
+                core: core,
+                passage: passage,
+                identity: identity,
+                runner: sut,
+                requests: Requests(),
+                setup: Setup(passage: passage, identity: identity),
+                storage: storage,
+                log: log
+            )
+        ]
+
+        // When
+        try await sut.launch("m")
+        let permitted = try #require(try await record("m", "machine").members)
+        machine.press(0)
+        let pressed = try await record("m", "pressed")
+        try await sut.launch("n")
+        let refused = try #require(try await record("n", "machine").members)
+
+        // Then
+        #expect(permitted["file"] == .string("file:///a%20b/c%23d"))
+        #expect(permitted["path"] == .string("/a b/c#d"))
+        #expect(permitted["write"] == .null)
+        #expect(permitted["read"] == .string("copied"))
+        #expect(permitted["web"] == .null)
+        #expect(permitted["open"] == .null)
+        #expect(permitted["list"]?.items?.isEmpty == false)
+        #expect(permitted["onChange"] == .null)
+        #expect(permitted["contributions"] == .string("NOT_OWNER"))
+        #expect(permitted["empty"] == .string("INVALID_ARGUMENT"))
+        #expect(permitted["show"] == .bool(true))
+        #expect(pressed == .bool(true))
+        #expect(machine.asked == [
+            "write copied",
+            "read",
+            "web https://example.com/ true",
+            "file /a b/c#d false",
+            "show t b false",
+            "web https://example.com/ true",
+        ])
+        for member in ["write", "read", "open", "list", "onChange", "show"] {
+            #expect(refused[JSONName(member)] == .string("NOT_PERMITTED"), "\(member)")
+        }
+        #expect(refused["web"] == .null)
+        withExtendedLifetime(services) {}
+        await sut.end()
+        await maker.endAll()
+        try await storage.clear(of: "m")
+        try await storage.clear(of: "n")
+    }
+
     // MARK: - Private
     // A runner over the mods named, each native with the fixture in the mode given, the kit's for a mode `kit <mode>`,
     // or a web mod for none; each native one asks for system.main-process unless `permitted` leaves it out, and each
-    // `reaching` names is a system mod granted deckit.reach-mods.
+    // `reaching` names is a system mod granted deckit.reach-mods, and each asks for what `asking` names for it.
     private func runner(
         _ mods: [String: String?],
         permitted: Set<String>? = nil,
         reaching: Set<String> = [],
+        asking: [String: [String]] = [:],
         launch: TimeInterval = 20,
         end: TimeInterval = 5
     ) async throws -> Runner {
@@ -328,6 +404,7 @@ struct NativeRunTests {
             var manifest = "id = \"\(id)\"\nversion = \"1.0.0\"\napi = \"1.0.0\"\nmain = \"main\"\n"
             var permissions = "[permissions]\n"
             if reaching.contains(id) { permissions += "\"deckit.reach-mods\" = \"to test\"\n" }
+            for permission in asking[id] ?? [] { permissions += "\"\(permission)\" = \"to test\"\n" }
             if let mode {
                 manifest += "native = true\n"
                 if permitted?.contains(id) ?? true {
@@ -355,7 +432,7 @@ struct NativeRunTests {
             ship: reaching.map { id in ShippedMod(folder: shipped.appending(path: id), system: true) },
             sources: [sources],
             api: try #require(Version("1.0.0")),
-            permissions: [MainProcess.permission],
+            permissions: [MainProcess.permission] + Self.machinePermissions,
             fields: [NativeMaking.field]
         )
         _ = try await core.installShipped()
