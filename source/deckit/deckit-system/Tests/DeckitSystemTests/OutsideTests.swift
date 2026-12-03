@@ -200,11 +200,18 @@ final class OutsideTests {
         let keys = await ask(party, "record/keys")
         let read = await ask(party, "record/read", .object(["key": .string("note")]))
         let told = await ask(party, "event/listen", .object(["names": .array([.string("fable:ping")])]))
+        let run = try #require(runner.runOf("fable")?.number)
+        var heard: [String] = []
+        try await until {
+            heard = (try? await self.core.emit("ping", from: "fable", run: run).listeners) ?? []
+            return !heard.isEmpty
+        }
 
         // Then
         #expect(keys.members?["error"] == nil && keys.members?["result"] != nil, "\(keys)")
         #expect(read.members?["error"] == nil && read.members?["result"] == .null, "\(read)")
         #expect(told.members?["error"] == nil && told.members?["result"] == .bool(true), "\(told)")
+        #expect(heard == ["fable"])
     }
 
     @Test("runner/stop is asked of the party, and its answer ends the run")
@@ -253,15 +260,15 @@ final class OutsideTests {
         _ = try await authenticate(party)
         var closed: [String] = []
         _ = seats.onClose { seat in closed.append(seat.user.id) }
-        var ended = 0
-        runner.onOutside { run in if run.state == .notRunning { ended += 1 } }
+        var ended: [String?] = []
+        runner.onOutside { run in if run.state == .notRunning { ended.append(run.problem) } }
 
         // When
         party.leave()
-        try await until { ended > 0 }
+        try await until { !ended.isEmpty }
 
         // Then
-        #expect(ended == 1)
+        #expect(ended == ["its transport connection closed"])
         #expect(closed == ["fable"])
     }
 
