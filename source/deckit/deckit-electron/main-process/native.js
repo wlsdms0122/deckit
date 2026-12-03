@@ -1,5 +1,3 @@
-import { spawn } from 'node:child_process';
-
 // MARK: - Property
 // MARK: - Initializer
 // MARK: - Public
@@ -13,6 +11,7 @@ function spawnModule(
     executable,
     { environment = {}, limit = 16 << 20, log = () => {}, emit = () => {}, page, ended = () => {}, trace = () => {} }
 ) {
+    const { spawn } = require('child_process');
     const child = spawn(executable, [], {
         detached: true,
         env: { ...environment, DECKIT_CHANNEL: '3' },

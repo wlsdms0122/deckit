@@ -1,5 +1,6 @@
 import * as FILES from '../files/index.js';
 import { createWindow } from './window.js';
+import { spawnModule } from './native.js';
 
 // A mod's main process modules, run in Electron's main process as Node runs them: which mod may start them, and when,
 // is what attach (main.js) puts on deckit. A mod is `{ id, folder, data, pageOf() }`: its folder, its data folder, and
