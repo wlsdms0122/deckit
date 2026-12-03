@@ -36,5 +36,10 @@ public final class Setup {
         layers.append(layer)
     }
 
+    // The layers stacked, in the order they were stacked.
+    public func stacked() -> [Layer] {
+        layers
+    }
+
     // MARK: - Private
 }

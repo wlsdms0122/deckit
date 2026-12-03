@@ -11,7 +11,8 @@ import DeckitWire
 
 // The channels between main and a page, main's side. A page runs code main does not trust, so what it sends is held to
 // the envelope, then to its channel's guard by the mod the page runs, then to the channel's fields; nothing else
-// checks. What main answers crosses as `{ value }` or `{ error }`, an error with its kind and stage.
+// checks. What main answers crosses as `{ value }` or `{ error }`, an error with its kind and stage. A channel deckit
+// answers, hears, tells or asks on is its own, and no layer's (`layerChannels`).
 @MainActor
 public final class Passage: PageListener {
     // MARK: - Property
@@ -24,6 +25,11 @@ public final class Passage: PageListener {
     private var listeners: [String: (channel: Channel, heard: [Listener])] = [:]
     private var questions: [Int: Question] = [:]
     private var sequence = 0
+    // The names of the channels deckit binds as its own.
+    private var own: Set<String> = []
+
+    // What a layer on deckit binds its own channels with.
+    public var layerChannels: LayerChannels { LayerChannels(passage: self) }
 
     // MARK: - Initializer
     public init(identity: Identity, log: Log) {
@@ -77,24 +83,54 @@ public final class Passage: PageListener {
         _ channel: Channel,
         with answer: @escaping Answer
     ) {
-        precondition(channel.to == .main && channel.reply, "\(channel.name) is no question to main")
-        precondition(answers[channel.name] == nil, "\(channel.name) is answered already")
-        answers[channel.name] = (channel, answer)
+        own.insert(channel.name)
+        bind(channel, answer)
     }
 
     // `listener` hears what pages tell on `channel`.
     public func hear(_ channel: Channel, with listener: @escaping Listener) {
-        precondition(channel.to == .main && !channel.reply, "\(channel.name) is not told to main")
-        listeners[channel.name, default: (channel, [])].heard.append(listener)
+        own.insert(channel.name)
+        bind(channel, listener)
     }
 
     public func tell(_ page: any Page, on channel: Channel, _ payload: JSONValue = .object([:])) {
-        page.tell(.object(["channel": .string(channel.name), "payload": payload]))
+        own.insert(channel.name)
+        send(page, on: channel, payload)
     }
 
     // `page`'s answer to `channel`, or a refusal once it cannot answer: it is gone, its document ended, or `timeout`
     // ran out.
     public func ask(
+        _ page: any Page,
+        on channel: Channel,
+        _ payload: JSONValue = .object([:]),
+        timeout: TimeInterval? = nil
+    ) async throws -> JSONValue {
+        own.insert(channel.name)
+        return try await question(page, on: channel, payload, timeout: timeout)
+    }
+
+    // Whether deckit binds `channel` as its own.
+    func owns(_ channel: Channel) -> Bool {
+        own.contains(channel.name)
+    }
+
+    func bind(_ channel: Channel, _ answer: @escaping Answer) {
+        precondition(channel.to == .main && channel.reply, "\(channel.name) is no question to main")
+        precondition(answers[channel.name] == nil, "\(channel.name) is answered already")
+        answers[channel.name] = (channel, answer)
+    }
+
+    func bind(_ channel: Channel, _ listener: @escaping Listener) {
+        precondition(channel.to == .main && !channel.reply, "\(channel.name) is not told to main")
+        listeners[channel.name, default: (channel, [])].heard.append(listener)
+    }
+
+    func send(_ page: any Page, on channel: Channel, _ payload: JSONValue) {
+        page.tell(.object(["channel": .string(channel.name), "payload": payload]))
+    }
+
+    func question(
         _ page: any Page,
         on channel: Channel,
         _ payload: JSONValue = .object([:]),
