@@ -107,6 +107,21 @@ final class WebDownloads {
         live[ObjectIdentifier(adopted)] = adopted
     }
 
+    // Whether the mod `mod` keeps a download.
+    func holds(_ mod: String) -> Bool {
+        !list(of: mod).isEmpty
+    }
+
+    // Each of the mod's downloads forgotten, one under way stopped first.
+    func forget(_ mod: String) {
+        for download in live.values where download.mod == mod {
+            download.forgotten = true
+            download.cancel()
+        }
+        kept[mod] = nil
+        save()
+    }
+
     // The questions of the web page `tab` are answered no as it closes.
     func closed(_ tab: Int) {
         for (id, question) in questions where question.tab == tab { settle(id, false) }

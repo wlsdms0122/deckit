@@ -158,10 +158,7 @@ public final class WebPages {
             guard let self else { throw CallError("the web is gone") }
             let session = try session(of: page, payload)
             guard used(by: session.mod).contains(session.name) else { return .null }
-            await store(of: session).removeData(
-                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
-                modifiedSince: .distantPast
-            )
+            await clear(session)
 
             return .null
         }
@@ -223,6 +220,30 @@ public final class WebPages {
         if rules.allSatisfy({ rule in rule == .allow }) { return true }
 
         return await ask(embedder, id: id, origin: origin, permissions: permissions)
+    }
+
+    // Whether the web engine keeps anything of the mod `mod`: a session it used, a download, what it let a site have,
+    // or a certificate it trusted.
+    public func kept(_ mod: String) -> Bool {
+        let prefix = "\(mod)|"
+        return !used(by: mod).isEmpty || downloads.holds(mod) || granted.contains { key in key.hasPrefix(prefix) }
+            || trusted.contains { key in key.hasPrefix(prefix) }
+    }
+
+    // What a mod kept of the web: its downloads, what it let sites have, the certificates it trusted, and what the
+    // sessions it used stored. The record of the sessions is read again once they are cleared, so what another mod
+    // used meanwhile stays.
+    public func erase(_ mod: String) async {
+        let prefix = "\(mod)|"
+        downloads.forget(mod)
+        granted = granted.filter { key in !key.hasPrefix(prefix) }
+        trusted = trusted.filter { key in !key.hasPrefix(prefix) }
+        for name in used(by: mod) {
+            await clear(WebSession(mod: mod, name: name))
+        }
+        guard case var .object(mods) = keeping.read(Self.sessions) else { return }
+        mods[JSONName(mod)] = nil
+        keeping.write(Self.sessions, .object(mods))
     }
 
     // MARK: - Private
@@ -369,6 +390,12 @@ public final class WebPages {
         stores[session] = store
 
         return store
+    }
+
+    // Everything the session's store holds, taken.
+    private func clear(_ session: WebSession) async {
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        await store(of: session).removeData(ofTypes: types, modifiedSince: .distantPast)
     }
 
     // The names of the sessions the mod `mod` used.

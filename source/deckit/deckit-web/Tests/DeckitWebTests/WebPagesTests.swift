@@ -428,6 +428,65 @@ struct WebPagesTests {
         #expect(kind(misfit) == .string("INVALID_ARGUMENT") && kind(fits) == nil)
     }
 
+    @Test("what a mod kept of the web is told, and erased with its data, another's kept", .timeLimit(.minutes(1)))
+    func keeps() async throws {
+        // Given
+        let finished: JSONValue = .object(["id": .string("1"), "state": .string("finished")])
+        keeping.values["web-downloads"] = .object(["files": .array([finished])])
+        let granted = ["system.network", "system.certificates", "system.site-permissions"]
+        let (web, files, plain) = try make(granted: granted)
+        let server = try await Server.start()
+        defer { server.stop() }
+        let session = WebSession(mod: "files", name: "web")
+        let fetch = { (url: String) in
+            await files.ask(
+                Channels.WebEngine.fetch.name,
+                [
+                    "name": .string("web"),
+                    "url": .string(url),
+                    "method": .string("GET"),
+                    "headers": .array([]),
+                    "redirect": .string("follow")
+                ]
+            )
+        }
+
+        // When
+        _ = try web.show(in: files, session: "web")
+        _ = try web.show(in: plain, session: "web")
+        let shown = keeping.values["web-sessions"]
+        _ = await fetch("\(server.address)/set")
+        _ = await files.ask(
+            Channels.WebEngine.allow.name,
+            ["name": .string("web"), "entries": .array([entry("https://a.com", "camera")])]
+        )
+        _ = await files.ask(
+            Channels.WebEngine.trust.name,
+            [
+                "name": .string("web"),
+                "entries": .array([.object(["host": .string("a.com"), "fingerprint": .string("f")])])
+            ]
+        )
+        let keptBefore = web.kept("files") && !web.kept("none")
+        await web.erase("files")
+        let sessions = keeping.values["web-sessions"]
+        let downloads = keeping.values["web-downloads"]
+        let keptAfter = web.kept("files")
+        let echoed = await fetch("\(server.address)/echo")
+        let body = { (answer: JSONValue) -> String in
+            guard case let .string(text) = answer.members?["value"]?.members?["body"] else { return "" }
+            return String(decoding: Data(base64Encoded: text) ?? Data(), as: UTF8.self)
+        }
+
+        // Then
+        #expect(shown == .object(["files": .array([.string("web")]), "plain": .array([.string("web")])]))
+        #expect(keptBefore, "the web keeps something of a mod whose session it kept, and nothing of another")
+        #expect(sessions == .object(["plain": .array([.string("web")])]), "a mod's sessions go, another's stay")
+        #expect(downloads == .object([:]), "a mod's downloads go with its data")
+        #expect(!keptAfter && !web.permits(session, origin: "https://a.com", name: "camera"))
+        #expect(body(echoed) == "cookie: ; asked: ", "what a mod's sessions stored goes with its data")
+    }
+
     // MARK: - Private
     // The web pages, over a passage two fake mod's pages speak on: `files` granted system.files and `granted`, `plain`
     // nothing.
