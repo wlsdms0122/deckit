@@ -14,6 +14,7 @@ let package = Package(
         .library(name: "DeckitSystem", targets: ["DeckitSystem"]),
         .library(name: "DeckitWeb", targets: ["DeckitWeb"]),
         .library(name: "DeckitNative", targets: ["DeckitNative"]),
+        .library(name: "DeckitKit", targets: ["DeckitKit"]),
         .executable(name: "deckit", targets: ["DeckitServer"])
     ],
     targets: [
@@ -70,6 +71,14 @@ let package = Package(
                 "DeckitWire"
             ],
             path: "deckit-native/Sources/DeckitNative"
+        ),
+        .target(
+            name: "DeckitKit",
+            dependencies: [
+                "Deck",
+                "DeckitWire"
+            ],
+            path: "deckit-kit/Sources/DeckitKit"
         ),
         .executableTarget(
             name: "DeckitServer",
