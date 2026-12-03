@@ -14,7 +14,8 @@ import DeckitSystem
 // screen. A mod's page reaches only the web pages it shows, by the id each is handed out with; a mod's session is a
 // data store of its own, named under the app's data `key` and deckit's `id`. A document takes the web pages it showed
 // with it as it ends. What they download is written to `downloads` and kept in `keeping`; a download, and an app's
-// address a site goes to, is opened by `opening`. The sessions a mod used are kept in `keeping` too, so their data goes with the mod.
+// address a site goes to, is opened by `opening`; a site's clipboard is `clipboard`. The sessions a mod used are kept
+// in `keeping` too, so their data goes with the mod.
 @MainActor
 public final class WebPages {
     // MARK: - Property
@@ -31,6 +32,8 @@ public final class WebPages {
         Web.closed,
         Web.leaving,
         Web.opening,
+        Web.notified,
+        Web.clickNotification,
         Web.allow,
         Web.revoke,
         Web.permit,
@@ -76,6 +79,7 @@ public final class WebPages {
     private let keeping: any WebKeeping
     private let downloads: WebDownloads
     private let opening: Opening
+    private let clipboard: any MachineClipboard
 
     // MARK: - Initializer
     public init(
@@ -85,7 +89,8 @@ public final class WebPages {
         id: String,
         keeping: any WebKeeping,
         downloads: URL,
-        opening: Opening
+        opening: Opening,
+        clipboard: any MachineClipboard
     ) {
         self.passage = passage
         self.identity = identity
@@ -93,6 +98,7 @@ public final class WebPages {
         self.id = id
         self.keeping = keeping
         self.opening = opening
+        self.clipboard = clipboard
         self.downloads = WebDownloads(
             passage: passage,
             identity: identity,
@@ -139,6 +145,10 @@ public final class WebPages {
         }
         passage.hear(Web.stopFind) { [weak self] payload, page in
             self?.guest(of: page, payload)?.stopFind(keepSelection: payload["keepSelection"] == .bool(true))
+        }
+        passage.hear(Web.clickNotification) { [weak self] payload, page in
+            guard case let .number(notification) = payload["notification"] else { return }
+            self?.guest(of: page, payload)?.click(Int(notification))
         }
         passage.answer(Web.allow) { [weak self] payload, page in
             try self?.change("allow", from: page, payload) { key in _ = self?.granted.insert(key) }
@@ -303,6 +313,16 @@ public final class WebPages {
             self?.windowOpen(tab, url: url, origin: origin, activates: activates, configuration: configuration)
         }
         tab.closing = { [weak self] tab in self?.close(tab) }
+        tab.notifying = { [weak self] tab, origin, notification, body in
+            self?.notified(tab, origin: origin, notification: notification, body) ?? false
+        }
+        tab.permitting = { [weak self] tab, origin, name in
+            self?.permits(WebSession(mod: tab.mod, name: tab.session), origin: origin, name: name) ?? false
+        }
+        tab.reading = { [weak self] tab, origin in await self?.readClipboard(tab, origin: origin) }
+        tab.writing = { [weak self] tab, origin, text in
+            await self?.writeClipboard(tab, origin: origin, text) ?? false
+        }
         tabs[tab.id] = tab
         identity.whenEnds(page) { [weak self, weak tab] _ in
             guard let self, let tab else { return }
@@ -399,6 +419,52 @@ public final class WebPages {
         } catch {
             return false
         }
+    }
+
+    // What a site shows only once it was allowed notifications, its title and body whole: whether it was told the
+    // mod's page. A site tells whatever it tells, so one whose title or body is no string, or whose `silent` is no
+    // boolean, is dropped.
+    private func notified(_ tab: WebTab, origin: String, notification: Int, _ body: [String: Any]) -> Bool {
+        guard let title = body["title"] as? String, let text = body["body"] as? String,
+            let silent = body["silent"] as? NSNumber, CFGetTypeID(silent) == CFBooleanGetTypeID(),
+            let page = tab.embedder,
+            permits(WebSession(mod: tab.mod, name: tab.session), origin: origin, name: "notifications")
+        else {
+            return false
+        }
+        let told: [JSONName: JSONValue] = [
+            "id": .number(Double(tab.id)),
+            "notification": .number(Double(notification)),
+            "title": .string(title),
+            "body": .string(text),
+            "silent": .bool(silent.boolValue)
+        ]
+        passage.tell(page, on: Web.notified, .object(told))
+
+        return true
+    }
+
+    // The clipboard's text a site in the web page reads, once it may have `clipboard-read`, or nil where not.
+    private func readClipboard(_ tab: WebTab, origin: String) async -> String? {
+        guard let page = tab.embedder,
+            await request(from: page, id: tab.id, origin: origin, permissions: ["clipboard-read"])
+        else {
+            return nil
+        }
+        return clipboard.readText()
+    }
+
+    // Whether a site in the web page replaced the clipboard's text with `text`, as it may with `clipboard-write`. A
+    // site tells whatever it tells, so `text` that is no string writes nothing.
+    private func writeClipboard(_ tab: WebTab, origin: String, _ text: String?) async -> Bool {
+        guard let text, let page = tab.embedder,
+            await request(from: page, id: tab.id, origin: origin, permissions: ["clipboard-write"])
+        else {
+            return false
+        }
+        clipboard.writeText(text)
+
+        return true
     }
 
     private func report(_ tab: WebTab) {

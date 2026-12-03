@@ -570,6 +570,83 @@ struct WebPagesTests {
         #expect(abs(lasts - 14 * 24 * 60 * 60) < 60)
     }
 
+    @Test(
+        "a site's notification shows once allowed, whole, and hears its click; its clipboard is held to its rights",
+        .timeLimit(.minutes(1))
+    )
+    func siteNotificationsAndClipboard() async throws {
+        // Given
+        let granted = ["system.site-permissions", "system.clipboard-read", "system.clipboard-write"]
+        let (web, files, _) = try make(granted: granted)
+        defer { withExtendedLifetime(web) {} }
+        let server = try await Server.start()
+        defer { server.stop() }
+        let id = try web.show(in: files, session: "main")
+        let url = server.address + "/page"
+        files.tell(Channels.WebEngine.load.name, ["id": .number(Double(id)), "url": .string(url)])
+        _ = try await files.state(of: id) { state in !loading(state) && state["url"] == .string(url) }
+        let view = try #require(web.view(of: id))
+        // Run in the site's own world, as its code.
+        let run = { (script: String) async throws -> Any? in
+            try await view.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
+        }
+        let show = { (fields: String) in
+            try await run("return await window.webkit.messageHandlers.deckit.postMessage({ op: 'show', \(fields) })")
+        }
+        let title = String(repeating: "x", count: 300)
+        let permit = { (question: [JSONName: JSONValue], allow: Bool) in
+            files.tell(Channels.WebEngine.permit.name, ["ask": question["ask"] ?? .null, "allow": .bool(allow)])
+        }
+
+        // When
+        let unallowed = try await show("title: 'Hi', body: 'There', silent: false") as? Bool
+        _ = await allow(files, [entry(server.address, "notifications")])
+        let permission = try await run("return await Notification.requestPermission()") as? String
+        let clicked = Task {
+            try await run(
+                """
+                return await new Promise((done) => {
+                    const shown = new Notification('\(title)', { body: 'There', silent: true });
+                    shown.onclick = () => done('click');
+                    shown.onerror = () => done('error');
+                })
+                """
+            ) as? String
+        }
+        let notice = try await files.heard(on: Channels.WebEngine.notified, 1)
+        files.tell(
+            Channels.WebEngine.clickNotification.name,
+            ["id": .number(Double(id)), "notification": notice["notification"] ?? .null]
+        )
+        let misfits = [
+            try await show("title: 1, body: '', silent: false"),
+            try await show("title: '', body: '', silent: 'no'")
+        ]
+        machine.text = "copied"
+        let read = Task { try await run("return await navigator.clipboard.readText()") as? String }
+        let readQuestion = try await files.asked(1)
+        permit(readQuestion, true)
+        let refused = Task {
+            try await run("return await navigator.clipboard.readText().then(() => 'read', (error) => error.name)")
+                as? String
+        }
+        permit(try await files.asked(2), false)
+        _ = try await run("await navigator.clipboard.writeText('written')")
+        let (click, text, refusal) = (try await clicked.value, try await read.value, try await refused.value)
+
+        // Then
+        #expect(unallowed == false && permission == "granted")
+        #expect(click == "click", "a notification clicked hears it")
+        #expect(notice["title"] == .string(title) && notice["body"] == .string("There"))
+        #expect(notice["silent"] == .bool(true))
+        #expect(misfits.allSatisfy { misfit in misfit as? Bool == false })
+        #expect(files.heard(on: Channels.WebEngine.notified).count == 1)
+        #expect(readQuestion["permissions"] == .array([.string("clipboard-read")]))
+        #expect(readQuestion["origin"] == .string(server.address))
+        #expect(text == "copied" && machine.text == "written")
+        #expect(refusal == "NotAllowedError")
+    }
+
     // MARK: - Private
     // The web pages, over a passage two fake mod's pages speak on: `files` granted system.files and `granted`, `plain`
     // nothing.
@@ -583,7 +660,8 @@ struct WebPagesTests {
             id: "test",
             keeping: keeping,
             downloads: folder.appending(path: "downloads"),
-            opening: Opening(passage: passage, machine: machine)
+            opening: Opening(passage: passage, machine: machine),
+            clipboard: machine
         )
         let files = Embedder(listener: passage)
         let plain = Embedder(listener: passage)
@@ -622,10 +700,19 @@ private final class Keeping: WebKeeping {
     }
 }
 
-// The machine opening outside the app, which keeps what it was handed instead.
+// The machine opening outside the app, which keeps what it was handed instead, and its clipboard's text.
 @MainActor
-private final class Machine: MachineOpening {
+private final class Machine: MachineOpening, MachineClipboard {
     private(set) var opened: [String] = []
+    var text = ""
+
+    func readText() -> String {
+        text
+    }
+
+    func writeText(_ text: String) {
+        self.text = text
+    }
 
     func open(web address: String, activates: Bool) async throws {
         opened.append(address)
@@ -644,9 +731,9 @@ private final class Machine: MachineOpening {
     }
 }
 
-// A server of the test's own on the machine's loopback, a connection a request: `/set` sets the cookie `a=1`, `/session`
-// the cookie `s=1` with no expiry, `/echo`
-// answers the cookies and `x-asked` header it was sent, `/redirect` sends to `/echo`, `/large` answers 5 MiB.
+// A server of the test's own on the machine's loopback, a connection a request: `/set` sets the cookie `a=1`,
+// `/session` the cookie `s=1` with no expiry, `/echo` answers the cookies and `x-asked` header it was sent,
+// `/redirect` sends to `/echo`, `/large` answers 5 MiB.
 private final class Server: @unchecked Sendable {
     // MARK: - Property
     let address: String

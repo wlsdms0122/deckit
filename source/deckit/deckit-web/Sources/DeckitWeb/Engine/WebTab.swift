@@ -17,7 +17,9 @@ import DeckitSystem
 // told by deckit's script in it (WebTabScript); a search in it is told by `found`. A server whose certificate the
 // system cannot verify is let through only where `trusting` says it is trusted. An address of a scheme a page does not
 // show is an app's, handed `goingOut`; a window the page opens is what `windowOpen` gives, and one closing itself is
-// told by `closing`.
+// told by `closing`. Its sites' notifications and clipboard are deckit's script's in their world (WebTabScript.site):
+// a notification is shown where `notifying` shows it, `permitting` tells whether a site may have one, and the
+// clipboard is read by `reading` and written by `writing`.
 @MainActor
 final class WebTab: NSObject {
     // MARK: - Property
@@ -46,6 +48,15 @@ final class WebTab: NSObject {
         _, _, _, _, _ in nil
     }
     var closing: (WebTab) -> Void = { _ in }
+    // Whether the notification numbered `notification` a site of `origin` shows, `{ title, body, silent }`, is shown.
+    var notifying: (WebTab, _ origin: String, _ notification: Int, _ body: [String: Any]) -> Bool = { _, _, _, _ in
+        false
+    }
+    var permitting: (WebTab, _ origin: String, _ name: String) -> Bool = { _, _, _ in false }
+    // The clipboard's text, or nil where the site may not read it.
+    var reading: (WebTab, _ origin: String) async -> String? = { _, _ in nil }
+    // Whether the site wrote `text`, nil for what is no string, to the clipboard.
+    var writing: (WebTab, _ origin: String, _ text: String?) async -> Bool = { _, _, _ in false }
     private(set) var muted = false
     private var icon = ""
     private var audible = false
@@ -56,6 +67,9 @@ final class WebTab: NSObject {
     // The address the main frame's load under way asked for.
     private var requested: URL?
     private var observations: [NSKeyValueObservation] = []
+    // The notifications its document showed, by number.
+    private var shown: [Int: Shown] = [:]
+    private var notifications = 0
 
     // MARK: - Initializer
     // A window's `configuration` is WebKit's copy of its opener's, whose scripts and handlers are the opener's: the
@@ -85,10 +99,23 @@ final class WebTab: NSObject {
             in: WebTabScript.world
         )
         configuration.userContentController.addUserScript(script)
+        let site = WKUserScript(
+            source: WebTabScript.site,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false,
+            in: .page
+        )
+        configuration.userContentController.addUserScript(site)
         view = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         let handler = WebTabScriptHandler { [weak self] body in self?.heard(body) }
         configuration.userContentController.add(handler, contentWorld: WebTabScript.world, name: WebTabScript.handler)
+        let answer = WebTabSiteHandler { [weak self] origin, body in await self?.answer(origin, body) }
+        configuration.userContentController.addScriptMessageHandler(
+            answer,
+            contentWorld: .page,
+            name: WebTabScript.handler
+        )
         view.navigationDelegate = self
         view.uiDelegate = self
         let told: @Sendable (WKWebView, Any) -> Void = { [weak self] _, _ in
@@ -195,7 +222,19 @@ final class WebTab: NSObject {
         }
     }
 
+    // The notification numbered `notification` clicked: once, as soon as its site's word waits for it.
+    func click(_ notification: Int) {
+        guard shown[notification] != nil else { return }
+        guard let waiting = shown[notification]?.waiting else {
+            shown[notification]?.clicked = true
+            return
+        }
+        shown[notification] = nil
+        waiting.resume(returning: true)
+    }
+
     func close() {
+        forget()
         view.configuration.userContentController.removeAllScriptMessageHandlers()
         observations = []
         view.stopLoading()
@@ -204,6 +243,52 @@ final class WebTab: NSObject {
     }
 
     // MARK: - Private
+    // A site's word, of a frame of `origin` (WebTabScript.site).
+    private func answer(_ origin: String, _ body: [String: Any]) async -> Any? {
+        switch body["op"] as? String {
+        case "news":
+            return permitting(self, origin, "notifications")
+
+        case "show":
+            notifications += 1
+            guard notifying(self, origin, notifications, body) else { return false }
+            shown[notifications] = Shown(origin: origin)
+            return notifications
+
+        case "click":
+            // Only the site that showed it waits for its click, once.
+            guard let number = (body["notification"] as? NSNumber)?.intValue, let notification = shown[number],
+                notification.origin == origin, notification.waiting == nil
+            else {
+                return false
+            }
+            if notification.clicked {
+                shown[number] = nil
+                return true
+            }
+            return await withCheckedContinuation { waiting in shown[number]?.waiting = waiting }
+
+        case "request":
+            return await requesting(self, origin, ["notifications"])
+
+        case "read":
+            return await reading(self, origin)
+
+        case "write":
+            return await writing(self, origin, body["text"] as? String)
+
+        default:
+            return nil
+        }
+    }
+
+    // The notifications shown go with the document that showed them.
+    private func forget() {
+        let waiting = shown.values.compactMap(\.waiting)
+        shown = [:]
+        for each in waiting { each.resume(returning: false) }
+    }
+
     // The address of the frame an action comes of, as its origin: WebKit gives none for some.
     private static func origin(of action: WKNavigationAction) -> String? {
         (action.value(forKey: "sourceFrame") as? WKFrameInfo).map { frame in
@@ -224,6 +309,13 @@ extension WebTab {
         }
         changed(self)
     }
+}
+
+// A notification a site showed, and its word waiting for its click.
+private struct Shown {
+    let origin: String
+    var clicked = false
+    var waiting: CheckedContinuation<Bool, Never>?
 }
 
 extension WebTab: WKNavigationDelegate {
@@ -270,8 +362,9 @@ extension WebTab: WKNavigationDelegate {
         changed(self)
     }
 
-    // A new document starts without the last one's icon or sound, and silent while the page is muted.
+    // A new document starts without the last one's icon, sound or notifications, and silent while the page is muted.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        forget()
         provisional = false
         failure = nil
         icon = ""
