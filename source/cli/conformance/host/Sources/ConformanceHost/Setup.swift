@@ -1,0 +1,39 @@
+//
+//  Setup.swift
+//  ConformanceHost
+//
+//  Created by JSilver on 12/3/26.
+//
+
+import Foundation
+import Deckit
+import DeckitSystem
+
+// What the runner writes of the case's [host] before each start (conformance/run.js): the members this host reads.
+struct Setup: Decodable {
+    // MARK: - Property
+    // The runner's port on the loopback address.
+    let port: UInt16
+    let id: String
+    let base: String
+    let api: String
+    // The script every mod's page starts with, beside the host app's folder.
+    let preload: String
+    let home: String
+    // The host app's own folder of data.
+    let electron: String
+    let downloads: String
+    // The clipboard, a file of the run's.
+    let clipboard: String
+    // The app the machine has for each scheme.
+    let apps: [String: String]
+    let fields: [String]
+    let mainProcess: Bool
+    let permissions: [Permission]
+    let ship: [ShippedMod]
+    let sources: [String]
+
+    // MARK: - Initializer
+    // MARK: - Public
+    // MARK: - Private
+}

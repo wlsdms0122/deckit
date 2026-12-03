@@ -18,8 +18,9 @@ deckit: a library a host app embeds to take mods, the way a game does
                    deckit built, then Deckit.app from it, each surface drawn in light and in dark into .build/shots/,
                    over a blurred wallpaper drawn from code, a stand-in for what is behind the app's window
   install          Deckit.app built, then put into /Applications
-  conformance [--spec <folder>] [<DECKIT-N | case name> ...]
-                   deckit built, then the specification's cases run on it: the live set's, or those named
+  conformance [--spec <folder>] [--host electron|swift] [<DECKIT-N | case name> ...]
+                   deckit built, then the specification's cases run on it: the live set's, or those named; on
+                   Electron's host app, or the Swift one, built first
   key add|remove|list <principal> [<key>] [--name <name>] [--home <folder>]
                    the keys that may authenticate as a principal from outside the app, kept in deckit's folder:
                    Deckit.app's, or the one --home names; <key> is the base64 of an Ed25519 public key

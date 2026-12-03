@@ -1,0 +1,303 @@
+//
+//  Host.swift
+//  ConformanceHost
+//
+//  Created by JSilver on 12/3/26.
+//
+
+import Foundation
+import Deck
+import Deckit
+import DeckitWire
+import DeckitSystem
+import DeckitWeb
+
+// The conformance runner's host app: deckit connected over the recording machine, set up as the case's [host] says,
+// with the host's layer stacked over it on each mod's page (conformance/page.js), on the base system alone. It reaches
+// deckit only through what connect answers, and talks to the runner over its socket: it says once whether the start
+// settled or was refused, answers each call and look it is asked, a call once no run is between two states, and quits
+// when asked.
+@MainActor
+final class Host {
+    // MARK: - Property
+    private static let call = layerChannel("conformance/call")
+    private static let heard = layerChannel("conformance/heard")
+    private static let delegated = layerChannel("conformance/delegated")
+
+    private let setup: Setup
+    private let folder: URL
+    private var socket: RunnerSocket?
+    private var machine: RecordingMachine?
+    private var deckit: Connected?
+    private var settled = false
+
+    // MARK: - Initializer
+    // `folder` is the host app's: the deckit archive unpacked as deckit/, and the script each page starts with.
+    init(setup: Setup, folder: URL) {
+        self.setup = setup
+        self.folder = folder
+    }
+
+    // MARK: - Public
+    func start() {
+        let socket = RunnerSocket(
+            port: setup.port,
+            heard: { [weak self] message in self?.heard(message) },
+            closed: { exit(0) }
+        )
+        self.socket = socket
+        socket.start()
+        do {
+            let deckit = try connect()
+            self.deckit = deckit
+            Task {
+                do {
+                    try await deckit.whenStarted()
+                    await runsSettled()
+                    settle(.object([:]))
+                } catch {
+                    refused(error)
+                }
+            }
+        } catch {
+            refused(error)
+        }
+    }
+
+    // MARK: - Private
+    private static func layerChannel(_ name: String) -> Channel {
+        Channel(name: name, to: .page, fields: [], reply: true, sync: false, guard: nil)
+    }
+
+    // Deckit connected as the case's [host] says, everything it is handed before the start part of starting it.
+    private func connect() throws -> Connected {
+        guard setup.base == "system" else { throw CallError("this host runs the base system alone, not \(setup.base)") }
+        guard !setup.mainProcess else { throw CallError("this host runs no main process module") }
+        let library = folder.appending(path: "deckit")
+        let described = try JSONDecoder().decode(
+            [String: JSONValue].self,
+            from: Data(contentsOf: library.appending(path: "deckit.json"))
+        )
+        let version = described["version"].flatMap(Self.text) ?? ""
+        guard let api = Version(setup.api) else { throw CallError("\(setup.api) is no version") }
+        let script = try String(contentsOf: folder.appending(path: setup.preload), encoding: .utf8)
+        let machine = RecordingMachine(app: (name: "Deckit conformance", version: version), setup: setup)
+        self.machine = machine
+
+        return Connected.connect(
+            machine: Connected.Machine(
+                clipboard: machine,
+                notifications: machine,
+                opening: machine,
+                app: machine,
+                sitting: machine,
+                transport: machine,
+                dialogs: machine,
+                keeping: machine,
+                maker: PageMaking(storage: ModStorage(key: setup.id, id: setup.id), script: script)
+            ),
+            config: Connected.Config(
+                id: setup.id,
+                name: "Deckit conformance",
+                api: api,
+                key: setup.id,
+                version: version,
+                source: described["source"].flatMap(Self.text) ?? ""
+            ),
+            folders: Connected.Folders(
+                home: URL(filePath: setup.home, directoryHint: .isDirectory),
+                ship: setup.ship,
+                sources: setup.sources.map { source in URL(filePath: source, directoryHint: .isDirectory) },
+                downloads: URL(filePath: setup.downloads, directoryHint: .isDirectory)
+            ),
+            layers: [Layer(name: "conformance")],
+            permissions: setup.permissions,
+            fields: setup.fields
+        )
+    }
+
+    private func settle(_ came: JSONValue) {
+        guard !settled else { return }
+        settled = true
+        socket?.say(.object(["settled": came]))
+    }
+
+    private func refused(_ error: any Error) {
+        let refusal = CallError(error)
+        settle(.object([
+            "refuses": .string("call"),
+            "kind": refusal.kind.map(JSONValue.string) ?? .null,
+            "message": .string(refusal.message)
+        ]))
+    }
+
+    // A quit ends every run first; any other message is answered under its id, after an input once no run is between
+    // two states.
+    private func heard(_ asked: JSONValue) {
+        let members = Self.members(asked)
+        if members["quit"] == .bool(true) {
+            Task {
+                await deckit?.quit()
+                exit(0)
+            }
+            return
+        }
+        Task {
+            let came = await answer(members)
+            if members["input"] != nil { await runsSettled() }
+            socket?.say(.object(["id": members["id"] ?? .null, "came": came]))
+        }
+    }
+
+    private func answer(_ asked: [JSONName: JSONValue]) async -> JSONValue {
+        if let input = asked["input"].flatMap(Self.text) {
+            switch input {
+            case "call":
+                return await request(asked)
+
+            case "press":
+                return press(asked["notification"].flatMap(Self.number) ?? 0)
+
+            default:
+                return none("this host answers no input \(input) on the base \(setup.base)")
+            }
+        }
+        return await look(asked)
+    }
+
+    // What a call comes to: what the request the mod's run makes answers, `{ refuses, kind, message }` for its refusal,
+    // or `{ none }` where no run of the mod is running or its handle has no such member.
+    private func request(_ asked: [JSONName: JSONValue]) async -> JSONValue {
+        let (page, none) = await runningPage(of: asked["mod"].flatMap(Self.text) ?? "")
+        guard let deckit, let page else { return none }
+        let names: [JSONName] = ["member", "args", "step", "handle", "of", "listener", "handed", "delegated"]
+        let payload = asked.filter { name, _ in names.contains(name) }
+        do {
+            return try await deckit.channels.ask(page, on: Self.call, .object(payload))
+        } catch {
+            let refusal = CallError(error)
+            return .object([
+                "refuses": refusal.stage.map(JSONValue.string) ?? .null,
+                "kind": refusal.kind.map(JSONValue.string) ?? .null,
+                "message": .string(refusal.message)
+            ])
+        }
+    }
+
+    // The notification at the place `place` in what shown answers pressed, `{}`, or `{ none }` where there is none.
+    private func press(_ place: Double) -> JSONValue {
+        let at = Int(place) - 1
+        guard let shown = machine?.shown, shown.indices.contains(at) else {
+            return none("no notification was shown at \(Int(place))")
+        }
+        shown[at].pressed()
+        return .object([:])
+    }
+
+    // What a look comes to: `{ answers }`, `{ refuses, kind, message }` for a bundle found and not taken or a run
+    // refused, or `{ none }` with what the host was given instead.
+    private func look(_ asked: [JSONName: JSONValue]) async -> JSONValue {
+        guard let deckit, let machine else { return none("deckit was not connected") }
+        let what = asked["look"].flatMap(Self.text) ?? ""
+        let mod = asked["mod"].flatMap(Self.text) ?? ""
+        switch what {
+        case "opened":
+            return answers(.array(machine.opened))
+
+        case "shown":
+            return answers(.array(machine.shown.map { shown in
+                .object([
+                    "title": .string(shown.notification.title),
+                    "body": .string(shown.notification.body),
+                    "silent": .bool(shown.notification.silent)
+                ])
+            }))
+
+        case "revealed", "windows":
+            return answers(.array([]))
+
+        case "heard", "delegated":
+            let (page, none) = await runningPage(of: mod)
+            guard let page else { return none }
+            return (try? await deckit.channels.ask(page, on: what == "heard" ? Self.heard : Self.delegated))
+                ?? self.none("the layer did not answer \(what)")
+
+        case "mods", "mod", "run":
+            guard let found = try? await deckit.list() else { return none("deckit read no mods") }
+            if what == "mods" { return answers(.array(found.map { one in .string(one.manifest.id) })) }
+            guard let one = found.first(where: { one in one.manifest.id == mod }) else {
+                return none("no bundle under the id \(mod) was found")
+            }
+            if let problem = one.problem {
+                let refusal = problem as? any Refusal
+                var refuses: [JSONName: JSONValue] = [
+                    "refuses": .string("read"),
+                    "message": .string(refusal?.message ?? problem.localizedDescription)
+                ]
+                if let kind = refusal?.kind { refuses["kind"] = .string(kind) }
+                return .object(refuses)
+            }
+            if what == "run" { return await runOf(mod) }
+            return (try? JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(one.manifest)))
+                .map(answers) ?? none("the manifest of \(mod) did not encode")
+
+        default:
+            return none("this host answers no look \(what) on the base \(setup.base)")
+        }
+    }
+
+    // What deckit answers of the mod's latest run: its state, or the refusal at launch it came to. A mod with no run
+    // since the start does not run.
+    private func runOf(_ mod: String) async -> JSONValue {
+        guard let run = try? await deckit?.runs().first(where: { one in one.run.mod == mod })?.run else {
+            return answers(.string(RunState.notRunning.rawValue))
+        }
+        if let refusal = run.refusal {
+            return .object([
+                "refuses": refusal.stage.map(JSONValue.string) ?? .null,
+                "kind": refusal.kind.map(JSONValue.string) ?? .null,
+                "message": .string(refusal.message)
+            ])
+        }
+        return answers(.string(run.state.rawValue))
+    }
+
+    // The page of the running run of `mod`, or why there is none.
+    private func runningPage(of mod: String) async -> ((any Page)?, JSONValue) {
+        guard let deckit else { return (nil, none("deckit was not connected")) }
+        let running = try? await deckit.runs().first { one in one.run.mod == mod && one.run.state == .running }
+        guard let page = running?.page else { return (nil, none("no run of \(mod) is running")) }
+        return (page, .null)
+    }
+
+    // Returns once no run is between two states: each has started, or has ended.
+    private func runsSettled() async {
+        while let runs = try? await deckit?.runs(),
+            runs.contains(where: { one in one.run.state == .launching || one.run.state == .terminating }) {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private func answers(_ value: JSONValue) -> JSONValue {
+        .object(["answers": value])
+    }
+
+    private func none(_ why: String) -> JSONValue {
+        .object(["none": .string(why)])
+    }
+
+    private static func members(_ value: JSONValue) -> [JSONName: JSONValue] {
+        guard case let .object(members) = value else { return [:] }
+        return members
+    }
+
+    private static func text(_ value: JSONValue) -> String? {
+        guard case let .string(text) = value else { return nil }
+        return text
+    }
+
+    private static func number(_ value: JSONValue) -> Double? {
+        guard case let .number(number) = value else { return nil }
+        return number
+    }
+}

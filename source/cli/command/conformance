@@ -3,7 +3,8 @@
 // of the DECKITs and the cases named, drafts too. Each case runs on a host app of the runner's own that embeds the
 // archive as any host app does, with a folder of its own under .build/conformance/runs/. Reports each case's name, its
 // DECKIT and that DECKIT's status, and its outcome: passed, failed with its first step that did not match, too old, or
-// not laid out. A case that is not a case is reported and no case runs. Exits 1 unless every case passed.
+// not laid out. A case that is not a case is reported and no case runs. Exits 1 unless every case passed. The host
+// app is Electron's, or with --host swift the Swift one (conformance/host/), built first.
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -15,13 +16,36 @@ const SERIES = require(path.join(root, 'source', 'cli', 'conformance', 'series.j
 const CASE = require(path.join(root, 'source', 'cli', 'conformance', 'case.js'));
 const RUN = require(path.join(root, 'source', 'cli', 'conformance', 'run.js'));
 const OUT = path.join(root, '.build', 'conformance');
-const USAGE = 'usage: deckit conformance [--spec <folder>] [<DECKIT-N | case name> ...]';
+const USAGE = 'usage: deckit conformance [--spec <folder>] [--host electron|swift] [<DECKIT-N | case name> ...]';
+// Each host app's command, given the folder it is assembled in: Electron's runs host.js in it, and the Swift one is
+// built from its package.
+const HOSTS = {
+    electron: (hostApp) => [
+        path.join(ELECTRON.electronApp(), 'Contents', 'MacOS', 'Electron'),
+        hostApp,
+        // A run the runner ended leaves no window state for the next launch to restore.
+        '-ApplePersistenceIgnoreState',
+        'YES',
+    ],
+    swift: (hostApp) => {
+        const swift = ['build', '--package-path', path.join(root, 'source', 'cli', 'conformance', 'host')];
+        execFileSync('swift', swift, { cwd: root, stdio: 'inherit' });
+        const bin = execFileSync('swift', [...swift, '--show-bin-path'], { cwd: root, encoding: 'utf8' }).trim();
+        return [path.join(bin, 'deckit-conformance-host'), hostApp];
+    },
+};
 
 const args = process.argv.slice(2);
 let spec = path.join(root, 'spec');
 if (args[0] === '--spec') {
     if (!args[1]) fail(USAGE, 2);
     spec = path.resolve(args[1]);
+    args.splice(0, 2);
+}
+let host = 'electron';
+if (args[0] === '--host') {
+    if (!Object.hasOwn(HOSTS, args[1] ?? '')) fail(USAGE, 2);
+    host = args[1];
     args.splice(0, 2);
 }
 
@@ -95,8 +119,7 @@ const main = async () => {
     for (const { deckit, name, folder } of chosen) {
         const label = `${deckit.id} (${deckit.status}) ${name}`;
         const notACase = (why) => fail(`${'not a case'.padEnd(13)}${label}\n${' '.repeat(13)}${why}`);
-        if (names.filter((one) => one === name).length > 1)
-            notACase("its name is another case's in the specification");
+        if (names.filter((one) => one === name).length > 1) notACase("its name is another case's in the specification");
         try {
             cases.push({ label, theCase: CASE.read(folder) });
         } catch (error) {
@@ -107,11 +130,12 @@ const main = async () => {
     }
 
     let clean = () => {};
-    const electron = path.join(ELECTRON.electronApp(), 'Contents', 'MacOS', 'Electron');
     const hostApp = path.join(OUT, 'host');
+    let launch = null;
     if (cases.some(({ why }) => !why)) {
         execFileSync(path.join(__dirname, 'build'), { cwd: root, stdio: 'inherit' });
         assemble(APP.builtArchive(), hostApp);
+        launch = HOSTS[host](hostApp);
         clean = webKitStores();
     }
 
@@ -125,7 +149,11 @@ const main = async () => {
             report('too old', label, why);
             continue;
         }
-        const result = await RUN.run(theCase, { folder: path.join(OUT, 'runs', theCase.name), hostApp, electron });
+        const result = await RUN.run(theCase, {
+            folder: path.join(OUT, 'runs', theCase.name),
+            hostApp,
+            launch,
+        });
         if (result.outcome === 'passed') report('passed', label);
         else if (result.outcome === 'not laid out') report('not laid out', label, result.why);
         else {
