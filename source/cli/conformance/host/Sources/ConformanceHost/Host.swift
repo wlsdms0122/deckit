@@ -5,7 +5,8 @@
 //  Created by JSilver on 12/3/26.
 //
 
-import Foundation
+import AppKit
+import WebKit
 import Deck
 import Deckit
 import DeckitWire
@@ -14,7 +15,8 @@ import DeckitWeb
 
 // The conformance runner's host app: deckit connected over the recording machine, set up as the case's [host] says,
 // with the host's layer stacked over it on each mod's page (conformance/page.js), on the base system, or on the base
-// web over the web engine. It reaches
+// web over the web engine. On the base web it shows a mod's page in a window of its own once its layer shows a web
+// page there, and presses a web page its layer showed with WebKit's input, as a person's press comes. It reaches
 // deckit only through what connect answers, and talks to the runner over its socket: it says once whether the start
 // settled or was refused, answers each input and look it is asked, an input once no run is between two states, and quits
 // when asked.
@@ -24,6 +26,10 @@ final class Host {
     private static let call = layerChannel("conformance/call")
     private static let heard = layerChannel("conformance/heard")
     private static let delegated = layerChannel("conformance/delegated")
+    private static let show = layerChannel("conformance/show")
+    private static let quiet = layerChannel("conformance/quiet")
+    // Where a press in a web page lands, from its top left.
+    private static let pressed = NSPoint(x: 10, y: 10)
 
     private let setup: Setup
     private let folder: URL
@@ -31,6 +37,8 @@ final class Host {
     private var machine: RecordingMachine?
     private var deckit: Connected?
     private var settled = false
+    private var windows: [ObjectIdentifier: NSWindow] = [:] // each mod's page shown in a window of the host's
+    private var showed: [Double: WKWebView] = [:] // a show's place -> the web page it showed
 
     // MARK: - Initializer
     // `folder` is the host app's: the deckit archive unpacked as deckit/, and the script each page starts with.
@@ -160,6 +168,12 @@ final class Host {
             case "call":
                 return await request(asked)
 
+            case "show":
+                return await show(asked)
+
+            case "activate":
+                return await activate(asked)
+
             case "press":
                 return press(asked["notification"].flatMap(Self.number) ?? 0)
 
@@ -197,6 +211,83 @@ final class Host {
                 "message": .string(refusal.message)
             ])
         }
+    }
+
+    // What a show comes to: what the mod's run's layer answers as it shows the web page the case names, kept by the
+    // step's place, with the mod's page in a window of the host's.
+    private func show(_ asked: [JSONName: JSONValue]) async -> JSONValue {
+        let (running, none) = await runningPage(of: asked["mod"].flatMap(Self.text) ?? "")
+        guard let deckit, let running else { return none }
+        guard let page = running as? ModPage else { return self.none("the page of the run shows no web pages") }
+        showInWindow(page)
+        let before = Set(Self.webPages(of: page).map(ObjectIdentifier.init))
+        let came: JSONValue
+        do {
+            let payload = asked.filter { name, _ in !["input", "mod", "id"].contains(name) }
+            came = try await deckit.channels.ask(page, on: Self.show, .object(payload))
+        } catch {
+            let refusal = CallError(error)
+            return .object([
+                "refuses": refusal.stage.map(JSONValue.string) ?? .null,
+                "kind": refusal.kind.map(JSONValue.string) ?? .null,
+                "message": .string(refusal.message)
+            ])
+        }
+        let made = Self.webPages(of: page).first { view in !before.contains(ObjectIdentifier(view)) }
+        if let made, let step = asked["step"].flatMap(Self.number) { showed[step] = made }
+
+        return came
+    }
+
+    // What an activate comes to: the web page the show at the place `of` showed pressed with the mouse's button, down
+    // and up, inside it, `{}` once the pages the layer shows are quiet, or `{ none }` where it is not there.
+    private func activate(_ asked: [JSONName: JSONValue]) async -> JSONValue {
+        let (page, none) = await runningPage(of: asked["mod"].flatMap(Self.text) ?? "")
+        guard let deckit, let page else { return none }
+        let of = asked["of"].flatMap(Self.number) ?? 0
+        guard let view = showed[of], view.superview != nil, let window = view.window else {
+            return self.none("step \(Int(of)) showed no web page that is there")
+        }
+        let at = view.convert(Self.pressed, to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(
+                with: type,
+                location: at,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: type == .leftMouseDown ? 1 : 0
+            ) else {
+                return self.none("the page took no press")
+            }
+            if type == .leftMouseDown { view.mouseDown(with: event) } else { view.mouseUp(with: event) }
+        }
+
+        return (try? await deckit.channels.ask(page, on: Self.quiet, .object([:])))
+            ?? self.none("the layer did not answer quiet")
+    }
+
+    // A mod's page, on the base web, shown in a borderless window of the host's off every screen, never key, filled by
+    // it, so that the web pages laid over it draw and take input: once.
+    private func showInWindow(_ page: ModPage) {
+        guard setup.base == "web", windows[ObjectIdentifier(page)] == nil else { return }
+        let window = NSWindow(
+            contentRect: NSRect(x: -10000, y: -10000, width: 800, height: 600),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        if let content = window.contentView {
+            page.view.frame = content.bounds
+            page.view.autoresizingMask = [.width, .height]
+            content.addSubview(page.view)
+        }
+        window.orderFrontRegardless()
+        windows[ObjectIdentifier(page)] = window
     }
 
     // The notification at the place `place` in what shown answers pressed, `{}`, or `{ none }` where there is none.
@@ -308,6 +399,11 @@ final class Host {
             runs.contains(where: { one in one.run.state == .launching || one.run.state == .terminating }) {
             try? await Task.sleep(for: .milliseconds(10))
         }
+    }
+
+    // The web pages laid in the mod's page `page`.
+    private static func webPages(of page: ModPage) -> [WKWebView] {
+        page.view.subviews.compactMap { view in view as? WKWebView }
     }
 
     private func answers(_ value: JSONValue) -> JSONValue {

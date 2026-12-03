@@ -10,7 +10,8 @@ import Deckit
 import DeckitSystem
 import DeckitWeb
 
-// Makes each mod's page with the host's script, in its data store, in a window off the screen that is never shown.
+// Makes each mod's page with the host's script, in its data store, in a window off the screen that is never shown,
+// until the host shows the page in a window of its own.
 @MainActor
 final class PageMaking: PageMaker {
     // MARK: - Property
