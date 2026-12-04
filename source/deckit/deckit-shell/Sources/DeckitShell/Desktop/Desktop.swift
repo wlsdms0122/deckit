@@ -634,6 +634,27 @@ public final class Desktop {
         update()
     }
 
+    // `seat`'s press on the panel window whose content is `page`: its input reached the panel's mod, and the seat's
+    // keyboard stays where it is. Answers the panel's id, or nil for a page of no panel window.
+    func pressed(by seat: String, panelOf page: any StagePage) -> Int? {
+        guard let panel = panels.first(where: { panel in panel.content === page }) else { return nil }
+        activation.input(seat, panel.mod)
+        update()
+        return panel.id
+    }
+
+    // `seat`'s press on the desktop where no window lies: its input reached no mod.
+    func pressedDesktop(by seat: String) {
+        activation.input(seat, nil)
+        update()
+    }
+
+    // The key window of `seat` and its content, or nil where it has none.
+    func keyContent(_ seat: String) -> (window: Int, page: any StagePage)? {
+        guard let id = manager.keyOf(seat), let page = windows[id]?.content else { return nil }
+        return (id, page)
+    }
+
     // Heard each time the windows change: answers its off.
     @discardableResult
     public func onChange(_ listener: @escaping () -> Void) -> () -> Void {
