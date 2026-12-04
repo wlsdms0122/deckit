@@ -151,7 +151,7 @@ public final class Attach {
         overlay.keyboardOf = { [weak windows] page in windows?.keyboardOf(page) ?? page }
         self.windows = windows
         apps = Apps(desktop: desktop)
-        let keys = Keys(desktop: desktop, machine: machineKeys, state: state)
+        let keys = Keys(desktop: desktop, machine: machineKeys, state: state) { page in (page as? ModPage)?.mod }
         self.keys = keys
         input = InputMonitor { [weak keys] _ in keys }
         input.listeners.append { [weak desktop, weak keys] event, page in

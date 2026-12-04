@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/3/26.
 //
 
+import AppKit
 import Foundation
 import Deck
 import Deckit
@@ -181,6 +182,16 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
     }
 
     func focus(_ id: Int) {}
+
+    // The window of the overlay window `id`, the view at the middle of its content given its keyboard, as a press
+    // there gives it.
+    func keyboard(_ id: Int) -> NSWindow? {
+        guard let window = floating[id]?.window.window, let content = window.contentView else { return nil }
+        content.hitTest(CGPoint(x: content.bounds.midX, y: content.bounds.midY)).map { view in
+            _ = window.makeFirstResponder(view)
+        }
+        return window
+    }
 
     func sink(_ id: Int) {
         guard let held = floating.removeValue(forKey: id) else { return }

@@ -10,7 +10,6 @@ import Foundation
 import Deck
 import Deckit
 import DeckitSystem
-import DeckitWeb
 import DeckitWire
 
 // The keys of the app, in one table of chords, a chord one holder's at a time: one of the shell's keys, or one a mod
@@ -18,7 +17,7 @@ import DeckitWire
 // machine. A key pressed in a page goes to the recording of the page's mod, which takes it, then to the chord a mod
 // took, which is told to that mod and taken, then to the page; one the page did not handle runs the shell's key of
 // its chord. The shell's keys hold their chords before any mod's, and a mod with deckit.shell-keys sets them, kept in
-// the shell's state.
+// the shell's state. A chord told to a mod is input of that mod. `modOf(page)` is the mod of a page, or nil.
 @MainActor
 final class Keys: HostPage {
     // A chord's holder: one of the shell's keys by its id, or the page whose mod took it under `id`.
@@ -57,6 +56,7 @@ final class Keys: HostPage {
     private let desktop: Desktop
     private let machine: any MachineKeys
     private let state: KeptState
+    private let modOf: (any Page) -> String?
     private var channels: LayerChannels?
     private var taken: [Chord.Keystroke: Holder] = [:]
     private var set: [String: Chord.Keystroke?] = [:] // a key's id -> the keystroke set for it, nil for none
@@ -67,10 +67,11 @@ final class Keys: HostPage {
     private var presses = 0
 
     // MARK: - Initializer
-    init(desktop: Desktop, machine: any MachineKeys, state: KeptState) {
+    init(desktop: Desktop, machine: any MachineKeys, state: KeptState, modOf: @escaping (any Page) -> String?) {
         self.desktop = desktop
         self.machine = machine
         self.state = state
+        self.modOf = modOf
         for key in Chord.keys { taken[key.keystroke] = .shell(key.id) }
     }
 
@@ -108,7 +109,7 @@ final class Keys: HostPage {
             self?.record(page, id: payload["id"]?.finite.map(Int.init) ?? 0)
         }
         try channels.hear(Channels.ShellKey.stopRecording) { [weak self] payload, page in
-            guard let mod = (page as? ModPage)?.mod, let one = self?.recording[mod], one.page === page,
+            guard let mod = self?.modOf(page), let one = self?.recording[mod], one.page === page,
                 one.id == payload["id"]?.finite.map(Int.init)
             else { return }
             self?.stop(mod)
@@ -180,14 +181,14 @@ final class Keys: HostPage {
         switch taken[keystroke] {
         case nil: return
         case let .shell(id): by = Chord.keys.first { key in key.id == id }?.name ?? id
-        case let .mod(one): by = (one.page as? ModPage)?.mod ?? "a mod"
+        case let .mod(one): by = one.page.flatMap(modOf) ?? "a mod"
         }
         throw CallError("\(Chord.written(keystroke)) is taken by \(by)", kind: "REFUSED", stage: "call")
     }
 
     // `page` records under `id` the keys pressed in its mod's pages, until it stops, records again or ends.
     private func record(_ page: any Page, id: Int) {
-        guard let mod = (page as? ModPage)?.mod else { return }
+        guard let mod = modOf(page) else { return }
         stop(mod)
         let one = Recording(page: page, id: id)
         one.drop = channels?.whenEnds(page) { [weak self, weak one] _ in
@@ -218,9 +219,10 @@ final class Keys: HostPage {
         return desktop.pressKey(id)
     }
 
-    // A press of a chord a mod took told to its page, its release at once where `modified` is false.
+    // A press of a chord a mod took told to its page, input of its mod, its release at once where `modified` is false.
     private func tell(_ keystroke: Chord.Keystroke, modified: Bool) {
         guard case let .mod(one) = taken[keystroke], let page = one.page else { return }
+        desktop.input(modOf(page))
         presses += 1
         let pressed: JSONValue = .object(["id": .number(Double(one.id)), "press": .number(Double(presses))])
         try? channels?.tell(page, on: Channels.ShellKey.pressed, pressed)

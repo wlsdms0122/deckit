@@ -444,8 +444,9 @@ final class Host {
         return .object([:])
     }
 
-    // A key the person presses on the desktop's window, `{ code, meta, control, alt, shift }`, down and up, as the app
-    // gets it: what the shell's input does not take goes to the window's keyboard. Pressed `outside`, in another app in
+    // A key the person presses on the desktop's window, or on the overlay window with the keyboard,
+    // `{ code, meta, control, alt, shift }`, down and up, as the app gets it: what the shell's input does not take goes
+    // to the window's keyboard. Pressed `outside`, in another app in
     // front: the chord the machine gave the host app, if it gave it.
     private func key(_ keystroke: [JSONName: JSONValue], outside: Bool) -> JSONValue {
         if outside {
@@ -453,7 +454,11 @@ final class Host {
             return .object([:])
         }
         let name = keystroke["code"].flatMap(Self.text) ?? ""
-        guard let window = desktopWindow?.window, let input = shell?.input, let code = KeyCode(name: name) else {
+        let over = shell?.desktop.floatingNow().first { seen in seen.key }.flatMap { seen in
+            machine?.keyboard(seen.id)
+        }
+        guard let window = over ?? desktopWindow?.window, let input = shell?.input, let code = KeyCode(name: name)
+        else {
             return none("no key \(name) to press")
         }
         let flags: [(JSONName, NSEvent.ModifierFlags)] = [
