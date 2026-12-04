@@ -113,16 +113,3 @@ public final class InputMonitor {
         listeners.forEach { $0(event, page) }
     }
 }
-
-// A page a key was put into and the source it was put for.
-private final class PutKey {
-    // MARK: - Property
-    weak var page: (any HostPage)?
-    let source: String
-
-    // MARK: - Initializer
-    init(page: any HostPage, source: String) {
-        self.page = page
-        self.source = source
-    }
-}

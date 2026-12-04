@@ -10,12 +10,6 @@ import Deck
 import DeckitWire
 import DeckitSystem
 
-// A document a page opened beside itself, laid as any page is, closed with it.
-@MainActor
-public protocol OverlaySurface: StagePage {
-    func close()
-}
-
 // The overlay over each page the shell draws in: a document the page opens beside itself, where the kit draws the
 // page's layers, so they are over everything laid with the page. Whatever lays the page lays its overlay at the same
 // rect over all it lays while the overlay shows anything (`withOverlays`), with a material just under it where what

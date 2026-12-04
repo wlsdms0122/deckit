@@ -14,6 +14,27 @@ import AppKit
 @Suite("InputMonitor")
 @MainActor
 struct InputMonitorTests {
+    // A page as a test stands it in: what it is handed, each a line.
+    private final class RecordingPage: HostPage {
+        // MARK: - Property
+        private(set) var asked: [String] = []
+
+        // MARK: - Lifecycle
+        func pressed(_ event: NSEvent) -> Bool {
+            asked.append("pressed \(event.keyCode)")
+            return false
+        }
+
+        func unhandled(_ event: NSEvent, source: String?) -> Bool {
+            asked.append("unhandled \(event.keyCode) \(source ?? "machine")")
+            return true
+        }
+
+        func pointed(_ event: NSEvent) {
+            asked.append("pointed \(event.type.rawValue)")
+        }
+    }
+
     // MARK: - Test
     @Test("a key put into a page is handed to it as unhandled with its source, and goes no further")
     func putKey() throws {
@@ -77,27 +98,5 @@ struct InputMonitorTests {
             with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
             characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code
         )
-    }
-}
-
-// A page as a test stands it in: what it is handed, each a line.
-@MainActor
-private final class RecordingPage: HostPage {
-    // MARK: - Property
-    private(set) var asked: [String] = []
-
-    // MARK: - Lifecycle
-    func pressed(_ event: NSEvent) -> Bool {
-        asked.append("pressed \(event.keyCode)")
-        return false
-    }
-
-    func unhandled(_ event: NSEvent, source: String?) -> Bool {
-        asked.append("unhandled \(event.keyCode) \(source ?? "machine")")
-        return true
-    }
-
-    func pointed(_ event: NSEvent) {
-        asked.append("pointed \(event.type.rawValue)")
     }
 }
