@@ -390,8 +390,13 @@ public final class Desktop {
     // Brought forward for each seat, the local one first: in front, and its key window unless `activates` is false,
     // where its mod may activate for the seat; where it may not, right behind the seat's key window, not key, its mod
     // asking for the seat's attention unless `activates` is false, or in front where the seat has no key window. An
-    // overlay window in front of the others, given the keyboard as a normal window is made key.
+    // overlay window in front of the others, given the keyboard as a normal window is made key. A view is shown where
+    // `activates` is true, and a panel window is left as it is otherwise.
     public func orderFront(_ id: Int, activates: Bool = true) {
+        if panel(id) != nil {
+            if activates { show(id) }
+            return
+        }
         if let one = floatingOf(id) {
             floating.removeAll { $0 === one }
             floating.append(one)
@@ -914,6 +919,11 @@ public final class Desktop {
                 + (panel.content.map { [Stage.Layer.page($0, rect: frame)] } ?? []) + children
         }
         let inBar = panelsStanding(Self.local).flatMap { panel, _ in placed[panel.id] ?? [] }
+        // The content of each view on other seats' screens alone, laid unseen at the bottom to take their input.
+        let local = Set(panelsStanding(Self.local).map(\.panel.id))
+        let elsewhere = panelsStanding().filter { !local.contains($0.panel.id) }.compactMap { panel, frame in
+            panel.content.map { Stage.Layer.page($0, rect: frame, input: [], opacity: 0) }
+        }
         let over = floating.map { one in
             let full = Rect(x: 0, y: 0, size: one.frame.size)
             let children = laid(one.mod, one.id, one.name, full, full, Point(x: one.frame.x, y: one.frame.y))
@@ -951,7 +961,8 @@ public final class Desktop {
         following.shown = followed.map { seat in
             Following.Shown(name: names[seat] ?? seat, colour: colours.of(seat) ?? "", bar: bar)
         }
-        laidLayers = overlay.withOverlays(under + windows + marked + inBar, spreads: spreads) + cursors + followingLaid
+        laidLayers = elsewhere + overlay.withOverlays(under + windows + marked + inBar, spreads: spreads) + cursors
+            + followingLaid
         seatCursors.cursors = self.cursors
         stage.lay(laidLayers)
         for (one, layers) in over {

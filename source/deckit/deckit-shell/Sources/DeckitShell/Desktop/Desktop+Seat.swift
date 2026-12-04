@@ -127,7 +127,7 @@ extension Desktop {
         }
         try put(hit.page, Self.event(event, at: hit.at))
         hand.down = (panel, hit.page, origin)
-        return .object(["over": .number(Double(panel)), "key": .bool(false), "at": at])
+        return .object(["over": .number(Double(panel)), "key": .bool(keyContent(seat)?.window == panel), "at": at])
     }
 
     // A key, text or paste goes to the page the seat pressed last in its key window, while it is laid there; to the
