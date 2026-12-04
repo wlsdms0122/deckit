@@ -198,6 +198,7 @@ let package = Package(
             name: "DeckitShellTests",
             dependencies: [
                 "Deck",
+                "DeckitWeb",
                 "DeckitShell"
             ],
             path: "deckit-shell/Tests/DeckitShellTests"

@@ -155,6 +155,7 @@ public final class WebPages {
                 let apart = WebApart(view: tab.view, embedder: page, title: title) { [weak self, weak tab] in
                     if let tab { self?.close(tab) }
                 }
+                tab.pressed = { [weak apart] _ in apart?.pressed() }
                 aparts[tab.id] = apart
                 showApart(apart)
             }

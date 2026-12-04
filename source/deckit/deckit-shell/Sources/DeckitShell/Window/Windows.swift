@@ -89,7 +89,7 @@ public final class Windows {
 
     // A web page apart in a normal window of the mod whose page shows it, with no name, titled as asked, Self.apartSize
     // big under the title bar the shell draws, key where its mod may activate. Closed, it closes the web page, and the
-    // web page closed closes it. One of no mod's page is closed.
+    // web page closed closes it; a press in the web page is a press in it. One of no mod's page is closed.
     func show(_ apart: WebApart) {
         guard let page = apart.embedder, let mod = modOf(page) else { return apart.close() }
         count += 1
@@ -97,6 +97,7 @@ public final class Windows {
         let content = ApartContent(apart.view)
         aparts[id] = (apart, content)
         apart.closed = { [weak self] in self?.close(id) }
+        apart.pressed = { [weak self] in self?.desktop.press(id) }
         let bar = Layout.Bar(style: .titled)
         desktop.open(
             id,
