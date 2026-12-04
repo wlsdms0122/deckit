@@ -254,12 +254,16 @@ public final class Attach {
     // What the seats' devices do, entering the desktop, and the dialogs the pages ask, once: each of a window's
     // content, or of a page laid in it, up on the desktop over it, answered as it answers, and any other refused. Each
     // request one mod makes of another hands activation on, and the host app's window is titled as its key window's
-    // mod changes. The apps, the regions and the styles are read of the mods.
+    // mod changes. The apps, the regions and the styles are read of the mods, and a seat reads the desktop.
     public func serve(_ deckit: Connected) throws {
         apps.serve(deckit)
         region.serve(deckit)
         style.serve(deckit)
         let (desktop, windows) = (desktop, windows)
+        let reading = Read(desktop: desktop) {
+            let mods = (try? await deckit.list()) ?? []
+            return Dictionary(mods.map { mod in (mod.manifest.id, mod.manifest.name) }) { first, _ in first }
+        }
         Task { [weak self, weak desktop] in
             let seats = try await deckit.seats()
             seats.onOpen { [weak desktop] seat in desktop?.sit(Self.idOf(seat), name: seat.user.name) }
@@ -270,6 +274,7 @@ public final class Attach {
             self?.teller = try seats.serve(
                 input: ({ seat, event in try desktop?.entered(seat.id, event) ?? .null },
                         events: Served.events.mapValues(SeatEvent.init)),
+                read: ({ seat, query in try await reading.answer(Self.idOf(seat), query) }, reads: Served.reads),
                 tells: Served.tells.mapValues { told in SeatTell(fields: told.fields, on: told.on) }
             )
         }

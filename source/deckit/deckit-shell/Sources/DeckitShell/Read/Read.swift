@@ -1,0 +1,299 @@
+//
+//  Read.swift
+//  DeckitShell
+//
+//  Created by JSilver on 12/5/26.
+//
+
+import Foundation
+import Deck
+import DeckitSystem
+
+// What a seat reads of the desktop, served as `seat/read`: the desktop, a window, or a node, as text or, `format`
+// json, as data, each with the mark. The desktop reads its size, the seats and the windows front to back in the
+// seat's order, then the panel windows; a window, its parts the shell draws and the documents it shows. Refs: a window
+// is `w<id>`, its parts `w<id>.close`, `.minimize`, `.zoom`, `.bar`, `.edge.<name>` and its dialog's
+// `.dialog.<part>`. A ref of no part names an element of a document, refused GONE where no document has it.
+@MainActor
+final class Read {
+    // A part the shell draws of a window: its line and where it is on the desktop.
+    private struct Part {
+        let line: Reading.Element
+        let rect: Rect
+    }
+
+    // MARK: - Property
+    // What a seat reads, by the name it asks it by.
+    private static let levels = ["desktop", "window", "node"]
+    // The knobs of a reading that count.
+    private static let counts = ["depth", "items", "text", "lines"]
+    // The buttons of a title bar, as they read.
+    private static let buttons: [Layout.Button: String] = [.close: "Close", .minimize: "Minimize", .zoom: "Zoom"]
+    // How many characters of a field's value read, at most.
+    private static let valueLength = 40
+
+    private let desktop: Desktop
+    private let names: @MainActor () async -> [String: String]
+    private(set) var mark = 0
+
+    // MARK: - Initializer
+    // `names`: the name of each mod, by its id.
+    init(desktop: Desktop, names: @escaping @MainActor () async -> [String: String]) {
+        self.desktop = desktop
+        self.names = names
+    }
+
+    // MARK: - Public
+    // A reading `query` asks for `seat`: `of` its level, `window` the window a window's reading names, `ref` what a
+    // node's names, and `format` text or json. Answers `{ text, mark }` or `{ data, mark }`, `data` the reading with
+    // the mark. A level there is none of, a format there is none of, a key the level needs missing and a count that
+    // is no count are refused INVALID_ARGUMENT.
+    func answer(_ seat: String, _ query: [JSONName: JSONValue]) async throws -> JSONValue {
+        let level = query["of"]?.string ?? ""
+        guard Self.levels.contains(level) else {
+            throw Self.refusal("INVALID_ARGUMENT", "what a seat reads is one of \(Self.levels.joined(separator: ", "))")
+        }
+        let format = Self.given(query["format"]) ?? .string("text")
+        guard format == .string("text") || format == .string("json") else {
+            throw Self.refusal("INVALID_ARGUMENT", "a reading is as text or json")
+        }
+        let window = Self.given(query["window"])
+        let ref = Self.given(query["ref"])
+        if level == "window", window == nil { throw Self.refusal("INVALID_ARGUMENT", "a window is read by its id") }
+        if level == "node", ref == nil { throw Self.refusal("INVALID_ARGUMENT", "a node is read by its ref") }
+        if let name = Routes.noCount(.object(query), Self.counts) {
+            throw Self.refusal("INVALID_ARGUMENT", "\(name) is a count, an integer of 0 or more")
+        }
+        let (text, data): (String, JSONValue)
+        switch level {
+        case "desktop":
+            let read = desktopOf(seat, names: await names())
+            (text, data) = (Reading.desktop(read), Self.json(read))
+        case "window":
+            let read = try windowOf(seat, try Self.idOf(window ?? .null), names: await names())
+            (text, data) = (Reading.window(read), Self.json(read))
+        default:
+            let read = try nodeOf(ref?.string ?? "")
+            (text, data) = (Reading.node(read), Self.json(read))
+        }
+        if format == .string("json") { return .object(["data": data, "mark": .number(Double(mark))]) }
+
+        return .object(["text": .string(text), "mark": .number(Double(mark))])
+    }
+
+    // MARK: - Private
+    // The desktop as `seat` reads it.
+    private func desktopOf(_ seat: String, names: [String: String]) -> Reading.Desktop {
+        let seats = desktop.seatsRead.map { one in
+            Reading.Seat(
+                id: one.id,
+                name: one.name,
+                colour: one.colour,
+                at: one.at.map { at in Point(x: at.x.halfUp, y: at.y.halfUp) },
+                key: one.key.map { "w\($0)" },
+                you: one.id == seat
+            )
+        }
+        return Reading.Desktop(
+            size: desktop.sizeRead,
+            mark: mark,
+            seats: seats,
+            windows: desktop.windowsRead(seat).map { Self.factOf($0, names) },
+            panels: desktop.panelsRead.map { Self.factOf($0, names) }
+        )
+    }
+
+    // The window or panel window `id` as `seat` reads it, refused NOT_FOUND where none is open.
+    private func windowOf(_ seat: String, _ id: Int, names: [String: String]) throws -> Reading.Outline {
+        let fact = desktop.windowRead(id, for: seat) ?? desktop.panelsRead.first { $0.id == id }
+        guard let fact else { throw Self.refusal("NOT_FOUND", "no window \(id) is open") }
+        return Reading.Outline(
+            window: Self.factOf(fact, names),
+            mark: mark,
+            parts: partsOf(id).map(\.line),
+            documents: []
+        )
+    }
+
+    // What `ref` names: a part the shell draws, with where it is; refused GONE for a ref no part or document has.
+    private func nodeOf(_ ref: String) throws -> Reading.Node {
+        guard let part = partOf(ref) else { throw Self.refusal("GONE", "nothing read here has that ref") }
+        return Reading.Node(node: part.line, rect: part.rect)
+    }
+
+    // The parts of the normal window `id` that are listed: the buttons of its title bar, its bar, named by its title,
+    // and its dialog's parts.
+    private func partsOf(_ id: Int) -> [Part] {
+        guard let window = desktop.windowRead(id, for: Desktop.local), let bar = window.bar else { return [] }
+        let frame = window.frame
+        let buttons = Layout.buttonsOf(bar).map { button, rect in
+            Part(
+                line: Reading.Element(
+                    role: "button",
+                    name: Self.buttons[button],
+                    states: bar.enabled[button] == true ? [] : ["disabled"],
+                    ref: "w\(id).\(button.rawValue)"
+                ),
+                rect: Rect(x: frame.x + rect.x, y: frame.y + rect.y, width: rect.width, height: rect.height)
+            )
+        }
+        let title = Part(
+            line: Reading.Element(role: "titlebar", name: window.title.isEmpty ? nil : window.title, ref: "w\(id).bar"),
+            rect: Rect(x: frame.x, y: frame.y, width: frame.width, height: bar.height)
+        )
+        return buttons + (bar.height > 0 ? [title] : []) + dialogPartsOf(id, frame)
+    }
+
+    // The parts of the dialog up last in the normal window `id` at `frame`: who asks and the message as text, a
+    // prompt's field with its value, and the buttons left to right, each `w<id>.dialog.<part>`.
+    private func dialogPartsOf(_ id: Int, _ frame: Rect) -> [Part] {
+        guard let dialog = desktop.dialogRead(id) else { return [] }
+        let parts = dialog.parts
+        let part = { (role: String, name: String?, states: [String], rect: Rect, at: String) in
+            Part(
+                line: Reading.Element(role: role, name: name, states: states, ref: "w\(id).dialog.\(at)"),
+                rect: Rect(x: frame.x + rect.x, y: frame.y + rect.y, width: rect.width, height: rect.height)
+            )
+        }
+        let field = parts.field.map { rect in [part("textbox", nil, [Self.valueOf(dialog.value)], rect, "field")] }
+        let said = [
+            part("text", dialog.from, [], parts.from, "from"),
+            part("text", dialog.message, [], parts.message, "message")
+        ]
+        return said + (field ?? [])
+            + parts.buttons.map { button in part("button", button.label, [], button.rect, button.name) }
+    }
+
+    // A part the shell draws by its ref, or nil for a ref that names none.
+    private func partOf(_ ref: String) -> Part? {
+        let named = ref.split(separator: ".", maxSplits: 1).map(String.init)
+        guard named.count == 2, named[0].first == "w", let id = Int(named[0].dropFirst()), id >= 0 else { return nil }
+        if let part = partsOf(id).first(where: { $0.line.ref == ref }) { return part }
+        guard named[1].hasPrefix("edge."), let window = desktop.windowRead(id, for: Desktop.local),
+            let edge = Layout.Edge(rawValue: String(named[1].dropFirst("edge.".count)))
+        else { return nil }
+        let parts = Layout.partsOf(window.frame)
+        guard let band = parts.edges.first(where: { $0.edge == edge })?.rect else { return nil }
+        let rect = Rect(x: parts.rect.x + band.x, y: parts.rect.y + band.y, width: band.width, height: band.height)
+        return Part(line: Reading.Element(role: "edge", name: edge.rawValue, ref: ref), rect: rect)
+    }
+
+    // A window or a panel window's line, titled by its title where its bar is titled, else by the name of its mod.
+    private static func factOf(_ fact: Desktop.WindowFact, _ names: [String: String]) -> Reading.Window {
+        let titled = fact.bar?.style == .titled && !fact.title.isEmpty
+        let named = names[fact.mod].flatMap { $0.isEmpty ? nil : $0 } ?? fact.mod
+        return Reading.Window(
+            kind: fact.panel ? "panel" : "window",
+            id: "w\(fact.id)",
+            title: titled ? fact.title : named,
+            mod: fact.mod,
+            edge: fact.edge,
+            frame: fact.frame,
+            key: fact.key.isEmpty ? nil : fact.key,
+            minimized: fact.minimized,
+            zoomed: fact.zoomed,
+            tile: fact.tile
+        )
+    }
+
+    // A window's id from `w<id>` or its digits: refused INVALID_ARGUMENT for any other.
+    private static func idOf(_ window: JSONValue) throws -> Int {
+        let text = window.string ?? window.finite.map { $0 == $0.rounded() ? String(Int($0)) : "" } ?? ""
+        let digits = text.hasPrefix("w") ? String(text.dropFirst()) : text
+        guard !digits.isEmpty, digits.allSatisfy(\.isASCII), let id = Int(digits), id >= 0 else {
+            throw refusal("INVALID_ARGUMENT", "a window is named by its id, as w3")
+        }
+        return id
+    }
+
+    // A field's value as a page's reader reads one: its runs of white space made one space and its ends trimmed, cut
+    // to `valueLength` characters, with how many it holds where it is cut.
+    private static func valueOf(_ text: String) -> String {
+        let whole = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard whole.count > valueLength else { return "value \(Reading.quoted(whole))" }
+        return "value \(Reading.quoted("\(whole.prefix(valueLength))…")) (\(whole.count))"
+    }
+
+    // A member given, or nil where it is missing or null.
+    private static func given(_ value: JSONValue?) -> JSONValue? {
+        value == .null ? nil : value
+    }
+
+    private static func refusal(_ kind: String, _ message: String) -> CallError {
+        CallError(message, kind: kind, stage: "call")
+    }
+
+    private static func json(_ desktop: Reading.Desktop) -> JSONValue {
+        let seats = desktop.seats.map { seat -> JSONValue in
+            .object([
+                "id": .string(seat.id),
+                "name": .string(seat.name),
+                "colour": seat.colour.map(JSONValue.string) ?? .null,
+                "at": seat.at.map { .object(["x": .number($0.x), "y": .number($0.y)]) } ?? .null,
+                "key": seat.key.map(JSONValue.string) ?? .null,
+                "you": .bool(seat.you)
+            ])
+        }
+        return .object([
+            "desktop": .object(["width": .number(desktop.size.width), "height": .number(desktop.size.height)]),
+            "seats": .array(seats),
+            "windows": .array(desktop.windows.map(json)),
+            "panels": .array(desktop.panels.map(json)),
+            "mark": .number(Double(desktop.mark))
+        ])
+    }
+
+    private static func json(_ outline: Reading.Outline) -> JSONValue {
+        .object([
+            "window": json(outline.window),
+            "parts": .array(outline.parts.map(json)),
+            "documents": .array([]),
+            "mark": .number(Double(outline.mark))
+        ])
+    }
+
+    private static func json(_ node: Reading.Node) -> JSONValue {
+        var members: [JSONName: JSONValue] = ["node": json(node.node)]
+        if let rect = node.rect { members["rect"] = json(rect) }
+        return .object(members)
+    }
+
+    // A window's own members, a panel window's its edge and no state of the seat's screen.
+    private static func json(_ window: Reading.Window) -> JSONValue {
+        var members: [JSONName: JSONValue] = [
+            "kind": .string(window.kind),
+            "id": .string(window.id),
+            "title": .string(window.title),
+            "mod": .string(window.mod),
+            "frame": json(window.frame),
+            "key": window.key.map { .array($0.map(JSONValue.string)) } ?? .null
+        ]
+        if window.kind == "panel" {
+            members["edge"] = window.edge.map(JSONValue.string) ?? .null
+        } else {
+            members["minimized"] = .bool(window.minimized)
+            members["zoomed"] = .bool(window.zoomed)
+            members["tile"] = window.tile.map(JSONValue.string) ?? .null
+        }
+        return .object(members)
+    }
+
+    private static func json(_ element: Reading.Element) -> JSONValue {
+        var members: [JSONName: JSONValue] = [
+            "role": .string(element.role),
+            "states": .array(element.states.map(JSONValue.string))
+        ]
+        if let name = element.name { members["name"] = .string(name) }
+        if let ref = element.ref { members["ref"] = .string(ref) }
+        return .object(members)
+    }
+
+    private static func json(_ rect: Rect) -> JSONValue {
+        .object([
+            "x": .number(rect.x),
+            "y": .number(rect.y),
+            "width": .number(rect.width),
+            "height": .number(rect.height)
+        ])
+    }
+}

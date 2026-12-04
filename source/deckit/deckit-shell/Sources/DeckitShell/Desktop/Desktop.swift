@@ -70,7 +70,7 @@ public final class Desktop {
     }
 
     @MainActor
-    private final class Window {
+    final class Window {
         let id: Int
         let mod: String
         let name: String?
@@ -105,7 +105,7 @@ public final class Desktop {
 
     // A panel window, never key, never minimized: in the bar, its frame where Layout.panelsIn stands it, or a view at
     // `place`, where Anchored.placedAt stands it.
-    private final class Panel {
+    final class Panel {
         let id: Int
         let mod: String
         let name: String?
@@ -147,7 +147,7 @@ public final class Desktop {
 
     // The seat at the host window, and the one space the windows are in.
     public static let local = "local"
-    private static let space = 0
+    static let space = 0
     // The key the frames are kept by, and the levels a window is left at: a normal window's, an overlay window's.
     private static let framesKey = "window-frames"
     private static let level = "normal"
@@ -208,10 +208,10 @@ public final class Desktop {
     let stage: any DesktopStage
     private let machine: any MachineFloating & MachineScreen
     private let overlay: Overlay
-    private var manager = WindowManager<String, Int, Int>()
+    private(set) var manager = WindowManager<String, Int, Int>()
     private var activation = Activation<String, String>()
-    private var windows: [Int: Window] = [:]
-    private var panels: [Panel] = [] // in the order they opened
+    private(set) var windows: [Int: Window] = [:]
+    private(set) var panels: [Panel] = [] // in the order they opened
     private var floating: [Floating] = [] // back to front
     private var floatingKey: Int? // the overlay window with the keyboard, which the key window behind it gives up
     private var laidChildren: [Child] = [] // back to front, as last laid
@@ -219,7 +219,7 @@ public final class Desktop {
     private var moving: (id: Int, from: Rect, grab: Point)?
     private let clock: any DesktopClock
     private var drawing = Drawing<Int>()
-    private var dialogs = Dialogs<Int, Int>() // the dialogs up, by window
+    private(set) var dialogs = Dialogs<Int, Int>() // the dialogs up, by window
     private var placesOf: [Int: DialogPlace] = [:] // where the page of each dialog up shows, by ask
     private let dropMark = DropMark()
     private let seatCursors = SeatCursors()
@@ -239,8 +239,8 @@ public final class Desktop {
         didSet { seatCursors.cursors = cursors }
     }
     private var folding: Set<String> = [] // the seats the fold of whose cursor's name is due
-    private var colours = Colours<String>(Token.seatColours) // the colour each seat is told apart by
-    private var names: [String: String] = [:] // the name of each seat's user, by the seat's id
+    private(set) var colours = Colours<String>(Token.seatColours) // the colour each seat is told apart by
+    private(set) var names: [String: String] = [:] // the name of each seat's user, by the seat's id
     // The seat whose view the host window shows in the local seat's place, the local seat following it; or nil.
     private(set) var followed: String?
     private var ending = false // the key that ended a following is down still: what it would do is not done
@@ -944,7 +944,7 @@ public final class Desktop {
             }
     }
 
-    private func panelsStanding() -> [(panel: Panel, frame: Rect)] {
+    func panelsStanding() -> [(panel: Panel, frame: Rect)] {
         let atEdge = panels.filter { $0.place == nil }
         let views = panels.compactMap { panel in panel.place.map { (panel, $0) } }
         let bounds = Anchored.Bounds(stage: stage.size, desktop: area)

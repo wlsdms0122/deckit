@@ -317,7 +317,7 @@ public enum Reading {
     }
 
     // The text as JSON writes a string.
-    private static func quoted(_ text: String) -> String {
+    static func quoted(_ text: String) -> String {
         var out = "\""
         for scalar in text.unicodeScalars {
             switch scalar {
