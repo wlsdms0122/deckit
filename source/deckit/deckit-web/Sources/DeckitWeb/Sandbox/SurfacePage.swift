@@ -28,10 +28,16 @@ public final class SurfacePage {
     var onClose: () -> Void = {}
 
     // MARK: - Initializer
-    // With the configuration WebKit gives a window the opener opens, its scripts and handlers left out.
+    // With the configuration WebKit gives a window the opener opens, its scripts and handlers left out but Menuless.
     init(name: String, configuration: WKWebViewConfiguration) {
         self.name = name
         configuration.userContentController = WKUserContentController()
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: Menuless.script(posting: nil),
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false,
+            in: .page
+        ))
         web = WebPageView(frame: .zero, configuration: configuration)
     }
 

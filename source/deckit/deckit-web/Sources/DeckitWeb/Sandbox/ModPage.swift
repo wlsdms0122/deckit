@@ -12,9 +12,10 @@ import Deck
 import DeckitSystem
 
 // A mod's page at `deckit://<mod>.mod/`, served from the mod's folder, keeping what the web keeps in the data store
-// `store`, every document of it starting with `script` in deckit's world, the page's own world seeing none of it. What
-// it tells and asks crosses on the carriers `deck-tell`, `deck-ask` and `deck-ask-sync` to its listener, and on any
-// other carrier to its environment. It takes the pointer only inside its `inputRegion` while it has one.
+// `store`, every frame of it menuless (Menuless) and every document of it starting with `script` in deckit's world,
+// the page's own world seeing none of it. What it tells and asks crosses on the carriers `deck-tell`, `deck-ask` and
+// `deck-ask-sync` to its listener, and on any other carrier to its environment. It takes the pointer only inside its
+// `inputRegion` while it has one.
 @MainActor
 public final class ModPage: Page {
     // MARK: - Property
@@ -56,6 +57,14 @@ public final class ModPage: Page {
             forURLScheme: ModScheme.name
         )
         let content = configuration.userContentController
+        for world in [WKContentWorld.page, Messages.world] {
+            content.addUserScript(WKUserScript(
+                source: Menuless.script(posting: nil),
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false,
+                in: world
+            ))
+        }
         content.addUserScript(
             WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Messages.world)
         )
