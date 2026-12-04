@@ -70,7 +70,7 @@ extension Desktop {
                 mod: panel.mod,
                 edge: panel.place == nil ? "top" : nil,
                 frame: frame,
-                key: manager.seatsOf(panel.id),
+                key: showing.seatsOf(panel.id),
                 minimized: false,
                 zoomed: false,
                 tile: nil,
@@ -95,7 +95,7 @@ extension Desktop {
             mod: window.mod,
             edge: nil,
             frame: frame,
-            key: manager.seatsOf(id),
+            key: manager.seatsOf(id).filter { seat in showing.of(seat) == nil },
             minimized: manager.isMinimized(seat, id),
             zoomed: manager.isZoomed(id),
             tile: manager.tileNameOf(id)?.rawValue,
@@ -146,7 +146,7 @@ extension Desktop {
         guard let content = windows[id]?.content else { return [] }
         return manager.seatsIn(Self.space).filter { seat in
             guard seat != Self.local else { return isKey(id, for: seat) }
-            guard manager.keyOf(seat) == id else { return false }
+            guard keyContent(seat)?.window == id else { return false }
             let keys = hands[seat]?.keys
             return (keys?.window == id ? keys?.page : content) === page
         }
