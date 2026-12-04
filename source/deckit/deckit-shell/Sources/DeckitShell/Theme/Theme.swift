@@ -17,20 +17,9 @@ import DeckitSystem
 final class Theme {
     // MARK: - Property
     // The look of each appearance, as the kit reads a theme: its ground, its text, its border and its font.
-    static let looks: [Bool: JSONValue] = [
-        true: .object([
-            "contentBg": .string("#1a1d21"),
-            "contentColor": .string("#d1d2d3"),
-            "border": .string("1px solid rgba(121,124,129,.3)"),
-            "font": .string("system-ui, sans-serif")
-        ]),
-        false: .object([
-            "contentBg": .string("#ffffff"),
-            "contentColor": .string("#1d1c1d"),
-            "border": .string("1px solid rgba(29,28,29,.13)"),
-            "font": .string("system-ui, sans-serif")
-        ])
-    ]
+    static let looks: [Bool: JSONValue] = Token.theme.mapValues { look in
+        .object(Dictionary(uniqueKeysWithValues: look.map { name, value in (JSONName(name), JSONValue.string(value)) }))
+    }
 
     private let screen: any MachineScreen
     private let fonts: Fonts

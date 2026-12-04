@@ -142,6 +142,7 @@ public final class Attach {
         let state = KeptState(folder: Self.name)
         let desktop = Desktop(stage: stage, machine: floating, overlay: overlay, state: state)
         desktop.reducedMotion = floating.reducedMotion
+        desktop.properties = Token.of(dark: floating.dark)
         files = Files(folders: folders, reveal: reveal)
         screen = floating
         let fonts = Fonts(state: state)

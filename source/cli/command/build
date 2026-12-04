@@ -5,6 +5,8 @@ cd "$(dirname "$0")/../../.."
 
 # DeckitWire's channels, from every protocol.js.
 node source/cli/wire.js || { echo "the channels could not be written for Swift: stopping" >&2; exit 1; }
+# DeckitShell's token table, from the kit's token and the host app's looks.
+node source/cli/token.js || { echo "the token could not be written for Swift: stopping" >&2; exit 1; }
 source/cli/command/check || { echo "the files do not hold to their modules: stopping" >&2; exit 1; }
 
 VERSION="$(awk -F'"' '/^\[package\]/{p=1;next} /^\[/{p=0} p&&/^version[ \t]*=/{print $2;exit}' manifest.toml)"

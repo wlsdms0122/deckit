@@ -5,6 +5,7 @@ const path = require('path');
 
 const LIBRARY = require(path.join(__dirname, '..', 'library.js'));
 const WIRE = require(path.join(__dirname, '..', 'wire.js'));
+const TOKEN = require(path.join(__dirname, '..', 'token.js'));
 
 if (process.argv.length > 2) {
     console.error('usage: deckit check (it takes no arguments)');
@@ -106,7 +107,7 @@ checkSiblings(imports, packageOf);
 checkPlaces();
 checkFolders();
 checkMods();
-checkWire().then(() => {
+Promise.all([checkWire(), checkToken()]).then(() => {
     if (problems.length) {
         for (const line of problems) console.error(line);
         console.error(`${problems.length} problem${problems.length === 1 ? '' : 's'}`);
@@ -122,6 +123,16 @@ async function checkWire() {
         say(
             path.relative(LIBRARY.DECKIT, WIRE.OUT),
             'differs from what the protocol.js files declare (node source/cli/wire.js)'
+        );
+}
+
+// DeckitShell's token table is what the kit's token and the host app's looks give now (token.js).
+async function checkToken() {
+    const written = fs.existsSync(TOKEN.OUT) ? fs.readFileSync(TOKEN.OUT, 'utf8') : '';
+    if (written !== (await TOKEN.swiftOf()))
+        say(
+            path.relative(LIBRARY.DECKIT, TOKEN.OUT),
+            "differs from what the token and the host app's looks give (node source/cli/token.js)"
         );
 }
 

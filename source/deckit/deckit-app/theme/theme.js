@@ -32,4 +32,4 @@ function createTheme() {
     return { now, onChange, FONT };
 }
 
-module.exports = { createTheme };
+module.exports = { createTheme, LOOKS };

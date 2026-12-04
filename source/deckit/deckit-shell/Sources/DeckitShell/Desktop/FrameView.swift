@@ -12,12 +12,13 @@ final class FrameView: NSView {
         let frame: Rect
         let title: String
         let key: Bool
+        let look: FrameLook
     }
 
     // MARK: - Property
     override var isFlipped: Bool { true }
     var region: [CGRect]?
-    var shown = Shown(frame: Rect(x: 0, y: 0, width: 0, height: 0), title: "", key: false)
+    var shown = Shown(frame: Rect(x: 0, y: 0, width: 0, height: 0), title: "", key: false, look: FrameLook([:]))
     private let id: Int
     private let bar: Layout.Bar
     private weak var hand: (any FrameHand)?
@@ -40,18 +41,28 @@ final class FrameView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let parts = Layout.partsOf(shown.frame)
         let body = NSBezierPath(roundedRect: parts.window.cg, xRadius: Layout.radius, yRadius: Layout.radius)
+        let look = shown.look
+        let cast = shown.key ? look.keyShadow : look.shadow
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(shown.key ? 0.35 : 0.2)
-        shadow.shadowBlurRadius = Layout.shadow / 2
+        shadow.shadowColor = cast.colour
+        shadow.shadowOffset = NSSize(width: 0, height: -cast.y)
+        shadow.shadowBlurRadius = cast.blur / 2
         shadow.set()
-        NSColor.windowBackgroundColor.setFill()
+        look.ground.setFill()
         body.fill()
         NSGraphicsContext.restoreGraphicsState()
+        let rim = NSBezierPath(
+            roundedRect: parts.window.cg.insetBy(dx: 0.5, dy: 0.5),
+            xRadius: Layout.radius - 0.5,
+            yRadius: Layout.radius - 0.5
+        )
+        look.rim.setStroke()
+        rim.stroke()
         guard bar.style == .titled else { return }
         let title = NSAttributedString(string: shown.title, attributes: [
-            .font: NSFont.titleBarFont(ofSize: 0),
-            .foregroundColor: shown.key ? NSColor.labelColor : NSColor.secondaryLabelColor
+            .font: NSFont.titleBarFont(ofSize: look.titleSize),
+            .foregroundColor: shown.key ? look.title : look.mutedTitle
         ])
         let room = Layout.titleBarOf(shown.frame, bar: bar).cg.insetBy(dx: bar.areaX, dy: 0)
         let size = title.size()

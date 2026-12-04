@@ -171,6 +171,15 @@ public final class Desktop {
         get { drawing.reduced }
         set { drawing.reduced = newValue }
     }
+    // The custom properties on a page's root (Token's names) the desktop is drawn in: its windows' frames wear them.
+    public var properties: [String: String] = Token.of(dark: true) {
+        didSet {
+            guard properties != oldValue else { return }
+            look = FrameLook(properties)
+            layout()
+        }
+    }
+    private var look = FrameLook(Token.of(dark: true))
     private let stage: any DesktopStage
     private let machine: any MachineFloating & MachineScreen
     private let overlay: Overlay
@@ -668,7 +677,7 @@ public final class Desktop {
         let frame = drawn.frame
         let parts = Layout.partsOf(frame)
         let reaches = window.bar.enabled[.zoom] == true ? parts.edges.map(\.rect) : []
-        window.frame.draw(frame: frame, title: window.title, key: key)
+        window.frame.draw(frame: frame, title: window.title, key: key, look: look)
         window.buttons.draw(key: key)
         let room = WindowButtons.roomOf(window.bar)
         let (opacity, scale) = (drawn.opacity, Self.scale(drawn.scale))

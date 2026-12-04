@@ -8,9 +8,9 @@
 import AppKit
 
 // A normal window's frame, laid on the stage under its content at its surface (Layout.partsOf): the window's rounded
-// body over its shadow, and the title bar of a titled one with its title, dimmed while the window is not key. A press
-// on an edge's reach drags that edge, one on the title bar drags the window or, twice, double clicks it, and one on
-// the body presses the window, each told to `hand` as it is let go.
+// body with its rim over its shadow, and the title bar of a titled one with its title, dimmed while the window is not
+// key, each in its look. A press on an edge's reach drags that edge, one on the title bar drags the window or, twice,
+// double clicks it, and one on the body presses the window, each told to `hand` as it is let go.
 @MainActor
 final class WindowFrame: StagePage {
     // MARK: - Property
@@ -28,9 +28,9 @@ final class WindowFrame: StagePage {
     }
 
     // MARK: - Public
-    // Drawn for the window at `frame`, titled `title`, key or not.
-    func draw(frame: Rect, title: String, key: Bool) {
-        let shown = FrameView.Shown(frame: frame, title: title, key: key)
+    // Drawn for the window at `frame`, titled `title`, key or not, in `look`.
+    func draw(frame: Rect, title: String, key: Bool, look: FrameLook) {
+        let shown = FrameView.Shown(frame: frame, title: title, key: key, look: look)
         guard frameView.shown != shown else { return }
         frameView.shown = shown
         frameView.needsDisplay = true
