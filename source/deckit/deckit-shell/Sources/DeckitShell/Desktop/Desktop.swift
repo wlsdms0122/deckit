@@ -96,6 +96,10 @@ public final class Desktop {
     public var onState: (Int, State) -> Void = { _, _ in }
     // `onCloseAsked(id)`: the person clicked the window's close button; the window closes as its owner closes it.
     public var onCloseAsked: (Int) -> Void = { _ in }
+    // The height of the bar the host lays over the stage's top, which the desktop lies under.
+    public var bar: Double = 0 {
+        didSet { resized() }
+    }
     // What the person set a double click on a title bar to do: zoom, minimize, or nothing.
     public var actionOnDoubleClick: () -> Layout.Button? = { .zoom }
     private let stage: any DesktopStage
@@ -108,8 +112,10 @@ public final class Desktop {
     private var listeners: [Int: () -> Void] = [:]
     private var listened = 0
 
-    // Where the normal windows show: the whole stage.
-    private var area: Rect { Rect(x: 0, y: 0, size: stage.size) }
+    // Where the normal windows show: the stage under the host's bar.
+    private var area: Rect {
+        Rect(x: 0, y: bar, width: stage.size.width, height: max(0, stage.size.height - bar))
+    }
 
     // MARK: - Initializer
     public init(stage: any DesktopStage, overlay: Overlay, state: KeptState) {

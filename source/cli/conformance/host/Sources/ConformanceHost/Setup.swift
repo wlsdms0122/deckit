@@ -31,6 +31,8 @@ struct Setup: Decodable {
     let chosen: [String]
     // The host app's look, light or dark.
     let appearance: String
+    // The height of the bar the host window lays over the desktop's top, where the case names one.
+    let bar: Double?
     let fields: [String]
     let mainProcess: Bool
     let permissions: [Permission]

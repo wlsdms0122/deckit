@@ -137,6 +137,7 @@ final class Host {
         )
         if let attach {
             try attach.bind(deckit.channels)
+            attach.desktop.bar = setup.bar ?? 0
             self.shell = attach
         }
 
@@ -200,6 +201,7 @@ final class Host {
     }
 
     private func answer(_ asked: [JSONName: JSONValue]) async -> JSONValue {
+        await told()
         if let input = asked["input"].flatMap(Self.text) {
             switch input {
             case "call":
@@ -523,6 +525,18 @@ final class Host {
     }
 
     // Returns once no run is between two states: each has started, or has ended.
+    // On the base shell, once each running mod's page is quiet, twice over, so that what it was told came to what it
+    // asks of the shell before an input or a look.
+    private func told() async {
+        guard shell != nil, let deckit, let runs = try? await deckit.runs() else { return }
+        for _ in 0..<2 {
+            for one in runs where one.run.state == .running {
+                guard let page = one.page else { continue }
+                _ = try? await deckit.channels.ask(page, on: Self.quiet, .object([:]))
+            }
+        }
+    }
+
     private func runsSettled() async {
         while let runs = try? await deckit?.runs(),
             runs.contains(where: { one in one.run.state == .launching || one.run.state == .terminating }) {

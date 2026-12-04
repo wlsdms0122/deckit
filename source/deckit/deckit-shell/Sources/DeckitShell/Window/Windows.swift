@@ -121,13 +121,14 @@ public final class Windows {
         return Self.answer(id)
     }
 
-    // Closed, the page told unless it is what went, and its content closed.
+    // Closed, the page told unless it is what went, before the windows left hear what came of it, and its content
+    // closed.
     private func close(_ id: Int) {
         guard let held = windows.removeValue(forKey: id) else { return }
-        desktop.close(id)
         if let page = held.page, !page.isGone {
             try? channels?.tell(page, on: Channels.ShellWindow.closed, .object(["id": .number(Double(id))]))
         }
+        desktop.close(id)
         held.surface?.close()
     }
 
