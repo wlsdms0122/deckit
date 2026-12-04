@@ -42,6 +42,13 @@ public final class Desktop {
         public let minimized: Bool
     }
 
+    // Where a drag of a window is: pressed, moved, let go.
+    public enum Phase: String {
+        case began
+        case changed
+        case ended
+    }
+
     @MainActor
     private final class Window {
         let id: Int
@@ -142,6 +149,8 @@ public final class Desktop {
     private var panels: [Panel] = [] // in the order they opened
     private var floating: [Floating] = [] // back to front
     private var floatingKey: Int? // the overlay window with the keyboard, which the key window behind it gives up
+    // The window a drag moves, the frame it had at the press, and where the press was in that frame.
+    private var moving: (id: Int, from: Rect, grab: Point)?
     private let state: KeptState
     private var frames: JSONValue? // mod -> window name -> the frame it was left at, as kept, once read
     private var listeners: [Int: () -> Void] = [:]
@@ -564,11 +573,8 @@ extension Desktop: FrameHand {
         byHand(id) { window in clicked(window, button) }
     }
 
-    // A drag of its title bar by `by`, let go: its edges land on those they come within Layout.snap of, under the
-    // host's bar; a tiled one leaves its tile as it starts to move, at the frame it had, the pointer held where it
-    // grabbed it across the title bar. Let go with the pointer at a side of the tile area, a resizable window takes
-    // the tile there; otherwise it is left where its title bar can be reached. An overlay window moves by `by`, the
-    // frame it is left at kept.
+    // A drag of its title bar by `by`, let go, or of an overlay window, which moves by `by`, the frame it is left at
+    // kept.
     public func move(_ id: Int, by: Point) {
         let moved = byHand(floating: id) { one in
             one.frame = Rect(x: one.frame.x + by.x, y: one.frame.y + by.y, size: one.frame.size)
@@ -576,28 +582,51 @@ extension Desktop: FrameHand {
             if let name = one.name { keep(one.frame, of: one.mod, name, level: Self.floatingLevel) }
         }
         if moved { return }
-        byHand(id) { window in
-            guard var from = manager.frameOf(id) else { return }
-            var grab = Point(x: (from.width / 2).rounded(), y: (window.bar.height / 2).rounded())
-            if by != Point(x: 0, y: 0), manager.tileNameOf(id) != nil, let before = manager.standardFrameOf(id) {
-                let across = (grab.x * before.width / from.width).rounded()
-                from = Rect(x: from.x + grab.x - across, y: from.y, width: before.width, height: before.height)
-                grab.x = across
-                manager.untile(by: Self.local, id, frame: from)
-            }
-            let tileArea = Layout.tiledIn(area)
-            let goes = Rect(x: from.x + by.x, y: from.y + by.y, width: from.width, height: from.height)
-            let sides: Set<Layout.Side> = [.top, .bottom, .left, .right]
-            let snapped = Layout.snapped(goes, sides: sides, others: others(id), area: tileArea)
-            let frame = Layout.underBar(snapped, desktop: area, moved: true)
-            let pointer = Point(x: from.x + grab.x + by.x, y: from.y + grab.y + by.y)
-            if window.bar.enabled[.zoom] == true, let tile = Layout.dropAt(pointer, area: tileArea) {
-                manager.tile(by: Self.local, id, tile, frame: Layout.tileOf(tile, area: tileArea))
-            } else {
-                manager.setFrame(by: Self.local, id, Layout.kept(frame, desktop: area, bar: window.bar.height))
-            }
-            remember(id)
+        move(id, .began, by: Point(x: 0, y: 0))
+        move(id, .ended, by: by)
+    }
+
+    // A drag of its title bar, or of its content's drag regions pressed at `pressed` in the content, the middle of its
+    // title bar where it is not told, `by` from the press: it begins as a press in the window, and the window follows,
+    // its edges landing on those they come within Layout.snap of, under the host's bar. A tiled one leaves its tile as
+    // it starts to move, at the frame it had, the pointer held where it grabbed it across the title bar. Let go with
+    // the pointer at a side of the tile area, a resizable window takes the tile there; otherwise it is left where its
+    // title bar can be reached.
+    public func move(_ id: Int, _ phase: Phase, by: Point, pressed: Point? = nil) {
+        guard let window = windows[id], !manager.isMinimized(Self.local, id), let from = manager.frameOf(id) else {
+            return
         }
+        if phase == .began {
+            let inset = window.bar.style == .titled ? window.bar.height : 0
+            let grab = pressed.map { Point(x: $0.x, y: $0.y + inset) }
+                ?? Point(x: (from.width / 2).rounded(), y: (window.bar.height / 2).rounded())
+            moving = (id, from, grab)
+            return press(id)
+        }
+        guard var held = moving, held.id == id else { return }
+        if by != Point(x: 0, y: 0), manager.tileNameOf(id) != nil, let before = manager.standardFrameOf(id) {
+            let across = (held.grab.x * before.width / held.from.width).rounded()
+            let left = held.from.x + held.grab.x - across
+            held.from = Rect(x: left, y: held.from.y, width: before.width, height: before.height)
+            held.grab.x = across
+            moving = held
+            manager.untile(by: Self.local, id, frame: held.from)
+        }
+        let tileArea = Layout.tiledIn(area)
+        let goes = Rect(x: held.from.x + by.x, y: held.from.y + by.y, width: held.from.width, height: held.from.height)
+        let sides: Set<Layout.Side> = [.top, .bottom, .left, .right]
+        let snapped = Layout.snapped(goes, sides: sides, others: others(id), area: tileArea)
+        let frame = Layout.underBar(snapped, desktop: area, moved: true)
+        defer { update() }
+        guard phase == .ended else { return manager.setFrame(by: Self.local, id, frame) }
+        moving = nil
+        let pointer = Point(x: held.from.x + held.grab.x + by.x, y: held.from.y + held.grab.y + by.y)
+        if window.bar.enabled[.zoom] == true, let tile = Layout.dropAt(pointer, area: tileArea) {
+            manager.tile(by: Self.local, id, tile, frame: Layout.tileOf(tile, area: tileArea))
+        } else {
+            manager.setFrame(by: Self.local, id, Layout.kept(frame, desktop: area, bar: window.bar.height))
+        }
+        remember(id)
     }
 
     // A drag of its edge or corner `edge` by `by`, let go: the sides it moves land on the edges they come within

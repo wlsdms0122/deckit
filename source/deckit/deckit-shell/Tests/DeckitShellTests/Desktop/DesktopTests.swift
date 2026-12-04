@@ -107,6 +107,28 @@ struct DesktopTests {
         )
     }
 
+    @Test("a window follows a drag its content reports as it moves, and is left where it is let go")
+    func reportedDrag() throws {
+        // Given
+        open(1)
+        open(2)
+        let from = try #require(desktop.windowsNow().first { $0.id == 1 }?.frame)
+        // When
+        desktop.move(1, .began, by: Point(x: 0, y: 0), pressed: Point(x: 100, y: 10))
+        let pressed = desktop.windowsNow().last?.id
+        desktop.move(1, .changed, by: Point(x: 60, y: 50))
+        let moving = desktop.windowsNow().first { $0.id == 1 }?.frame
+        desktop.move(1, .ended, by: Point(x: 90, y: 70))
+        let left = desktop.windowsNow().first { $0.id == 1 }?.frame
+        // Then
+        #expect(pressed == 1, "the press brings the window in front")
+        #expect(
+            moving == Rect(x: from.x + 60, y: from.y + 50, size: from.size)
+                && left == Rect(x: from.x + 90, y: from.y + 70, size: from.size),
+            "the window follows the drag and is left where it is let go"
+        )
+    }
+
     @Test("the desktop is as large as the stage, and keeps each title bar in reach as it shrinks")
     func asLargeAsTheStage() {
         // Given

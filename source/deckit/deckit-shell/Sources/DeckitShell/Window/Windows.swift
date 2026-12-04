@@ -73,6 +73,8 @@ public final class Windows {
             (Channels.ShellWindow.orderFront, { [weak self] id, _ in self?.desktop.orderFront(id, activates: false) }),
             (Channels.ShellWindow.makeKeyAndOrderFront, { [weak self] id, _ in self?.desktop.orderFront(id) }),
             (Channels.ShellWindow.resize, { [weak self] id, told in self?.resize(id, told) }),
+            (Channels.ShellWindow.move, { [weak self] id, told in self?.move(id, told) }),
+            (Channels.ShellWindow.doubleClick, { [weak self] id, _ in self?.desktop.doubleClick(id) }),
             (Channels.ShellWindow.setTitle, { [weak self] id, told in
                 self?.desktop.setTitle(id, told["title"]?.string ?? "")
             })
@@ -182,6 +184,16 @@ public final class Windows {
     private func resize(_ id: Int, _ told: JSONValue) {
         guard let width = told["width"]?.finite, let height = told["height"]?.finite else { return }
         desktop.resize(id, Size(width: width, height: height))
+    }
+
+    // A drag the page reports of its content's drag regions, `dx`, `dy` from the press, told as it begins where it
+    // pressed in the content (`x`, `y`).
+    private func move(_ id: Int, _ told: JSONValue) {
+        guard let phase = told["phase"]?.string.flatMap(Desktop.Phase.init(rawValue:)),
+            let dx = told["dx"]?.finite,
+            let dy = told["dy"]?.finite else { return }
+        let pressed = told["x"]?.finite.flatMap { x in told["y"]?.finite.map { y in Point(x: x, y: y) } }
+        desktop.move(id, phase, by: Point(x: dx, y: dy), pressed: pressed)
     }
 
     // A page's document that ends takes its windows with it.

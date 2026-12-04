@@ -33,6 +33,8 @@ final class Host {
     private static let quiet = layerChannel("conformance/quiet")
     // Where a press in a web page lands, from its top left.
     private static let pressed = NSPoint(x: 10, y: 10)
+    // How far below a frame's top the hand presses its title bar.
+    private static let barMiddle = 24.0
 
     private let setup: Setup
     private let folder: URL
@@ -42,6 +44,7 @@ final class Host {
     private var shell: Attach?
     // The window the desktop fills on the base shell, the machine's screen's size, off every screen and never shown.
     private var desktopWindow: HostWindow?
+    private var desktopView: NSView? // the stage's view, which fills that window
     private var settled = false
     private var windows: [ObjectIdentifier: NSWindow] = [:] // each view shown in a window of the host's, by its owner
     private var showed: [Double: WKWebView] = [:] // a show's place -> the web page it showed
@@ -154,6 +157,7 @@ final class Host {
         desktopWindow = window
         let stage = Stage()
         stage.place(in: window)
+        desktopView = stage.view
 
         return stage
     }
@@ -229,7 +233,7 @@ final class Host {
                 return none("the host holds no ask of \(asked["party"].flatMap(Self.text) ?? "")")
 
             case "window" where shell != nil:
-                return hand(asked)
+                return await hand(asked)
 
             case "desktop" where shell != nil:
                 return scroll(asked)
@@ -350,10 +354,10 @@ final class Host {
 
     // What a person's hand on a window comes to: `{}`, or `{ none }` where the mod has no window of the name on the
     // desktop. On the newest one not minimized, a press in it, a click of its button `action` (`close`, `minimize`,
-    // `zoom`), a drag of its title bar by `by`, a drag of its edge `edge` by `by`, or a double click on its title bar.
-    // On a panel window, a press alone, which leaves the key window key. On an overlay window, a press, or a drag by
-    // `by`.
-    private func hand(_ asked: [JSONName: JSONValue]) -> JSONValue {
+    // `zoom`), a drag of its title bar by `by` (dragBar), a drag of its edge `edge` by `by`, or a double click on its
+    // title bar. On a panel window, a press alone, which leaves the key window key. On an overlay window, a press, or a
+    // drag by `by`.
+    private func hand(_ asked: [JSONName: JSONValue]) async -> JSONValue {
         guard let desktop = shell?.desktop else { return none("the shell has not started") }
         let mod = asked["mod"].flatMap(Self.text) ?? ""
         let name = asked["name"].flatMap(Self.text)
@@ -363,31 +367,66 @@ final class Host {
         if desktop.panelsNow().contains(where: { seen in seen.mod == mod && seen.name == name }) {
             return action == "press" ? .object([:]) : none("a panel window has no \(action) a hand gives")
         }
-        if let over = desktop.floatingNow().first(where: { seen in seen.mod == mod && seen.name == name }) {
+        let normal = desktop.windowsNow().last { seen in seen.mod == mod && seen.name == name && !seen.minimized }
+        if let window = normal {
             switch action {
-            case "press": desktop.press(over.id)
-            case "move": desktop.move(over.id, by: moved)
-            default: return none("an overlay window has no \(action) a hand gives")
+            case "press": desktop.press(window.id)
+            case "move": return await dragBar(window.frame, by: moved)
+            case "doubleClick": desktop.doubleClick(window.id)
+            case "resize":
+                guard let edge = asked["edge"].flatMap(Self.text).flatMap(Layout.Edge.init) else {
+                    return none("a resize needs an edge")
+                }
+                desktop.resize(window.id, edge: edge, by: moved)
+            default:
+                guard let button = Layout.Button(rawValue: action) else { return none("no hand gives \(action)") }
+                desktop.click(window.id, button)
             }
             return .object([:])
         }
-        guard let window = desktop.windowsNow().last(where: { seen in
-            seen.mod == mod && seen.name == name && !seen.minimized
-        }) else {
+        guard let over = desktop.floatingNow().first(where: { seen in seen.mod == mod && seen.name == name }) else {
             return none("\(mod) has no window \(name ?? "") on screen")
         }
         switch action {
-        case "press": desktop.press(window.id)
-        case "move": desktop.move(window.id, by: moved)
-        case "doubleClick": desktop.doubleClick(window.id)
-        case "resize":
-            guard let edge = asked["edge"].flatMap(Self.text).flatMap(Layout.Edge.init) else {
-                return none("a resize needs an edge")
+        case "press": desktop.press(over.id)
+        case "move": desktop.move(over.id, by: moved)
+        default: return none("an overlay window has no \(action) a hand gives")
+        }
+        return .object([:])
+    }
+
+    // A person's drag of the title bar of a window at `frame` by `by`: the mouse's button pressed on the bar's middle,
+    // Self.barMiddle below the frame's top, dragged by `by` and let go there, each given alone to the view on the
+    // desktop the press hit, the next once the mods' pages took what came of it; `{}`, or `{ none }` where no view
+    // takes the pointer there.
+    private func dragBar(_ frame: Rect, by: Point) async -> JSONValue {
+        guard let stage = desktopView, let window = stage.window else { return none("the desktop is not laid") }
+        let from = NSPoint(x: (frame.x + frame.width / 2).rounded(), y: frame.y + Self.barMiddle)
+        let to = NSPoint(x: from.x + by.x, y: from.y + by.y)
+        guard let view = stage.hitTest(stage.convert(from, to: stage.superview)) else {
+            return none("no view takes the pointer on the title bar")
+        }
+        let steps: [(NSEvent.EventType, NSPoint)] = [(.leftMouseDown, from), (.leftMouseDragged, to)]
+        for (type, at) in steps + [(.leftMouseUp, to)] {
+            guard let event = NSEvent.mouseEvent(
+                with: type,
+                location: stage.convert(at, to: nil),
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: type == .leftMouseUp ? 0 : 1
+            ) else {
+                return none("the title bar took no drag")
             }
-            desktop.resize(window.id, edge: edge, by: moved)
-        default:
-            guard let button = Layout.Button(rawValue: action) else { return none("no hand gives \(action)") }
-            desktop.click(window.id, button)
+            switch type {
+            case .leftMouseDown: view.mouseDown(with: event)
+            case .leftMouseDragged: view.mouseDragged(with: event)
+            default: view.mouseUp(with: event)
+            }
+            await told()
         }
         return .object([:])
     }
