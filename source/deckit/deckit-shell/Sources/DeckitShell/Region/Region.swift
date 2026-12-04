@@ -76,7 +76,7 @@ final class Region {
                 throw CallError(refusal.message, kind: "INVALID_ARGUMENT", stage: "call")
             }
             given(page)
-            if let id, !launched(id), let deckit { Task { try? await deckit.launch(id) } }
+            if let id, !Self.launched(runs[id]?.run), let deckit { Task { try? await deckit.launch(id) } }
             onChange()
             return .null
         }
@@ -104,7 +104,7 @@ final class Region {
             else { return }
             let iconOf = await icons()
             guard let self else { return }
-            regions.kin = listed.filter { mod in mod.problem == nil }.map(Self.kin)
+            regions.kin = Self.kin(listed)
             self.runs = Dictionary(runs.map { one in (one.run.mod, one) }) { _, last in last }
             self.iconOf = iconOf
             changed()
@@ -130,6 +130,17 @@ final class Region {
                 try? channels.tell(page, on: Channels.ShellRegion.visible, .object(["open": .bool(open)]))
             }
         }
+    }
+
+    // The mods that load as the regions read them, in their order.
+    static func kin(_ listed: [Mod]) -> [RegionTable<ObjectIdentifier>.Kin] {
+        listed.filter { mod in mod.problem == nil }.map(kin)
+    }
+
+    // Whether the run is under way, or its mod is loaded again once it ended.
+    static func launched(_ run: ModRun?) -> Bool {
+        guard let run else { return false }
+        return run.state != .notRunning || run.relaunches
     }
 
     // MARK: - Private
@@ -178,12 +189,6 @@ final class Region {
             given.remove(key)
             if regions.endAll(key) { onChange() }
         }
-    }
-
-    // Whether the mod runs, or is loaded again once its run ended.
-    private func launched(_ id: String) -> Bool {
-        guard let run = runs[id]?.run else { return false }
-        return run.state != .notRunning || run.relaunches
     }
 
     // A child's view is shown as it runs and registered a view.

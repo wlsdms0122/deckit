@@ -76,6 +76,28 @@ struct RegionTableTests {
         }
     }
 
+    @Test("a region refuses a child of another interface of its mod's, and one placed by a provider not its owner")
+    func refusedKin() {
+        // Given
+        var sut = RegionTable<Int>()
+        sut.kin = [
+            .init(id: "parent", name: "", provides: ["ui", "tool"], interface: nil, parent: nil),
+            .init(id: "rival", name: "", provides: ["ui"], interface: nil, parent: nil),
+            .init(id: "child", name: "", provides: [], interface: "ui", parent: "parent"),
+            .init(id: "tooling", name: "", provides: [], interface: "tool", parent: "parent")
+        ]
+
+        // Then
+        #expect(throws: RegionTable<Int>.Refusal.self) {
+            var sut = sut
+            try sut.place(1, 0, parent: "parent", interface: "ui", child: "tooling")
+        }
+        #expect(throws: RegionTable<Int>.Refusal.self) {
+            var sut = sut
+            try sut.place(2, 0, parent: "rival", interface: "ui", child: "child")
+        }
+    }
+
     @Test("a child is laid nowhere without a window, a size or leave to show, and leaves a region it is no child of")
     func laidOut() throws {
         // Given
