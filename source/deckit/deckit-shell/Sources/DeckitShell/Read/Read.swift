@@ -119,8 +119,8 @@ final class Read {
             let read = try await windowOf(seat, try Self.idOf(window ?? .null), names: names, knobs: .object(knobs))
             (text, data) = (Reading.window(read), Self.json(read))
         default:
-            let read = try nodeOf(seat, ref?.string ?? "")
-            (text, data) = (Reading.node(read), Self.json(read))
+            let knobs = query.filter { name, value in Self.knobs.contains(name) && Self.given(value) != nil }
+            (text, data) = try await nodeOf(seat, ref?.string ?? "", knobs: .object(knobs))
         }
         if format == .string("json") { return .object(["data": data, "mark": .number(Double(mark))]) }
 
@@ -209,10 +209,66 @@ final class Read {
         return last
     }
 
-    // What `ref` names: a part the shell draws, with where it is; refused GONE for a ref no part or document has.
-    private func nodeOf(_ seat: String, _ ref: String) throws -> Reading.Node {
-        guard let part = partOf(ref, for: seat) else { throw Self.refusal("GONE", "nothing read here has that ref") }
-        return Reading.Node(node: part.line, rect: part.rect)
+    // What `ref` names as text and as data: a part the shell draws, with where it is, or an element of a document,
+    // with where it is on the desktop, its scroll, the lines under it, its selection and, while it has its document's
+    // focus, where its caret and what is selected in it are drawn. Refused GONE for a ref no part or document has.
+    private func nodeOf(_ seat: String, _ ref: String, knobs: JSONValue) async throws -> (String, JSONValue) {
+        if let part = partOf(ref, for: seat) {
+            let node = Reading.Node(node: part.line, rect: part.rect)
+            return (Reading.node(node), .object(["node": Self.json(part.line), "rect": Self.json(part.rect),
+                                                "mark": .number(Double(mark))]))
+        }
+        let (page, named, _, fact) = try pageOf(ref)
+        let answer = try await pages.node(page, named, knobs)
+        let number = Int(answer["document"]?.finite ?? 0)
+        noted(page, number, Int(answer["count"]?.finite ?? 0))
+        let told = toldOf(number)
+        let on = fact.rect
+        let moved = { (value: JSONValue?) in
+            Self.rectOf(value).map { rect in
+                Rect(x: on.x + rect.x, y: on.y + rect.y, width: rect.width, height: rect.height)
+            }
+        }
+        let line = answer["line"] ?? .null
+        let lines = answer["lines"]?.array ?? []
+        let more = Int(answer["more"]?.finite ?? 0)
+        let scroll = answer["scroll"].flatMap { scroll in
+            scroll["top"]?.finite.map { top in Reading.Scroll(top: top, height: scroll["height"]?.finite ?? 0) }
+        }
+        let node = Reading.Node(
+            node: Self.elementOf(line, document: told, seats: fact.typing),
+            rect: moved(answer["rect"]),
+            scroll: scroll,
+            lines: lines.map { line in Self.elementOf(line, document: told, seats: []) },
+            more: more,
+            selection: Self.selectionOf(answer["selection"])
+        )
+        var data: [JSONName: JSONValue] = [
+            "node": Self.toldLine(line, document: told, seats: fact.typing),
+            "rect": node.rect.map(Self.json) ?? .null,
+            "lines": .array(lines.map { line in Self.toldLine(line, document: told, seats: []) }),
+            "mark": .number(Double(mark))
+        ]
+        if let scroll = answer["scroll"], scroll != .null { data["scroll"] = scroll }
+        if more != 0 { data["more"] = .number(Double(more)) }
+        if let selection = answer["selection"], selection != .null { data["selection"] = selection }
+        if let caret = moved(answer["caret"]) { data["caret"] = Self.json(caret) }
+        if let selected = answer["selected"]?.array {
+            data["selected"] = .array(selected.compactMap { each in moved(each).map(Self.json) })
+        }
+        return (Reading.node(node), .object(data))
+    }
+
+    // The page whose document has the element `ref` names, the ref as its reader has it, its window and how the
+    // window shows it. Refused GONE for a ref no document here has, and REFUSED while its page waits on its dialog.
+    func pageOf(_ ref: String) throws -> (page: any ReadPage, ref: String, window: Int, fact: Desktop.PageFact) {
+        guard let match = ref.wholeMatch(of: /([0-9]+)\.([0-9]+)/), let told = Int(match.1),
+            let document = taken[told], let page = documents[document]?.page,
+            let window = (page as? any StagePage).flatMap({ one in desktop.windowAt(one) }),
+            let fact = desktop.pagesRead(window).first(where: { one in one.page === page })
+        else { throw Self.refusal("GONE", "nothing read here has that ref") }
+        if waits(page) { throw Self.refusal("REFUSED", "its page waits on its dialog, which is answered first") }
+        return (page, "\(document).\(match.2)", window, fact)
     }
 
     // The parts of the normal window `id` as `seat` reads it that are listed: the buttons of its title bar, its bar,
@@ -346,12 +402,6 @@ final class Read {
         ])
     }
 
-    private static func json(_ node: Reading.Node) -> JSONValue {
-        var members: [JSONName: JSONValue] = ["node": json(node.node)]
-        if let rect = node.rect { members["rect"] = json(rect) }
-        return .object(members)
-    }
-
     // A window's own members, a panel window's its edge and no state of the seat's screen.
     private static func json(_ window: Reading.Window) -> JSONValue {
         var members: [JSONName: JSONValue] = [
@@ -386,7 +436,7 @@ final class Read {
 
     // A line of a document as a reader answered it, its ref in the document `document` as a seat is told it, and the
     // seats whose keys go to the document after `focused`, in the order they sat.
-    private static func elementOf(_ line: JSONValue, document: Int, seats: [String]) -> Reading.Element {
+    static func elementOf(_ line: JSONValue, document: Int, seats: [String]) -> Reading.Element {
         let count = { (name: String) in line[name]?.finite.map(Int.init) }
         let states = (line["states"]?.array ?? []).compactMap(\.string).map { state in
             state == "focused" ? ([state] + seats).joined(separator: " ") : state
@@ -419,6 +469,37 @@ final class Read {
         ]
         for case let (name, count?) in counts { members[name] = .number(Double(count)) }
         return .object(members)
+    }
+
+    // A line as a reader answered it, its ref in the document `document` as a seat is told it, and the seats whose
+    // keys go to the document after `focused`.
+    private static func toldLine(_ line: JSONValue, document: Int, seats: [String]) -> JSONValue {
+        guard case var .object(members) = line else { return line }
+        if let ref = members["ref"]?.string?.split(separator: ".", maxSplits: 1).last {
+            members["ref"] = .string("\(document).\(ref)")
+        }
+        if !seats.isEmpty, let states = members["states"]?.array {
+            let focused = JSONValue.string((["focused"] + seats).joined(separator: " "))
+            members["states"] = .array(states.map { state in state == .string("focused") ? focused : state })
+        }
+        return .object(members)
+    }
+
+    // A field's selection `{ start, end }`, or editable content's `{ line, column, length }`.
+    private static func selectionOf(_ value: JSONValue?) -> Reading.Selection? {
+        guard let value, value != .null else { return nil }
+        if let start = value["start"]?.finite, let end = value["end"]?.finite {
+            return .field(start: Int(start), end: Int(end))
+        }
+        let end = value["line"]?.finite.flatMap { line in
+            value["column"]?.finite.map { column in Reading.Selection.End(line: Int(line), column: Int(column)) }
+        }
+        return .content(end: end, length: Int(value["length"]?.finite ?? 0))
+    }
+
+    static func rectOf(_ value: JSONValue?) -> Rect? {
+        guard let value, let x = value["x"]?.finite, let y = value["y"]?.finite else { return nil }
+        return Rect(x: x, y: y, width: value["width"]?.finite ?? 0, height: value["height"]?.finite ?? 0)
     }
 
     private static func json(_ rect: Rect) -> JSONValue {

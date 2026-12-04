@@ -269,7 +269,7 @@ public final class Attach {
         }
         desktop.place = { [weak reading] seat, ref in
             guard let reading else { throw CallError("nothing read here has that ref", kind: "GONE", stage: "call") }
-            return try reading.place(seat, ref)
+            return try await reading.place(seat, ref)
         }
         Task { [weak self, weak desktop] in
             let seats = try await deckit.seats()

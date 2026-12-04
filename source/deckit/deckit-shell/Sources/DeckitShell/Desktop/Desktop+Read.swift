@@ -36,12 +36,13 @@ extension Desktop {
         let title: String
     }
 
-    // A page a window shows: the part of the window it is, a child's mod, and the seats whose keys go to it, in the
-    // order they sat.
+    // A page a window shows: the part of the window it is, a child's mod, where it lies on the desktop, and the seats
+    // whose keys go to it, in the order they sat.
     struct PageFact {
         let page: any StagePage
         let part: String
         let name: String?
+        let rect: Rect
         let typing: [String]
     }
 
@@ -110,14 +111,24 @@ extension Desktop {
     // The pages the normal window or panel window `id` shows: its content, the overlay its content presents, then the
     // children its mod's regions lay in it, each named by its mod.
     func pagesRead(_ id: Int) -> [PageFact] {
-        let panel = panels.first { $0.id == id }
-        guard let mod = windows[id]?.mod ?? panel?.mod else { return [] }
-        let content = windows[id]?.content ?? panel?.content
+        let panel = panelsStanding().first { $0.panel.id == id }
+        let window = windows[id]
+        guard let mod = window?.mod ?? panel?.panel.mod,
+            let rect = window.flatMap({ one in manager.frameOf(id).map { Layout.contentOf($0, bar: one.bar) } })
+                ?? panel?.frame
+        else { return [] }
+        let content = window?.content ?? panel?.panel.content
         let over = content.flatMap { content in overlay.surfaceOver(content) }
-        return (content.map { [PageFact(page: $0, part: "content", name: nil, typing: typingIn($0, of: id))] } ?? [])
-            + (over.map { [PageFact(page: $0, part: "overlay", name: nil, typing: [])] } ?? [])
+        let shown = content.map { one in
+            [PageFact(page: one, part: "content", name: nil, rect: rect, typing: typingIn(one, of: id))]
+        }
+        return (shown ?? [])
+            + (over.map { [PageFact(page: $0, part: "overlay", name: nil, rect: rect, typing: [])] } ?? [])
             + children(mod).filter { $0.window == id }.map { one in
-                PageFact(page: one.page, part: "child", name: one.child, typing: typingIn(one.page, of: id))
+                let at = Rect(x: rect.x + one.rect.x, y: rect.y + one.rect.y, width: one.rect.width,
+                              height: one.rect.height).rounded()
+                return PageFact(page: one.page, part: "child", name: one.child, rect: at,
+                                typing: typingIn(one.page, of: id))
             }
     }
 

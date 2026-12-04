@@ -157,7 +157,7 @@ struct SeatTests {
     // Refs placed by a reading of the desktop.
     private func placing() {
         let read = Read(desktop: desktop, pages: PageRead(), shown: { _ in false }) { [:] }
-        desktop.place = { seat, ref in try read.place(seat, ref) }
+        desktop.place = { seat, ref in try await read.place(seat, ref) }
     }
 
     private func open(_ id: Int) {

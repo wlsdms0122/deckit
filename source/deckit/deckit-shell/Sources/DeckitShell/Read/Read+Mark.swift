@@ -85,8 +85,10 @@ extension Read {
     }
 
     // What reads otherwise for `seat` since the mark `since`, or since the mark now: `+` a desktop line first read
-    // after it, `~` one that changed after it as it reads now, and `-` the ref of what went after it. A mark the
-    // desktop never had is refused STALE.
+    // after it, `~` one that changed after it as it reads now, and `-` the ref of what went after it; then, of the
+    // documents in the windows on its screen that told a change after it, `+` one first read after it, or the
+    // elements that changed since the count it was at by that mark (the first it was read at, for a mark older than
+    // the pairs kept). A mark the desktop never had is refused STALE.
     func changes(_ seat: String, since: JSONValue?) async throws -> JSONValue {
         if let name = Routes.noCount(.object(["since": since ?? .null]), ["since"]) {
             throw Self.refusal("INVALID_ARGUMENT", "\(name) is a count, an integer of 0 or more")
@@ -96,7 +98,8 @@ extension Read {
         let from = since?.finite.map(Int.init) ?? mark
         if from > mark { throw Self.refusal("STALE", "the desktop never had the mark \(from): read again") }
         let track = tracks[seat] ?? [:]
-        var entries = linesOf(desktopOf(seat, names: names), held: false).compactMap { ref, line -> String? in
+        let read = desktopOf(seat, names: names)
+        var entries = linesOf(read, held: false).compactMap { ref, line -> String? in
             guard let each = track[ref], each.at > from else { return nil }
             return "\(each.born > from ? "+" : "~") \(line)"
         }
@@ -104,8 +107,37 @@ extension Read {
             let refs = went.filter { ref, at in at > from && track[ref] == nil }
             entries += refs.sorted { ($0.value, $0.key) < ($1.value, $1.key) }.map { ref, _ in "- \(ref)" }
         }
+        for id in (read.windows + read.panels).compactMap({ window in Int(window.id.dropFirst()) }) {
+            entries += await documentChanges(id, since: from)
+        }
         let text = (["changes \(from) to \(mark)"] + entries).joined(separator: "\n")
         return .object(["text": .string(text), "mark": .number(Double(mark))])
+    }
+
+    // The entries of the documents the window `id` shows that told a change after the mark `from`.
+    private func documentChanges(_ id: Int, since from: Int) async -> [String] {
+        var entries: [String] = []
+        for one in desktop.pagesRead(id) {
+            guard let page = one.page as? any ReadPage, let number = numbers.object(forKey: page)?.intValue,
+                let kept = documents[number], let last = kept.pairs.last, last.mark > from
+            else { continue }
+            if kept.born > from {
+                let size = Size(width: one.rect.width, height: one.rect.height)
+                let document = Reading.Document(document: toldOf(number), part: one.part, name: one.name, size: size,
+                                                lines: [])
+                entries.append("+ \(Reading.documentLine(document)) in w\(id)")
+                continue
+            }
+            let count = kept.pairs.last { $0.mark <= from }?.count ?? kept.first
+            guard let answer = try? await pages.changes(page, document: number, since: count) else { continue }
+            noted(page, Int(answer["document"]?.finite ?? 0), Int(answer["count"]?.finite ?? 0))
+            for entry in answer["entries"]?.array ?? [] {
+                let kind = entry["kind"]?.string ?? ""
+                let line = Self.elementOf(entry, document: toldOf(number), seats: one.typing)
+                entries.append("\(kind) \(kind == "-" ? line.ref ?? "" : Reading.elementLine(line))")
+            }
+        }
+        return entries
     }
 
     // The mark goes up, and every seat is told it as the next frame is due.
