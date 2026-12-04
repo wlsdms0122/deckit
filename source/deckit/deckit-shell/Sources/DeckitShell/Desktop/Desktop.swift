@@ -217,6 +217,7 @@ public final class Desktop {
     private(set) var manager = WindowManager<String, Int, Int>()
     var activation = Activation<String, String>()
     var showing = Showing<String, Int>() // which seats' screens each view is on
+    var lastKey: [String: Int] = [:] // each seat's key window as the views were settled last
     private(set) var windows: [Int: Window] = [:]
     private(set) var panels: [Panel] = [] // in the order they opened
     private var floating: [Floating] = [] // back to front
@@ -483,6 +484,7 @@ public final class Desktop {
     // keyboard. Answers whether the key is one of these.
     public func pressKey(_ key: String, by seat: String = Desktop.local) -> Bool {
         if seat == Self.local, unfollowed(down: true) { return true }
+        if key == "closeWindow", putAway(seat) { return true }
         let window = (seat != Self.local || floatingKey == nil ? manager.keyOf(seat) : nil).flatMap { windows[$0] }
         if let button = Self.buttonKeys[key] {
             if let window { click(window.id, button, by: seat) }
@@ -533,7 +535,8 @@ public final class Desktop {
     public func isKey(_ id: Int, for seat: String? = Desktop.local) -> Bool {
         let seats = seat.map { [$0] } ?? manager.seatsIn(Self.space)
         return seats.contains { one in
-            one == Self.local && floatingKey != nil ? floatingKey == id : manager.keyOf(one) == id
+            if let view = showing.of(one) { return view == id }
+            return one == Self.local && floatingKey != nil ? floatingKey == id : manager.keyOf(one) == id
         }
     }
 
@@ -555,7 +558,14 @@ public final class Desktop {
             let rooms = Layout.roomsIn(atEdge.map(\.size), width: stage.size.width, bar: bar, controls: 0)
             let room = atEdge.firstIndex { $0.id == id }.map { rooms[$0] }
             let shown = panel.place == nil || showing.isShown(id)
-            return State(shown: shown, key: false, width: frame.width, height: frame.height, titleBar: nil, room: room)
+            return State(
+                shown: shown,
+                key: isKey(id, for: nil),
+                width: frame.width,
+                height: frame.height,
+                titleBar: nil,
+                room: room
+            )
         }
         guard let window = windows[id] else { return nil }
         let frame = manager.frameOf(id)
@@ -692,6 +702,7 @@ public final class Desktop {
         let next = seat.flatMap { seat in seat != Self.local && isSeated(seat) ? seat : nil }
         if next != followed {
             followed = next
+            if next != nil { _ = showing.putAway(Self.local) }
             atOnce = true
             update()
             atOnce = false
@@ -717,6 +728,7 @@ public final class Desktop {
         guard let window = windows[id], !manager.isMinimized(seat, id) else { return }
         activation.input(seat, window.mod)
         manager.orderFront(by: seat, id)
+        _ = showing.pressed(seat)
         update()
     }
 
@@ -725,6 +737,7 @@ public final class Desktop {
     func pressed(by seat: String, panelOf page: any StagePage) -> Int? {
         guard let panel = panels.first(where: { panel in panel.content === page }) else { return nil }
         activation.input(seat, panel.mod)
+        _ = showing.pressed(seat, spared: [panel.id])
         update()
         return panel.id
     }
@@ -732,6 +745,7 @@ public final class Desktop {
     // `seat`'s press on the desktop where no window lies: its input reached no mod.
     func pressedDesktop(by seat: String) {
         activation.input(seat, nil)
+        _ = showing.pressed(seat)
         update()
     }
 
@@ -769,6 +783,7 @@ public final class Desktop {
 
     // The key window of `seat` and its content, or nil where it has none.
     func keyContent(_ seat: String) -> (window: Int, page: any StagePage)? {
+        if let id = showing.of(seat), let page = panel(id)?.content { return (id, page) }
         guard let id = manager.keyOf(seat), let page = windows[id]?.content else { return nil }
         return (id, page)
     }
@@ -818,11 +833,14 @@ public final class Desktop {
     // told their state, the host app's window titled where its key window's mod changed, and each listener.
     func update() {
         for (ask, place) in placesOf { _ = dialogs.move(ask, dialogAt(place)) }
+        settleViews()
         let key = manager.keyOf(Self.local).flatMap { windows[$0]?.mod }
+        let viewOf = { (seat: String) in self.showing.of(seat).flatMap { self.panel($0)?.mod } }
         for seat in manager.seatsIn(Self.space) where seat != Self.local {
-            activation.setActive(seat, manager.keyOf(seat).flatMap { windows[$0]?.mod })
+            activation.setActive(seat, viewOf(seat) ?? manager.keyOf(seat).flatMap { windows[$0]?.mod })
         }
-        activation.setActive(Self.local, floatingKey.flatMap { id in floatingOf(id)?.mod } ?? key)
+        let overlay = floatingKey.flatMap { id in floatingOf(id)?.mod }
+        activation.setActive(Self.local, viewOf(Self.local) ?? overlay ?? key)
         layout()
         focus()
         tell()
@@ -838,7 +856,8 @@ public final class Desktop {
     private func focus() {
         guard floatingKey == nil else { return }
         let window = manager.keyOf(Self.local).flatMap { id in windows[id] }
-        let content = followed != nil || ending ? following : window.flatMap { key -> NSView? in
+        let view = showing.of(Self.local).flatMap { id in panel(id)?.content?.view }
+        let content = followed != nil || ending ? following : view ?? window.flatMap { key -> NSView? in
             dialogs.inWindow(key.id).isEmpty ? key.content?.view : key.dialog
         }
         guard content !== focused else { return }
@@ -988,7 +1007,7 @@ public final class Desktop {
             + views.map { panel, place in (panel, Anchored.placedAt(bounds, place, panel.size)) }
     }
 
-    private func panel(_ id: Int) -> Panel? {
+    func panel(_ id: Int) -> Panel? {
         panels.first { $0.id == id }
     }
 

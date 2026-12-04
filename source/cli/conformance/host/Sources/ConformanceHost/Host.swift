@@ -396,8 +396,10 @@ final class Host {
         let action = asked["action"].flatMap(Self.text) ?? ""
         let by = asked["by"].map(Self.members) ?? [:]
         let moved = Point(x: by["x"].flatMap(Self.number) ?? 0, y: by["y"].flatMap(Self.number) ?? 0)
-        if desktop.panelsNow().contains(where: { seen in seen.mod == mod && seen.name == name }) {
-            return action == "press" ? .object([:]) : none("a panel window has no \(action) a hand gives")
+        if let panel = desktop.panelsNow().first(where: { seen in seen.mod == mod && seen.name == name }) {
+            guard action == "press" else { return none("a panel window has no \(action) a hand gives") }
+            desktop.pressPanel(panel.id)
+            return .object([:])
         }
         let normal = desktop.windowsNow().last { seen in seen.mod == mod && seen.name == name && !seen.minimized }
         if let window = normal {

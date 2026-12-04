@@ -140,10 +140,14 @@ final class Keys: HostPage {
         return handle(Self.keystroke(of: event), in: Self.modOf(event, desktop))
     }
 
-    // A key the page did not handle, to the shell's key of its chord for the seat `source` names, a key put for a
-    // seat, or else for the local seat: whether one ran.
+    // A key the page did not handle, for the seat `source` names, a key put for a seat, or else for the local seat:
+    // Escape puts away the view that holds its keyboard, else the shell's key of its chord runs. Whether one did.
     func unhandled(_ event: NSEvent, source: String?) -> Bool {
-        pass(Self.keystroke(of: event), by: source ?? Desktop.local)
+        let keystroke = Self.keystroke(of: event)
+        let seat = source ?? Desktop.local
+        let plain = !(keystroke.meta || keystroke.control || keystroke.alt || keystroke.shift)
+        if event.type == .keyDown, desktop.escaped(keystroke.code, plain: plain, by: seat) { return true }
+        return pass(keystroke, by: seat)
     }
 
     func pointed(_ event: NSEvent) {}

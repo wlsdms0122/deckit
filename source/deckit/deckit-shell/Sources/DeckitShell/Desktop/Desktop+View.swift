@@ -21,6 +21,40 @@ extension Desktop {
         shownBy(id) { showing.toggle(id, $0) }
     }
 
+    // The local seat's press in the panel window `id`: its input reached the window's mod, and a view shown for the
+    // seat by activation is put away unless it is this one.
+    public func pressPanel(_ id: Int) {
+        guard let panel = panel(id) else { return }
+        activation.input(Self.local, panel.mod)
+        _ = showing.pressed(Self.local, spared: [id])
+        update()
+    }
+
+    // The view shown for `seat` by activation put away for it, its keyboard back with its key window. Answers whether
+    // one was.
+    func putAway(_ seat: String) -> Bool {
+        guard showing.putAway(seat) else { return false }
+        update()
+        return true
+    }
+
+    // Escape with no modifier, left unhandled by the page `seat` typed in: the view that holds the seat's keyboard is
+    // put away for it. Answers whether it was.
+    func escaped(_ code: String, plain: Bool, by seat: String) -> Bool {
+        code == "Escape" && plain && putAway(seat)
+    }
+
+    // The view of each seat whose key window changed since the views were settled last put away for it.
+    func settleViews() {
+        var keys: [String: Int] = [:]
+        for seat in manager.seatsIn(Self.space) {
+            let key = manager.keyOf(seat)
+            if let key, key != lastKey[seat] { _ = showing.putAway(seat) }
+            keys[seat] = key
+        }
+        lastKey = keys
+    }
+
     // The panel windows on `seat`'s screen, or on any seat's where nil.
     public func panelsNow(_ seat: String? = nil) -> [Seen] {
         panelsStanding(seat).map { panel, frame in
