@@ -16,8 +16,8 @@ import DeckitWeb
 // which so learns the shell is attached and stacks the shell's lifecycle over the system's: attach(shell, deckit,
 // frameworks) once the mod has started, detach() as its run ends, the handle `shell` refused ENDED after. The layer
 // keeps of a mod the frames its windows were left at, in what it keeps between runs. Once deckit is connected,
-// `bind(channels)` binds the shell's channels in the passage, answered over the machine's seam. The desktop is laid on
-// the stage the host app hands.
+// `bind(channels)` binds the shell's channels in the passage, answered over the machine's seam, and once it started,
+// `bind(web)` shows the web pages shown apart. The desktop is laid on the stage the host app hands.
 @MainActor
 public final class Attach {
     // MARK: - Property
@@ -133,6 +133,11 @@ public final class Attach {
         try windows.bind(channels)
         try theme.bind(channels)
         try style.bind(channels)
+    }
+
+    // The web pages mods' pages show apart, each shown in a window on the desktop.
+    public func bind(_ web: WebPages) {
+        web.showApart = { [weak self] apart in self?.windows.show(apart) }
     }
 
     // MARK: - Private

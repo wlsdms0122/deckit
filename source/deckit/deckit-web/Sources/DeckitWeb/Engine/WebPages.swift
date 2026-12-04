@@ -11,12 +11,13 @@ import Deckit
 import DeckitWire
 import DeckitSystem
 
-// The web pages mods' pages show, main's side (deckit-shell/web/engine/main.js), each a page of its own, never on
-// screen. A mod's page reaches only the web pages it shows, by the id each is handed out with; a mod's session is a
-// data store of its own, named under the app's data `key` and deckit's `id`. A document takes the web pages it showed
-// with it as it ends. What they download is written to `downloads` and kept in `keeping`; a download, and an app's
-// address a site goes to, is opened by `opening`; a site's clipboard is `clipboard`. The sessions a mod used are kept
-// in `keeping` too, so their data goes with the mod. A request fetched through a session goes where `reaching` lets it.
+// The web pages mods' pages show, main's side (deckit-shell/web/engine/main.js), each a page of its own, on screen
+// only where shown apart (`showApart`). A mod's page reaches only the web pages it shows, by the id each is handed
+// out with; a mod's session is a data store of its own, named under the app's data `key` and deckit's `id`. A
+// document takes the web pages it showed with it as it ends. What they download is written to `downloads` and kept
+// in `keeping`; a download, and an app's address a site goes to, is opened by `opening`; a site's clipboard is
+// `clipboard`. The sessions a mod used are kept in `keeping` too, so their data goes with the mod. A request fetched
+// through a session goes where `reaching` lets it.
 @MainActor
 public final class WebPages {
     // MARK: - Property
@@ -90,8 +91,13 @@ public final class WebPages {
     private let id: String
     private var tabs: [Int: WebTab] = [:]
     private var sequence = 0
+    // What shows a web page a mod's page shows apart (`WebApart`), as the host app hands it; with none, it is shown
+    // nowhere.
+    public var showApart: ((WebApart) -> Void)?
     // The windows handed to their mod's pages that none has shown yet, by id.
     private var handed: Set<Int> = []
+    // The web pages shown apart, by id.
+    private var aparts: [Int: WebApart] = [:]
     // mod|session|origin|permission: what a mod let a site have in one of its sessions, until the app quits. A refusal
     // is not kept, so a page refused by mistake can ask again once reloaded.
     private var granted: Set<String> = []
@@ -144,6 +150,14 @@ public final class WebPages {
             let tab = try open(in: page, session: Self.text(payload["name"]), inPage: false)
             let url = Self.text(payload["url"])
             if !Site.isBlank(url), let address = URL(string: url) { tab.load(address) }
+            if let showApart {
+                let title = Self.text(payload["title"])
+                let apart = WebApart(view: tab.view, embedder: page, title: title) { [weak self, weak tab] in
+                    if let tab { self?.close(tab) }
+                }
+                aparts[tab.id] = apart
+                showApart(apart)
+            }
 
             return .number(Double(tab.id))
         }
@@ -538,6 +552,7 @@ public final class WebPages {
         }
         downloads.closed(tab.id)
         if let page = tab.embedder { passage.tell(page, on: Web.closed, .object(["id": .number(Double(tab.id))])) }
+        aparts.removeValue(forKey: tab.id)?.closed()
     }
 
     // Whether a site of the mod `mod`, or of no mod's for nil, may have `name` as the system guards it: always where no
@@ -801,19 +816,4 @@ extension WebPages: PageEnvironment {
             on: "web-told"
         )
     }
-}
-
-// A web session of a mod's, by its name.
-struct WebSession: Hashable {
-    let mod: String
-    let name: String
-}
-
-// What a site asks the mod's page `embedder` showing the web page `tab`, and who waits for the answer.
-@MainActor
-private struct Question {
-    weak var embedder: (any Page)?
-    let key: String
-    let tab: Int
-    var waiting: [CheckedContinuation<Bool, Never>]
 }

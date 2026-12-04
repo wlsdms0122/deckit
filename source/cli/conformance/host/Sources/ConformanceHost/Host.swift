@@ -19,9 +19,10 @@ import DeckitShell
 // over the web engine, or on the base shell over the shell over the web engine. On the base web it shows a mod's page
 // in a window of its own once its layer shows a web page there, and a web page shown apart in another, and presses a
 // web page its layer showed with WebKit's input, as a person's press comes. On the base shell it hands the shell the
-// look the case names, and turns it as asked. It reaches deckit only through what connect answers, and talks to the
-// runner over its socket: it says once whether the start settled or was refused, answers each input and look it is
-// asked, an input once no run is between two states, and quits when asked.
+// look the case names, and turns it as asked, and the shell shows a web page apart on the desktop. It reaches deckit
+// only through what connect answers, and talks to the runner over its socket: it says once whether the start settled
+// or was refused, answers each input and look it is asked, an input once no run is between two states, and quits
+// when asked.
 @MainActor
 final class Host {
     // MARK: - Property
@@ -67,6 +68,7 @@ final class Host {
             Task {
                 do {
                     try await deckit.whenStarted()
+                    if let shell, let web = try await deckit.web() { shell.bind(web) }
                     await runsSettled()
                     settle(.object([:]))
                 } catch {

@@ -9,16 +9,19 @@ import Foundation
 import Deck
 import DeckitWire
 import DeckitSystem
+import DeckitWeb
 
 // The windows mods open, each a run's, on the desktop: a window's content is a document its mod's page opens beside
 // itself by the name the open answers (`allowSurface`), and it closes with the page's document. One window of a name
 // per run: opening the one open orders it front. Each page is told of its windows as they change, and of each it had
-// that closed, unless the page is what went.
+// that closed, unless the page is what went. A web page a mod's page shows apart is shown in a window of the mod's
+// too, which no page is told of.
 @MainActor
 public final class Windows {
     // MARK: - Property
-    // The size a window opens at where its mod gives none.
+    // The size a window opens at where its mod gives none, and the size of a web page shown apart.
     static let size = Size(width: 720, height: 480)
+    static let apartSize = Size(width: 520, height: 700)
 
     private final class Held {
         let id: Int
@@ -38,6 +41,7 @@ public final class Windows {
     private let modOf: (any Page) -> String?
     private var channels: LayerChannels?
     private var windows: [Int: Held] = [:]
+    private var aparts: [Int: (apart: WebApart, content: ApartContent)] = [:] // the web pages shown apart, by window
     private var heard: Set<ObjectIdentifier> = [] // the pages whose end closes their windows
     private var count = 0
 
@@ -79,6 +83,31 @@ public final class Windows {
                 handler(id, .object(payload))
             }
         }
+    }
+
+    // A web page apart in a normal window of the mod whose page shows it, with no name, titled as asked, Self.apartSize
+    // big under the title bar the shell draws, key where its mod may activate. Closed, it closes the web page, and the
+    // web page closed closes it. One of no mod's page is closed.
+    func show(_ apart: WebApart) {
+        guard let page = apart.embedder, let mod = modOf(page) else { return apart.close() }
+        count += 1
+        let id = count
+        let content = ApartContent(apart.view)
+        aparts[id] = (apart, content)
+        apart.closed = { [weak self] in self?.close(id) }
+        let bar = Layout.Bar(style: .titled)
+        desktop.open(
+            id,
+            mod: mod,
+            name: nil,
+            page: page as? any StagePage,
+            size: Layout.framedSize(Self.apartSize, bar: bar),
+            minimum: Size(width: 0, height: 0),
+            bar: bar,
+            title: apart.title,
+            activates: true
+        )
+        desktop.setContent(id, content)
     }
 
     // MARK: - Private
@@ -135,8 +164,13 @@ public final class Windows {
     }
 
     // Closed, the page told unless it is what went, before the windows left hear what came of it, and its content
-    // closed.
+    // closed; a web page apart closed after its window.
     private func close(_ id: Int) {
+        if let shown = aparts.removeValue(forKey: id) {
+            shown.content.isClosed = true
+            desktop.close(id)
+            return shown.apart.close()
+        }
         guard let held = windows.removeValue(forKey: id) else { return }
         if let page = held.page, !page.isGone {
             try? channels?.tell(page, on: Channels.ShellWindow.closed, .object(["id": .number(Double(id))]))
