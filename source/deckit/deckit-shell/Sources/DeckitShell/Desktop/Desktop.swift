@@ -588,6 +588,17 @@ public final class Desktop {
                 room: room
             )
         }
+        // A view with no place to stand, its anchor gone or not on screen, shows on no screen.
+        if let view = panels.first(where: { $0.id == id && $0.isView }) {
+            return State(
+                shown: false,
+                key: false,
+                width: view.size.width,
+                height: view.size.height,
+                titleBar: nil,
+                room: nil
+            )
+        }
         guard let window = windows[id] else { return nil }
         let frame = manager.frameOf(id)
         return State(
