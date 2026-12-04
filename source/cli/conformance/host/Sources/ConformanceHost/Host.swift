@@ -252,6 +252,9 @@ final class Host {
             case "desktop" where shell != nil:
                 return scroll(asked)
 
+            case "drop" where shell != nil:
+                return await drop(asked)
+
             case "key" where shell != nil:
                 return key(Self.members(asked["keystroke"] ?? .null), outside: asked["outside"] == .bool(true))
 
@@ -409,6 +412,48 @@ final class Host {
         case "press": desktop.press(over.id)
         case "move": desktop.move(over.id, by: moved)
         default: return none("an overlay window has no \(action) a hand gives")
+        }
+        return .object([:])
+    }
+
+    // What a drop comes to: the files at `paths` dragged in from outside the app and dropped at `at`, from the top left
+    // of the newest window of `mod` named `name` not minimized, once what the desktop lays rests, on the page laid
+    // there that takes the pointer, through WebKit, as the machine drops them; `{}`, or `{ none }` where the mod has
+    // no such window or no page takes the drop there.
+    private func drop(_ asked: [JSONName: JSONValue]) async -> JSONValue {
+        guard let desktop = shell?.desktop, let stage = desktopView, let resting = desktopStage else {
+            return none("the desktop is not laid")
+        }
+        let (mod, name) = (asked["mod"].flatMap(Self.text) ?? "", asked["name"].flatMap(Self.text) ?? "")
+        guard let window = desktop.windowsNow().last(where: { seen in
+            seen.mod == mod && seen.name == name && !seen.minimized
+        }) else { return none("\(mod) has no window \(name) on screen") }
+        let at = asked["at"].map(Self.members) ?? [:]
+        let frame = window.frame
+        let (x, y) = (at["x"].flatMap(Self.number) ?? 0, at["y"].flatMap(Self.number) ?? 0)
+        let point = Point(x: frame.x + x, y: frame.y + y)
+        guard frame.contains(point) else { return none("the point is not in the window \(name)") }
+        await resting.atRest()
+        let hit = stage.hitTest(stage.convert(NSPoint(x: point.x, y: point.y), to: stage.superview))
+        guard let hit, let laid = resting.pages.last(where: { laid in hit.isDescendant(of: laid.page.view) }) else {
+            return none("no page takes the pointer there")
+        }
+        guard case let .array(each) = asked["paths"] ?? .null else { return none("a drop needs its paths") }
+        let paths = each.compactMap(Self.text)
+        let inside = CGPoint(x: point.x - laid.rect.x, y: point.y - laid.rect.y)
+        do {
+            switch laid.page {
+            case let page as ModPage:
+                try await page.drop(paths, at: inside)
+
+            case let page as SurfacePage:
+                try await page.drop(paths, at: inside)
+
+            default:
+                return none("the page laid there takes no drop")
+            }
+        } catch {
+            return none("the page took no drop: \(error)")
         }
         return .object([:])
     }

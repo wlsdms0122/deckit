@@ -22,6 +22,8 @@ public final class SurfacePage {
     }
 
     public private(set) var isClosed = false
+    // The paths of the files dropped on the page last.
+    public var droppedFiles: [String] { web.droppedFiles.map(\.path) }
     let web: WebPageView
     var onClose: () -> Void = {}
 
@@ -40,6 +42,12 @@ public final class SurfacePage {
         web.stopLoading()
         web.removeFromSuperview()
         onClose()
+    }
+
+    // The files at `paths` dragged in from outside the app and dropped at `point`, from the page's top left, as
+    // WebKit takes a drop.
+    public func drop(_ paths: [String], at point: CGPoint) async throws {
+        try await web.sendDrop(paths.map { URL(fileURLWithPath: $0) }, at: point)
     }
 
     // MARK: - Private

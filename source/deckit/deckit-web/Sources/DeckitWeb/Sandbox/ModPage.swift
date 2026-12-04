@@ -147,6 +147,15 @@ public final class ModPage: Page {
         surfaces[name]
     }
 
+    // The paths of the files dropped on the page last.
+    public var droppedFiles: [String] { web.droppedFiles.map(\.path) }
+
+    // The files at `paths` dragged in from outside the app and dropped at `point`, from the page's top left, as
+    // WebKit takes a drop.
+    public func drop(_ paths: [String], at point: CGPoint) async throws {
+        try await web.sendDrop(paths.map { URL(fileURLWithPath: $0) }, at: point)
+    }
+
     // The data store named `name` under `key`, a key of the app's own data: a UUID made from them, as WebKit names a
     // data store, the same one deckit-electron/webkit names.
     public static func store(key: String, name: String) -> UUID {

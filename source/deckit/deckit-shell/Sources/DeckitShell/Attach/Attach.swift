@@ -127,6 +127,7 @@ public final class Attach {
     private let windows: Windows
     private let apps: Apps
     private let region: Region
+    private let drop = Drop()
     private let keys: Keys
     private var titling = 0 // the titles asked: one named after a later was asked is told nothing
 
@@ -194,6 +195,7 @@ public final class Attach {
         try style.bind(channels)
         try apps.bind(channels)
         try region.bind(channels)
+        try drop.bind(channels)
         try keys.bind(channels)
         try channels.answer(Channels.ShellKey.active) { [screen] _, _ in .bool(screen.inFront) }
     }

@@ -21,6 +21,7 @@ final class RestingStage: DesktopStage {
     var size: Size { stage.size }
 
     private let stage: Stage
+    private(set) var pages: [(page: any StagePage, rect: Rect)] = [] // each page laid last, back to front
     private var laid: [Drawn] = [] // each layer laid last
 
     // MARK: - Initializer
@@ -31,6 +32,10 @@ final class RestingStage: DesktopStage {
     // MARK: - Public
     // Each page laid is seen, its animation frames running.
     func lay(_ layers: [Stage.Layer]) {
+        pages = layers.compactMap { layer in
+            guard case let .page(page, rect, _, _, _, _) = layer else { return nil }
+            return (page, rect)
+        }
         laid = layers.compactMap { layer in
             switch layer {
             case let .page(page, rect, _, _, _, scale):
