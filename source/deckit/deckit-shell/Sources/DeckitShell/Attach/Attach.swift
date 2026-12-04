@@ -10,6 +10,7 @@ import Deck
 import Deckit
 import DeckitSystem
 import DeckitWeb
+import DeckitWire
 
 // How a host app puts the shell on deckit, once, as it connects: it hands connect the shell's `layer`, the manifest
 // `fields` the shell reads of a mod and the `permissions` it defines. The layer stacks over deckit on each mod's page,
@@ -105,6 +106,7 @@ public final class Attach {
 
     // What the shell keeps between runs, as the person left it.
     private let state: KeptState
+    private let screen: any MachineScreen
     private let files: Files
     private let style = Style()
     private let windows: Windows
@@ -122,6 +124,7 @@ public final class Attach {
         let desktop = Desktop(stage: stage, machine: floating, overlay: overlay, state: state)
         desktop.reducedMotion = floating.reducedMotion
         files = Files(folders: folders, reveal: reveal)
+        screen = floating
         self.overlay = overlay
         self.state = state
         self.desktop = desktop
@@ -137,6 +140,7 @@ public final class Attach {
         try windows.bind(channels)
         try theme.bind(channels)
         try style.bind(channels)
+        try channels.answer(Channels.ShellKey.active) { [screen] _, _ in .bool(screen.inFront) }
     }
 
     // The web pages mods' pages show apart, each shown in a window on the desktop, and those they lay in a page, each
@@ -155,9 +159,10 @@ public final class Attach {
     }
 
     // The dialogs the pages ask, once: each of a window's content, or of a page laid in it, up on the desktop over it,
-    // answered as it answers, and any other refused.
+    // answered as it answers, and any other refused. Each request one mod makes of another hands activation on.
     public func serve(_ deckit: Connected) throws {
         let (desktop, windows) = (desktop, windows)
+        _ = deckit.onRequest { [weak desktop] request in desktop?.request(from: request.from, to: request.to) }
         var answers: DialogAnswers?
         answers = try deckit.dialogs(
             whose: { [weak windows] page in windows?.whose(page) },

@@ -16,6 +16,8 @@ public protocol MachineScreen: AnyObject {
     var pointerArea: Rect { get }
     // Whether the appearance is dark.
     var dark: Bool { get }
+    // Whether the app is in front: one of its windows has the keyboard.
+    var inFront: Bool { get }
     // Whether the system asks for reduced motion.
     var reducedMotion: Bool { get }
 

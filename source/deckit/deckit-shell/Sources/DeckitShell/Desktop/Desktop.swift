@@ -382,6 +382,11 @@ public final class Desktop {
         update()
     }
 
+    // `from` asked `to`: `to` may activate where `from` may.
+    public func request(from: String, to: String) {
+        activation.request(from: from, to: to)
+    }
+
     public func minimize(_ id: Int) {
         manager.minimize(by: Self.local, id)
         update()

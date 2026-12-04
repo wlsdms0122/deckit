@@ -157,6 +157,7 @@ public final class Connected {
     private let mainProcess: Bool
     private let system: DeckitSystem
     private let identity = Identity()
+    private let requests = Requests()
     private let passage: Passage
     private let setup: Setup
     private let dialog: Dialogs
@@ -231,6 +232,11 @@ public final class Connected {
     // Returns once the background mods have launched, or failed to; throws the core's refusal to start.
     public func whenStarted() async throws {
         try await launched.value
+    }
+
+    // `listener` told each request one mod makes of another from now on, before the mod asked has it. Answers its off.
+    public func onRequest(_ listener: @escaping @MainActor (ModRequest) -> Void) -> @MainActor () -> Void {
+        requests.onRequest(listener)
     }
 
     // The app quits and starts again.
@@ -369,7 +375,6 @@ public final class Connected {
                 log: log
             )
             : nil
-        let requests = Requests()
         let storage = ModStorage(key: config.key, id: config.id)
         let mods = Mods(
             core: core,

@@ -22,6 +22,7 @@ final class RecordingMachine: MachineFolders, MachineReveal, MachineKeys, Machin
     var pointerOn = 0
     private(set) var dark = false
     let reducedMotion = false
+    var inFront = true
     private(set) var floated: [Int: RecordingStage] = [:]
 
     private var held: [Chord.Keystroke: @MainActor () -> Void] = [:]

@@ -91,6 +91,34 @@ struct DesktopTests {
         #expect(seen == ["2 false", "1 true"], "a window of a mod that may not activate opens behind the key window")
     }
 
+    @Test("a request of a mod that may activate lets the mod asked open its window key, the active mod")
+    func requestHands() {
+        // Given
+        desktop.input("mod-a")
+        open(1)
+        desktop.request(from: "mod-a", to: "mod-b")
+        // When
+        open(2, mod: "mod-b")
+        // Then
+        let seen = desktop.windowsNow().map { "\($0.id) \($0.key)" }
+        #expect(seen == ["1 false", "2 true"], "the window of the mod asked opens in front, key")
+        #expect(desktop.active == "mod-b" && desktop.attention.isEmpty, "the mod asked is active and asks nothing")
+    }
+
+    @Test("a request of a mod that may not activate hands nothing")
+    func requestHandsNothing() {
+        // Given
+        desktop.input("mod-a")
+        open(1)
+        desktop.request(from: "mod-c", to: "mod-b")
+        // When
+        open(2, mod: "mod-b")
+        // Then
+        let seen = desktop.windowsNow().map { "\($0.id) \($0.key)" }
+        #expect(seen == ["2 false", "1 true"], "the window of the mod asked opens behind the key window")
+        #expect(desktop.attention == ["mod-b"], "the mod asked, held back, asks for attention")
+    }
+
     @Test("a window opens where its mod left the window of its name, kept or not")
     func framesKept() {
         // Given

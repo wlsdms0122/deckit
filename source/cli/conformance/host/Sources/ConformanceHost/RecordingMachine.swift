@@ -35,6 +35,8 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
     let areas = [Rect(x: 0, y: 0, width: 1280, height: 800)]
     var pointerArea: Rect { areas[0] }
     private(set) var dark: Bool
+    // The app is in front, as the person sees its desktop.
+    let inFront = true
     // The system asks for no reduced motion, as a machine without the setting.
     let reducedMotion = false
     // Each address handed to open outside the app, `{ url, activates }`, in the order handed.
