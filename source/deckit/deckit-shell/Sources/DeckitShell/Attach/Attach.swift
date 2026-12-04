@@ -280,6 +280,10 @@ public final class Attach {
                 read: ({ seat, query in try await reading.answer(Self.idOf(seat), query) }, reads: Served.reads),
                 tells: Served.tells.mapValues { told in SeatTell(fields: told.fields, on: told.on) }
             )
+            reading.tell = { [weak self] mark in
+                let told: [JSONName: JSONValue] = ["mark": .number(Double(mark))]
+                for seat in seats.list() { _ = try? self?.teller?.tell(seat, of: "changes", told) }
+            }
         }
         _ = deckit.onRequest { [weak desktop] request in desktop?.request(from: request.from, to: request.to) }
         desktop.onTitled = { [weak self] mod in self?.title(by: mod, deckit) }

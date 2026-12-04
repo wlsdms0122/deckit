@@ -24,7 +24,7 @@ final class Read {
 
     // MARK: - Property
     // What a seat reads, by the name it asks it by.
-    private static let levels = ["desktop", "window", "node"]
+    private static let levels = ["desktop", "window", "node", "changes"]
     // The knobs of a reading that count.
     private static let counts = ["depth", "items", "text", "lines"]
     // The buttons of a title bar, as they read.
@@ -48,6 +48,10 @@ final class Read {
     var gone: [String?: [String: Int]] = [nil: [:]]
     // Whether the desktop is settled as this turn of the main actor ends.
     var settling = false
+    // Whether the seats are told of the mark as the next frame is due.
+    var telling = false
+    // What tells the seats the mark the desktop is at.
+    var tell: @MainActor (Int) -> Void = { _ in }
 
     // MARK: - Initializer
     // `pages`: the readers of the pages heard, `shown` whether a window or a panel window shows a page, and `names`
@@ -70,14 +74,15 @@ final class Read {
 
     // MARK: - Public
     // A reading `query` asks for `seat`: `of` its level, `window` the window a window's reading names, `ref` what a
-    // node's names, and `format` text or json. Answers `{ text, mark }` or `{ data, mark }`, `data` the reading with
-    // the mark. A level there is none of, a format there is none of, a key the level needs missing and a count that
-    // is no count are refused INVALID_ARGUMENT.
+    // node's names, and `format` text or json; or the `changes` since a mark. Answers `{ text, mark }` or
+    // `{ data, mark }`, `data` the reading with the mark. A level there is none of, a format there is none of, a key
+    // the level needs missing and a count that is no count are refused INVALID_ARGUMENT.
     func answer(_ seat: String, _ query: [JSONName: JSONValue]) async throws -> JSONValue {
         let level = query["of"]?.string ?? ""
         guard Self.levels.contains(level) else {
             throw Self.refusal("INVALID_ARGUMENT", "what a seat reads is one of \(Self.levels.joined(separator: ", "))")
         }
+        if level == "changes" { return try await changes(seat, since: query["since"]) }
         let format = Self.given(query["format"]) ?? .string("text")
         guard format == .string("text") || format == .string("json") else {
             throw Self.refusal("INVALID_ARGUMENT", "a reading is as text or json")
@@ -129,9 +134,9 @@ final class Read {
         )
     }
 
-    // The desktop's lines by ref; `held` as they are held against what was read before, a seat's line without where its
-    // pointer is and whose it is.
-    func linesOf(_ read: Reading.Desktop, held: Bool) -> [String: String] {
+    // The desktop's lines by ref, in the order they read; `held` as they are held against what was read before, a
+    // seat's line without where its pointer is and whose it is.
+    func linesOf(_ read: Reading.Desktop, held: Bool) -> [(ref: String, text: String)] {
         let seats = read.seats.map { seat in
             var line = seat
             if held { (line.at, line.you) = (nil, false) }
@@ -143,7 +148,7 @@ final class Read {
                 + parts.compactMap { part in part.line.ref.map { ref in (ref, Reading.elementLine(part.line)) } }
         }
         let size = "desktop \(Int(read.size.width))x\(Int(read.size.height))"
-        return Dictionary([("desktop", size)] + seats + windows) { _, last in last }
+        return [("desktop", size)] + seats + windows
     }
 
     // MARK: - Private
@@ -263,7 +268,7 @@ final class Read {
         value == .null ? nil : value
     }
 
-    private static func refusal(_ kind: String, _ message: String) -> CallError {
+    static func refusal(_ kind: String, _ message: String) -> CallError {
         CallError(message, kind: kind, stage: "call")
     }
 

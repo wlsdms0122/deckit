@@ -6,6 +6,8 @@
 //
 
 import Foundation
+import Deck
+import DeckitSystem
 
 // The mark: one count for the desktop. It goes up as a line of the desktop, or a part of a window's dialog, reads
 // otherwise for some seat, a pointer's place apart, and as a document a window shows tells that what it shows changed.
@@ -27,6 +29,8 @@ extension Read {
     }
 
     // MARK: - Property
+    // How long a frame is: the seats are told that the desktop changed at most once in it.
+    static let frame = Duration.milliseconds(16)
     // How many of the marks a document changed at are kept with its count.
     static let kept = 256
 
@@ -47,7 +51,10 @@ extension Read {
     func settle(_ names: [String: String]) {
         documents = documents.filter { _, noted in noted.page.map(shown) ?? false }
         let seen = Dictionary(
-            desktop.seatsRead.map { seat in (seat.id, linesOf(desktopOf(seat.id, names: names), held: true)) }
+            desktop.seatsRead.map { seat in
+                let lines = linesOf(desktopOf(seat.id, names: names), held: true)
+                return (seat.id, Dictionary(lines) { _, last in last })
+            }
         ) { first, _ in first }
         for seat in tracks.keys where seen[seat] == nil {
             tracks[seat] = nil
@@ -77,8 +84,41 @@ extension Read {
         }
     }
 
+    // What reads otherwise for `seat` since the mark `since`, or since the mark now: `+` a desktop line first read
+    // after it, `~` one that changed after it as it reads now, and `-` the ref of what went after it. A mark the
+    // desktop never had is refused STALE.
+    func changes(_ seat: String, since: JSONValue?) async throws -> JSONValue {
+        if let name = Routes.noCount(.object(["since": since ?? .null]), ["since"]) {
+            throw Self.refusal("INVALID_ARGUMENT", "\(name) is a count, an integer of 0 or more")
+        }
+        let names = await self.names()
+        settle(names)
+        let from = since?.finite.map(Int.init) ?? mark
+        if from > mark { throw Self.refusal("STALE", "the desktop never had the mark \(from): read again") }
+        let track = tracks[seat] ?? [:]
+        var entries = linesOf(desktopOf(seat, names: names), held: false).compactMap { ref, line -> String? in
+            guard let each = track[ref], each.at > from else { return nil }
+            return "\(each.born > from ? "+" : "~") \(line)"
+        }
+        for went in [gone[nil] ?? [:], gone[seat] ?? [:]] {
+            let refs = went.filter { ref, at in at > from && track[ref] == nil }
+            entries += refs.sorted { ($0.value, $0.key) < ($1.value, $1.key) }.map { ref, _ in "- \(ref)" }
+        }
+        let text = (["changes \(from) to \(mark)"] + entries).joined(separator: "\n")
+        return .object(["text": .string(text), "mark": .number(Double(mark))])
+    }
+
+    // The mark goes up, and every seat is told it as the next frame is due.
     func raise() {
         mark += 1
+        guard !telling else { return }
+        telling = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.frame)
+            guard let self else { return }
+            telling = false
+            tell(mark)
+        }
     }
 
     func went(_ seat: String?, _ ref: String) {
