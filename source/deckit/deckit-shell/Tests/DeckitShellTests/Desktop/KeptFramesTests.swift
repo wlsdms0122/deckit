@@ -79,7 +79,7 @@ struct KeptFramesTests {
     @Test("a state not read keeps no frame, and refuses to forget one", .timeLimit(.minutes(1)))
     func notRead() async throws {
         // Given
-        let desktop = Desktop(stage: DesktopTests.RecordingStage(), overlay: Overlay { _, _, _ in false },
+        let desktop = Desktop(stage: DesktopTests.RecordingStage(), machine: RecordingMachine(), overlay: Overlay { _, _, _ in false },
                               state: KeptState(folder: "shell"))
         open(desktop, 1, mod: "mod-a")
         desktop.resize(1, Size(width: 400, height: 250))
@@ -106,7 +106,7 @@ struct KeptFramesTests {
         )
         let state = KeptState(folder: "shell")
         try await state.load(from: core, log: Log(folder: home.appending(path: "log"), name: "test"))
-        let desktop = Desktop(stage: DesktopTests.RecordingStage(), overlay: Overlay { _, _, _ in false }, state: state)
+        let desktop = Desktop(stage: DesktopTests.RecordingStage(), machine: RecordingMachine(), overlay: Overlay { _, _, _ in false }, state: state)
 
         return (desktop, core)
     }

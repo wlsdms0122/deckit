@@ -109,10 +109,16 @@ public final class Attach {
     private let windows: Windows
 
     // MARK: - Initializer
-    public init(folders: any MachineFolders, reveal: any MachineReveal, stage: any DesktopStage) {
+    // `floating`: the machine's windows the overlay windows float in, on its screen.
+    public init(
+        folders: any MachineFolders,
+        reveal: any MachineReveal,
+        floating: any MachineFloating & MachineScreen,
+        stage: any DesktopStage
+    ) {
         let overlay = Overlay(allowSurface: Self.allowSurface)
         let state = KeptState(folder: Self.name)
-        let desktop = Desktop(stage: stage, overlay: overlay, state: state)
+        let desktop = Desktop(stage: stage, machine: floating, overlay: overlay, state: state)
         files = Files(folders: folders, reveal: reveal)
         self.overlay = overlay
         self.state = state

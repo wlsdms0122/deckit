@@ -21,7 +21,7 @@ struct FrameTests {
 
     // MARK: - Initializer
     init() {
-        desktop = Desktop(stage: stage, overlay: Overlay { _, _, _ in false }, state: KeptState(folder: "shell"))
+        desktop = Desktop(stage: stage, machine: RecordingMachine(), overlay: Overlay { _, _, _ in false }, state: KeptState(folder: "shell"))
     }
 
     // MARK: - Test
@@ -111,7 +111,7 @@ struct FrameTests {
         host.frame = CGRect(origin: CGPoint(x: -10000, y: -10000), size: host.frame.size)
         host.hide()
         stage.place(in: host)
-        let desktop = Desktop(stage: stage, overlay: Overlay { _, _, _ in false }, state: KeptState(folder: "shell"))
+        let desktop = Desktop(stage: stage, machine: RecordingMachine(), overlay: Overlay { _, _, _ in false }, state: KeptState(folder: "shell"))
         open(1, on: desktop)
         let view = try #require(stage.laid.lazy.compactMap { layer -> NSView? in
             guard case let .page(page as WindowFrame, _, _, _, _, _) = layer else { return nil }

@@ -42,11 +42,12 @@ struct DesktopTests {
     }
 
     private let stage = RecordingStage()
+    private let machine = RecordingMachine()
     private let desktop: Desktop
 
     // MARK: - Initializer
     init() {
-        desktop = Desktop(stage: stage, overlay: Overlay { _, _, _ in false }, state: KeptState(folder: "shell"))
+        desktop = Desktop(stage: stage, machine: machine, overlay: Overlay { _, _, _ in false }, state: KeptState(folder: "shell"))
     }
 
     // MARK: - Test
@@ -166,6 +167,51 @@ struct DesktopTests {
             laid == ["popover true 16", "page true true", "popover false 26"],
             "each content lies on its material, over the windows"
         )
+    }
+
+    @Test("an overlay window floats in the machine's window, takes the keyboard by a press, moves, sizes and sinks")
+    func floating() throws {
+        // Given
+        let content = Page()
+        var told: [String] = []
+        desktop.onState = { id, state in
+            told.append("\(id) \(state.key) \(Int(state.width))x\(Int(state.height)) \(state.titleBar == nil)")
+        }
+        open(1)
+        desktop.press(1)
+        // When
+        desktop.openFloating(2, mod: "mod-b", name: "f", size: Size(width: 200, height: 100), activates: true)
+        desktop.setContent(2, content)
+        let opened = desktop.floatingNow()
+        desktop.press(2)
+        let pressed = (desktop.isKey(1), desktop.isKey(2), desktop.active)
+        desktop.minimize(2)
+        desktop.zoom(2)
+        desktop.move(2, by: Point(x: 10, y: 20))
+        desktop.resize(2, Size(width: 300, height: 300))
+        let seen = desktop.floatingNow()
+        let laid = try #require(machine.floated[2]).laid
+        desktop.close(2)
+        // Then
+        let frame = { (seen: [Desktop.Seen]) in seen.map { "\($0.frame) \($0.key) \($0.minimized)" } }
+        #expect(
+            frame(opened) == ["\(Rect(x: 620, y: 180, width: 200, height: 100)) false false"],
+            "centred a fifth down, not key where its mod may not activate"
+        )
+        #expect(pressed == (false, true, "mod-b"), "a press gives it the keyboard and its mod the desktop")
+        #expect(
+            frame(seen) == ["\(Rect(x: 630, y: 200, width: 300, height: 300)) true false"],
+            "never minimized nor zoomed, moved, then sized by its top left"
+        )
+        let fills = laid.map { layer -> Bool in
+            guard case let .page(page, rect, _, _, _, _) = layer else { return false }
+            return page === content && rect == Rect(x: 0, y: 0, width: 300, height: 300)
+        }
+        #expect(fills == [true], "its content fills the stage the machine's window holds")
+        #expect(told == ["2 false 200x100 true", "2 true 200x100 true", "2 true 300x300 true"])
+        let asked = ["float 2 620,180 200x100", "place 2 630,200 200x100", "place 2 630,200 300x300", "sink 2"]
+        #expect(machine.asked == asked, "the machine floats it, places it as it moves and sizes, and sinks it")
+        #expect(desktop.isKey(1) && desktop.floatingNow().isEmpty, "closed, it sinks and the key window is key again")
     }
 
     // MARK: - Private

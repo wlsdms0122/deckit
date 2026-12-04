@@ -100,7 +100,7 @@ final class Host {
         let machine = RecordingMachine(app: (name: "Deckit conformance", version: version), setup: setup)
         self.machine = machine
         let key = try runKey()
-        let attach = shell ? Attach(folders: machine, reveal: machine, stage: desktopStage()) : nil
+        let attach = shell ? Attach(folders: machine, reveal: machine, floating: machine, stage: desktopStage()) : nil
 
         let deckit = Connected.connect(
             machine: Connected.Machine(
@@ -349,22 +349,31 @@ final class Host {
     // What a person's hand on a window comes to: `{}`, or `{ none }` where the mod has no window of the name on the
     // desktop. On the newest one not minimized, a press in it, a click of its button `action` (`close`, `minimize`,
     // `zoom`), a drag of its title bar by `by`, a drag of its edge `edge` by `by`, or a double click on its title bar.
-    // On a panel window, a press alone, which leaves the key window key.
+    // On a panel window, a press alone, which leaves the key window key. On an overlay window, a press, or a drag by
+    // `by`.
     private func hand(_ asked: [JSONName: JSONValue]) -> JSONValue {
         guard let desktop = shell?.desktop else { return none("the shell has not started") }
         let mod = asked["mod"].flatMap(Self.text) ?? ""
         let name = asked["name"].flatMap(Self.text)
         let action = asked["action"].flatMap(Self.text) ?? ""
+        let by = asked["by"].map(Self.members) ?? [:]
+        let moved = Point(x: by["x"].flatMap(Self.number) ?? 0, y: by["y"].flatMap(Self.number) ?? 0)
         if desktop.panelsNow().contains(where: { seen in seen.mod == mod && seen.name == name }) {
             return action == "press" ? .object([:]) : none("a panel window has no \(action) a hand gives")
+        }
+        if let over = desktop.floatingNow().first(where: { seen in seen.mod == mod && seen.name == name }) {
+            switch action {
+            case "press": desktop.press(over.id)
+            case "move": desktop.move(over.id, by: moved)
+            default: return none("an overlay window has no \(action) a hand gives")
+            }
+            return .object([:])
         }
         guard let window = desktop.windowsNow().last(where: { seen in
             seen.mod == mod && seen.name == name && !seen.minimized
         }) else {
             return none("\(mod) has no window \(name ?? "") on screen")
         }
-        let by = asked["by"].map(Self.members) ?? [:]
-        let moved = Point(x: by["x"].flatMap(Self.number) ?? 0, y: by["y"].flatMap(Self.number) ?? 0)
         switch action {
         case "press": desktop.press(window.id)
         case "move": desktop.move(window.id, by: moved)
@@ -440,7 +449,8 @@ final class Host {
         case "windows":
             let normal = (shell?.desktop.windowsNow() ?? []).map { seen in (seen, "normal") }
             let inBar = (shell?.desktop.panelsNow() ?? []).map { seen in (seen, "panel") }
-            return answers(.array((normal + inBar).map { seen, level in
+            let over = (shell?.desktop.floatingNow() ?? []).map { seen in (seen, "overlay") }
+            return answers(.array((normal + inBar + over).map { seen, level in
                 .object([
                     "mod": .string(seen.mod),
                     "name": seen.name.map(JSONValue.string) ?? .null,

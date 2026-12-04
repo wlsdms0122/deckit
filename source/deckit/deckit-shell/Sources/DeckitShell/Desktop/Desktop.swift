@@ -103,12 +103,33 @@ public final class Desktop {
         }
     }
 
+    // An overlay window, floating over every app's in a window of the machine's: never minimized nor zoomed, its frame
+    // on the machine's screen.
+    private final class Floating {
+        let id: Int
+        let mod: String
+        let name: String?
+        var frame: Rect
+        let stage: any DesktopStage
+        var content: (any StagePage)?
+        var told: State?
+
+        init(id: Int, mod: String, name: String?, frame: Rect, stage: any DesktopStage) {
+            self.id = id
+            self.mod = mod
+            self.name = name
+            self.frame = frame
+            self.stage = stage
+        }
+    }
+
     // The seat at the host window, and the one space the windows are in.
     static let local = "local"
     private static let space = 0
-    // The key the frames are kept by, and the level a window here is left at.
+    // The key the frames are kept by, and the levels a window is left at: a normal window's, an overlay window's.
     private static let framesKey = "window-frames"
     private static let level = "normal"
+    private static let floatingLevel = "overlay"
 
     // `onState(id, state)`: the content of the window `id` hears its state.
     public var onState: (Int, State) -> Void = { _, _ in }
@@ -121,11 +142,14 @@ public final class Desktop {
     // What the person set a double click on a title bar to do: zoom, minimize, or nothing.
     public var actionOnDoubleClick: () -> Layout.Button? = { .zoom }
     private let stage: any DesktopStage
+    private let machine: any MachineFloating & MachineScreen
     private let overlay: Overlay
     private var manager = WindowManager<String, Int, Int>()
     private var activation = Activation<String, String>()
     private var windows: [Int: Window] = [:]
     private var panels: [Panel] = [] // in the order they opened
+    private var floating: [Floating] = [] // back to front
+    private var floatingKey: Int? // the overlay window with the keyboard, which the key window behind it gives up
     private let state: KeptState
     private var frames: JSONValue? // mod -> window name -> the frame it was left at, as kept, once read
     private var listeners: [Int: () -> Void] = [:]
@@ -137,8 +161,15 @@ public final class Desktop {
     }
 
     // MARK: - Initializer
-    public init(stage: any DesktopStage, overlay: Overlay, state: KeptState) {
+    // The overlay windows float in `machine`'s windows, on its screen.
+    public init(
+        stage: any DesktopStage,
+        machine: any MachineFloating & MachineScreen,
+        overlay: Overlay,
+        state: KeptState
+    ) {
         self.stage = stage
+        self.machine = machine
         self.overlay = overlay
         self.state = state
         manager.addSeat(Self.local, space: Self.space)
@@ -179,16 +210,46 @@ public final class Desktop {
         update()
     }
 
+    // The overlay window `id` of `mod`, `size` big, floating at the frame a window of its name was left at as an
+    // overlay window where that lies on a display, or else centred across the main display a fifth down it, given the
+    // keyboard unless `activates` is false, where its mod may activate.
+    public func openFloating(_ id: Int, mod: String, name: String?, size: Size, activates: Bool) {
+        let main = machine.areas.first ?? Rect(x: 0, y: 0, width: 0, height: 0)
+        let left = name.flatMap { name in leftAt(mod, name, level: Self.floatingLevel) }
+            .map { left in Rect(x: left.x, y: left.y, size: size) }
+        let lies = left.map { left in
+            machine.areas.contains { area in
+                left.x >= area.x && left.y >= area.y && left.x + left.width <= area.x + area.width
+                    && left.y + left.height <= area.y + area.height
+            }
+        } ?? false
+        let centred = Rect(
+            x: main.x + ((main.width - size.width) / 2).rounded(),
+            y: main.y + (main.height / 5).rounded(),
+            size: size
+        )
+        let frame = lies ? left ?? centred : centred
+        floating.append(Floating(id: id, mod: mod, name: name, frame: frame, stage: machine.float(id, at: frame)))
+        orderFront(id, activates: activates)
+    }
+
     // The content the window's mod opened in it.
     public func setContent(_ id: Int, _ content: any StagePage) {
         windows[id]?.content = content
         panel(id)?.content = content
+        floatingOf(id)?.content = content
         update()
     }
 
     public func close(_ id: Int) {
         if panel(id) != nil {
             panels.removeAll { $0.id == id }
+            return update()
+        }
+        if floatingOf(id) != nil {
+            floating.removeAll { $0.id == id }
+            if floatingKey == id { floatingKey = nil }
+            machine.sink(id)
             return update()
         }
         guard let window = windows.removeValue(forKey: id) else { return }
@@ -200,10 +261,21 @@ public final class Desktop {
     }
 
     // In front, and the key window unless `activates` is false, where its mod may activate; where it may not, right
-    // behind the key window, not key, its mod asking for attention unless `activates` is false.
+    // behind the key window, not key, its mod asking for attention unless `activates` is false. An overlay window in
+    // front of the others, given the keyboard as a normal window is made key.
     public func orderFront(_ id: Int, activates: Bool = true) {
+        if let one = floatingOf(id) {
+            floating.removeAll { $0 === one }
+            floating.append(one)
+            if activates, activation.mayActivate(Self.local, one.mod) {
+                floatingKey = id
+                machine.focus(id)
+            }
+            return update()
+        }
         guard let window = windows[id] else { return }
         if activation.mayActivate(Self.local, window.mod) {
+            if activates { floatingKey = nil }
             manager.orderFront(by: Self.local, id, activates: activates)
         } else {
             manager.orderBehindKey(by: Self.local, id)
@@ -232,10 +304,15 @@ public final class Desktop {
     }
 
     // `size` big, its top left where it was as far as its title bar stays in reach; a panel window stood in the bar
-    // again.
+    // again; an overlay window's top left where it was.
     public func resize(_ id: Int, _ size: Size) {
         if let panel = panel(id) {
             panel.size = size
+            return update()
+        }
+        if let one = floatingOf(id) {
+            one.frame = Rect(x: one.frame.x, y: one.frame.y, size: size)
+            machine.place(id, at: one.frame)
             return update()
         }
         guard let window = windows[id], let frame = manager.frameOf(id) else { return }
@@ -254,10 +331,14 @@ public final class Desktop {
     }
 
     public func isKey(_ id: Int) -> Bool {
-        manager.keyOf(Self.local) == id
+        floatingKey.map { $0 == id } ?? (manager.keyOf(Self.local) == id)
     }
 
     public func state(of id: Int) -> State? {
+        if let one = floatingOf(id) {
+            let size = one.frame.size
+            return State(shown: true, key: isKey(id), width: size.width, height: size.height, titleBar: nil, room: nil)
+        }
         if let at = panels.firstIndex(where: { $0.id == id }) {
             let frame = panelFrames()[at]
             // The host's bar has no controls of its own.
@@ -292,6 +373,13 @@ public final class Desktop {
         }
     }
 
+    // The overlay windows, back to front, each frame on the machine's screen.
+    public func floatingNow() -> [Seen] {
+        floating.map { one in
+            Seen(id: one.id, mod: one.mod, name: one.name, frame: one.frame, key: isKey(one.id), minimized: false)
+        }
+    }
+
     // The mod active at the desktop, and the mods that ask for the person's attention.
     public var active: String? { activation.activeOf(Self.local) }
     public var attention: [String] { activation.attentionOf(Self.local) }
@@ -323,7 +411,8 @@ public final class Desktop {
     // MARK: - Private
     // Laid again, the contents told their state, and each listener.
     private func update() {
-        activation.setActive(Self.local, manager.keyOf(Self.local).flatMap { windows[$0]?.mod })
+        let active = floatingKey.flatMap { id in floatingOf(id)?.mod }
+        activation.setActive(Self.local, active ?? manager.keyOf(Self.local).flatMap { windows[$0]?.mod })
         layout()
         tell()
         for listener in listeners.values { listener() }
@@ -340,13 +429,17 @@ public final class Desktop {
             fronts[key] = (page, frame)
         }
         let under = pages.compactMap { fronts[$0] }.map { Stage.Layer.page($0.page, rect: $0.frame, input: []) }
-        let key = manager.keyOf(Self.local)
+        let key = floatingKey == nil ? manager.keyOf(Self.local) : nil
         let windows = view.flatMap { window, frame in framed(window, at: frame, key: window.id == key) }
         let inBar = zip(panels, panelFrames()).flatMap { panel, frame in
             [.material(.popover, rect: frame, cornerRadius: Layout.panelRadius(frame))]
                 + (panel.content.map { [Stage.Layer.page($0, rect: frame)] } ?? [])
         }
         stage.lay(overlay.withOverlays(under + windows + inBar))
+        for one in floating {
+            let full = Rect(x: 0, y: 0, size: one.frame.size)
+            one.stage.lay(overlay.withOverlays(one.content.map { [Stage.Layer.page($0, rect: full)] } ?? []))
+        }
     }
 
     // The frames of the panel windows in the bar, in the order they opened.
@@ -356,6 +449,10 @@ public final class Desktop {
 
     private func panel(_ id: Int) -> Panel? {
         panels.first { $0.id == id }
+    }
+
+    private func floatingOf(_ id: Int) -> Floating? {
+        floating.first { $0.id == id }
     }
 
     // A window as it is laid: its frame, taking a press on the window and on the reaches that resize it, its content,
@@ -390,30 +487,41 @@ public final class Desktop {
             window.told = state
             if resigns { told.insert((id, state), at: 0) } else { told.append((id, state)) }
         }
+        for one in floating where one.content != nil {
+            guard let state = state(of: one.id), state != one.told else { continue }
+            let resigns = one.told?.key == true && !state.key
+            one.told = state
+            if resigns { told.insert((one.id, state), at: 0) } else { told.append((one.id, state)) }
+        }
         for (id, state) in told { onState(id, state) }
     }
 
     // The frame the window was left at, by its mod and its name: zoomed, the one zoom left.
     private func remember(_ id: Int) {
         guard let window = windows[id], let name = window.name, let frame = manager.standardFrameOf(id) else { return }
+        keep(frame, of: window.mod, name, level: Self.level)
+    }
+
+    // The frame the window `name` of `mod` was left at, at `level`.
+    private func keep(_ frame: Rect, of mod: String, _ name: String, level: String) {
         var mods = Self.members(kept())
-        var names = Self.members(mods[JSONName(window.mod)] ?? .null)
+        var names = Self.members(mods[JSONName(mod)] ?? .null)
         names[JSONName(name)] = .object([
-            "level": .string(Self.level),
+            "level": .string(level),
             "x": .number(frame.x),
             "y": .number(frame.y),
             "width": .number(frame.width),
             "height": .number(frame.height)
         ])
-        mods[JSONName(window.mod)] = .object(names)
+        mods[JSONName(mod)] = .object(names)
         let next = JSONValue.object(mods)
         frames = next
         Task { [state] in try? await state.write(Self.framesKey, next) }
     }
 
-    // The frame the window `name` of `mod` was left at, where it was left a normal window.
-    private func leftAt(_ mod: String, _ name: String) -> Rect? {
-        guard let left = kept()[mod]?[name], left["level"]?.string == Self.level,
+    // The frame the window `name` of `mod` was left at, where it was left at `level`.
+    private func leftAt(_ mod: String, _ name: String, level: String = Desktop.level) -> Rect? {
+        guard let left = kept()[mod]?[name], left["level"]?.string == level,
             let x = left["x"]?.finite, let y = left["y"]?.finite,
             let width = left["width"]?.finite, let height = left["height"]?.finite
         else { return nil }
@@ -447,6 +555,7 @@ public final class Desktop {
 extension Desktop: FrameHand {
     // A press in the window.
     public func press(_ id: Int) {
+        if byHand(floating: id, { _ in }) { return }
         byHand(id) { _ in }
     }
 
@@ -458,8 +567,15 @@ extension Desktop: FrameHand {
     // A drag of its title bar by `by`, let go: its edges land on those they come within Layout.snap of, under the
     // host's bar; a tiled one leaves its tile as it starts to move, at the frame it had, the pointer held where it
     // grabbed it across the title bar. Let go with the pointer at a side of the tile area, a resizable window takes
-    // the tile there; otherwise it is left where its title bar can be reached.
+    // the tile there; otherwise it is left where its title bar can be reached. An overlay window moves by `by`, the
+    // frame it is left at kept.
     public func move(_ id: Int, by: Point) {
+        let moved = byHand(floating: id) { one in
+            one.frame = Rect(x: one.frame.x + by.x, y: one.frame.y + by.y, size: one.frame.size)
+            machine.place(id, at: one.frame)
+            if let name = one.name { keep(one.frame, of: one.mod, name, level: Self.floatingLevel) }
+        }
+        if moved { return }
         byHand(id) { window in
             guard var from = manager.frameOf(id) else { return }
             var grab = Point(x: (from.width / 2).rounded(), y: (window.bar.height / 2).rounded())
@@ -516,9 +632,23 @@ extension Desktop: FrameHand {
     private func byHand(_ id: Int, _ handler: (Window) -> Void) {
         guard let window = windows[id], !manager.isMinimized(Self.local, id) else { return }
         activation.input(Self.local, window.mod)
+        floatingKey = nil
         manager.orderFront(by: Self.local, id)
         handler(window)
         update()
+    }
+
+    // An overlay window takes the person's press and drag alone: in front, it has the keyboard first. Answers whether
+    // `id` is an overlay window.
+    private func byHand(floating id: Int, _ handler: (Floating) -> Void) -> Bool {
+        guard let one = floatingOf(id) else { return false }
+        activation.input(Self.local, one.mod)
+        floating.removeAll { $0 === one }
+        floating.append(one)
+        floatingKey = id
+        handler(one)
+        update()
+        return true
     }
 
     private func clicked(_ window: Window, _ button: Layout.Button) {

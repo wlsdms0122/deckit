@@ -10,9 +10,10 @@ import Foundation
 
 // The machine as a test stands it in: it keeps what it is asked, in `asked`, each a line, and touches nothing of the
 // real machine. The test chooses the folders (`chosen`), sets the displays and the appearance, and presses a held key
-// (`press`).
+// (`press`). Each window floating holds a recording stage (`floated`).
 @MainActor
-final class RecordingMachine: MachineFolders, MachineReveal, MachineKeys, MachineScreen, MachinePreview {
+final class RecordingMachine: MachineFolders, MachineReveal, MachineKeys, MachineScreen, MachinePreview,
+    MachineFloating {
     // MARK: - Property
     private(set) var asked: [String] = []
     var chosen: [String] = []
@@ -20,6 +21,7 @@ final class RecordingMachine: MachineFolders, MachineReveal, MachineKeys, Machin
     var pointerArea: Rect { areas[pointerOn] }
     var pointerOn = 0
     private(set) var dark = false
+    private(set) var floated: [Int: DesktopTests.RecordingStage] = [:]
 
     private var held: [Chord.Keystroke: @MainActor () -> Void] = [:]
     private var changed: [@MainActor () -> Void] = []
@@ -59,6 +61,28 @@ final class RecordingMachine: MachineFolders, MachineReveal, MachineKeys, Machin
         asked.append("close preview")
     }
 
+    func float(_ id: Int, at frame: Rect) -> any DesktopStage {
+        asked.append("float \(id) \(Self.line(frame))")
+        let stage = DesktopTests.RecordingStage()
+        stage.size = frame.size
+        floated[id] = stage
+        return stage
+    }
+
+    func place(_ id: Int, at frame: Rect) {
+        asked.append("place \(id) \(Self.line(frame))")
+        floated[id]?.resize(frame.size)
+    }
+
+    func focus(_ id: Int) {
+        asked.append("focus \(id)")
+    }
+
+    func sink(_ id: Int) {
+        asked.append("sink \(id)")
+        floated[id] = nil
+    }
+
     // MARK: - Public
     // The person presses `keystroke` anywhere on the machine: whoever holds it hears it.
     func press(_ keystroke: Chord.Keystroke) {
@@ -73,6 +97,10 @@ final class RecordingMachine: MachineFolders, MachineReveal, MachineKeys, Machin
     }
 
     // MARK: - Private
+    private static func line(_ frame: Rect) -> String {
+        "\(Int(frame.x)),\(Int(frame.y)) \(Int(frame.width))x\(Int(frame.height))"
+    }
+
     private static func line(_ keystroke: Chord.Keystroke) -> String {
         (Chord.Modifier.allCases.filter { keystroke.holds($0) }.map(\.rawValue) + [keystroke.code])
             .joined(separator: "+")

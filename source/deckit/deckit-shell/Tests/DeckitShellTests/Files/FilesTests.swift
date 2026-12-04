@@ -27,7 +27,7 @@ struct FilesTests {
     init() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "files-tests-\(UUID().uuidString)")
         passage = Passage(identity: identity, log: Log(folder: folder, name: "test"))
-        try Attach(folders: machine, reveal: machine, stage: Stage()).bind(passage.layerChannels)
+        try Attach(folders: machine, reveal: machine, floating: machine, stage: Stage()).bind(passage.layerChannels)
         page.listener = passage
     }
 

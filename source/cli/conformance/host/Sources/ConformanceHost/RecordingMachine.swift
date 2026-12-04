@@ -18,10 +18,11 @@ import DeckitShell
 // takes no ask to sit; hears no page's dialog; keeps what the web engine keeps in a file of the host app's folder;
 // lets a request fetched through a web session reach no address but on the loopback address, where the runner serves
 // the case's sites; shows no dialog of folders, the person choosing the folders the case names; shows no path where it
-// lies, keeping each one; and has a screen of its own, in the look the case names.
+// lies, keeping each one; has a screen of its own, in the look the case names; and floats each overlay window in a
+// window of the host's off every screen, never shown nor given the keyboard.
 @MainActor
 final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpening, MachineApp, MachineSitting,
-    MachineDialogs, WebKeeping, WebReaching, MachineFolders, MachineReveal, MachineScreen {
+    MachineDialogs, WebKeeping, WebReaching, MachineFolders, MachineReveal, MachineScreen, MachineFloating {
     // MARK: - Property
     // What encodeURIComponent leaves as it is.
     private static let unreserved = CharacterSet(
@@ -46,6 +47,7 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
     private var kept: [String: JSONValue]
     private let chosen: [String]
     private var changed: [@MainActor () -> Void] = []
+    private var floating: [Int: (window: HostWindow, stage: Stage)] = [:] // each overlay window's, by its id
 
     // MARK: - Initializer
     init(app: (name: String, version: String), setup: Setup) {
@@ -133,6 +135,32 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
 
     func appearance(_ changed: @escaping @MainActor () -> Void) {
         self.changed.append(changed)
+    }
+
+    func float(_ id: Int, at frame: Rect) -> any DesktopStage {
+        let window = HostWindow(size: CGSize(width: frame.width, height: frame.height), title: "", activates: false)
+        window.hide()
+        let stage = Stage()
+        stage.place(in: window)
+        floating[id] = (window, stage)
+        place(id, at: frame)
+
+        return stage
+    }
+
+    // Its content the frame's size, the window as far off every screen as the desktop's.
+    func place(_ id: Int, at frame: Rect) {
+        guard let window = floating[id]?.window else { return }
+        window.setContentSize(CGSize(width: frame.width, height: frame.height))
+        window.frame = CGRect(origin: CGPoint(x: -40000 + frame.x, y: -38000 + frame.y), size: window.frame.size)
+    }
+
+    func focus(_ id: Int) {}
+
+    func sink(_ id: Int) {
+        guard let held = floating.removeValue(forKey: id) else { return }
+        held.stage.close()
+        held.window.close()
     }
 
     // The look turns dark, or light.
