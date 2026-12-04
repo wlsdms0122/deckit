@@ -83,9 +83,9 @@ public final class Windows {
 
     // MARK: - Private
     // A normal window, `width` by `height`, or `size`, no smaller than its minimum, under the title bar its options
-    // give it, key unless `activates` is false; a panel window in the bar, `width` by `height`, or `size`, where it
-    // has no anchor and no place; or an overlay window, as big, floating over every app's, given the keyboard unless
-    // `activates` is false. Answers `{ id, surface }`.
+    // give it, key unless `activates` is false; a panel window with no anchor, as big, in the bar, or a view at the
+    // place it names; or an overlay window, as big, floating over every app's, given the keyboard unless `activates`
+    // is false. Answers `{ id, surface }`.
     private func open(_ page: any Page, _ options: JSONValue) throws -> JSONValue {
         let name = options["name"]?.string ?? ""
         let activates = options["activates"] != .bool(false)
@@ -94,8 +94,9 @@ public final class Windows {
             return Self.answer(same.id)
         }
         let level = options["level"]?.string ?? "normal"
-        let inBar = level == "panel" && options["anchor"] == nil && options["place"] == nil
-        guard ["normal", "overlay"].contains(level) || inBar, let mod = modOf(page) else {
+        let place = options["place"]?.string.flatMap(Anchored.Place.init(rawValue:))
+        let panel = level == "panel" && options["anchor"] == nil && (options["place"] == nil || place != nil)
+        guard ["normal", "overlay"].contains(level) || panel, let mod = modOf(page) else {
             throw CallError("[deckit] a window of the level \(level) opens on no desktop")
         }
         count += 1
@@ -110,8 +111,8 @@ public final class Windows {
         }
         let number = { (field: String) in options[field]?.finite }
         let size = Size(width: number("width") ?? Self.size.width, height: number("height") ?? Self.size.height)
-        if inBar {
-            desktop.openPanel(id, mod: mod, name: name, size: size)
+        if panel {
+            desktop.openPanel(id, mod: mod, name: name, size: size, place: place)
             return Self.answer(id)
         }
         if level == "overlay" {

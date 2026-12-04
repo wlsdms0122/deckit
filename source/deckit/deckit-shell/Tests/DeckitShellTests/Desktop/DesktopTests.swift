@@ -154,6 +154,32 @@ struct DesktopTests {
         )
     }
 
+    @Test("a view stands at its place over the panel windows in the bar, listed after them, never key, with no room")
+    func viewAtPlace() {
+        // Given
+        let content = Page()
+        var told: [String] = []
+        desktop.onState = { id, state in told.append("\(id) \(state.key) \(state.room == nil)") }
+        desktop.bar = 52
+        // When
+        desktop.openPanel(1, mod: "mod-a", name: "v", size: Size(width: 320, height: 240), place: .topRight)
+        desktop.setContent(1, content)
+        desktop.openPanel(2, mod: "mod-a", name: "p", size: Size(width: 120, height: 32))
+        // Then
+        let frame = Rect(x: 952, y: 60, width: 320, height: 240)
+        #expect(desktop.panelsNow().map(\.name) == ["p", "v"])
+        #expect(desktop.panelsNow().last?.frame == frame)
+        #expect(told == ["1 false true"], "the view is told it has no room")
+        let laid = stage.laid.suffix(2).map { layer -> String in
+            switch layer {
+            case let .material(_, rect, radius, _): "material \(rect == frame) \(Int(radius))"
+            case let .page(page, rect, _, _, _, _): "page \(page === content) \(rect == frame)"
+            case .hidden: "hidden"
+            }
+        }
+        #expect(laid == ["material true 12", "page true true"], "the view lies over the panel window in the bar")
+    }
+
     @Test("an overlay window floats in the machine's window, takes the keyboard by a press, moves, sizes and sinks")
     func floating() throws {
         // Given

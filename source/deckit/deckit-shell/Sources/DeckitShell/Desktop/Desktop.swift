@@ -75,19 +75,22 @@ public final class Desktop {
         }
     }
 
-    // A panel window in the bar: never key, never minimized, its frame where Layout.panelsIn stands it.
+    // A panel window, never key, never minimized: in the bar, its frame where Layout.panelsIn stands it, or a view at
+    // `place`, where Anchored.placedAt stands it.
     private final class Panel {
         let id: Int
         let mod: String
         let name: String?
+        let place: Anchored.Place?
         var size: Size
         var content: (any StagePage)?
         var told: State?
 
-        init(id: Int, mod: String, name: String?, size: Size) {
+        init(id: Int, mod: String, name: String?, place: Anchored.Place?, size: Size) {
             self.id = id
             self.mod = mod
             self.name = name
+            self.place = place
             self.size = size
         }
     }
@@ -193,9 +196,10 @@ public final class Desktop {
         orderFront(id, activates: activates)
     }
 
-    // The panel window `id` of the mod `mod`, `size` big, in the bar right of those opened before it.
-    public func openPanel(_ id: Int, mod: String, name: String?, size: Size) {
-        panels.append(Panel(id: id, mod: mod, name: name, size: size))
+    // The panel window `id` of the mod `mod`, `size` big, in the bar right of those opened before it, or a view at
+    // `place`.
+    public func openPanel(_ id: Int, mod: String, name: String?, size: Size, place: Anchored.Place? = nil) {
+        panels.append(Panel(id: id, mod: mod, name: name, place: place, size: size))
         update()
     }
 
@@ -328,10 +332,11 @@ public final class Desktop {
             let size = one.frame.size
             return State(shown: true, key: isKey(id), width: size.width, height: size.height, titleBar: nil, room: nil)
         }
-        if let at = panels.firstIndex(where: { $0.id == id }) {
-            let frame = panelFrames()[at]
+        if let frame = panelsStanding().first(where: { $0.panel.id == id })?.frame {
+            let atEdge = panels.filter { $0.place == nil }
             // The host's bar has no controls of its own.
-            let room = Layout.roomsIn(panels.map(\.size), width: stage.size.width, bar: bar, controls: 0)[at]
+            let rooms = Layout.roomsIn(atEdge.map(\.size), width: stage.size.width, bar: bar, controls: 0)
+            let room = atEdge.firstIndex { $0.id == id }.map { rooms[$0] }
             return State(shown: true, key: false, width: frame.width, height: frame.height, titleBar: nil, room: room)
         }
         guard let window = windows[id] else { return nil }
@@ -355,9 +360,9 @@ public final class Desktop {
         }
     }
 
-    // The panel windows in the bar, in the order they opened.
+    // The panel windows in the bar, in the order they opened, then the views.
     public func panelsNow() -> [Seen] {
-        zip(panels, panelFrames()).map { panel, frame in
+        panelsStanding().map { panel, frame in
             Seen(id: panel.id, mod: panel.mod, name: panel.name, frame: frame, key: false, minimized: false)
         }
     }
@@ -420,8 +425,9 @@ public final class Desktop {
         let under = pages.compactMap { fronts[$0] }.map { Stage.Layer.page($0.page, rect: $0.frame, input: []) }
         let key = floatingKey == nil ? manager.keyOf(Self.local) : nil
         let windows = view.flatMap { window, frame in framed(window, at: frame, key: window.id == key) }
-        let inBar = zip(panels, panelFrames()).flatMap { panel, frame in
-            [.material(.popover, rect: frame, cornerRadius: Layout.panelRadius(frame))]
+        let inBar = panelsStanding().flatMap { panel, frame -> [Stage.Layer] in
+            let radius = panel.place == nil ? Layout.panelRadius(frame) : Anchored.View.radius
+            return [.material(.popover, rect: frame, cornerRadius: radius)]
                 + (panel.content.map { [Stage.Layer.page($0, rect: frame)] } ?? [])
         }
         stage.lay(overlay.withOverlays(under + windows + inBar))
@@ -431,9 +437,14 @@ public final class Desktop {
         }
     }
 
-    // The frames of the panel windows in the bar, in the order they opened.
-    private func panelFrames() -> [Rect] {
-        Layout.panelsIn(panels.map(\.size), width: stage.size.width, bar: bar)
+    // The panel windows in the bar, in the order they opened, each at its frame there; then the views, each at its
+    // place on the desktop.
+    private func panelsStanding() -> [(panel: Panel, frame: Rect)] {
+        let atEdge = panels.filter { $0.place == nil }
+        let views = panels.compactMap { panel in panel.place.map { (panel, $0) } }
+        let bounds = Anchored.Bounds(stage: stage.size, desktop: area)
+        return Array(zip(atEdge, Layout.panelsIn(atEdge.map(\.size), width: stage.size.width, bar: bar)))
+            + views.map { panel, place in (panel, Anchored.placedAt(bounds, place, panel.size)) }
     }
 
     private func panel(_ id: Int) -> Panel? {
