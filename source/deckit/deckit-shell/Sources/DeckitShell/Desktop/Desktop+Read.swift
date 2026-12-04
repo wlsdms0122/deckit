@@ -96,4 +96,11 @@ extension Desktop {
     func dialogRead(_ id: Int) -> Dialog<Int, Int>? {
         windows[id] == nil ? nil : dialogs.inWindow(id).last
     }
+
+    // Whether a normal window or a panel window shows `page` as its content or lays it.
+    func shows(_ page: AnyObject) -> Bool {
+        if let page = page as? any StagePage, windowAt(page) != nil { return true }
+
+        return panels.contains { panel in panel.content === page }
+    }
 }

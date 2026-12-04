@@ -32,15 +32,40 @@ final class Read {
     // How many characters of a field's value read, at most.
     private static let valueLength = 40
 
-    private let desktop: Desktop
-    private let names: @MainActor () async -> [String: String]
-    private(set) var mark = 0
+    let desktop: Desktop
+    let shown: @MainActor (AnyObject) -> Bool
+    let names: @MainActor () async -> [String: String]
+    // The mark: one count for the desktop.
+    var mark = 0
+    // A document's number as `PageRead` has it -> its page, the mark and count it was first read at, and the marks it
+    // changed at, each with its count.
+    var documents: [Int: Noted] = [:]
+    // A page -> the number of the document it shows.
+    let numbers = NSMapTable<AnyObject, NSNumber>(keyOptions: .weakMemory, valueOptions: .strongMemory)
+    // Seat id -> ref -> its desktop line and the marks it was first read at and changed at.
+    var tracks: [String: [String: Track]] = [:]
+    // Seat id -> ref -> the mark it last went at: what went from a seat's desktop, or from every seat's under nil.
+    var gone: [String?: [String: Int]] = [nil: [:]]
+    // Whether the desktop is settled as this turn of the main actor ends.
+    var settling = false
 
     // MARK: - Initializer
-    // `names`: the name of each mod, by its id.
-    init(desktop: Desktop, names: @escaping @MainActor () async -> [String: String]) {
+    // `pages`: the readers of the pages heard, `shown` whether a window or a panel window shows a page, and `names`
+    // the name of each mod, by its id. The mark goes up as the desktop changes and as a shown page's reader seals a
+    // count.
+    init(
+        desktop: Desktop,
+        pages: PageRead,
+        shown: @escaping @MainActor (AnyObject) -> Bool,
+        names: @escaping @MainActor () async -> [String: String]
+    ) {
         self.desktop = desktop
+        self.shown = shown
         self.names = names
+        _ = pages.listen { [weak self] heard in
+            if shown(heard.page) { self?.noted(heard.page, heard.document, heard.count) }
+        }
+        _ = desktop.onChange { [weak self] in self?.changed() }
     }
 
     // MARK: - Public
@@ -64,13 +89,15 @@ final class Read {
         if let name = Routes.noCount(.object(query), Self.counts) {
             throw Self.refusal("INVALID_ARGUMENT", "\(name) is a count, an integer of 0 or more")
         }
+        let names = await self.names()
+        settle(names)
         let (text, data): (String, JSONValue)
         switch level {
         case "desktop":
-            let read = desktopOf(seat, names: await names())
+            let read = desktopOf(seat, names: names)
             (text, data) = (Reading.desktop(read), Self.json(read))
         case "window":
-            let read = try windowOf(seat, try Self.idOf(window ?? .null), names: await names())
+            let read = try windowOf(seat, try Self.idOf(window ?? .null), names: names)
             (text, data) = (Reading.window(read), Self.json(read))
         default:
             let read = try nodeOf(ref?.string ?? "")
@@ -81,9 +108,8 @@ final class Read {
         return .object(["text": .string(text), "mark": .number(Double(mark))])
     }
 
-    // MARK: - Private
     // The desktop as `seat` reads it.
-    private func desktopOf(_ seat: String, names: [String: String]) -> Reading.Desktop {
+    func desktopOf(_ seat: String, names: [String: String]) -> Reading.Desktop {
         let seats = desktop.seatsRead.map { one in
             Reading.Seat(
                 id: one.id,
@@ -103,6 +129,24 @@ final class Read {
         )
     }
 
+    // The desktop's lines by ref; `held` as they are held against what was read before, a seat's line without where its
+    // pointer is and whose it is.
+    func linesOf(_ read: Reading.Desktop, held: Bool) -> [String: String] {
+        let seats = read.seats.map { seat in
+            var line = seat
+            if held { (line.at, line.you) = (nil, false) }
+            return (seat.id, Reading.seatLine(line))
+        }
+        let windows = (read.windows + read.panels).flatMap { window in
+            let parts = Int(window.id.dropFirst()).map { id in dialogPartsOf(id, window.frame) } ?? []
+            return [(window.id, Reading.windowLine(window))]
+                + parts.compactMap { part in part.line.ref.map { ref in (ref, Reading.elementLine(part.line)) } }
+        }
+        let size = "desktop \(Int(read.size.width))x\(Int(read.size.height))"
+        return Dictionary([("desktop", size)] + seats + windows) { _, last in last }
+    }
+
+    // MARK: - Private
     // The window or panel window `id` as `seat` reads it, refused NOT_FOUND where none is open.
     private func windowOf(_ seat: String, _ id: Int, names: [String: String]) throws -> Reading.Outline {
         let fact = desktop.windowRead(id, for: seat) ?? desktop.panelsRead.first { $0.id == id }

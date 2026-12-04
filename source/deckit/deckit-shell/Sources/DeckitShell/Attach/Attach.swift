@@ -260,7 +260,10 @@ public final class Attach {
         region.serve(deckit)
         style.serve(deckit)
         let (desktop, windows) = (desktop, windows)
-        let reading = Read(desktop: desktop) {
+        let shown: @MainActor (AnyObject) -> Bool = { [weak desktop, weak windows] page in
+            desktop?.shows(page) == true || (page as? any Page).flatMap { windows?.windowOf($0) } != nil
+        }
+        let reading = Read(desktop: desktop, pages: read, shown: shown) {
             let mods = (try? await deckit.list()) ?? []
             return Dictionary(mods.map { mod in (mod.manifest.id, mod.manifest.name) }) { first, _ in first }
         }
