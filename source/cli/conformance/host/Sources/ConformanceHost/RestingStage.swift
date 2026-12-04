@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/4/26.
 //
 
+import AppKit
 import DeckitShell
 import Foundation
 
@@ -28,12 +29,15 @@ final class RestingStage: DesktopStage {
     }
 
     // MARK: - Public
+    // Each page laid is seen, its animation frames running.
     func lay(_ layers: [Stage.Layer]) {
         laid = layers.compactMap { layer in
             switch layer {
-            case let .page(_, rect, _, _, _, scale): Drawn(rect: rect, scale: scale)
-            case let .material(_, rect, _, _): Drawn(rect: rect, scale: nil)
-            case .hidden: nil
+            case let .page(page, rect, _, _, _, scale):
+                Host.seen(page.view)
+                return Drawn(rect: rect, scale: scale)
+            case let .material(_, rect, _, _): return Drawn(rect: rect, scale: nil)
+            case .hidden: return nil
             }
         }
         stage.lay(layers)

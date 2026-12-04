@@ -156,11 +156,12 @@ final class Host {
         return deckit
     }
 
-    // A stage that fills the desktop's window, 1280 by 800.
+    // A stage that fills the desktop's window, 1280 by 800, off every screen, in front and never key, so that the
+    // pages laid in it draw and run their animation frames.
     private func makeDesktopStage() -> RestingStage {
         let window = HostWindow(size: CGSize(width: 1280, height: 800), title: "Deckit conformance", activates: false)
         window.frame = CGRect(origin: CGPoint(x: -40000, y: -38000), size: window.frame.size)
-        window.hide()
+        window.window.orderFrontRegardless()
         desktopWindow = window
         let stage = Stage()
         stage.place(in: window)
@@ -704,7 +705,7 @@ final class Host {
 
     // `view` seen, its animation frames running, in a window off every screen, which the system takes for covered:
     // WebKit's setting where it has it.
-    private static func seen(_ view: NSView) {
+    static func seen(_ view: NSView) {
         let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
         guard view.responds(to: selector) else { return }
         typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
