@@ -64,9 +64,10 @@ extension Desktop {
 
     // A press and a scroll go to the page laid at the point, front first, and a move with no button held too; a move
     // with a button held and the let go that ends it go to the page the press went down in, at the point of that page,
-    // and reach nothing where no press is held. A press on a part the shell draws of a window is taken there (reach)
-    // and makes the window the seat's key window. A press where no window lies reaches the desktop, and the seat's keys
-    // go to its key window's content again; a press in a panel window leaves the seat's keys where they go.
+    // and reach nothing where no press is held; each window is where it rests (layers(of:)). A press on a part the
+    // shell draws of a window is taken there (reach) and makes the window the seat's key window. A press where no
+    // window lies reaches the desktop, and the seat's keys go to its key window's content again; a press in a panel
+    // window leaves the seat's keys where they go.
     private func pointed(_ seat: String, _ event: [JSONName: JSONValue]) throws -> JSONValue {
         let given = JSONValue.object(event)
         guard Routes.placeOf(given) == .point, case let .number(x)? = event["x"], case let .number(y)? = event["y"]
@@ -155,7 +156,8 @@ extension Desktop {
         switch page {
         case let frame as WindowFrame:
             let count = if case let .number(count)? = event["count"] { Int(count) } else { 1 }
-            frame.pointed(type, at: point, count: count, by: seat)
+            let rest = seat == Self.local ? nil : manager.frameOf(id)
+            frame.pointed(type, at: point, count: count, by: seat, frame: rest)
         case let buttons as WindowButtons:
             buttons.pointed(type, at: point, by: seat)
         default:

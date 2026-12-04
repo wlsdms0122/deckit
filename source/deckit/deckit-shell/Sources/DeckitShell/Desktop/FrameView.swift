@@ -92,11 +92,12 @@ final class FrameView: NSView {
 
     // MARK: - Public
     // A press (`down`) or let go (`up`) of the main button of `seat` at `point` from the top left, `count` the
-    // press's: each seat's press is held apart until its let go.
-    func pointed(_ type: String, at point: Point, count: Int, by seat: String) {
+    // press's, on the window at `frame`, or as it is drawn where nil: each seat's press is held apart until its let go.
+    func pointed(_ type: String, at point: Point, count: Int, by seat: String, frame: Rect? = nil) {
         if type == "down" {
-            let edge = Layout.partsOf(shown.frame).edges.first { $0.rect.contains(point) }?.edge
-            let onBar = edge == nil && Layout.titleBarOf(shown.frame, bar: bar).contains(point)
+            let frame = frame ?? shown.frame
+            let edge = Layout.partsOf(frame).edges.first { $0.rect.contains(point) }?.edge
+            let onBar = edge == nil && Layout.titleBarOf(frame, bar: bar).contains(point)
             if onBar, count == 2 {
                 downs[seat] = nil
                 hand?.doubleClick(id, by: seat)

@@ -731,11 +731,24 @@ public final class Desktop {
         update()
     }
 
-    // The layers laid as `seat` sees them, back to front: the windows in its order, those it minimized left out.
+    // The layers laid as `seat` sees them, back to front: the windows in its order, each where it rests, those it
+    // minimized left out. What the local seat's screen draws is left as it runs.
     func layers(of seat: String) -> [Stage.Layer] {
         guard seat != Self.local else { return laidLayers }
-        let windows = manager.viewOf(seat).flatMap { one in laidParts.windows[one.id] ?? [] }
+        let windows = manager.viewOf(seat).flatMap { one in
+            self.windows[one.id].map { window in rested(window, at: one.frame) } ?? []
+        }
         return overlay.withOverlays(laidParts.under + windows + laidParts.over, spreads: laidParts.spreads)
+    }
+
+    // The layers of `window` where it rests at `frame`, the children its regions show laid over it.
+    private func rested(_ window: Window, at frame: Rect) -> [Stage.Layer] {
+        let rest = Drawing<Int>.Drawn(id: window.id, frame: frame, opacity: 1, scale: nil, leaving: false)
+        let content = Layout.contentOf(frame, bar: window.bar)
+        let children = childrenOf(window.mod, window.id, content: content).map { child -> Stage.Layer in
+            .page(child.page, rect: child.rect, clip: StageModel.Clip(rect: frame), input: nil)
+        }
+        return layered(window, as: rest, children: children)
     }
 
     // The layers laid of the window `id` alone, whatever is over it and whichever seat's order it is in: its frame and
@@ -851,14 +864,12 @@ public final class Desktop {
         laidChildren = []
         var childPages: Set<ObjectIdentifier> = []
         let laid = { (mod: String, id: Int, name: String?, content: Rect, frame: Rect, origin: Point) in
-            self.children(mod).filter { one in one.window == id }.map { one -> Stage.Layer in
-                let rect = Rect(x: content.x + one.rect.x, y: content.y + one.rect.y, width: one.rect.width,
-                                height: one.rect.height).rounded()
+            self.childrenOf(mod, id, content: content).map { one -> Stage.Layer in
                 childPages.insert(ObjectIdentifier(one.page))
-                let cut = Self.cut(rect, to: frame)
+                let cut = Self.cut(one.rect, to: frame)
                 let seen = Rect(x: origin.x + cut.x, y: origin.y + cut.y, width: cut.width, height: cut.height)
                 self.laidChildren.append(Child(mod: one.child, parent: mod, window: name, frame: seen))
-                return .page(one.page, rect: rect, clip: StageModel.Clip(rect: frame), input: nil)
+                return .page(one.page, rect: one.rect, clip: StageModel.Clip(rect: frame), input: nil)
             }
         }
         let key = if let followed { manager.keyOf(followed) } else {
@@ -923,6 +934,16 @@ public final class Desktop {
         onChildren(childPages)
     }
 
+    // The children the regions of window `id` of `mod` show, each at its rect from `content`.
+    private func childrenOf(_ mod: String, _ id: Int, content: Rect)
+        -> [(child: String, page: any StagePage, rect: Rect)] {
+        children(mod).filter { one in one.window == id }.map { one in
+            let rect = Rect(x: content.x + one.rect.x, y: content.y + one.rect.y, width: one.rect.width,
+                            height: one.rect.height).rounded()
+            return (one.child, one.page, rect)
+        }
+    }
+
     // `rect` cut to `frame`.
     private static func cut(_ rect: Rect, to frame: Rect) -> Rect {
         let (x, y) = (max(rect.x, frame.x), max(rect.y, frame.y))
@@ -969,19 +990,25 @@ public final class Desktop {
         floating.first { $0.id == id }
     }
 
-    // A window as it is drawn: its frame, taking a press on the window and on the reaches that resize it, ringed in
-    // the colour of each seat whose key window it is while seats are told apart (Marks.apart), its content, the
-    // children's views laid over it, and its buttons over them, all at its opacity and scale; one leaving takes no
-    // press.
+    // A window as it is drawn (layered): its frame ringed in the colour of each seat whose key window it is while
+    // seats are told apart (Marks.apart), its buttons, and its dialogs.
     private func framed(_ window: Window, as drawn: Drawing<Int>.Drawn, key: Bool, children: [Stage.Layer])
         -> [Stage.Layer] {
+        let rings = Marks.apart(manager.seatsIn(Self.space).count)
+            ? manager.seatsOf(window.id).compactMap { colours.of($0) } : []
+        window.frame.draw(frame: drawn.frame, title: window.title, key: key, rings: rings, look: look)
+        window.buttons.draw(key: key)
+        window.dialog.dialogs = dialogs.inWindow(window.id)
+        return layered(window, as: drawn, children: children)
+    }
+
+    // The layers of a window drawn as `drawn`: its frame, taking a press on the window and on the reaches that resize
+    // it, its content, the children's views laid over it, and its buttons and dialogs over them, all at its opacity
+    // and scale; one leaving takes no press.
+    private func layered(_ window: Window, as drawn: Drawing<Int>.Drawn, children: [Stage.Layer]) -> [Stage.Layer] {
         let frame = drawn.frame
         let parts = Layout.partsOf(frame)
         let reaches = window.bar.enabled[.zoom] == true ? parts.edges.map(\.rect) : []
-        let rings = Marks.apart(manager.seatsIn(Self.space).count)
-            ? manager.seatsOf(window.id).compactMap { colours.of($0) } : []
-        window.frame.draw(frame: frame, title: window.title, key: key, rings: rings, look: look)
-        window.buttons.draw(key: key)
         let room = WindowButtons.roomOf(window.bar)
         let (opacity, scale) = (drawn.opacity, Self.scale(drawn.scale))
         let input = { (rects: [Rect]?) in drawn.leaving ? [] : rects }
@@ -992,7 +1019,6 @@ public final class Desktop {
         let buttons = Rect(x: frame.x, y: frame.y, size: room.size)
         let edges = input([parts.window] + reaches)
         let up = dialogs.inWindow(window.id)
-        window.dialog.dialogs = up
         let dialog = up.isEmpty
             ? nil
             : Stage.Layer.page(window.dialog, rect: frame, input: input(up.map(\.rect)), opacity: opacity, scale: scale)

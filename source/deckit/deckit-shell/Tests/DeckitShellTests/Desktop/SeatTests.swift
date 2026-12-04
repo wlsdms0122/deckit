@@ -71,6 +71,26 @@ struct SeatTests {
         #expect(asked == [1])
     }
 
+    @Test("a seat's drag of a zoomed window's right edge in the edge's reach resizes it")
+    func zoomedEdge() async throws {
+        // Given
+        placing()
+        open(1)
+        desktop.sit("s1", name: "Ann")
+        desktop.reducedMotion = false
+        _ = try await desktop.entered("s1", byRef("down", "w1.zoom"))
+        _ = try await desktop.entered("s1", byRef("up", "w1.zoom"))
+        let zoomed = try #require(desktop.windowsNow("s1").first).frame
+        let edge = Point(x: zoomed.x + zoomed.width + 4, y: zoomed.y + zoomed.height / 2)
+        // When
+        _ = try await desktop.entered("s1", pointer("down", at: edge))
+        _ = try await desktop.entered("s1", pointer("move", at: Point(x: edge.x - 100, y: edge.y)))
+        _ = try await desktop.entered("s1", pointer("up", at: Point(x: edge.x - 100, y: edge.y)))
+        // Then
+        let frame = try #require(desktop.windowsNow("s1").first).frame
+        #expect(frame == Rect(x: zoomed.x, y: zoomed.y, width: zoomed.width - 100, height: zoomed.height))
+    }
+
     @Test("a press at a ref goes to the middle of the part it names, and a ref that names nothing is refused GONE")
     func atRef() async throws {
         // Given

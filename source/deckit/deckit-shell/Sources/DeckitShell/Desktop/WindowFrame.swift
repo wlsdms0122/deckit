@@ -39,9 +39,9 @@ final class WindowFrame: StagePage {
         frameView.needsDisplay = true
     }
 
-    // A press or let go of the main button of `seat` on it (FrameView.pointed).
-    func pointed(_ type: String, at point: Point, count: Int, by seat: String) {
-        frameView.pointed(type, at: point, count: count, by: seat)
+    // A press or let go of the main button of `seat` on it, at `frame` or as drawn (FrameView.pointed).
+    func pointed(_ type: String, at point: Point, count: Int, by seat: String, frame: Rect? = nil) {
+        frameView.pointed(type, at: point, count: count, by: seat, frame: frame)
     }
 
     func close() {
