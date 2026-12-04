@@ -14,6 +14,7 @@ final class RecordingStage: DesktopStage {
     // MARK: - Property
     var size = Size(width: 1280, height: 800)
     private(set) var laid: [Stage.Layer] = []
+    private(set) var pictures: [(layers: [Stage.Layer], rect: Rect, scale: Double)] = [] // each picture asked for
     private var resized: [() -> Void] = []
 
     // MARK: - Initializer
@@ -24,6 +25,24 @@ final class RecordingStage: DesktopStage {
 
     func hit(_ layers: [Stage.Layer], at point: Point) -> (page: any StagePage, at: Point)? {
         StageModel.hit(StageModel.laid(layers, webPagesIn: { _ in [] }, isClosed: \.isClosed), at: point)
+    }
+
+    // A clear PNG of the size asked.
+    func capture(_ layers: [Stage.Layer], rect: Rect, scale: Double) async throws -> Data {
+        pictures.append((layers, rect, scale))
+        let drawn = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int((rect.width * scale).rounded()),
+            pixelsHigh: Int((rect.height * scale).rounded()),
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )
+        return drawn?.representation(using: .png, properties: [:]) ?? Data()
     }
 
     func gate(_ mayTake: @escaping (NSView, NSView?) -> Bool) {}

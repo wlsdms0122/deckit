@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/5/26.
 //
 
+import Foundation
 import Testing
 import Deck
 import DeckitSystem
@@ -75,6 +76,48 @@ struct ReadTests {
         try await Task.sleep(for: .milliseconds(50))
         // Then
         #expect(marks == [2, 3])
+    }
+
+    @Test("a picture is of the desktop in the seat's order, of one window alone, or of what a ref names")
+    func picture() async throws {
+        // Given
+        let stage = RecordingStage()
+        let desktop = Desktop(
+            stage: stage,
+            machine: RecordingMachine(),
+            overlay: Overlay { _, _, _ in false },
+            state: KeptState(folder: "shell")
+        )
+        let read = Read(desktop: desktop, pages: PageRead(), shown: { _ in false }) { [:] }
+        desktop.open(1, mod: "mod-a", name: "w1", page: nil, size: Size(width: 720, height: 480),
+                     minimum: Size(width: 0, height: 0), bar: Layout.Bar(), title: "w1", activates: true)
+        let frame = try #require(desktop.windowRead(1, for: Desktop.local)?.frame)
+        let close = try #require(read.partOf("w1.close", for: Desktop.local)?.rect)
+        // When
+        let whole = try await read.answer(Desktop.local, ["of": .string("picture"), "scale": .number(2)])
+        let one = try await read.answer(Desktop.local, ["of": .string("picture"), "window": .string("w1")])
+        let part = try await read.answer(Desktop.local, ["of": .string("picture"), "ref": .string("w1.close")])
+        // Then
+        #expect(whole["width"]?.finite == 2560 && whole["height"]?.finite == 1600 && whole["at"]?["x"]?.finite == 0)
+        #expect(one["width"]?.finite == frame.width && one["at"]?["x"]?.finite == frame.x)
+        #expect(part["width"]?.finite == close.width.rounded() && part["at"]?["y"]?.finite == close.y)
+        #expect(whole["png"]?.string.flatMap { Data(base64Encoded: $0) } != nil)
+        let pages = stage.pictures.map { picture in
+            picture.layers.compactMap { layer -> ObjectIdentifier? in
+                guard case let .page(page, _, _, _, _, _) = layer else { return nil }
+                return ObjectIdentifier(page)
+            }
+        }
+        #expect(pages.count == 3 && !pages[1].isEmpty && pages[1] == pages[2], "\(pages)")
+        for query: [JSONName: JSONValue] in [
+            ["of": .string("picture"), "window": .string("w1"), "ref": .string("w1.close")],
+            ["of": .string("picture"), "scale": .number(5)]
+        ] {
+            await #expect(throws: CallError("a picture is of one thing, at up to 4 pixels a point",
+                                            kind: "INVALID_ARGUMENT", stage: "call")) {
+                _ = try await read.answer(Desktop.local, query)
+            }
+        }
     }
 
     // MARK: - Private

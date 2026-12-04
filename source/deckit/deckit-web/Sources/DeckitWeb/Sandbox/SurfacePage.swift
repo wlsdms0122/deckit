@@ -74,6 +74,12 @@ public final class SurfacePage: Page {
         return await PageReader.ask(call, of: web)
     }
 
+    // What the page draws now; while a dialog waits, what it drew last, or nothing; nothing once it is closed.
+    public func picture() async -> CGImage? {
+        guard !isClosed else { return nil }
+        return await ui.picture(of: web)
+    }
+
     // The page stops, its dialogs refused.
     public func close() {
         guard !isClosed else { return }

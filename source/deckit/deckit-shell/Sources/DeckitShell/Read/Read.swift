@@ -10,13 +10,13 @@ import Deck
 import DeckitSystem
 
 // What a seat reads of the desktop, served as `seat/read`: the desktop, a window, or a node, as text or, `format`
-// json, as data, each with the mark. The desktop reads its size, the seats and the windows front to back in the
-// seat's order, then the panel windows; a window, its parts the shell draws and the documents it shows. Refs: a window
-// is `w<id>`, its parts `w<id>.close`, `.minimize`, `.zoom`, `.bar`, `.edge.<name>` and its dialog's
-// `.dialog.<part>`, and an element `<document>.<n>`, the same for every seat: `n` as the reader numbers the element,
-// and `<document>` a count given a document as a seat is first told of it, in the order it is listed, whichever page
-// answered first. A page that waits on its dialog is not read. A ref of no part names an element of a document,
-// refused GONE where no document has it.
+// json, as data, each with the mark; what changed since a mark; or a picture (Read+Picture). The desktop reads its
+// size, the seats and the windows front to back in the seat's order, then the panel windows; a window, its parts the
+// shell draws and the documents it shows. Refs: a window is `w<id>`, its parts `w<id>.close`, `.minimize`, `.zoom`,
+// `.bar`, `.edge.<name>` and its dialog's `.dialog.<part>`, and an element `<document>.<n>`, the same for every seat:
+// `n` as the reader numbers the element, and `<document>` a count given a document as a seat is first told of it, in
+// the order it is listed, whichever page answered first. A page that waits on its dialog is not read. A ref of no part
+// names an element of a document, refused GONE where no document has it.
 @MainActor
 final class Read {
     // A part the shell draws of a window: its line and where it is on the desktop.
@@ -27,7 +27,7 @@ final class Read {
 
     // MARK: - Property
     // What a seat reads, by the name it asks it by.
-    private static let levels = ["desktop", "window", "node", "changes"]
+    private static let levels = ["desktop", "window", "node", "changes", "picture"]
     // The knobs of a reading that count.
     private static let counts = ["depth", "items", "text", "lines"]
     // The knobs a reading hands the readers.
@@ -96,6 +96,7 @@ final class Read {
             throw Self.refusal("INVALID_ARGUMENT", "what a seat reads is one of \(Self.levels.joined(separator: ", "))")
         }
         if level == "changes" { return try await changes(seat, since: query["since"]) }
+        if level == "picture" { return try await picture(seat, query) }
         let format = Self.given(query["format"]) ?? .string("text")
         guard format == .string("text") || format == .string("json") else {
             throw Self.refusal("INVALID_ARGUMENT", "a reading is as text or json")
@@ -347,7 +348,7 @@ final class Read {
     }
 
     // A window's id from `w<id>` or its digits: refused INVALID_ARGUMENT for any other.
-    private static func idOf(_ window: JSONValue) throws -> Int {
+    static func idOf(_ window: JSONValue) throws -> Int {
         let text = window.string ?? window.finite.map { $0 == $0.rounded() ? String(Int($0)) : "" } ?? ""
         let digits = text.hasPrefix("w") ? String(text.dropFirst()) : text
         guard !digits.isEmpty, digits.allSatisfy(\.isASCII), let id = Int(digits), id >= 0 else {
@@ -365,7 +366,7 @@ final class Read {
     }
 
     // A member given, or nil where it is missing or null.
-    private static func given(_ value: JSONValue?) -> JSONValue? {
+    static func given(_ value: JSONValue?) -> JSONValue? {
         value == .null ? nil : value
     }
 

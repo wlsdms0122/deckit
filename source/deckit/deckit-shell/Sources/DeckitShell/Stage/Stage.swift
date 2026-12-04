@@ -167,6 +167,11 @@ public final class Stage {
         StageModel.hit(StageModel.laid(layers, webPagesIn: webPagesIn, isClosed: \.isClosed), at: point)
     }
 
+    public func capture(_ layers: [Layer], rect: Rect, scale: Double) async throws -> Data {
+        let laid = StageModel.laid(layers, webPagesIn: webPagesIn, isClosed: \.isClosed)
+        return try await Capture.take(laid, rect: rect.cg, scale: scale)
+    }
+
     // The stage ended: its pages taken off and it out of its window.
     public func close() {
         guard !closed else { return }

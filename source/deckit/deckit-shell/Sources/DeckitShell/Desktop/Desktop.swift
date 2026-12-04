@@ -740,6 +740,12 @@ public final class Desktop {
         return overlay.withOverlays(laidParts.under + windows + laidParts.over, spreads: laidParts.spreads)
     }
 
+    // The layers laid of the window `id` alone, whatever is over it and whichever seat's order it is in: its frame and
+    // buttons, its content, the children its regions show, and their overlays.
+    func layers(ofWindow id: Int) -> [Stage.Layer] {
+        overlay.withOverlays(laidParts.windows[id] ?? [], spreads: laidParts.spreads)
+    }
+
     // Whether `seat` sits at the desktop.
     func isSeated(_ seat: String) -> Bool {
         manager.spaceOfSeat(seat) != nil

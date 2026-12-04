@@ -52,6 +52,10 @@ final class RestingStage: DesktopStage {
         stage.hit(layers, at: point)
     }
 
+    func capture(_ layers: [Stage.Layer], rect: Rect, scale: Double) async throws -> Data {
+        try await stage.capture(layers, rect: rect, scale: scale)
+    }
+
     func gate(_ mayTake: @escaping (NSView, NSView?) -> Bool) {
         stage.gate(mayTake)
     }

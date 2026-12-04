@@ -12,7 +12,8 @@ import DeckitSystem
 // What a mod's page or its surface asks of the app around it: a view to open, handed to `open(configuration, url)`,
 // nil for none, and its JavaScript dialogs, each replied what `asking(dialog)` answers, nil the refusal. Those not
 // replied yet are refused at once by `refuse()`, and their answers go nowhere. Each press or key Menuless prevents in
-// deckit's world asks an alert in place of what it would open, whose answer goes nowhere.
+// deckit's world asks an alert in place of what it would open, whose answer goes nowhere. A picture of the page is
+// what it drew last while a dialog waits, so no picture waits on it.
 @MainActor
 final class PageUI: NSObject, WKUIDelegate, WKScriptMessageHandler {
     // MARK: - Property
@@ -20,8 +21,21 @@ final class PageUI: NSObject, WKUIDelegate, WKScriptMessageHandler {
     var asking: (PageDialog) async -> JSONValue? = { _ in nil }
     private var waiting: [Int: (JSONValue?) -> Void] = [:]
     private var sequence = 0
+    private var drawnLast: CGImage?
 
     // MARK: - Public
+    // What `web` draws now; while a dialog waits, what it drew last, taking no new picture, or nothing.
+    func picture(of web: WKWebView) async -> CGImage? {
+        guard waiting.isEmpty else { return drawnLast }
+        let picture = await withCheckedContinuation { (done: CheckedContinuation<CGImage?, Never>) in
+            web.takeSnapshot(with: nil) { image, _ in
+                done.resume(returning: image?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+            }
+        }
+        if let picture { drawnLast = picture }
+        return picture
+    }
+
     // Every frame of what `content` runs starts menuless (Menuless) in both worlds, deckit's posting to this.
     func menuless(_ content: WKUserContentController) {
         for world in [WKContentWorld.page, Messages.world] {

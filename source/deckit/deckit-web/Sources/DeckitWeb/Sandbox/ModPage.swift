@@ -149,6 +149,12 @@ public final class ModPage: Page {
         ) { _ in }
     }
 
+    // What the page draws now; while a dialog waits, what it drew last, or nothing; nothing once it is closed.
+    public func picture() async -> CGImage? {
+        guard !closed else { return nil }
+        return await ui.picture(of: web)
+    }
+
     // The page stops and runs nothing more, its dialogs refused; once every page of its store is closed, the store may
     // be removed.
     public func close() {
