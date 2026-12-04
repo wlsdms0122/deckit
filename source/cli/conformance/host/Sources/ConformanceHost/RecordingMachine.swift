@@ -35,6 +35,8 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
     let areas = [Rect(x: 0, y: 0, width: 1280, height: 800)]
     var pointerArea: Rect { areas[0] }
     private(set) var dark: Bool
+    // Each window is where it goes at once, as the hand finds it there.
+    let reducedMotion = true
     // Each address handed to open outside the app, `{ url, activates }`, in the order handed.
     private(set) var opened: [JSONValue] = []
     // Each notification handed to show and its press, in the order handed.

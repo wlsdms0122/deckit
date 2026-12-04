@@ -16,6 +16,8 @@ public protocol MachineScreen: AnyObject {
     var pointerArea: Rect { get }
     // Whether the appearance is dark.
     var dark: Bool { get }
+    // Whether the system asks for reduced motion.
+    var reducedMotion: Bool { get }
 
     // `changed()` hears every change of the appearance from now on, given once.
     func appearance(_ changed: @escaping @MainActor () -> Void)

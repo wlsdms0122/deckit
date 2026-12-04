@@ -129,6 +129,16 @@ public final class Desktop {
     private static let framesKey = "window-frames"
     private static let level = "normal"
     private static let floatingLevel = "overlay"
+    // The shell's keys that tile the key window, by their id, and the tile each takes.
+    private static let tileKeys: [String: Layout.Tile] = [
+        "tileLeft": .left,
+        "tileRight": .right,
+        "tileFill": .fill,
+        "tileTopLeft": .topLeft,
+        "tileTopRight": .topRight,
+        "tileBottomLeft": .bottomLeft,
+        "tileBottomRight": .bottomRight
+    ]
 
     // `onState(id, state)`: the content of the window `id` hears its state.
     public var onState: (Int, State) -> Void = { _, _ in }
@@ -140,6 +150,11 @@ public final class Desktop {
     }
     // What the person set a double click on a title bar to do: zoom, minimize, or nothing.
     public var actionOnDoubleClick: () -> Layout.Button? = { .zoom }
+    // Whether the system asks for reduced motion, or nil until it is told: each window is there at once until it is.
+    public var reducedMotion: Bool? {
+        get { drawing.reduced }
+        set { drawing.reduced = newValue }
+    }
     private let stage: any DesktopStage
     private let machine: any MachineFloating & MachineScreen
     private let overlay: Overlay
@@ -151,6 +166,11 @@ public final class Desktop {
     private var floatingKey: Int? // the overlay window with the keyboard, which the key window behind it gives up
     // The window a drag moves, the frame it had at the press, and where the press was in that frame.
     private var moving: (id: Int, from: Rect, grab: Point)?
+    private let clock: any DesktopClock
+    private var drawing = Drawing<Int>()
+    private var inHand: Set<Int> = [] // the windows the hand moves or resizes, drawn where they are at once
+    private var atOnce = false // every window drawn where it is at once, as the desktop changes size
+    private var ticking = false // the next frame of the windows' motion is due
     private let state: KeptState
     private var frames: JSONValue? // mod -> window name -> the frame it was left at, as kept, once read
     private var listeners: [Int: () -> Void] = [:]
@@ -162,14 +182,16 @@ public final class Desktop {
     }
 
     // MARK: - Initializer
-    // The overlay windows float in `machine`'s windows, on its screen.
+    // The overlay windows float in `machine`'s windows, on its screen; the windows' motion goes by `clock`.
     public init(
         stage: any DesktopStage,
         machine: any MachineFloating & MachineScreen,
         overlay: Overlay,
-        state: KeptState
+        state: KeptState,
+        clock: any DesktopClock = MainClock()
     ) {
         self.stage = stage
+        self.clock = clock
         self.machine = machine
         self.overlay = overlay
         self.state = state
@@ -257,6 +279,7 @@ public final class Desktop {
         guard let window = windows.removeValue(forKey: id) else { return }
         window.frame.close()
         window.buttons.close()
+        drawing.forget(id)
         manager.close(by: Self.local, id)
         if !windows.values.contains(where: { $0.mod == window.mod }) { activation.cancelAttention(window.mod) }
         update()
@@ -303,6 +326,19 @@ public final class Desktop {
         manager.zoom(by: Self.local, id, area: Layout.tiledIn(area))
         remember(id)
         update()
+    }
+
+    // A press of the shell's key `key` for the local seat: a tile's key tiles its key window, Restore Window takes that
+    // out of its tile. Answers whether the key is one of these.
+    public func pressKey(_ key: String) -> Bool {
+        let window = (floatingKey == nil ? manager.keyOf(Self.local) : nil).flatMap { windows[$0] }
+        if let tile = Self.tileKeys[key] {
+            if let window { self.tile(window, tile) }
+            return true
+        }
+        guard key == "restoreWindow" else { return false }
+        if let window { restore(window) }
+        return true
     }
 
     // `size` big, its top left where it was as far as its title bar stays in reach; a panel window stood in the bar
@@ -421,19 +457,23 @@ public final class Desktop {
         for listener in listeners.values { listener() }
     }
 
+    // The windows as Drawing draws them, the next frame laid once it is due while a motion runs.
     private func layout() {
-        let view = manager.viewOf(Self.local).compactMap { laid in windows[laid.id].map { ($0, laid.frame) } }
+        let view = manager.viewOf(Self.local).filter { windows[$0.id] != nil }
+        let drawn = drawing.drawnNow(view, at: clock.now, held: inHand, atOnce: atOnce)
+            .compactMap { one in windows[one.id].map { ($0, one) } }
+        if drawing.running { tick() }
         var fronts: [ObjectIdentifier: (page: any StagePage, frame: Rect)] = [:]
         var pages: [ObjectIdentifier] = []
-        for (window, frame) in view {
+        for (window, one) in drawn where !one.leaving {
             guard let page = window.page else { continue }
             let key = ObjectIdentifier(page)
             if fronts[key] == nil { pages.append(key) }
-            fronts[key] = (page, frame)
+            fronts[key] = (page, one.frame)
         }
         let under = pages.compactMap { fronts[$0] }.map { Stage.Layer.page($0.page, rect: $0.frame, input: []) }
         let key = floatingKey == nil ? manager.keyOf(Self.local) : nil
-        let windows = view.flatMap { window, frame in framed(window, at: frame, key: window.id == key) }
+        let windows = drawn.flatMap { window, one in framed(window, as: one, key: window.id == key) }
         let inBar = panelsStanding().flatMap { panel, frame -> [Stage.Layer] in
             let radius = panel.place == nil ? Layout.panelRadius(frame) : Anchored.View.radius
             return [.material(.popover, rect: frame, cornerRadius: radius)]
@@ -464,21 +504,40 @@ public final class Desktop {
         floating.first { $0.id == id }
     }
 
-    // A window as it is laid: its frame, taking a press on the window and on the reaches that resize it, its content,
-    // and its buttons over the content.
-    private func framed(_ window: Window, at frame: Rect, key: Bool) -> [Stage.Layer] {
+    // A window as it is drawn: its frame, taking a press on the window and on the reaches that resize it, its content,
+    // and its buttons over the content, all at its opacity and scale; one leaving takes no press.
+    private func framed(_ window: Window, as drawn: Drawing<Int>.Drawn, key: Bool) -> [Stage.Layer] {
+        let frame = drawn.frame
         let parts = Layout.partsOf(frame)
         let reaches = window.bar.enabled[.zoom] == true ? parts.edges.map(\.rect) : []
         window.frame.draw(frame: frame, title: window.title, key: key)
         window.buttons.draw(key: key)
         let room = WindowButtons.roomOf(window.bar)
-        let content = window.content.map { Stage.Layer.page($0, rect: Layout.contentOf(frame, bar: window.bar)) }
+        let (opacity, scale) = (drawn.opacity, drawn.scale.map { StageModel.Scale(by: $0.by, x: $0.x, y: $0.y) })
+        let input = { (rects: [Rect]?) in drawn.leaving ? [] : rects }
+        let content = window.content.map { page in
+            let rect = Layout.contentOf(frame, bar: window.bar)
+            return Stage.Layer.page(page, rect: rect, input: input(nil), opacity: opacity, scale: scale)
+        }
+        let buttons = Rect(x: frame.x, y: frame.y, size: room.size)
+        let edges = input([parts.window] + reaches)
         let laid: [Stage.Layer?] = [
-            .page(window.frame, rect: parts.rect, input: [parts.window] + reaches),
+            .page(window.frame, rect: parts.rect, input: edges, opacity: opacity, scale: scale),
             content,
-            .page(window.buttons, rect: Rect(x: frame.x, y: frame.y, size: room.size), input: room.input)
+            .page(window.buttons, rect: buttons, input: input(room.input), opacity: opacity, scale: scale)
         ]
         return laid.compactMap { $0 }
+    }
+
+    // The next frame of the windows' motion laid once it is due.
+    private func tick() {
+        guard !ticking else { return }
+        ticking = true
+        clock.later { [weak self] in
+            guard let self else { return }
+            ticking = false
+            layout()
+        }
     }
 
     // Each content told its state as it changed: one that resigns key first.
@@ -549,13 +608,30 @@ public final class Desktop {
         return members
     }
 
+    // In the tile `tile` of the tile area, where the window is resizable: the frame it had before is kept for its
+    // return.
+    private func tile(_ window: Window, _ tile: Layout.Tile) {
+        guard window.bar.enabled[.zoom] == true else { return }
+        manager.tile(by: Self.local, window.id, tile, frame: Layout.tileOf(tile, area: Layout.tiledIn(area)))
+        update()
+    }
+
+    // Out of its tile, back at the frame it had before it took one.
+    private func restore(_ window: Window) {
+        guard manager.tileNameOf(window.id) != nil else { return }
+        manager.untile(by: Self.local, window.id)
+        update()
+    }
+
     // The windows kept where their title bar can be reached on the desktop as it changes size.
     private func resized() {
         let area = area
         manager.retake(area: Layout.tiledIn(area)) { id, frame in
             Layout.kept(frame, desktop: area, bar: windows[id]?.bar.height ?? Layout.titleBarHeight)
         }
+        atOnce = true
         update()
+        atOnce = false
     }
 }
 
@@ -618,8 +694,12 @@ extension Desktop: FrameHand {
         let snapped = Layout.snapped(goes, sides: sides, others: others(id), area: tileArea)
         let frame = Layout.underBar(snapped, desktop: area, moved: true)
         defer { update() }
-        guard phase == .ended else { return manager.setFrame(by: Self.local, id, frame) }
+        guard phase == .ended else {
+            inHand.insert(id)
+            return manager.setFrame(by: Self.local, id, frame)
+        }
         moving = nil
+        inHand.remove(id)
         let pointer = Point(x: held.from.x + held.grab.x + by.x, y: held.from.y + held.grab.y + by.y)
         if window.bar.enabled[.zoom] == true, let tile = Layout.dropAt(pointer, area: tileArea) {
             manager.tile(by: Self.local, id, tile, frame: Layout.tileOf(tile, area: tileArea))
@@ -633,6 +713,8 @@ extension Desktop: FrameHand {
     // Layout.snap of, under the host's bar, never below the window's minimum, the window kept where its title bar can
     // be reached. A window that is not resizable takes none.
     public func resize(_ id: Int, edge: Layout.Edge, by: Point) {
+        inHand.insert(id)
+        defer { inHand.remove(id) }
         byHand(id) { window in
             guard window.bar.enabled[.zoom] == true, let from = manager.frameOf(id) else { return }
             let minimum = manager.minimumOf(id) ?? Layout.minimum

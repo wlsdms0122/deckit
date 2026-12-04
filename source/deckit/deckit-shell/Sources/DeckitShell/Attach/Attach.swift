@@ -119,6 +119,7 @@ public final class Attach {
         let overlay = Overlay(allowSurface: Self.allowSurface)
         let state = KeptState(folder: Self.name)
         let desktop = Desktop(stage: stage, machine: floating, overlay: overlay, state: state)
+        desktop.reducedMotion = floating.reducedMotion
         files = Files(folders: folders, reveal: reveal)
         self.overlay = overlay
         self.state = state
