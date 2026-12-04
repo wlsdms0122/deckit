@@ -52,8 +52,10 @@ final class Read {
     var tracks: [String: [String: Track]] = [:]
     // Seat id -> ref -> the mark it last went at: what went from a seat's desktop, or from every seat's under nil.
     var gone: [String?: [String: Int]] = [nil: [:]]
-    // Whether the desktop is settled as this turn of the main actor ends.
+    // Whether the desktop is settled again as this turn of the main actor ends, with the names asked then.
     var settling = false
+    // The name of each mod, by its id, as last asked.
+    var named: [String: String] = [:]
     // Whether the seats are told of the mark as the next frame is due.
     var telling = false
     // What tells the seats the mark the desktop is at.

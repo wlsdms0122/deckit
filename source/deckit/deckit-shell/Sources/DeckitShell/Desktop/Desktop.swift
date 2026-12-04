@@ -1199,8 +1199,10 @@ extension Desktop: FrameHand {
         byHand(id, by: seat) { _ in }
     }
 
-    // A click of the button `button` of its title bar, where it acts: close asks the window's owner to close it.
+    // A click of the button `button` of its title bar: a press in the window, then the button acts where it is
+    // enabled; close asks the window's owner to close it.
     public func click(_ id: Int, _ button: Layout.Button, by seat: String = Desktop.local) {
+        byHand(id, by: seat) { _ in }
         byHand(id, by: seat) { window in clicked(window, button, by: seat) }
     }
 

@@ -35,15 +35,17 @@ extension Read {
     static let kept = 256
 
     // MARK: - Public
-    // The desktop changed: it is settled once as this turn of the main actor ends.
+    // The desktop changed: it is settled now with the names last asked, and with the names asked as this turn of the
+    // main actor ends.
     func changed() {
+        settle(named)
         guard !settling else { return }
         settling = true
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let names = await self.names()
+            named = await names()
             settling = false
-            settle(names)
+            settle(named)
         }
     }
 
