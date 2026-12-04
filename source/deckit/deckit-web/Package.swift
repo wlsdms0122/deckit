@@ -18,12 +18,13 @@ let package = Package(
             dependencies: [
                 "CNodeAPI"
             ],
-            // The pages of the root package's DeckitWeb, which runs without Node.
+            // What only the root package's DeckitWeb builds, which runs without Node: its pages and what reads Deck.
             exclude: [
                 "Connect",
                 "Engine",
                 "Messages",
-                "Sandbox"
+                "Sandbox",
+                "Model/Extension"
             ],
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-undefined", "-Xlinker", "dynamic_lookup"])

@@ -65,8 +65,14 @@ let package = Package(
                 "CookieKeeper.swift",
                 "WebPageView.swift",
                 "WebPageView+Drop.swift",
+                "WebPageView+Put.swift",
+                "Model/Put.swift",
+                "Model/Extension",
+                "Model/KeyCode.swift",
+                "HeldButtons.swift",
                 "Drag.swift",
                 "OffScreen.swift",
+                "PutError.swift",
                 "PointerRelay.swift"
             ]
         ),

@@ -40,8 +40,6 @@ final class WebPage: NSObject {
     private static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
     // WebKit's code for a load its navigation's policy turned into something else, a download.
     private static let interruptedByPolicy = (domain: "WebKitErrorDomain", code: 102)
-    // The options of a clipboard event a seat's copy, cut or paste makes, carrying the transfer `data`.
-    private static let clipboardEvent = "{ clipboardData: data, bubbles: true, cancelable: true, composed: true }"
     // WebKit opens a menu of its own on a press whose `contextmenu` the page did not prevent, and on a press of the
     // main button or Space on a `select` that shows one option at a time; and a window of its own on a click of the
     // main button or Space on an `input` of type `date`, `datetime-local` or `color` that is not read-only. Only the
@@ -426,7 +424,7 @@ final class WebPage: NSObject {
     private func copied(_ kind: String, source: String) {
         let script = """
             const data = new DataTransfer();
-            const event = new ClipboardEvent('\(kind)', \(Self.clipboardEvent));
+            const event = new ClipboardEvent('\(kind)', \(WebPageView.clipboardEvent));
             (document.activeElement ?? document).dispatchEvent(event);
             if (event.defaultPrevented) return data.getData('text/plain');
             const text = getSelection().toString();
@@ -438,23 +436,6 @@ final class WebPage: NSObject {
             else { return }
             self?.emitter.emit("clipboard", ["text": text, "source": source])
         }
-    }
-
-    // `text` pasted for a seat: the page's focused element hears a paste of it as the machine's, and where the page
-    // does not prevent it the text goes in at the selection, an edit the view's undo takes back. An empty one does
-    // nothing.
-    func paste(_ text: String) {
-        guard !text.isEmpty, let json = try? JSONEncoder().encode(text), let given = String(data: json, encoding: .utf8)
-        else { return }
-        let script = """
-            const text = \(given);
-            const data = new DataTransfer();
-            data.setData('text/plain', text);
-            const event = new ClipboardEvent('paste', \(Self.clipboardEvent));
-            (document.activeElement ?? document).dispatchEvent(event);
-            if (!event.defaultPrevented) document.execCommand('insertText', false, text);
-            """
-        evaluate(script, in: .deckit) { _ in }
     }
 
     // The item of `menu` or of a menu under it whose key equivalent `event` is.
