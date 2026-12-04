@@ -7,7 +7,7 @@
 
 import DeckitWeb
 
-// A mod's page is closed once it is gone.
-extension ModPage: StagePage {
+// A mod's page is closed once it is gone, and is read.
+extension ModPage: StagePage, ReadPage {
     public var isClosed: Bool { isGone }
 }

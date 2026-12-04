@@ -129,6 +129,8 @@ public final class Attach {
     private let region: Region
     private let seats: ShellSeats
     private let drop = Drop()
+    // How the pages that open a document beside them are read.
+    let read: PageRead
     private let keys: Keys
     private var titling = 0 // the titles asked: one named after a later was asked is told nothing
     private var seatOf: (String) -> OpenSeat? = { _ in nil } // the seat open whose devices a source names
@@ -144,7 +146,11 @@ public final class Attach {
         keys machineKeys: any MachineKeys,
         stage: any DesktopStage
     ) {
-        let overlay = Overlay(allowSurface: Self.allowSurface)
+        let read = PageRead()
+        let allowSurface: Overlay.AllowSurface = { page, name, onOpen in
+            Self.allowSurface(page, name, read: read, onOpen)
+        }
+        let overlay = Overlay(allowSurface: allowSurface)
         let state = KeptState(folder: Self.name)
         let desktop = Desktop(stage: stage, machine: floating, overlay: overlay, state: state)
         desktop.reducedMotion = floating.reducedMotion
@@ -158,9 +164,10 @@ public final class Attach {
         self.style = style
         look = Look(theme: theme, fonts: fonts, style: style, desktop: desktop)
         self.overlay = overlay
+        self.read = read
         self.state = state
         self.desktop = desktop
-        let windows = Windows(desktop: desktop, allowSurface: Self.allowSurface) { page in (page as? ModPage)?.mod }
+        let windows = Windows(desktop: desktop, allowSurface: allowSurface) { page in (page as? ModPage)?.mod }
         overlay.keyboardOf = { [weak windows] page in windows?.keyboardOf(page) ?? page }
         self.windows = windows
         let apps = Apps(desktop: desktop)
@@ -314,13 +321,19 @@ public final class Attach {
         }
     }
 
-    // A document opened beside a mod's page as its own engine opens a window.
+    // A document opened beside a mod's page as its own engine opens a window; what the readers of the page and its
+    // documents seal is told to `read`.
     private static func allowSurface(
         _ page: any Page,
         _ name: String,
+        read: PageRead,
         _ onOpen: @escaping (any OverlaySurface) -> Void
     ) -> Bool {
         guard let page = page as? ModPage else { return false }
+        page.onReader = { [weak read] page, key, count in
+            guard let page = page as? any ReadPage else { return }
+            read?.told(page, key: key, count: count)
+        }
         page.allowSurface(name) { surface in onOpen(surface) }
         return true
     }

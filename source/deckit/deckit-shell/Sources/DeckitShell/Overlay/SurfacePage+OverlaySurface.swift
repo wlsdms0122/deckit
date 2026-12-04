@@ -7,4 +7,4 @@
 
 import DeckitWeb
 
-extension SurfacePage: OverlaySurface {}
+extension SurfacePage: OverlaySurface, ReadPage {}
