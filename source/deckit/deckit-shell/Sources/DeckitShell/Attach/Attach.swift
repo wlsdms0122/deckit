@@ -253,9 +253,9 @@ public final class Attach {
         let (desktop, windows) = (desktop, windows)
         Task { [weak self, weak desktop] in
             let seats = try await deckit.seats()
-            seats.onOpen { [weak desktop] seat in desktop?.sit(Self.idOf(seat)) }
+            seats.onOpen { [weak desktop] seat in desktop?.sit(Self.idOf(seat), name: seat.user.name) }
             seats.onClose { [weak desktop] seat in desktop?.leave(Self.idOf(seat)) }
-            for seat in seats.list() { desktop?.sit(Self.idOf(seat)) }
+            for seat in seats.list() { desktop?.sit(Self.idOf(seat), name: seat.user.name) }
             self?.seats.serve(seats)
             self?.seatOf = { source in seats.list().first { $0.source == source } }
             self?.teller = try seats.serve(

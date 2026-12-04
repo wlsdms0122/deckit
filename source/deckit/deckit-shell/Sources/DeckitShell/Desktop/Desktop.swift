@@ -239,6 +239,7 @@ public final class Desktop {
     }
     private var folding: Set<String> = [] // the seats the fold of whose cursor's name is due
     private var colours = Colours<String>(Token.seatColours) // the colour each seat is told apart by
+    private var names: [String: String] = [:] // the name of each seat's user, by the seat's id
     // The seat whose view the host window shows in the local seat's place, the local seat following it; or nil.
     private(set) var followed: String?
     private(set) var laidLayers: [Stage.Layer] = [] // back to front, as last laid
@@ -639,8 +640,10 @@ public final class Desktop {
         frames = .object(next)
     }
 
-    // `seat` sits at the desktop, in the one space, with no window key for it; and leaves it. The local seat stays.
-    public func sit(_ seat: String) {
+    // `seat` sits at the desktop, in the one space, with no window key for it, its user named `name`; and leaves it.
+    // The local seat stays.
+    public func sit(_ seat: String, name: String) {
+        names[seat] = name
         guard manager.spaceOfSeat(seat) == nil else { return }
         manager.addSeat(seat, space: Self.space)
         activation.addSeat(seat)
@@ -653,6 +656,7 @@ public final class Desktop {
         manager.removeSeat(seat)
         activation.removeSeat(seat)
         colours.give(seat)
+        names[seat] = nil
         hands[seat] = nil
         if followed == seat { followed = nil }
         update()
@@ -728,8 +732,8 @@ public final class Desktop {
             guard seat != shown, let hand = hands[seat], let point = hand.pointer else { return nil }
             let cursor = Marks.cursorOn(point, stackOf(seat), viewed)
             let named = Marks.nameLeft(hand.acted, clock.now) > 0
-            return SeatCursor(id: seat, colour: colours.of(seat) ?? "", at: point, under: cursor.under, named: named,
-                              press: hand.press, glide: Marks.glides(.point))
+            return SeatCursor(id: seat, name: names[seat] ?? seat, colour: colours.of(seat) ?? "", at: point,
+                              under: cursor.under, named: named, press: hand.press, glide: Marks.glides(.point))
         }
     }
 

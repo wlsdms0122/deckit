@@ -37,7 +37,7 @@ struct CursorTests {
         open(1)
         let alone = cursorsLaid()
         // When
-        desktop.sit("s1")
+        desktop.sit("s1", name: "Ann")
         let laid = cursorsLaid()
         desktop.leave("s1")
         // Then
@@ -51,7 +51,7 @@ struct CursorTests {
     func pressUnder() throws {
         // Given
         open(1)
-        desktop.sit("s1")
+        desktop.sit("s1", name: "Ann")
         let frame = try #require(desktop.windowsNow("s1").first).frame
         // When
         let answered = try desktop.entered("s1", pointer("down", at: Point(x: frame.x + 100, y: frame.y + 100)))
@@ -63,7 +63,7 @@ struct CursorTests {
     func covered() throws {
         // Given
         open(1)
-        desktop.sit("s1")
+        desktop.sit("s1", name: "Ann")
         let frame = try #require(desktop.windowsNow("s1").first).frame
         let inWindow = Point(x: frame.x + 100, y: frame.y + 100)
         let bare = Point(x: frame.x + frame.width + 10, y: frame.y + 10)
@@ -81,10 +81,10 @@ struct CursorTests {
         #expect(!onWindow.glide, "drawn where its pointer is at once")
     }
 
-    @Test("a press leaves a ring while its button is held, and the name folds once the pointer rests")
+    @Test("a press leaves a ring while its button is held, and the seat's user's name folds once the pointer rests")
     func pressAndName() throws {
         // Given
-        desktop.sit("s1")
+        desktop.sit("s1", name: "Ann")
         let from = Point(x: 900, y: 600)
         // When
         _ = try desktop.entered("s1", pointer("down", at: from))
@@ -96,6 +96,7 @@ struct CursorTests {
         let rests = try #require(desktop.cursors.first)
         // Then
         #expect(held.press == from && held.named)
+        #expect(held.name == "Ann", "named by the seat's user")
         #expect(let_go.press == nil)
         #expect(!rests.named)
     }
@@ -103,7 +104,7 @@ struct CursorTests {
     @Test("the cursor of the seat whose view the host window shows is not drawn")
     func followed() throws {
         // Given
-        desktop.sit("s1")
+        desktop.sit("s1", name: "Ann")
         _ = try desktop.entered("s1", pointer("move", at: Point(x: 10, y: 10)))
         // When
         _ = desktop.follow("s1")

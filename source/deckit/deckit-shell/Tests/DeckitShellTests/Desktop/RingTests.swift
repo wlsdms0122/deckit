@@ -36,7 +36,7 @@ struct RingTests {
         open(1)
         desktop.press(1)
         // When
-        desktop.sit("s1")
+        desktop.sit("s1", name: "Ann")
         // Then
         let local = try #require(desktop.seated.first?.colour)
         #expect(laidRings == [local])
@@ -47,7 +47,7 @@ struct RingTests {
         // Given
         open(1)
         desktop.press(1)
-        desktop.sit("s1")
+        desktop.sit("s1", name: "Ann")
         let frame = try #require(desktop.windowsNow("s1").first).frame
         // When
         _ = try desktop.entered("s1", press(at: Point(x: frame.x + 100, y: frame.y + 100)))
@@ -61,7 +61,7 @@ struct RingTests {
         // Given
         open(1)
         desktop.press(1)
-        desktop.sit("s1")
+        desktop.sit("s1", name: "Ann")
         // When
         desktop.leave("s1")
         // Then

@@ -37,7 +37,7 @@ struct SeatTests {
     func ownOrder() {
         // Given
         for id in [1, 2] { open(id) }
-        desktop.sit("s1")
+        desktop.sit("s1", name: "Ann")
         // When
         desktop.pressed(by: "s1", 1)
         let front = desktop.layers(of: "s1").count
@@ -54,7 +54,7 @@ struct SeatTests {
         var asked: [Int] = []
         desktop.onCloseAsked = { id in asked.append(id) }
         open(1)
-        desktop.sit("s1")
+        desktop.sit("s1", name: "Ann")
         let from = try #require(desktop.windowsNow("s1").first).frame
         let bar = Point(x: from.x + from.width / 2, y: from.y + Layout.titleBarHeight / 2)
         // When

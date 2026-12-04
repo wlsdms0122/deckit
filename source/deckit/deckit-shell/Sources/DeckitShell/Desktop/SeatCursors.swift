@@ -38,7 +38,7 @@ final class SeatCursors: NSView, StagePage {
             }
             if let press = one.press { Self.drawPress(from: press, to: one.at, colour) }
             Self.drawArrow(at: one.at, colour)
-            if one.named { Self.drawName(one.id, at: one.at, colour) }
+            if one.named { Self.drawName(one.name, at: one.at, colour) }
             NSGraphicsContext.restoreGraphicsState()
         }
     }
