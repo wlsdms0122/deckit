@@ -11,16 +11,19 @@ import Deck
 import DeckitSystem
 @testable import DeckitShell
 
-// Deckit as the apps' tests stand it in: the mods it lists, each with the fields its manifest writes, `broken` those
-// that do not load, the icon file each answers, no run, a launch refused as `refusal` says, and what was launched and
-// quit. `change()` tells the listener the apps handed it.
+// Deckit as the shell's tests stand it in: the mods it lists, each with the fields its manifest writes and the
+// permissions it is granted, `broken` those that do not load, the icon file each answers and the other files of each
+// bundle by "mod/path", no run, a launch refused as `refusal` says, and what was launched and quit. `change()` tells
+// the listener the shell handed it.
 @MainActor
 final class RecordingCatalog: ModsCatalog {
     // MARK: - Property
     var ids: [String] = []
     var fields: [String: [JSONName: JSONValue]] = [:]
+    var granted: [String: [String]] = [:]
     var broken: Set<String> = []
     var icons: [String: String] = [:]
+    var files: [String: String] = [:]
     var refusal: CallError?
     private(set) var launched: [String] = []
     private(set) var quit: [String] = []
@@ -35,7 +38,7 @@ final class RecordingCatalog: ModsCatalog {
     }
 
     func readFile(_ path: String, in mod: String) async throws -> String? {
-        icons[mod]
+        path == "icon.svg" ? icons[mod] : files["\(mod)/\(path)"]
     }
 
     func runs() async throws -> [(run: ModRun, page: (any Page)?)] {
@@ -75,7 +78,13 @@ final class RecordingCatalog: ModsCatalog {
             background: nil,
             provides: [:],
             uses: [:],
-            permissions: [],
+            permissions: (granted[id] ?? []).map { permission in
+                PermissionRequest(
+                    id: permission,
+                    reason: "",
+                    permission: Permission(id: permission, name: permission, description: "")
+                )
+            },
             contributes: [:],
             fields: fields
         )
