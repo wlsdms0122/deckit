@@ -57,6 +57,11 @@ final class ShellSeats {
         }
     }
 
+    // The id the seat of the shell's id `seat` is told under, or nil for none that is told now.
+    func idOf(_ seat: String) -> String? {
+        roster.idOf(seat)
+    }
+
     // Who sits is read of `open`, the seats deckit keeps open, and each change is told to every page watching.
     func serve(_ open: Seats) {
         self.open = open

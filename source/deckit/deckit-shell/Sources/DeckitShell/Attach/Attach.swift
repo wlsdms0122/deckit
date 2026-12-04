@@ -128,6 +128,7 @@ public final class Attach {
     private let apps: Apps
     private let region: Region
     private let seats: ShellSeats
+    private let spaces: ShellSpaces
     private let drop = Drop()
     // How the pages that open a document beside them are read.
     let read: PageRead
@@ -175,6 +176,9 @@ public final class Attach {
         self.apps = apps
         let seats = ShellSeats(desktop: desktop)
         self.seats = seats
+        spaces = ShellSpaces(desktop: desktop, idOf: { [weak seats] seat in seats?.idOf(seat) }) { page in
+            (page as? ModPage)?.mod
+        }
         let region = Region(icons: { [weak apps] in await apps?.icons() ?? [:] }) { page in (page as? ModPage)?.mod }
         region.took = took
         self.region = region
@@ -231,6 +235,7 @@ public final class Attach {
         try apps.bind(channels)
         try region.bind(channels)
         try seats.bind(channels)
+        try spaces.bind(channels)
         try drop.bind(channels)
         try keys.bind(channels)
         try channels.answer(Channels.ShellKey.active) { [screen] _, _ in .bool(screen.inFront) }
