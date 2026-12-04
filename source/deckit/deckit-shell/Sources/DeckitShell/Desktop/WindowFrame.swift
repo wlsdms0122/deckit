@@ -21,6 +21,7 @@ final class WindowFrame: StagePage {
         set { frameView.region = newValue }
     }
     var rings: [String] { frameView.shown.rings }
+    var key: Bool { frameView.shown.key }
     private(set) var isClosed = false
     private let frameView: FrameView
 

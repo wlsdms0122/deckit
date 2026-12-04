@@ -9,7 +9,7 @@ import AppKit
 import Deck
 import DeckitSystem
 
-// The desktop in the host window, the local seat's view of it, as large as the stage it is laid on: each mod's page
+// The desktop in the host window, the view of the seat it shows, as large as the stage it is laid on: each mod's page
 // with a window there at its front window, taking no pointer, so what its overlay draws for a window lands over it, its
 // overlay spread over the stage where that is a panel window, then each normal window in the seat's order, its frame,
 // its content under the title bar of a titled one and its buttons over it, then the overlay of each page laid that
@@ -223,6 +223,7 @@ public final class Desktop {
     private var placesOf: [Int: DialogPlace] = [:] // where the page of each dialog up shows, by ask
     private let dropMark = DropMark()
     private let seatCursors = SeatCursors()
+    let following = Following()
     private var dropping: Layout.Tile? // the tile the window the hand moves takes let go now
     private var drops = Drawing<Int>() // the drop mark, by the times it was shown
     private var dropShown = 0
@@ -242,6 +243,7 @@ public final class Desktop {
     private var names: [String: String] = [:] // the name of each seat's user, by the seat's id
     // The seat whose view the host window shows in the local seat's place, the local seat following it; or nil.
     private(set) var followed: String?
+    private var ending = false // the key that ended a following is down still: what it would do is not done
     private(set) var laidLayers: [Stage.Layer] = [] // back to front, as last laid
     private var laidParts = Laid(under: [], windows: [:], over: [], spreads: [:]) // laidLayers, before overlays
     private weak var focused: NSView? // the key window's content, given the keyboard last
@@ -271,6 +273,9 @@ public final class Desktop {
         stage.whenResized { [weak self] in self?.resized() }
         stage.gate { [weak self] view, pressed in self?.mayTake(view, pressed) ?? true }
         _ = overlay.onChange { [weak self] _ in self?.layout() }
+        following.onPress = { [weak self] in _ = self?.follow(nil) }
+        following.onKey = { [weak self] down in _ = self?.unfollowed(down: down) }
+        following.onMoved = { [weak self] point in self?.machinePointed(point) }
     }
 
     // MARK: - Public
@@ -434,8 +439,10 @@ public final class Desktop {
         update()
     }
 
-    // The person's input reached `mod`, or no mod.
+    // The person's input reached `mod`, or no mod; none of the desktop's while the host window follows a seat or the
+    // key that ended it is down.
     public func input(_ mod: String?) {
+        guard followed == nil, !ending else { return }
         activation.input(Self.local, mod)
         update()
     }
@@ -462,6 +469,7 @@ public final class Desktop {
     // Restore Window takes it out of its tile. The local seat's key window is none while an overlay window has its
     // keyboard. Answers whether the key is one of these.
     public func pressKey(_ key: String, by seat: String = Desktop.local) -> Bool {
+        if seat == Self.local, unfollowed(down: true) { return true }
         let window = (seat != Self.local || floatingKey == nil ? manager.keyOf(seat) : nil).flatMap { windows[$0] }
         if let button = Self.buttonKeys[key] {
             if let window { click(window.id, button, by: seat) }
@@ -669,14 +677,31 @@ public final class Desktop {
     }
 
     // The host window shows the view of `seat`, the local seat following it, or the local seat's own again with nil
-    // or the local seat: answers whether it shows that seat's now.
+    // or the local seat: answers whether it shows that seat's now. The view changes at once, and the local seat's
+    // pointer is nowhere once it follows none.
     public func follow(_ seat: String?) -> Bool {
         let next = seat.flatMap { seat in seat != Self.local && isSeated(seat) ? seat : nil }
         if next != followed {
             followed = next
+            if next == nil { hands[Self.local] = nil }
+            atOnce = true
             update()
+            atOnce = false
         }
         return seat != nil && followed == seat
+    }
+
+    // A key of the machine's, down or let go: a key down while the local seat follows another ends the following,
+    // and until a key is let go what a key would do is not done. Answers whether it is so now.
+    public func unfollowed(down: Bool) -> Bool {
+        if !down, ending {
+            ending = false
+            update()
+        } else if down, followed != nil {
+            ending = true
+            _ = follow(nil)
+        }
+        return ending
     }
 
     // `seat`'s press on window `id`: in front for it, and key for it alone.
@@ -737,6 +762,13 @@ public final class Desktop {
         }
     }
 
+    // The machine's pointer at `point` while the local seat follows another: the local seat's pointer.
+    func machinePointed(_ point: Point) {
+        guard followed != nil else { return }
+        hands[Self.local, default: Hand()].pointer = point
+        acted(Self.local)
+    }
+
     // `seat`'s pointer did something now: its cursor's name shows from then, and its fold is due once.
     func acted(_ seat: String) {
         hands[seat]?.acted = clock.now
@@ -779,7 +811,7 @@ public final class Desktop {
     private func focus() {
         guard floatingKey == nil else { return }
         let window = manager.keyOf(Self.local).flatMap { id in windows[id] }
-        let content = window.flatMap { key -> NSView? in
+        let content = followed != nil || ending ? following : window.flatMap { key -> NSView? in
             dialogs.inWindow(key.id).isEmpty ? key.content?.view : key.dialog
         }
         guard content !== focused else { return }
@@ -798,7 +830,7 @@ public final class Desktop {
 
     // The windows as Drawing draws them, the next frame laid once it is due while a motion runs.
     private func layout() {
-        let view = manager.viewOf(Self.local).filter { windows[$0.id] != nil }
+        let view = manager.viewOf(followed ?? Self.local).filter { windows[$0.id] != nil }
         let drawn = drawing.drawnNow(view, at: clock.now, held: inHand, atOnce: atOnce)
             .compactMap { one in windows[one.id].map { ($0, one) } }
         let mark = drops.drawnNow(
@@ -820,7 +852,9 @@ public final class Desktop {
                 return .page(one.page, rect: rect, clip: StageModel.Clip(rect: frame), input: nil)
             }
         }
-        let key = floatingKey == nil ? manager.keyOf(Self.local) : nil
+        let key = if let followed { manager.keyOf(followed) } else {
+            floatingKey == nil ? manager.keyOf(Self.local) : nil
+        }
         let each = drawn.map { window, one in
             let content = Layout.contentOf(one.frame, bar: window.bar)
             let origin = Point(x: 0, y: 0)
@@ -866,7 +900,12 @@ public final class Desktop {
         let full = Rect(x: 0, y: 0, size: stage.size)
         let cursors = Marks.apart(manager.seatsIn(Self.space).count)
             ? [Stage.Layer.page(seatCursors, rect: full, input: [])] : []
-        laidLayers = overlay.withOverlays(under + windows + marked + inBar, spreads: spreads) + cursors
+        let shows = followed != nil || ending
+        let followingLaid = shows ? [Stage.Layer.page(following, rect: full, input: followed == nil ? [] : nil)] : []
+        following.shown = followed.map { seat in
+            Following.Shown(name: names[seat] ?? seat, colour: colours.of(seat) ?? "", bar: bar)
+        }
+        laidLayers = overlay.withOverlays(under + windows + marked + inBar, spreads: spreads) + cursors + followingLaid
         seatCursors.cursors = self.cursors
         stage.lay(laidLayers)
         for (one, layers) in over {
