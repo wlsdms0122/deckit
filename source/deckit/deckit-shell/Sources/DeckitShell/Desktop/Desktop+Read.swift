@@ -68,7 +68,7 @@ extension Desktop {
                 id: panel.id,
                 panel: true,
                 mod: panel.mod,
-                edge: panel.place == nil ? "top" : nil,
+                edge: panel.isView ? nil : "top",
                 frame: frame,
                 key: showing.seatsOf(panel.id),
                 minimized: false,

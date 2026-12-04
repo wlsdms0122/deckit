@@ -102,7 +102,7 @@ extension Desktop {
         guard let hit = stage.hit(layers(of: seat), at: point) else {
             if type == "down" {
                 hand.keys = nil
-                pressedDesktop(by: seat)
+                pressedDesktop(by: seat, at: point)
             }
             return .object(["over": .string("desktop"), "at": at])
         }
@@ -112,7 +112,7 @@ extension Desktop {
             guard type == "down" else { return .object(["over": .number(Double(window)), "at": at]) }
             hand.down = (window, hit.page, origin)
             hand.keys = (window, hit.page)
-            pressed(by: seat, window)
+            pressed(by: seat, window, at: point)
             return .object(["over": .number(Double(window)), "key": .bool(true), "at": at])
         }
         if let window = windowDrawing(hit.page) {
@@ -121,7 +121,7 @@ extension Desktop {
             guard type == "down" else { return .object(["over": .number(Double(window)), "at": at]) }
             return .object(["over": .number(Double(window)), "key": .bool(true), "at": at])
         }
-        guard type == "down", let panel = pressed(by: seat, panelOf: hit.page) else {
+        guard type == "down", let panel = pressed(by: seat, panelOf: hit.page, at: point) else {
             try put(hit.page, Self.event(event, at: hit.at))
             return .object(["over": .null, "at": at])
         }

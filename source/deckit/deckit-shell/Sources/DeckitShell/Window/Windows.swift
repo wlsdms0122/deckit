@@ -85,6 +85,11 @@ public final class Windows {
             (Channels.ShellWindow.doubleClick, { [weak self] id, _ in self?.desktop.doubleClick(id) }),
             (Channels.ShellWindow.setTitle, { [weak self] id, told in
                 self?.desktop.setTitle(id, told["title"]?.string ?? "")
+            }),
+            // An overlay window is on no stage of the desktop's: the desktop keeps no anchors of it.
+            (Channels.ShellWindow.setAnchors, { [weak self] id, told in
+                guard let held = told["anchors"].flatMap(Anchor.heldTo) else { return }
+                self?.desktop.setAnchors(id, held)
             })
         ]
         for (channel, handler) in heard {
@@ -171,13 +176,32 @@ public final class Windows {
             return Self.answer(same.id)
         }
         let level = options["level"]?.string ?? "normal"
-        let place = options["place"]?.string.flatMap(Anchored.Place.init(rawValue:))
-        if level == "panel", options["place"] != nil, place == nil {
-            throw CallError("[deckit] the shell names no such place", kind: "INVALID_ARGUMENT", stage: "call")
+        let told = { (field: String) in level == "panel" ? options[field].flatMap { $0 == .null ? nil : $0 } : nil }
+        let anchor = told("anchor").flatMap(Anchor.Name.of)
+        if told("anchor") != nil, anchor == nil {
+            throw CallError(
+                "[deckit] takes an anchor { mod, id }, each a text",
+                kind: "INVALID_ARGUMENT",
+                stage: "call"
+            )
         }
-        let panel = level == "panel" && options["anchor"] == nil && (options["place"] == nil || place != nil)
-        guard ["normal", "overlay"].contains(level) || panel, let mod = modOf(page) else {
+        let place = told("place")?.string.flatMap(Anchored.Place.init(rawValue:))
+        if told("place") != nil, place == nil || anchor != nil {
+            throw CallError(
+                "[deckit] takes a place the shell names, or an anchor",
+                kind: "INVALID_ARGUMENT",
+                stage: "call"
+            )
+        }
+        guard ["normal", "overlay", "panel"].contains(level), let mod = modOf(page) else {
             throw CallError("[deckit] a window of the level \(level) opens on no desktop")
+        }
+        if let anchor, desktop.refusesAnchor(mod, anchor) {
+            throw CallError(
+                "[deckit] \(mod) is not given the anchor \(anchor.id) of \(anchor.mod)",
+                kind: "NOT_PERMITTED",
+                stage: "call"
+            )
         }
         count += 1
         let id = count
@@ -191,7 +215,7 @@ public final class Windows {
         }
         let number = { (field: String) in options[field]?.finite }
         let size = Size(width: number("width") ?? Self.size.width, height: number("height") ?? Self.size.height)
-        if panel {
+        if level == "panel" {
             desktop.openPanel(
                 id,
                 mod: mod,
@@ -199,6 +223,7 @@ public final class Windows {
                 page: page as? any StagePage,
                 size: size,
                 place: place,
+                anchor: anchor,
                 activates: activates
             )
             return Self.answer(id)

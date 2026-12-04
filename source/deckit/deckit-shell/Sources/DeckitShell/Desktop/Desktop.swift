@@ -105,23 +105,35 @@ public final class Desktop {
     }
 
     // A panel window, never key, never minimized: in the bar, its frame where Layout.panelsIn stands it, or a view at
-    // `place`, where Anchored.placedAt stands it.
+    // `place` or under `anchor`, where Anchored.standingOf stands it.
     final class Panel {
         let id: Int
         let mod: String
         let name: String?
         let place: Anchored.Place?
+        let anchor: Anchor.Name?
         weak var page: (any StagePage)?
         var size: Size
         var content: (any StagePage)?
         var told: State?
 
-        init(id: Int, mod: String, name: String?, page: (any StagePage)?, place: Anchored.Place?, size: Size) {
+        var isView: Bool { Anchored.isView(anchor: anchor, place: place) }
+
+        init(
+            id: Int,
+            mod: String,
+            name: String?,
+            page: (any StagePage)?,
+            place: Anchored.Place?,
+            anchor: Anchor.Name?,
+            size: Size
+        ) {
             self.id = id
             self.mod = mod
             self.name = name
             self.page = page
             self.place = place
+            self.anchor = anchor
             self.size = size
         }
     }
@@ -218,6 +230,7 @@ public final class Desktop {
     var activation = Activation<String, String>()
     var showing = Showing<String, Int>() // which seats' screens each view is on
     var lastKey: [String: Int] = [:] // each seat's key window as the views were settled last
+    var anchors: [Int: [Anchor]] = [:] // what each window's mod told, while the window is open
     private(set) var windows: [Int: Window] = [:]
     private(set) var panels: [Panel] = [] // in the order they opened
     private var floating: [Floating] = [] // back to front
@@ -258,7 +271,7 @@ public final class Desktop {
     private weak var focused: NSView? // the key window's content, given the keyboard last
 
     // Where the normal windows show: the stage under the host's bar.
-    private var area: Rect {
+    var area: Rect {
         Rect(x: 0, y: bar, width: stage.size.width, height: max(0, stage.size.height - bar))
     }
 
@@ -327,10 +340,12 @@ public final class Desktop {
         page: (any StagePage)? = nil,
         size: Size,
         place: Anchored.Place? = nil,
+        anchor: Anchor.Name? = nil,
         activates: Bool = true
     ) {
-        panels.append(Panel(id: id, mod: mod, name: name, page: page, place: place, size: size))
-        if place != nil { showing.open(id, activates: activates, seat: activation.causeOf(mod)) }
+        let panel = Panel(id: id, mod: mod, name: name, page: page, place: place, anchor: anchor, size: size)
+        panels.append(panel)
+        if panel.isView { showing.open(id, activates: activates, seat: activation.causeOf(mod)) }
         update()
     }
 
@@ -366,6 +381,7 @@ public final class Desktop {
     }
 
     public func close(_ id: Int) {
+        anchors[id] = nil
         if panel(id) != nil {
             panels.removeAll { $0.id == id }
             showing.close(id)
@@ -558,11 +574,11 @@ public final class Desktop {
             )
         }
         if case let (panel, frame)? = panelsPlaced().first(where: { $0.panel.id == id }) {
-            let atEdge = panels.filter { $0.place == nil }
+            let atEdge = panels.filter { !$0.isView }
             // The host's bar has no controls of its own.
             let rooms = Layout.roomsIn(atEdge.map(\.size), width: stage.size.width, bar: bar, controls: 0)
             let room = atEdge.firstIndex { $0.id == id }.map { rooms[$0] }
-            let shown = panel.place == nil || showing.isShown(id)
+            let shown = !panel.isView || showing.isShown(id)
             return State(
                 shown: shown,
                 key: isKey(id, for: nil),
@@ -728,29 +744,29 @@ public final class Desktop {
         return ending
     }
 
-    // `seat`'s press on window `id`: in front for it, and key for it alone.
-    func pressed(by seat: String, _ id: Int) {
+    // `seat`'s press on window `id` at `point`: in front for it, and key for it alone.
+    func pressed(by seat: String, _ id: Int, at point: Point? = nil) {
         guard let window = windows[id], !manager.isMinimized(seat, id) else { return }
         activation.input(seat, window.mod)
         manager.orderFront(by: seat, id)
-        _ = showing.pressed(seat)
+        _ = showing.pressed(seat, spared: underAnchorAt(point))
         update()
     }
 
     // `seat`'s press on the panel window whose content is `page`: its input reached the panel's mod, and the seat's
     // keyboard stays where it is. Answers the panel's id, or nil for a page of no panel window.
-    func pressed(by seat: String, panelOf page: any StagePage) -> Int? {
+    func pressed(by seat: String, panelOf page: any StagePage, at point: Point? = nil) -> Int? {
         guard let panel = panels.first(where: { panel in panel.content === page }) else { return nil }
         activation.input(seat, panel.mod)
-        _ = showing.pressed(seat, spared: [panel.id])
+        _ = showing.pressed(seat, spared: [panel.id] + underAnchorAt(point))
         update()
         return panel.id
     }
 
     // `seat`'s press on the desktop where no window lies: its input reached no mod.
-    func pressedDesktop(by seat: String) {
+    func pressedDesktop(by seat: String, at point: Point? = nil) {
         activation.input(seat, nil)
-        _ = showing.pressed(seat)
+        _ = showing.pressed(seat, spared: underAnchorAt(point))
         update()
     }
 
@@ -913,7 +929,7 @@ public final class Desktop {
         let windows = each.flatMap { _, layers in layers }
         var placed: [Int: [Stage.Layer]] = [:] // each panel window on some seat's screen, by its id
         for (panel, frame) in panelsStanding() {
-            let radius = panel.place == nil ? Layout.panelRadius(frame) : Anchored.View.radius
+            let radius = panel.isView ? Anchored.View.radius : Layout.panelRadius(frame)
             let children = laid(panel.mod, panel.id, panel.name, frame, frame, Point(x: 0, y: 0))
             placed[panel.id] = [.material(.popover, rect: frame, cornerRadius: radius)]
                 + (panel.content.map { [Stage.Layer.page($0, rect: frame)] } ?? []) + children
@@ -1004,18 +1020,17 @@ public final class Desktop {
         return manager.viewOf(seat).map { one in Marks.Stand(id: one.id, frame: one.frame, radius: Layout.radius) }
             + [band]
             + panelsStanding(seat).map { panel, frame in
-                let radius = panel.place == nil ? Layout.panelRadius(frame) : Anchored.View.radius
+                let radius = panel.isView ? Anchored.View.radius : Layout.panelRadius(frame)
                 return Marks.Stand(id: panel.id, frame: frame, radius: radius)
             }
     }
 
-    // Every panel window at its frame, the views whether shown or not.
+    // Every panel window at its frame, the views that stand whether shown or not.
     func panelsPlaced() -> [(panel: Panel, frame: Rect)] {
-        let atEdge = panels.filter { $0.place == nil }
-        let views = panels.compactMap { panel in panel.place.map { (panel, $0) } }
-        let bounds = Anchored.Bounds(stage: stage.size, desktop: area)
-        return Array(zip(atEdge, Layout.panelsIn(atEdge.map(\.size), width: stage.size.width, bar: bar)))
-            + views.map { panel, place in (panel, Anchored.placedAt(bounds, place, panel.size)) }
+        let (edged, opened) = openedNow()
+        let frames = panels.contains(where: \.isView) ? Anchored.standingOf(bounds, opened).frames : [:]
+        return panels.compactMap { panel in edged[panel.id].map { (panel, $0) } }
+            + panels.compactMap { panel in frames[panel.id].map { (panel, $0) } }
     }
 
     func panel(_ id: Int) -> Panel? {
