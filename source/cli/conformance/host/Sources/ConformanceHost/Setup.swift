@@ -20,6 +20,8 @@ struct Setup: Decodable {
     let api: String
     // The script every mod's page starts with, beside the host app's folder.
     let preload: String
+    // The reader every document of a mod's page and of its surfaces starts with, beside the host app's folder.
+    let reader: String
     let home: String
     // The host app's own folder of data.
     let electron: String

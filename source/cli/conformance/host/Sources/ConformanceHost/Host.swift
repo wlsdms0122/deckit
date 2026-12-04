@@ -51,7 +51,7 @@ final class Host {
     private var showed: [Double: WKWebView] = [:] // a show's place -> the web page it showed
 
     // MARK: - Initializer
-    // `folder` is the host app's: the deckit archive unpacked as deckit/, and the script each page starts with.
+    // `folder` is the host app's: the deckit archive unpacked as deckit/, and the scripts each page starts with.
     init(setup: Setup, folder: URL) {
         self.setup = setup
         self.folder = folder
@@ -103,6 +103,7 @@ final class Host {
         let version = described["version"].flatMap(Self.text) ?? ""
         guard let api = Version(setup.api) else { throw CallError("\(setup.api) is no version") }
         let script = try String(contentsOf: folder.appending(path: setup.preload), encoding: .utf8)
+        let reader = try String(contentsOf: folder.appending(path: setup.reader), encoding: .utf8)
         let machine = RecordingMachine(app: (name: "Deckit conformance", version: version), setup: setup)
         self.machine = machine
         let key = try runKey()
@@ -123,7 +124,12 @@ final class Host {
                 dialogs: dialogs,
                 keeping: machine,
                 reaching: machine,
-                maker: PageMaking(storage: ModStorage(key: key, id: setup.id), script: script, dialogs: dialogs)
+                maker: PageMaking(
+                    storage: ModStorage(key: key, id: setup.id),
+                    script: script,
+                    reader: reader,
+                    dialogs: dialogs
+                )
             ),
             config: Connected.Config(
                 id: setup.id,

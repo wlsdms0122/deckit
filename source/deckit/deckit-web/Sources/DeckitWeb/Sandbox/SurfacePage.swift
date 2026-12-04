@@ -11,9 +11,9 @@ import Deck
 import DeckitSystem
 
 // A document a mod's page opened beside itself by `window.open('', name)` (ModPage.allowSurface): a page of the
-// opener's engine that runs none of deckit's script, the opener's to draw in, taking the pointer only inside its
-// `inputRegion` while it has one. It is closed with its opener. As a page, it asks its dialogs of the opener's
-// `dialogs` and loads, is told and runs nothing of deckit's.
+// opener's engine that runs none of deckit's script but the opener's reader, the opener's to draw in, taking the
+// pointer only inside its `inputRegion` while it has one. It is closed with its opener. As a page, it asks its dialogs
+// of the opener's `dialogs`, and loads and is told nothing of deckit's.
 @MainActor
 public final class SurfacePage: Page {
     // MARK: - Property
@@ -36,13 +36,24 @@ public final class SurfacePage: Page {
     private let ui: PageUI
 
     // MARK: - Initializer
-    // With the configuration WebKit gives a window the opener opens, its scripts and handlers left out but menuless.
-    init(name: String, configuration: WKWebViewConfiguration) {
+    // With the configuration WebKit gives a window the opener opens, its scripts and handlers left out but menuless,
+    // and given a `reader`, it, its word handed to `heard` with the view that posted it.
+    init(
+        name: String,
+        configuration: WKWebViewConfiguration,
+        reader: String?,
+        heard: @escaping @MainActor (WKWebView?, String, Int) -> Void
+    ) {
         self.name = name
-        configuration.userContentController = WKUserContentController()
+        let content = WKUserContentController()
+        configuration.userContentController = content
         let ui = PageUI()
         self.ui = ui
-        ui.menuless(configuration.userContentController)
+        ui.menuless(content)
+        if let reader {
+            content.addUserScript(PageReader.script(reader))
+            content.add(MessageHandler(nil, heard: heard), contentWorld: Messages.world, name: Messages.handler)
+        }
         web = WebPageView(frame: .zero, configuration: configuration)
         web.uiDelegate = ui
         ui.asking = { [weak self] dialog in
@@ -55,6 +66,13 @@ public final class SurfacePage: Page {
     public func load() {}
 
     public func tell(_ message: JSONValue) {}
+
+    // The value of `globalThis.deckitReader?.<call>` in the page's main frame, deckit's world; nil once it is closed,
+    // where it is null or the evaluation throws.
+    public func reader(_ call: String) async -> JSONValue? {
+        guard !isClosed else { return nil }
+        return await PageReader.ask(call, of: web)
+    }
 
     // The page stops, its dialogs refused.
     public func close() {

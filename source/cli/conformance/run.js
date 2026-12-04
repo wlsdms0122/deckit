@@ -97,6 +97,7 @@ async function run(theCase, { folder, hostApp, launch }) {
                 base: host.base,
                 api: host.api,
                 preload: 'preload.js',
+                reader: 'reader.js',
                 home,
                 electron: path.join(folder, 'electron'),
                 downloads: path.join(folder, 'downloads'),

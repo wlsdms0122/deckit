@@ -105,6 +105,34 @@ struct ModPageTests {
         withExtendedLifetime(window) {}
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func aPageGivenTheReaderIsReadAndHeard() async throws {
+        let store = ModPage.store(key: UUID().uuidString, name: "deckit:test:reader")
+        let (page, window, _) = try await started(in: store, reader: Self.reader())
+        var heard: [(key: String, count: Int)] = []
+        page.onReader = { from, key, count in
+            if from === page { heard.append((key, count)) }
+        }
+
+        page.view.frame = window.contentView?.bounds ?? .zero
+        _ = try await page.web.callAsyncJavaScript(
+            "document.body.append(Object.assign(document.createElement('button'), { textContent: 'Read' }))",
+            contentWorld: .page
+        )
+        try await until { !heard.isEmpty }
+
+        let outline = await page.reader("outline({})")
+        guard case let .object(answer)? = outline, case let .string(key)? = answer["key"],
+            case let .array(lines)? = answer["lines"]
+        else { throw ReaderUnanswered() }
+        #expect(heard.allSatisfy { $0.key == key })
+        #expect(!lines.isEmpty)
+
+        page.close()
+        #expect(await page.reader("outline({})") == nil)
+        withExtendedLifetime(window) {}
+    }
+
     @Test
     func aStoreIsNamedAsDeckitElectronNamesIt() {
         // storeOf('key', 'deckit:id:deckit://mod.mod') of deckit-electron/webkit/model/store.js.
@@ -133,7 +161,7 @@ struct ModPageTests {
     }
 
     // The page of mod-b in `store`, started, its listener `main`, in a window off screen that is never shown.
-    private func started(in store: UUID) async throws -> (ModPage, NSWindow, Main) {
+    private func started(in store: UUID, reader: String? = nil) async throws -> (ModPage, NSWindow, Main) {
         let script = try String(contentsOf: Self.root.appendingPathComponent(".build/page.js"), encoding: .utf8)
         let folder = Self.mods.appendingPathComponent("mod-b")
         let main = Main(source: try String(contentsOf: folder.appendingPathComponent("main.js"), encoding: .utf8))
@@ -144,7 +172,7 @@ struct ModPageTests {
             backing: .buffered,
             defer: false
         )
-        let page = ModPage(mod: "mod-b", folder: folder, store: store, script: script)
+        let page = ModPage(mod: "mod-b", folder: folder, store: store, script: script, reader: reader)
         page.listener = main
         window.contentView?.addSubview(page.view)
         page.load()
@@ -156,7 +184,17 @@ struct ModPageTests {
     private func until(_ done: () -> Bool) async throws {
         while !done() { try await Task.sleep(for: .milliseconds(20)) }
     }
+
+    // The reader as the conformance command writes it: `READER` of deckit-electron/read/reader.js, `install` run.
+    private static func reader() throws -> String {
+        let file = root.appendingPathComponent("source/deckit/deckit-electron/read/reader.js")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        guard let export = source.range(of: "export const READER") else { throw ReaderUnanswered() }
+        return "(() => {\n\(source[..<export.lowerBound])\ninstall();\n})();\n"
+    }
 }
+
+private struct ReaderUnanswered: Error {}
 
 // What main answers a page, as deckit-shell's main sides would, for one mod with no layers, granted nothing.
 @MainActor

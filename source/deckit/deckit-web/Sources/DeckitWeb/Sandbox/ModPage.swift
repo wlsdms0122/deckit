@@ -16,7 +16,7 @@ import DeckitSystem
 // the page's own world seeing none of it. What it tells and asks crosses on the carriers `deck-tell`, `deck-ask` and
 // `deck-ask-sync` to its listener, and on any other carrier to its environment. It takes the pointer only inside its
 // `inputRegion` while it has one. Its dialogs, and its surfaces', are asked of `dialogs`, and refused where it has
-// none.
+// none. Given a `reader`, every document of its main frame and of its surfaces' starts with it in deckit's world.
 @MainActor
 public final class ModPage: Page {
     // MARK: - Property
@@ -36,6 +36,9 @@ public final class ModPage: Page {
     public weak var environment: (any PageEnvironment)?
     public weak var dialogs: PageDialogs?
     public var isGone: Bool { closed || navigation.ended }
+    // Each count a reader seals, as it posts it: `onReader(page, key, count)`, `page` this one or the surface whose
+    // view posted it.
+    public var onReader: @MainActor (any Page, String, Int) -> Void = { _, _, _ in }
     let web: WebPageView
     private let messages: Messages
     private let navigation = PageNavigation()
@@ -43,12 +46,14 @@ public final class ModPage: Page {
     private var allowed: [String: (SurfacePage) -> Void] = [:] // a name -> who is told of the surface it opens
     private var target: String? // the name the page's window.open under way targets, as the page tells it
     private var surfaces: [String: SurfacePage] = [:] // a name -> the surface open by it
+    private let reader: String?
     private var closed = false
 
     // MARK: - Initializer
-    public init(mod: String, folder: URL, store: UUID, script: String) {
+    public init(mod: String, folder: URL, store: UUID, script: String, reader: String? = nil) {
         self.mod = mod
         self.store = store
+        self.reader = reader
         let messages = Messages()
         self.messages = messages
         let configuration = WKWebViewConfiguration()
@@ -65,8 +70,15 @@ public final class ModPage: Page {
         content.addUserScript(
             WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Messages.world)
         )
-        content.add(MessageHandler(messages), contentWorld: Messages.world, name: Messages.handler)
+        if let reader { content.addUserScript(PageReader.script(reader)) }
         web = WebPageView(frame: .zero, configuration: configuration)
+        content.add(
+            MessageHandler(messages) { [weak self] view, key, count in
+                self?.heard(from: view, key: key, count: count)
+            },
+            contentWorld: Messages.world,
+            name: Messages.handler
+        )
         Self.open[store, default: 0] += 1
         messages.told = { [weak self] carrier, body in
             guard let self else { return }
@@ -112,6 +124,13 @@ public final class ModPage: Page {
 
     public func load() {
         web.load(URLRequest(url: address))
+    }
+
+    // The value of `globalThis.deckitReader?.<call>` in the page's main frame, deckit's world; nil once it is closed,
+    // where it is null or the evaluation throws.
+    public func reader(_ call: String) async -> JSONValue? {
+        guard !closed else { return nil }
+        return await PageReader.ask(call, of: web)
     }
 
     // `message` to deckit's world, unless the page is closed.
@@ -210,7 +229,9 @@ public final class ModPage: Page {
         guard !closed, [nil, "", "about:blank"].contains(url?.absoluteString), let name, surfaces[name] == nil,
             let opened = allowed[name]
         else { return nil }
-        let surface = SurfacePage(name: name, configuration: configuration)
+        let surface = SurfacePage(name: name, configuration: configuration, reader: reader) {
+            [weak self] view, key, count in self?.heard(from: view, key: key, count: count)
+        }
         surface.dialogs = dialogs
         surfaces[name] = surface
         surface.onClose = { [weak self, weak surface] in
@@ -219,6 +240,11 @@ public final class ModPage: Page {
         opened(surface)
 
         return surface.web
+    }
+
+    private func heard(from view: WKWebView?, key: String, count: Int) {
+        let page: (any Page)? = view === web ? self : surfaces.values.first { $0.web === view }
+        if let page { onReader(page, key, count) }
     }
 }
 
@@ -239,20 +265,4 @@ public struct Unheard: Error, CustomStringConvertible {
 public struct StoreInUse: Error, CustomStringConvertible {
     public let store: UUID
     public var description: String { "a page of the data store \(store) is open" }
-}
-
-// What deckit's world posts, handed to the page's messages. WebKit holds its handler, which holds the messages, which
-// hold the page only weakly, so a page is let go with its view.
-@MainActor
-private final class MessageHandler: NSObject, WKScriptMessageHandler {
-    private let messages: Messages
-
-    init(_ messages: Messages) {
-        self.messages = messages
-    }
-
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let text = message.body as? String else { return }
-        messages.posted(text)
-    }
 }
