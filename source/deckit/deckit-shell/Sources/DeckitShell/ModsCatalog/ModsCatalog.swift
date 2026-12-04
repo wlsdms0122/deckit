@@ -10,7 +10,7 @@ import Deck
 import Deckit
 import DeckitSystem
 
-// What the apps read and ask of deckit: the mods as the core last read them, a file of a mod's bundle, each mod's
+// What the shell reads and asks of deckit: the mods as the core last read them, a file of a mod's bundle, each mod's
 // latest run with its page, a launch and a quit, and each change of the mods or their runs.
 @MainActor
 protocol ModsCatalog: AnyObject {
