@@ -670,6 +670,11 @@ public final class Desktop {
         return overlay.withOverlays(laidParts.under + windows + laidParts.over, spreads: laidParts.spreads)
     }
 
+    // Whether `seat` sits at the desktop.
+    func isSeated(_ seat: String) -> Bool {
+        manager.spaceOfSeat(seat) != nil
+    }
+
     // The key window of `seat` and its content, or nil where it has none.
     func keyContent(_ seat: String) -> (window: Int, page: any StagePage)? {
         guard let id = manager.keyOf(seat), let page = windows[id]?.content else { return nil }

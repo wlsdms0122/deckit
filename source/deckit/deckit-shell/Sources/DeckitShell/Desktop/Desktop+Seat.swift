@@ -15,8 +15,12 @@ extension Desktop {
     // MARK: - Public
     // `event`, `{ event, type, ..., source }`, entered for `seat`. A pointer event answers `{ over, key?, at }`: the
     // window it reached or null, for a press whether the seat's keys go to that window after it, and the desktop's
-    // point it went to. A key, text or paste answers `{ to }`, the window it went to, or null where none.
+    // point it went to. A key, text or paste answers `{ to }`, the window it went to, or null where none. Refused
+    // NOT_FOUND for a seat not at the desktop.
     public func entered(_ seat: String, _ event: [JSONName: JSONValue]) throws -> JSONValue {
+        guard seat != Self.local, isSeated(seat) else {
+            throw CallError("the seat is not at the desktop", kind: "NOT_FOUND", stage: "call")
+        }
         if event["event"] == .string("pointer") { return try pointed(seat, event) }
 
         return try typed(seat, event)
