@@ -34,6 +34,15 @@ public final class Desktop {
         public let room: Size?
     }
 
+    // A child's view as the host reads it: the child, the mod and the name of the window it is laid in, and the rect it
+    // is laid at on the screen, cut to the window's frame.
+    public struct Child: Equatable {
+        public let mod: String
+        public let parent: String
+        public let window: String?
+        public let frame: Rect
+    }
+
     // A window as the host reads it.
     public struct Seen: Equatable {
         public let id: Int
@@ -160,6 +169,10 @@ public final class Desktop {
     // `onTitled(mod)`: the host app's window is titled anew by `mod`, the mod of the key window, an overlay window's
     // keyboard aside, or by the app where none is key.
     public var onTitled: (String?) -> Void = { _ in }
+    // `children(mod)`: the children's views `mod`'s regions lay, each with the id of the window it is laid in and its
+    // rect in that window's content; `onChildren(pages)`: the children's pages laid on screen, once each layout.
+    public var children: (String) -> [(child: String, page: any StagePage, window: Int, rect: Rect)] = { _ in [] }
+    public var onChildren: (Set<ObjectIdentifier>) -> Void = { _ in }
     // The height of the bar the host lays over the stage's top, which the desktop lies under.
     public var bar: Double = 0 {
         didSet { resized() }
@@ -189,6 +202,7 @@ public final class Desktop {
     private var panels: [Panel] = [] // in the order they opened
     private var floating: [Floating] = [] // back to front
     private var floatingKey: Int? // the overlay window with the keyboard, which the key window behind it gives up
+    private var laidChildren: [Child] = [] // back to front, as last laid
     // The window a drag moves, the frame it had at the press, and where the press was in that frame.
     private var moving: (id: Int, from: Rect, grab: Point)?
     private let clock: any DesktopClock
@@ -516,6 +530,11 @@ public final class Desktop {
         }
     }
 
+    // The children's views laid, back to front: in the windows, in the panel windows, then in the overlay windows.
+    public func childrenNow() -> [Child] {
+        laidChildren
+    }
+
     // The overlay windows, back to front, each frame on the machine's screen.
     public func floatingNow() -> [Seen] {
         floating.map { one in
@@ -619,38 +638,71 @@ public final class Desktop {
             atOnce: atOnce
         ).last
         if drawing.running || drops.running { tick() }
+        laidChildren = []
+        var childPages: Set<ObjectIdentifier> = []
+        let laid = { (mod: String, id: Int, name: String?, content: Rect, frame: Rect, origin: Point) in
+            self.children(mod).filter { one in one.window == id }.map { one -> Stage.Layer in
+                let rect = Rect(x: content.x + one.rect.x, y: content.y + one.rect.y, width: one.rect.width,
+                                height: one.rect.height).rounded()
+                childPages.insert(ObjectIdentifier(one.page))
+                let cut = Self.cut(rect, to: frame)
+                let seen = Rect(x: origin.x + cut.x, y: origin.y + cut.y, width: cut.width, height: cut.height)
+                self.laidChildren.append(Child(mod: one.child, parent: mod, window: name, frame: seen))
+                return .page(one.page, rect: rect, clip: StageModel.Clip(rect: frame), input: nil)
+            }
+        }
+        let key = floatingKey == nil ? manager.keyOf(Self.local) : nil
+        let windows = drawn.flatMap { window, one in
+            let content = Layout.contentOf(one.frame, bar: window.bar)
+            let origin = Point(x: 0, y: 0)
+            let children = one.leaving ? [] : laid(window.mod, window.id, window.name, content, one.frame, origin)
+            return framed(window, as: one, key: window.id == key, children: children)
+        }
+        let inBar = panelsStanding().flatMap { panel, frame -> [Stage.Layer] in
+            let radius = panel.place == nil ? Layout.panelRadius(frame) : Anchored.View.radius
+            let children = laid(panel.mod, panel.id, panel.name, frame, frame, Point(x: 0, y: 0))
+            return [.material(.popover, rect: frame, cornerRadius: radius)]
+                + (panel.content.map { [Stage.Layer.page($0, rect: frame)] } ?? []) + children
+        }
+        let over = floating.map { one in
+            let full = Rect(x: 0, y: 0, size: one.frame.size)
+            let children = laid(one.mod, one.id, one.name, full, full, Point(x: one.frame.x, y: one.frame.y))
+            return (one, (one.content.map { [Stage.Layer.page($0, rect: full)] } ?? []) + children)
+        }
         var fronts: [ObjectIdentifier: (page: any StagePage, frame: Rect)] = [:]
         var pages: [ObjectIdentifier] = []
         for (window, one) in drawn where !one.leaving {
-            guard let page = window.page else { continue }
+            guard let page = window.page, !childPages.contains(ObjectIdentifier(page)) else { continue }
             let key = ObjectIdentifier(page)
             if fronts[key] == nil { pages.append(key) }
             fronts[key] = (page, one.frame)
         }
         var spreads: [ObjectIdentifier: Rect] = [:] // the pages whose front window is a panel window, over the stage
         for (panel, frame) in panelsStanding() {
-            guard let page = panel.page, fronts[ObjectIdentifier(page)] == nil else { continue }
+            guard let page = panel.page, fronts[ObjectIdentifier(page)] == nil,
+                !childPages.contains(ObjectIdentifier(page))
+            else { continue }
             let key = ObjectIdentifier(page)
             pages.append(key)
             fronts[key] = (page, frame)
             spreads[key] = Rect(x: 0, y: 0, size: stage.size)
         }
         let under = pages.compactMap { fronts[$0] }.map { Stage.Layer.page($0.page, rect: $0.frame, input: []) }
-        let key = floatingKey == nil ? manager.keyOf(Self.local) : nil
-        let windows = drawn.flatMap { window, one in framed(window, as: one, key: window.id == key) }
-        let inBar = panelsStanding().flatMap { panel, frame -> [Stage.Layer] in
-            let radius = panel.place == nil ? Layout.panelRadius(frame) : Anchored.View.radius
-            return [.material(.popover, rect: frame, cornerRadius: radius)]
-                + (panel.content.map { [Stage.Layer.page($0, rect: frame)] } ?? [])
-        }
         let marked = mark.map { one in
             [Stage.Layer.page(dropMark, rect: one.frame, input: [], opacity: one.opacity, scale: Self.scale(one.scale))]
         } ?? []
         stage.lay(overlay.withOverlays(under + windows + marked + inBar, spreads: spreads))
-        for one in floating {
-            let full = Rect(x: 0, y: 0, size: one.frame.size)
-            one.stage.lay(overlay.withOverlays(one.content.map { [Stage.Layer.page($0, rect: full)] } ?? []))
+        for (one, layers) in over {
+            one.stage.lay(overlay.withOverlays(layers))
         }
+        onChildren(childPages)
+    }
+
+    // `rect` cut to `frame`.
+    private static func cut(_ rect: Rect, to frame: Rect) -> Rect {
+        let (x, y) = (max(rect.x, frame.x), max(rect.y, frame.y))
+        let width = max(0, min(rect.x + rect.width, frame.x + frame.width) - x)
+        return Rect(x: x, y: y, width: width, height: max(0, min(rect.y + rect.height, frame.y + frame.height) - y))
     }
 
     // The panel windows in the bar, in the order they opened, each at its frame there; then the views, each at its
@@ -672,8 +724,10 @@ public final class Desktop {
     }
 
     // A window as it is drawn: its frame, taking a press on the window and on the reaches that resize it, its content,
-    // and its buttons over the content, all at its opacity and scale; one leaving takes no press.
-    private func framed(_ window: Window, as drawn: Drawing<Int>.Drawn, key: Bool) -> [Stage.Layer] {
+    // the children's views laid over it, and its buttons over them, all at its opacity and scale; one leaving takes no
+    // press.
+    private func framed(_ window: Window, as drawn: Drawing<Int>.Drawn, key: Bool, children: [Stage.Layer])
+        -> [Stage.Layer] {
         let frame = drawn.frame
         let parts = Layout.partsOf(frame)
         let reaches = window.bar.enabled[.zoom] == true ? parts.edges.map(\.rect) : []
@@ -695,11 +749,13 @@ public final class Desktop {
             : Stage.Layer.page(window.dialog, rect: frame, input: input(up.map(\.rect)), opacity: opacity, scale: scale)
         let laid: [Stage.Layer?] = [
             .page(window.frame, rect: parts.rect, input: edges, opacity: opacity, scale: scale),
-            content,
+            content
+        ]
+        let over: [Stage.Layer?] = [
             .page(window.buttons, rect: buttons, input: input(room.input), opacity: opacity, scale: scale),
             dialog
         ]
-        return laid.compactMap { $0 }
+        return laid.compactMap { $0 } + children + over.compactMap { $0 }
     }
 
     // Where a dialog of a page `place` places stands: over its window's content, or its rect there, from the window's

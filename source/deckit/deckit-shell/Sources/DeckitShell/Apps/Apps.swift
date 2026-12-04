@@ -29,6 +29,8 @@ final class Apps {
 
     // The host app's window comes in front of the machine's other apps, and the desktop comes up.
     var onFront: () -> Void = {}
+    // The mods were read again, their icons among them.
+    var onRead: () -> Void = {}
 
     private let desktop: Desktop
     private var deckit: (any ModsCatalog)?
@@ -96,6 +98,12 @@ final class Apps {
         read()
     }
 
+    // The icon of each mod, once the read under way is done.
+    func icons() async -> [String: String] {
+        await reading?.value
+        return Dictionary(mods.map { mod in (mod.id, mod.icon) }) { first, _ in first }
+    }
+
     // MARK: - Private
     // The app `id`, the local seat's: the host app's window comes up where it may activate; then one that does not run
     // launches, and one launching is waited for; then its windows come in front, or, with none open while it runs, its
@@ -142,6 +150,7 @@ final class Apps {
             }
             self?.mods = next
             self?.changed()
+            self?.onRead()
         }
     }
 

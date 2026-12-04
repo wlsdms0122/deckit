@@ -126,6 +126,7 @@ public final class Attach {
     private let look: Look
     private let windows: Windows
     private let apps: Apps
+    private let region: Region
     private let keys: Keys
     private var titling = 0 // the titles asked: one named after a later was asked is told nothing
 
@@ -158,7 +159,14 @@ public final class Attach {
         let windows = Windows(desktop: desktop, allowSurface: Self.allowSurface) { page in (page as? ModPage)?.mod }
         overlay.keyboardOf = { [weak windows] page in windows?.keyboardOf(page) ?? page }
         self.windows = windows
-        apps = Apps(desktop: desktop)
+        let apps = Apps(desktop: desktop)
+        self.apps = apps
+        let region = Region(icons: { [weak apps] in await apps?.icons() ?? [:] }) { page in (page as? ModPage)?.mod }
+        self.region = region
+        apps.onRead = { [weak region] in region?.read() }
+        region.onChange = { [weak desktop] in desktop?.pagePlaced() }
+        desktop.children = { [weak region] mod in region?.laid(mod) ?? [] }
+        desktop.onChildren = { [weak region] pages in region?.show(pages) }
         let keys = Keys(desktop: desktop, machine: machineKeys, state: state) { page in (page as? ModPage)?.mod }
         self.keys = keys
         input = InputMonitor { [weak keys] _ in keys }
@@ -185,6 +193,7 @@ public final class Attach {
         try fonts.bind(channels)
         try style.bind(channels)
         try apps.bind(channels)
+        try region.bind(channels)
         try keys.bind(channels)
         try channels.answer(Channels.ShellKey.active) { [screen] _, _ in .bool(screen.inFront) }
     }
@@ -206,9 +215,11 @@ public final class Attach {
 
     // The dialogs the pages ask, once: each of a window's content, or of a page laid in it, up on the desktop over it,
     // answered as it answers, and any other refused. Each request one mod makes of another hands activation on, and
-    // the host app's window is titled as its key window's mod changes. The apps and the styles are read of the mods.
+    // the host app's window is titled as its key window's mod changes. The apps, the regions and the styles are read
+    // of the mods.
     public func serve(_ deckit: Connected) throws {
         apps.serve(deckit)
+        region.serve(deckit)
         style.serve(deckit)
         let (desktop, windows) = (desktop, windows)
         _ = deckit.onRequest { [weak desktop] request in desktop?.request(from: request.from, to: request.to) }

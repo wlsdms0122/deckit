@@ -539,6 +539,22 @@ final class Host {
         case "revealed":
             return answers(.array(machine.revealed.map(JSONValue.string)))
 
+        case "regions":
+            return answers(.array((shell?.desktop.childrenNow() ?? []).map { child in
+                let frame = child.frame.rounded()
+                return .object([
+                    "mod": .string(child.mod),
+                    "parent": .string(child.parent),
+                    "window": child.window.map(JSONValue.string) ?? .null,
+                    "frame": .object([
+                        "x": .number(frame.x),
+                        "y": .number(frame.y),
+                        "width": .number(frame.width),
+                        "height": .number(frame.height)
+                    ])
+                ])
+            }))
+
         case "windows":
             let normal = (shell?.desktop.windowsNow() ?? []).map { seen in (seen, "normal") }
             let inBar = (shell?.desktop.panelsNow() ?? []).map { seen in (seen, "panel") }
