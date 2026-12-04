@@ -52,10 +52,12 @@ final class ButtonsView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        hand?.machinePointed(id, at: pointOf(event))
         pointed("down", at: pointOf(event), by: Desktop.local)
     }
 
     override func mouseUp(with event: NSEvent) {
+        hand?.machinePointed(id, at: pointOf(event))
         pointed("up", at: pointOf(event), by: Desktop.local)
     }
 

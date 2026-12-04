@@ -683,13 +683,11 @@ public final class Desktop {
     }
 
     // The host window shows the view of `seat`, the local seat following it, or the local seat's own again with nil
-    // or the local seat: answers whether it shows that seat's now. The view changes at once, and the local seat's
-    // pointer is nowhere once it follows none.
+    // or the local seat: answers whether it shows that seat's now. The view changes at once.
     public func follow(_ seat: String?) -> Bool {
         let next = seat.flatMap { seat in seat != Self.local && isSeated(seat) ? seat : nil }
         if next != followed {
             followed = next
-            if next == nil { hands[Self.local] = nil }
             atOnce = true
             update()
             atOnce = false
@@ -774,9 +772,8 @@ public final class Desktop {
         }
     }
 
-    // The machine's pointer at `point` while the local seat follows another: the local seat's pointer.
+    // The machine's pointer at `point` on the desktop: the local seat's pointer.
     func machinePointed(_ point: Point) {
-        guard followed != nil else { return }
         hands[Self.local, default: Hand()].pointer = point
         acted(Self.local)
     }
@@ -1193,6 +1190,12 @@ public final class Desktop {
 // gives it: none on a window the seat minimized or gone. Each reaches the window's mod as the seat's input and brings
 // the window in front as the seat's key window first.
 extension Desktop: FrameHand {
+    // The machine's pointer at `point` from the top left of the window's frame.
+    func machinePointed(_ id: Int, at point: Point) {
+        guard let frame = manager.frameOf(id) else { return }
+        machinePointed(Point(x: frame.x + point.x, y: frame.y + point.y))
+    }
+
     // A press in the window.
     public func press(_ id: Int, by seat: String = Desktop.local) {
         if seat == Self.local, byHand(floating: id, { _ in }) { return }

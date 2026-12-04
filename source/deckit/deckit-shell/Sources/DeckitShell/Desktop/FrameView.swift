@@ -81,10 +81,12 @@ final class FrameView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        machinePointed(event)
         pointed("down", at: pointOf(event), count: event.clickCount, by: Desktop.local)
     }
 
     override func mouseUp(with event: NSEvent) {
+        machinePointed(event)
         pointed("up", at: pointOf(event), count: 1, by: Desktop.local)
     }
 
@@ -151,6 +153,12 @@ final class FrameView: NSView {
             context.endTransparencyLayer()
             context.restoreGState()
         }
+    }
+
+    // The machine's pointer of `event`, from the top left of the window's frame.
+    private func machinePointed(_ event: NSEvent) {
+        let at = pointOf(event)
+        hand?.machinePointed(id, at: Point(x: at.x - Layout.shadow, y: at.y - Layout.shadow))
     }
 
     private func pointOf(_ event: NSEvent) -> Point {
