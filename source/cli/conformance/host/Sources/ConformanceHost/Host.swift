@@ -562,6 +562,10 @@ final class Host {
         case "desktop" where shell != nil:
             return desktopSeen()
 
+        case "worn" where shell != nil:
+            guard case let .array(names) = asked["properties"] ?? .null else { return await worn(mod, []) }
+            return await worn(mod, names.compactMap(Self.text))
+
         case "heard", "delegated":
             let (page, none) = await runningPage(of: mod)
             guard let page else { return none }
@@ -606,6 +610,30 @@ final class Host {
             ])
         }
         return answers(.string(run.state.rawValue))
+    }
+
+    // What the page of the running run of `mod` wears: `{ dark, properties }`, whether its colour scheme is dark, and
+    // the value, trimmed, of each custom property of `names` its root holds. The desktop is drawn in no page here.
+    private func worn(_ mod: String, _ names: [String]) async -> JSONValue {
+        guard !mod.isEmpty else { return none("the desktop is drawn in no page on this host") }
+        let (page, none) = await runningPage(of: mod)
+        guard let web = (page as? ModPage)?.view as? WKWebView else { return none }
+        let source = """
+            const style = getComputedStyle(document.documentElement);
+            const properties = {};
+            for (const name of names) {
+                const value = style.getPropertyValue(name).trim();
+                if (value) properties[name] = value;
+            }
+            return JSON.stringify({ dark: style.colorScheme === 'dark', properties });
+            """
+        let text = try? await web.callAsyncJavaScript(source, arguments: ["names": names], contentWorld: .defaultClient)
+        guard let text = text as? String,
+            let value = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        else {
+            return self.none("the page of \(mod) answered no look")
+        }
+        return answers(value)
     }
 
     // The page of the running run of `mod`, or why there is none.

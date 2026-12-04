@@ -13,7 +13,7 @@ import DeckitSystem
 @testable import DeckitShell
 
 // The theme and the styles a page asks for as it starts, over the shell's channels bound in the passage as the shell
-// is attached, and each new theme told to the pages that wear one.
+// is attached, and each new look of the machine's appearance told to the pages that wear one.
 @Suite("Theme")
 @MainActor
 struct ThemeTests {
@@ -21,25 +21,27 @@ struct ThemeTests {
     private let identity = Identity()
     private let page = ModPage()
     private let passage: Passage
-    private let attach = Attach(
-        folders: RecordingMachine(),
-        reveal: RecordingMachine(),
-        floating: RecordingMachine(),
-        keys: RecordingMachine(),
-        stage: Stage()
-    )
+    private let machine = RecordingMachine()
+    private let attach: Attach
 
     // MARK: - Initializer
     init() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "theme-tests-\(UUID().uuidString)")
         passage = Passage(identity: identity, log: Log(folder: folder, name: "test"))
+        attach = Attach(
+            folders: RecordingMachine(),
+            reveal: RecordingMachine(),
+            floating: machine,
+            keys: RecordingMachine(),
+            stage: Stage()
+        )
         try attach.bind(passage.layerChannels)
         page.listener = passage
         identity.add(page, mod: PageMod(id: "a", granted: []))
     }
 
     // MARK: - Test
-    @Test("a page is answered no theme and no fonts until they are given, and no styles")
+    @Test("a page is answered the look of the appearance, no fonts and no styles")
     func setup() async {
         // When
         let theme = await page.ask(Channels.ShellTheme.setup.name, sync: true)
@@ -47,31 +49,30 @@ struct ThemeTests {
 
         // Then
         #expect(
-            theme == .object(["value": .object(["theme": .null, "fonts": .null])])
+            theme == .object(["value": Self.told(dark: false)])
                 && styles == .object(["value": .array([])]),
-            "a page is answered no theme and no fonts until they are given, and no styles"
+            "a page is answered the look of the appearance, no fonts and no styles"
         )
     }
 
-    @Test("a new theme and new fonts are told to a page that asked for the theme, once each")
+    @Test("a new appearance is told to a page that asked for the theme, once")
     func change() async {
         // Given
         _ = await page.ask(Channels.ShellTheme.setup.name, sync: true)
         _ = await page.ask(Channels.ShellTheme.setup.name, sync: true)
 
         // When
-        attach.theme.set(.object(["dark": .bool(true)]))
-        attach.theme.set(.object(["dark": .bool(true)]))
-        attach.theme.setFonts(.object(["size": .number(13)]))
+        machine.turn(dark: true)
+        machine.turn(dark: true)
 
         // Then
-        let dark = JSONValue.object(["dark": .bool(true)])
+        let change = JSONValue.object([
+            "channel": .string(Channels.ShellTheme.change.name),
+            "payload": Self.told(dark: true)
+        ])
         #expect(
-            page.told == [
-                Self.change(dark, .null),
-                Self.change(dark, .object(["size": .number(13)]))
-            ],
-            "a new theme and new fonts are told to a page that asked for the theme, once each"
+            page.told == [change],
+            "a new appearance is told to a page that asked for the theme, once"
         )
     }
 
@@ -82,17 +83,32 @@ struct ThemeTests {
         passage.page(page, ended: .replaced)
 
         // When
-        attach.theme.set(.object(["dark": .bool(true)]))
+        machine.turn(dark: true)
 
         // Then
         #expect(page.told.isEmpty, "a page whose document ended is told no new theme")
     }
 
+    @Test("fonts that are not ones are refused, and kept ones read back without what is not one")
+    func fonts() {
+        // Then
+        #expect(
+            Fonts.problemOf(["text": .string("Helvetica"), "size": .number(22)]) == nil
+                && Fonts.problemOf(["text": .string(String(repeating: "a", count: 256))]) == nil
+                && Fonts.problemOf(["text": .string(String(repeating: "a", count: 257))]) != nil
+                && Fonts.problemOf(["text": .string("")]) != nil
+                && Fonts.problemOf(["text": .string("a\u{7}")]) != nil
+                && Fonts.problemOf(["size": .number(10)]) != nil
+                && Fonts.problemOf(["size": .number(14.5)]) != nil
+                && Fonts.problemOf(["size": .string("14")]) != nil
+                && Fonts.keptOf(.object(["size": .number(30), "text": .string("Menlo"), "other": .bool(true)]))
+                    == .object(["text": .string("Menlo")]),
+            "fonts that are not ones are refused, and kept ones read back without what is not one"
+        )
+    }
+
     // MARK: - Private
-    private static func change(_ theme: JSONValue, _ fonts: JSONValue) -> JSONValue {
-        .object([
-            "channel": .string(Channels.ShellTheme.change.name),
-            "payload": .object(["theme": theme, "fonts": fonts])
-        ])
+    private static func told(dark: Bool) -> JSONValue {
+        .object(["theme": Theme.looks[dark] ?? .null, "fonts": .object([:])])
     }
 }

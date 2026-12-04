@@ -10,18 +10,42 @@ import Deck
 import DeckitWire
 import DeckitSystem
 
-// The theme every page the shell draws in wears: the host app's theme and the person's fonts, each null until it is
-// given. Each document asks for it as it starts (`setup`), and is told each new one in place (`change`) until it ends.
+// The theme every page the shell draws in wears: the host app's look, light or dark as the machine's appearance is,
+// and the person's fonts. Each document asks for it as it starts (`setup`), and is told each new one in place
+// (`change`) until it ends.
 @MainActor
-public final class Theme {
+final class Theme {
     // MARK: - Property
-    private var theme: JSONValue = .null
-    private var fonts: JSONValue = .null
+    // The look of each appearance, as the kit reads a theme: its ground, its text, its border and its font.
+    static let looks: [Bool: JSONValue] = [
+        true: .object([
+            "contentBg": .string("#1a1d21"),
+            "contentColor": .string("#d1d2d3"),
+            "border": .string("1px solid rgba(121,124,129,.3)"),
+            "font": .string("system-ui, sans-serif")
+        ]),
+        false: .object([
+            "contentBg": .string("#ffffff"),
+            "contentColor": .string("#1d1c1d"),
+            "border": .string("1px solid rgba(29,28,29,.13)"),
+            "font": .string("system-ui, sans-serif")
+        ])
+    ]
+
+    private let screen: any MachineScreen
+    private let fonts: Fonts
+    private var dark: Bool
     private var pages: [ObjectIdentifier: any Page] = [:] // the pages that asked for the theme
     private var channels: LayerChannels?
 
     // MARK: - Initializer
-    init() {}
+    init(screen: any MachineScreen, fonts: Fonts) {
+        self.screen = screen
+        self.fonts = fonts
+        dark = screen.dark
+        screen.appearance { [weak self] in self?.turned() }
+        fonts.onChange = { [weak self] in self?.tell() }
+    }
 
     // MARK: - Public
     func bind(_ channels: LayerChannels) throws {
@@ -37,22 +61,15 @@ public final class Theme {
         }
     }
 
-    // The host app's theme, told to every page that wears the one before.
-    public func set(_ next: JSONValue) {
-        guard next != theme else { return }
-        theme = next
-        tell()
-    }
-
-    // The person's fonts, worn as the theme is.
-    public func setFonts(_ next: JSONValue) {
-        guard next != fonts else { return }
-        fonts = next
-        tell()
-    }
-
     // MARK: - Private
-    private var told: JSONValue { .object(["theme": theme, "fonts": fonts]) }
+    private var told: JSONValue { .object(["theme": Self.looks[dark] ?? .null, "fonts": fonts.now]) }
+
+    // A new look goes to every page that wears the one before.
+    private func turned() {
+        guard screen.dark != dark else { return }
+        dark = screen.dark
+        tell()
+    }
 
     private func tell() {
         for page in pages.values { try? channels?.tell(page, on: Channels.ShellTheme.change, told) }

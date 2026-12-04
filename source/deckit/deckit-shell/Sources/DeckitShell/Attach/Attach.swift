@@ -95,8 +95,6 @@ public final class Attach {
     // event itself.
     public let input: InputMonitor
 
-    // The theme the pages wear, which the host app gives.
-    public let theme = Theme()
     // `onTitled(title)`: the host app's window is titled `title` from now on, the name of the mod of the desktop's key
     // window, or the app's where none is key.
     public var onTitled: (String) -> Void = { _ in }
@@ -122,7 +120,9 @@ public final class Attach {
     private let state: KeptState
     private let screen: any MachineScreen
     private let files: Files
-    private let style = Style()
+    private let fonts: Fonts
+    private let theme: Theme
+    private let style = Style { page in (page as? ModPage)?.mod }
     private let windows: Windows
     private let apps: Apps
     private let keys: Keys
@@ -144,6 +144,9 @@ public final class Attach {
         desktop.reducedMotion = floating.reducedMotion
         files = Files(folders: folders, reveal: reveal)
         screen = floating
+        let fonts = Fonts(state: state)
+        self.fonts = fonts
+        theme = Theme(screen: floating, fonts: fonts)
         self.overlay = overlay
         self.state = state
         self.desktop = desktop
@@ -167,6 +170,7 @@ public final class Attach {
         try overlay.bind(channels)
         try windows.bind(channels)
         try theme.bind(channels)
+        try fonts.bind(channels)
         try style.bind(channels)
         try apps.bind(channels)
         try keys.bind(channels)
@@ -190,9 +194,10 @@ public final class Attach {
 
     // The dialogs the pages ask, once: each of a window's content, or of a page laid in it, up on the desktop over it,
     // answered as it answers, and any other refused. Each request one mod makes of another hands activation on, and
-    // the host app's window is titled as its key window's mod changes. The apps are read of the mods.
+    // the host app's window is titled as its key window's mod changes. The apps and the styles are read of the mods.
     public func serve(_ deckit: Connected) throws {
         apps.serve(deckit)
+        style.serve(deckit)
         let (desktop, windows) = (desktop, windows)
         _ = deckit.onRequest { [weak desktop] request in desktop?.request(from: request.from, to: request.to) }
         desktop.onTitled = { [weak self] mod in self?.title(by: mod, deckit) }
