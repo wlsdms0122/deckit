@@ -33,9 +33,6 @@ final class WebPage: NSObject {
     // The world deckit's own scripts run in, apart from the page's, which sees none of them.
     static let deckitWorld = WKContentWorld.world(name: "deckit")
     private static let messages = "deckit"
-    private static let unsupported = "unsupported"
-    // The message of the alert shown in place of what WebKit would show of a page outside its view.
-    private static let unsupportedMessage = "This control is not supported yet."
     // What a page may go to itself, beside a scheme of its own; any other scheme is an app's.
     private static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
     // WebKit's code for a load its navigation's policy turned into something else, a download.
@@ -93,7 +90,7 @@ final class WebPage: NSObject {
         configuration.userContentController.addScriptMessageHandler(
             MessageRelay(to: self),
             contentWorld: Self.deckitWorld,
-            name: Self.unsupported
+            name: Menuless.handler
         )
         view.navigationDelegate = self
         view.uiDelegate = self
@@ -311,7 +308,7 @@ final class WebPage: NSObject {
         from frame: WKFrameInfo,
         reply: @escaping @MainActor @Sendable (Any?, String?) -> Void
     ) {
-        if name == Self.unsupported {
+        if name == Menuless.handler {
             reply(nil, nil)
             return alertUnsupported(from: frame)
         }
@@ -413,7 +410,7 @@ final class WebPage: NSObject {
     private static func add(_ scripts: [UserScript], to controller: WKUserContentController) {
         for world in [WKContentWorld.page, deckitWorld] {
             controller.addUserScript(WKUserScript(
-                source: Menuless.script(posting: world == deckitWorld ? unsupported : nil),
+                source: Menuless.script(posting: world == deckitWorld ? Menuless.handler : nil),
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: false,
                 in: world
@@ -724,7 +721,7 @@ extension WebPage {
     private func alertUnsupported(from frame: WKFrameInfo) {
         emitter.emit("dialog", [
             "kind": "alert",
-            "message": Self.unsupportedMessage,
+            "message": Menuless.unsupported,
             "value": "",
             "origin": Self.serialized(frame.securityOrigin),
             "reply": Reply { _, _ in }

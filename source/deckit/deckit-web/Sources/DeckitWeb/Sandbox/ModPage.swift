@@ -39,7 +39,7 @@ public final class ModPage: Page {
     let web: WebPageView
     private let messages: Messages
     private let navigation = PageNavigation()
-    private let ui = PageUI()
+    private let ui: PageUI
     private var allowed: [String: (SurfacePage) -> Void] = [:] // a name -> who is told of the surface it opens
     private var target: String? // the name the page's window.open under way targets, as the page tells it
     private var surfaces: [String: SurfacePage] = [:] // a name -> the surface open by it
@@ -59,14 +59,9 @@ public final class ModPage: Page {
             forURLScheme: ModScheme.name
         )
         let content = configuration.userContentController
-        for world in [WKContentWorld.page, Messages.world] {
-            content.addUserScript(WKUserScript(
-                source: Menuless.script(posting: nil),
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: false,
-                in: world
-            ))
-        }
+        let ui = PageUI()
+        self.ui = ui
+        ui.menuless(content)
         content.addUserScript(
             WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Messages.world)
         )

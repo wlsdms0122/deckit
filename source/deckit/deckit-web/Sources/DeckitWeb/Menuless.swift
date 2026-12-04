@@ -15,6 +15,11 @@ import Foundation
 // before. An element is told by its tag, not its class: one made in another document, as a window's content is, keeps
 // that document's. `showPicker()` of such an `input`, which opens its window whatever is prevented, throws.
 enum Menuless {
+    // The handler deckit's world posts on, and the message of the alert shown in place of what a prevented press or
+    // key would open.
+    static let handler = "unsupported"
+    static let unsupported = "This control is not supported yet."
+
     // The script, which posts on the handler `handler`, where one is given, each press or key held but `contextmenu`.
     static func script(posting handler: String?) -> String {
         """

@@ -76,6 +76,35 @@ struct ModPageTests {
         withExtendedLifetime(window) {}
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func aPressItPreventsAsksAnAlertInPlaceOfAMenu() async throws {
+        let dialogs = PageDialogs()
+        var asked: [PageDialog] = []
+        dialogs.dialogs { _, dialog in
+            asked.append(dialog)
+            return nil
+        }
+        let store = ModPage.store(key: UUID().uuidString, name: "deckit:test:unsupported")
+        let (page, window, _) = try await started(in: store)
+        page.dialogs = dialogs
+
+        // What Menuless posts in deckit's world as it prevents a press, which a script cannot make as trusted.
+        _ = try await page.web.callAsyncJavaScript(
+            "webkit.messageHandlers.\(Menuless.handler).postMessage('')",
+            contentWorld: Messages.world
+        )
+        try await until { !asked.isEmpty }
+        #expect(asked.map(\.kind) == ["alert"])
+        #expect(asked.first?.message == Menuless.unsupported)
+        let unheard = try await page.web.callAsyncJavaScript(
+            "return window.webkit?.messageHandlers?.\(Menuless.handler) === undefined",
+            contentWorld: .page
+        )
+        #expect(unheard as? Bool == true)
+        page.close()
+        withExtendedLifetime(window) {}
+    }
+
     @Test
     func aStoreIsNamedAsDeckitElectronNamesIt() {
         // storeOf('key', 'deckit:id:deckit://mod.mod') of deckit-electron/webkit/model/store.js.

@@ -11,9 +11,10 @@ import DeckitSystem
 
 // What a mod's page or its surface asks of the app around it: a view to open, handed to `open(configuration, url)`,
 // nil for none, and its JavaScript dialogs, each replied what `asking(dialog)` answers, nil the refusal. Those not
-// replied yet are refused at once by `refuse()`, and their answers go nowhere.
+// replied yet are refused at once by `refuse()`, and their answers go nowhere. Each press or key Menuless prevents in
+// deckit's world asks an alert in place of what it would open, whose answer goes nowhere.
 @MainActor
-final class PageUI: NSObject, WKUIDelegate {
+final class PageUI: NSObject, WKUIDelegate, WKScriptMessageHandler {
     // MARK: - Property
     var open: (WKWebViewConfiguration, URL?) -> WKWebView? = { _, _ in nil }
     var asking: (PageDialog) async -> JSONValue? = { _ in nil }
@@ -21,6 +22,19 @@ final class PageUI: NSObject, WKUIDelegate {
     private var sequence = 0
 
     // MARK: - Public
+    // Every frame of what `content` runs starts menuless (Menuless) in both worlds, deckit's posting to this.
+    func menuless(_ content: WKUserContentController) {
+        for world in [WKContentWorld.page, Messages.world] {
+            content.addUserScript(WKUserScript(
+                source: Menuless.script(posting: world == Messages.world ? Menuless.handler : nil),
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false,
+                in: world
+            ))
+        }
+        content.add(self, contentWorld: Messages.world, name: Menuless.handler)
+    }
+
     func refuse() {
         let replies = waiting.values
         waiting = [:]
@@ -77,6 +91,10 @@ final class PageUI: NSObject, WKUIDelegate {
         completionHandler: @escaping @MainActor (Bool) -> Void
     ) {
         ask("leave", "", frame: frame) { reply in completionHandler(reply != .bool(false)) }
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        ask("alert", Menuless.unsupported, frame: message.frameInfo) { _ in }
     }
 
     // MARK: - Private

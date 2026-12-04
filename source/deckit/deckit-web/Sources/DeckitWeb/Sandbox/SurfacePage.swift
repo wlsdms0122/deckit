@@ -33,19 +33,16 @@ public final class SurfacePage: Page {
     let web: WebPageView
     var onClose: () -> Void = {}
     weak var dialogs: PageDialogs?
-    private let ui = PageUI()
+    private let ui: PageUI
 
     // MARK: - Initializer
-    // With the configuration WebKit gives a window the opener opens, its scripts and handlers left out but Menuless.
+    // With the configuration WebKit gives a window the opener opens, its scripts and handlers left out but menuless.
     init(name: String, configuration: WKWebViewConfiguration) {
         self.name = name
         configuration.userContentController = WKUserContentController()
-        configuration.userContentController.addUserScript(WKUserScript(
-            source: Menuless.script(posting: nil),
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: false,
-            in: .page
-        ))
+        let ui = PageUI()
+        self.ui = ui
+        ui.menuless(configuration.userContentController)
         web = WebPageView(frame: .zero, configuration: configuration)
         web.uiDelegate = ui
         ui.asking = { [weak self] dialog in
