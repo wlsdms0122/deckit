@@ -53,6 +53,15 @@ public final class Desktop {
         public let minimized: Bool
     }
 
+    // The stage as last laid, in parts: the pages under the windows, each normal window's layers by its id, and what
+    // is laid over them; with the pages spread over the stage.
+    private struct Laid {
+        let under: [Stage.Layer]
+        let windows: [Int: [Stage.Layer]]
+        let over: [Stage.Layer]
+        let spreads: [ObjectIdentifier: Rect]
+    }
+
     // Where a drag of a window is: pressed, moved, let go.
     public enum Phase: String {
         case began
@@ -226,6 +235,7 @@ public final class Desktop {
     private var titled: String? // the mod the host app's window was titled by last
     var hands: [String: Hand<Int, any StagePage>] = [:] // each seat's, by its id
     private(set) var laidLayers: [Stage.Layer] = [] // back to front, as last laid
+    private var laidParts = Laid(under: [], windows: [:], over: [], spreads: [:]) // laidLayers, before overlays
     private weak var focused: NSView? // the key window's content, given the keyboard last
 
     // Where the normal windows show: the stage under the host's bar.
@@ -349,9 +359,10 @@ public final class Desktop {
         update()
     }
 
-    // In front, and the key window unless `activates` is false, where its mod may activate; where it may not, right
-    // behind the key window, not key, its mod asking for attention unless `activates` is false. An overlay window in
-    // front of the others, given the keyboard as a normal window is made key.
+    // Brought forward for each seat, the local one first: in front, and its key window unless `activates` is false,
+    // where its mod may activate for the seat; where it may not, right behind the seat's key window, not key, its mod
+    // asking for the seat's attention unless `activates` is false, or in front where the seat has no key window. An
+    // overlay window in front of the others, given the keyboard as a normal window is made key.
     public func orderFront(_ id: Int, activates: Bool = true) {
         if let one = floatingOf(id) {
             floating.removeAll { $0 === one }
@@ -363,12 +374,14 @@ public final class Desktop {
             return update()
         }
         guard let window = windows[id] else { return }
-        if activation.mayActivate(Self.local, window.mod) {
-            if activates { floatingKey = nil }
-            manager.orderFront(by: Self.local, id, activates: activates)
-        } else {
-            manager.orderBehindKey(by: Self.local, id)
-            if activates, manager.keyOf(Self.local) != nil { activation.requestAttention(Self.local, window.mod) }
+        for seat in manager.seatsIn(Self.space) {
+            if activation.mayActivate(seat, window.mod) {
+                if activates, seat == Self.local { floatingKey = nil }
+                manager.orderFront(by: seat, id, activates: activates)
+            } else {
+                manager.orderBehindKey(by: seat, id)
+                if activates, manager.keyOf(seat) != nil { activation.requestAttention(seat, window.mod) }
+            }
         }
         update()
     }
@@ -442,7 +455,7 @@ public final class Desktop {
     public func pressKey(_ key: String, by seat: String = Desktop.local) -> Bool {
         let window = (seat != Self.local || floatingKey == nil ? manager.keyOf(seat) : nil).flatMap { windows[$0] }
         if let button = Self.buttonKeys[key] {
-            if let window { click(window.id, button) }
+            if let window { click(window.id, button, by: seat) }
             return true
         }
         if key == "cycleWindows" {
@@ -650,6 +663,13 @@ public final class Desktop {
         update()
     }
 
+    // The layers laid as `seat` sees them, back to front: the windows in its order, those it minimized left out.
+    func layers(of seat: String) -> [Stage.Layer] {
+        guard seat != Self.local else { return laidLayers }
+        let windows = manager.viewOf(seat).flatMap { one in laidParts.windows[one.id] ?? [] }
+        return overlay.withOverlays(laidParts.under + windows + laidParts.over, spreads: laidParts.spreads)
+    }
+
     // The key window of `seat` and its content, or nil where it has none.
     func keyContent(_ seat: String) -> (window: Int, page: any StagePage)? {
         guard let id = manager.keyOf(seat), let page = windows[id]?.content else { return nil }
@@ -733,12 +753,13 @@ public final class Desktop {
             }
         }
         let key = floatingKey == nil ? manager.keyOf(Self.local) : nil
-        let windows = drawn.flatMap { window, one in
+        let each = drawn.map { window, one in
             let content = Layout.contentOf(one.frame, bar: window.bar)
             let origin = Point(x: 0, y: 0)
             let children = one.leaving ? [] : laid(window.mod, window.id, window.name, content, one.frame, origin)
-            return framed(window, as: one, key: window.id == key, children: children)
+            return (window.id, framed(window, as: one, key: window.id == key, children: children))
         }
+        let windows = each.flatMap { _, layers in layers }
         let inBar = panelsStanding().flatMap { panel, frame -> [Stage.Layer] in
             let radius = panel.place == nil ? Layout.panelRadius(frame) : Anchored.View.radius
             let children = laid(panel.mod, panel.id, panel.name, frame, frame, Point(x: 0, y: 0))
@@ -772,6 +793,8 @@ public final class Desktop {
         let marked = mark.map { one in
             [Stage.Layer.page(dropMark, rect: one.frame, input: [], opacity: one.opacity, scale: Self.scale(one.scale))]
         } ?? []
+        laidParts = Laid(under: under, windows: Dictionary(each) { one, _ in one }, over: marked + inBar,
+                         spreads: spreads)
         laidLayers = overlay.withOverlays(under + windows + marked + inBar, spreads: spreads)
         stage.lay(laidLayers)
         for (one, layers) in over {
@@ -1027,7 +1050,12 @@ extension Desktop: FrameHand {
 
     // A click of the button `button` of its title bar, where it acts: close asks the window's owner to close it.
     public func click(_ id: Int, _ button: Layout.Button) {
-        byHand(id) { window in clicked(window, button) }
+        click(id, button, by: Self.local)
+    }
+
+    // A click of the button `button` of its title bar by `seat`.
+    func click(_ id: Int, _ button: Layout.Button, by seat: String) {
+        byHand(id, by: seat) { window in clicked(window, button, by: seat) }
     }
 
     // A drag of its title bar by `by`, let go, or of an overlay window, which moves by `by`, the frame it is left at
@@ -1122,11 +1150,11 @@ extension Desktop: FrameHand {
         }
     }
 
-    private func byHand(_ id: Int, _ handler: (Window) -> Void) {
-        guard let window = windows[id], !manager.isMinimized(Self.local, id) else { return }
-        activation.input(Self.local, window.mod)
-        floatingKey = nil
-        manager.orderFront(by: Self.local, id)
+    private func byHand(_ id: Int, by seat: String = Desktop.local, _ handler: (Window) -> Void) {
+        guard let window = windows[id], !manager.isMinimized(seat, id) else { return }
+        activation.input(seat, window.mod)
+        if seat == Self.local { floatingKey = nil }
+        manager.orderFront(by: seat, id)
         handler(window)
         update()
     }
@@ -1144,13 +1172,13 @@ extension Desktop: FrameHand {
         return true
     }
 
-    private func clicked(_ window: Window, _ button: Layout.Button) {
+    private func clicked(_ window: Window, _ button: Layout.Button, by seat: String = Desktop.local) {
         guard window.bar.enabled[button] == true else { return }
         switch button {
         case .close: onCloseAsked(window.id)
-        case .minimize: manager.minimize(by: Self.local, window.id)
+        case .minimize: manager.minimize(by: seat, window.id)
         case .zoom:
-            manager.zoom(by: Self.local, window.id, area: Layout.tiledIn(area))
+            manager.zoom(by: seat, window.id, area: Layout.tiledIn(area))
             remember(window.id)
         }
     }

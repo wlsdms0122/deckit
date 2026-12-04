@@ -50,7 +50,7 @@ extension Desktop {
         }
         let inside = point.x >= 0 && point.y >= 0 && point.x < stage.size.width && point.y < stage.size.height
         guard inside else { return .object(["over": .null, "at": at]) }
-        guard let hit = stage.hit(laidLayers, at: point) else {
+        guard let hit = stage.hit(layers(of: seat), at: point) else {
             if type == "down" {
                 hand.keys = nil
                 pressedDesktop(by: seat)

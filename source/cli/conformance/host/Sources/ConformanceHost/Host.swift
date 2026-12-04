@@ -546,14 +546,15 @@ final class Host {
     }
 
     // The desktop as the person sees it: `{ active, attention, title }`, the active mod by its id, left out where there
-    // is none, the mods that ask for attention, and the title of the desktop's window, as the shell titles it.
-    private func desktopSeen(_ seat: String) -> JSONValue {
+    // is none, the mods that ask for attention, and the title of the desktop's window, as the shell titles it. With
+    // `seat` asked, those of the user at that seat and no title, which is the desktop window's.
+    private func desktopSeen(_ seat: String?) -> JSONValue {
         guard let desktop = shell?.desktop, let window = desktopWindow else { return none("the shell has not started") }
         var seen: [JSONName: JSONValue] = [
-            "attention": .array(desktop.attention(seat).map(JSONValue.string)),
-            "title": .string(window.title)
+            "attention": .array(desktop.attention(seat ?? Desktop.local).map(JSONValue.string))
         ]
-        if let active = desktop.active(seat) { seen["active"] = .string(active) }
+        if seat == nil { seen["title"] = .string(window.title) }
+        if let active = desktop.active(seat ?? Desktop.local) { seen["active"] = .string(active) }
         return answers(.object(seen))
     }
 
@@ -612,7 +613,8 @@ final class Host {
         case "windows":
             let normal = (shell?.desktop.windowsNow(seat) ?? []).map { seen in (seen, "normal") }
             let inBar = (shell?.desktop.panelsNow() ?? []).map { seen in (seen, "panel") }
-            let over = (shell?.desktop.floatingNow() ?? []).map { seen in (seen, "overlay") }
+            let floating = seat == Desktop.local ? shell?.desktop.floatingNow() ?? [] : []
+            let over = floating.map { seen in (seen, "overlay") }
             return answers(.array((normal + inBar + over).map { seen, level in
                 .object([
                     "mod": .string(seen.mod),
@@ -630,7 +632,7 @@ final class Host {
             }))
 
         case "desktop" where shell != nil:
-            return desktopSeen(seat)
+            return desktopSeen(asked["seat"].flatMap(Self.text))
 
         case "worn" where shell != nil:
             guard case let .array(names) = asked["properties"] ?? .null else { return await worn(mod, []) }
