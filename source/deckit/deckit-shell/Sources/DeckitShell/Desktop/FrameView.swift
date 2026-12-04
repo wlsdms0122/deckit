@@ -12,13 +12,16 @@ final class FrameView: NSView {
         let frame: Rect
         let title: String
         let key: Bool
+        let rings: [String] // the colour of each seat whose key window it is, in the order they sat
         let look: FrameLook
     }
 
     // MARK: - Property
+    private static let stroke: Double = 2
     override var isFlipped: Bool { true }
     var region: [CGRect]?
-    var shown = Shown(frame: Rect(x: 0, y: 0, width: 0, height: 0), title: "", key: false, look: FrameLook([:]))
+    var shown = Shown(frame: Rect(x: 0, y: 0, width: 0, height: 0), title: "", key: false, rings: [],
+                     look: FrameLook([:]))
     private let id: Int
     private let bar: Layout.Bar
     private weak var hand: (any FrameHand)?
@@ -59,6 +62,7 @@ final class FrameView: NSView {
         )
         look.rim.setStroke()
         rim.stroke()
+        drawRings()
         guard bar.style == .titled else { return }
         let title = NSAttributedString(string: shown.title, attributes: [
             .font: NSFont.titleBarFont(ofSize: look.titleSize),
@@ -110,6 +114,45 @@ final class FrameView: NSView {
     }
 
     // MARK: - Private
+    // Each ring round the window's top edge, as tall as its title bar and fading out down it, in its seat's colour: the
+    // seats that share it side by side along it, each over its share (Marks.sharesOf).
+    private func drawRings() {
+        guard !shown.rings.isEmpty, let context = NSGraphicsContext.current?.cgContext else { return }
+        let window = Layout.partsOf(shown.frame).window.cg
+        let outer = CGRect(x: window.minX - Self.stroke, y: window.minY - Self.stroke,
+                           width: window.width + 2 * Self.stroke, height: bar.height)
+        let edge = outer.insetBy(dx: Self.stroke / 2, dy: Self.stroke / 2)
+        let radius = Layout.radius + Self.stroke / 2
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: edge.minX, y: outer.maxY))
+        path.addArc(tangent1End: CGPoint(x: edge.minX, y: edge.minY), tangent2End: CGPoint(x: edge.maxX, y: edge.minY),
+                    radius: radius)
+        path.addArc(tangent1End: CGPoint(x: edge.maxX, y: edge.minY), tangent2End: CGPoint(x: edge.maxX, y: outer.maxY),
+                    radius: radius)
+        path.addLine(to: CGPoint(x: edge.maxX, y: outer.maxY))
+        let fade = CGGradient(colorsSpace: nil, colors: [NSColor.black.cgColor, NSColor.clear.cgColor] as CFArray,
+                              locations: [0.4, 1])
+        for (at, name) in shown.rings.enumerated() {
+            let share = Marks.sharesOf(shown.rings.count, at)
+            let from = outer.minX + outer.width * share.before / 100
+            let to = outer.maxX - outer.width * share.after / 100
+            context.saveGState()
+            context.clip(to: CGRect(x: from, y: outer.minY, width: to - from, height: outer.height))
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            context.addPath(path)
+            context.setLineWidth(Self.stroke)
+            context.setStrokeColor((shown.look.seats[name] ?? .controlAccentColor).cgColor)
+            context.strokePath()
+            context.setBlendMode(.destinationIn)
+            if let fade {
+                context.drawLinearGradient(fade, start: CGPoint(x: 0, y: outer.minY),
+                                           end: CGPoint(x: 0, y: outer.maxY), options: [])
+            }
+            context.endTransparencyLayer()
+            context.restoreGState()
+        }
+    }
+
     private func pointOf(_ event: NSEvent) -> Point {
         let at = convert(event.locationInWindow, from: nil)
         return Point(x: at.x, y: at.y)

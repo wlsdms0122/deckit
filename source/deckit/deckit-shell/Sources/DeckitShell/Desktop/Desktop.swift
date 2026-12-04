@@ -917,15 +917,18 @@ public final class Desktop {
         floating.first { $0.id == id }
     }
 
-    // A window as it is drawn: its frame, taking a press on the window and on the reaches that resize it, its content,
-    // the children's views laid over it, and its buttons over them, all at its opacity and scale; one leaving takes no
+    // A window as it is drawn: its frame, taking a press on the window and on the reaches that resize it, ringed in
+    // the colour of each seat whose key window it is while seats are told apart (Marks.apart), its content, the
+    // children's views laid over it, and its buttons over them, all at its opacity and scale; one leaving takes no
     // press.
     private func framed(_ window: Window, as drawn: Drawing<Int>.Drawn, key: Bool, children: [Stage.Layer])
         -> [Stage.Layer] {
         let frame = drawn.frame
         let parts = Layout.partsOf(frame)
         let reaches = window.bar.enabled[.zoom] == true ? parts.edges.map(\.rect) : []
-        window.frame.draw(frame: frame, title: window.title, key: key, look: look)
+        let rings = Marks.apart(manager.seatsIn(Self.space).count)
+            ? manager.seatsOf(window.id).compactMap { colours.of($0) } : []
+        window.frame.draw(frame: frame, title: window.title, key: key, rings: rings, look: look)
         window.buttons.draw(key: key)
         let room = WindowButtons.roomOf(window.bar)
         let (opacity, scale) = (drawn.opacity, Self.scale(drawn.scale))

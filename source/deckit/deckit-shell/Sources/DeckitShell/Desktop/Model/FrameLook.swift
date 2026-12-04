@@ -11,7 +11,8 @@ import AppKit
 // wears them: its body's ground (`--deckit-background`) and the rim inside its edge (`--deckit-rim`), its shadow while
 // key (`--deckit-shadow-key`) and while not (`--deckit-shadow-inactive`), and its title, as large as the body's text
 // (`--deckit-type-body`), in the text's colour (`--deckit-text`) while key and the muted one (`--deckit-muted`) while
-// not. What a property does not give is clear, or 13 for the size.
+// not, and each seat colour's (`--deckit-seat-<name>`) by its name. What a property does not give is clear, or 13 for
+// the size.
 struct FrameLook: Equatable {
     // One layer of a shadow: the widest of those a property lists.
     struct Shadow: Equatable {
@@ -28,6 +29,7 @@ struct FrameLook: Equatable {
     let titleSize: Double
     let title: NSColor
     let mutedTitle: NSColor
+    let seats: [String: NSColor]
 
     // MARK: - Initializer
     init(_ properties: [String: String]) {
@@ -39,6 +41,10 @@ struct FrameLook: Equatable {
         titleSize = Self.lengthsIn(properties["--deckit-type-body"] ?? "").first ?? 13
         title = colour("--deckit-text")
         mutedTitle = colour("--deckit-muted")
+        let prefix = "--deckit-seat-"
+        seats = Dictionary(uniqueKeysWithValues: properties.keys.filter { $0.hasPrefix(prefix) }.map { name in
+            (String(name.dropFirst(prefix.count)), colour(name))
+        })
     }
 
     // MARK: - Private
