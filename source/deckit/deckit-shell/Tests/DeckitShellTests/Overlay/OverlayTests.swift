@@ -33,6 +33,7 @@ struct OverlayTests {
     private let passage: Passage
     private let page = ModPage()
     private let surface = Surface()
+    private let content = Surface() // the document of the page's that takes its keyboard back
     private let overlay: Overlay
 
     // MARK: - Initializer
@@ -46,6 +47,8 @@ struct OverlayTests {
             if name == "deckit-overlay" { onOpen(surface) }
             return true
         }
+        let content = content
+        overlay.keyboardOf = { _ in content }
         try overlay.bind(passage.layerChannels)
     }
 
@@ -171,13 +174,140 @@ struct OverlayTests {
         )
     }
 
+    @Test("a page laid with a spread has its overlay there, uncut, its materials cut to it, and hears where")
+    func spread() async {
+        // Given
+        _ = await page.ask(Channels.ShellOverlay.open.name, sync: true)
+        let rect = Self.rect(100, 50, 400, 300)
+        let full = Self.rect(0, 0, 1200, 800)
+        var told = Self.object(380, -5, 50, 10)
+        if case var .object(members) = told {
+            members["material"] = .string("popover")
+            told = .object(members)
+        }
+        await state(shows: true, materials: [told])
+
+        // When
+        let laid = overlay.withOverlays(
+            [.page(page, rect: rect, clip: StageModel.Clip(rect: rect))],
+            spreads: [ObjectIdentifier(page): full]
+        )
+
+        // Then
+        guard laid.count == 3, case let .material(_, glass, _, _) = laid[1],
+            case let .page(over, at, cut, _, _, _) = laid[2]
+        else {
+            Issue.record("a page laid with a spread has its overlay over it")
+            return
+        }
+        #expect(
+            over === surface && at == full && cut == nil,
+            "a page laid with a spread has its overlay there, uncut"
+        )
+        #expect(glass == Self.rect(380, 0, 50, 5), "its materials cut to it")
+        #expect(page.told.last == Self.frame(-100, -50, 1200, 800), "it hears where, from its own top left")
+    }
+
+    @Test("an overlay's materials are none outside it and at an opacity of at most 1, and none where it tells none")
+    func materials() async {
+        // Given
+        _ = await page.ask(Channels.ShellOverlay.open.name, sync: true)
+        let told = { (x: Double, opacity: Double) -> JSONValue in
+            .object([
+                "material": .string("menu"), "x": .number(x), "y": .number(0), "width": .number(10),
+                "height": .number(10), "opacity": .number(opacity)
+            ])
+        }
+        await state(shows: true, materials: [told(0, 7), told(500, 1)])
+        let rect = Self.rect(0, 0, 400, 300)
+
+        // When
+        let laid = overlay.withOverlays([.page(page, rect: rect)])
+        await state(shows: true)
+        let plain = overlay.withOverlays([.page(page, rect: rect)])
+
+        // Then
+        guard laid.count == 3, case let .material(_, _, _, opacity) = laid[1] else {
+            Issue.record("an overlay's materials are none outside it")
+            return
+        }
+        #expect(opacity == 1, "an overlay's material is at an opacity of at most 1")
+        #expect(plain.count == 2, "an overlay that tells no material has none under it")
+    }
+
+    @Test("an overlay asked to take the keyboard takes the one its page has, or its content's, none where neither has")
+    func take() async {
+        // Given
+        _ = await page.ask(Channels.ShellOverlay.open.name, sync: true)
+        await state(shows: true)
+        let window = windowed()
+
+        // When
+        let none = await taken(window, from: nil)
+        let fromPage = await taken(window, from: page.view)
+        let fromContent = await taken(window, from: content.view)
+
+        // Then
+        #expect(!none, "an overlay asked to take the keyboard takes none where neither has it")
+        #expect(
+            fromPage && fromContent,
+            "an overlay asked to take the keyboard takes the one its page has, or its content's"
+        )
+    }
+
+    @Test("an overlay keeps the keyboard while an element in it holds the focus, then gives it back to the content")
+    func giveBack() async {
+        // Given
+        _ = await page.ask(Channels.ShellOverlay.open.name, sync: true)
+        let window = windowed()
+        window.makeFirstResponder(surface.view)
+
+        // When
+        await state(shows: true, focused: true)
+        let kept = window.firstResponder === surface.view
+        await state(shows: true)
+
+        // Then
+        #expect(kept, "an overlay keeps the keyboard while an element in it holds the focus")
+        #expect(window.firstResponder === content.view, "then gives it back to the content of the page's window")
+    }
+
     // MARK: - Private
-    private func state(shows: Bool, regions: [JSONValue] = [], materials: [JSONValue] = []) async {
+    private func state(
+        shows: Bool,
+        focused: Bool = false,
+        regions: [JSONValue] = [],
+        materials: [JSONValue] = []
+    ) async {
         let state = JSONValue.object([
-            "shows": .bool(shows), "focused": .bool(false), "regions": .array(regions), "materials": .array(materials)
+            "shows": .bool(shows), "focused": .bool(focused), "regions": .array(regions), "materials": .array(materials)
         ])
         passage.page(page, told: .object(["channel": .string(Channels.ShellOverlay.state.name), "payload": state]))
         await Task.yield()
+    }
+
+    // A window off screen, never shown, holding the page, its overlay and its content.
+    private func windowed() -> NSWindow {
+        let window = NSWindow(
+            contentRect: CGRect(x: -10_000, y: -10_000, width: 400, height: 300),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: true
+        )
+        window.isReleasedWhenClosed = false
+        for view in [page.view, surface.view, content.view] { window.contentView?.addSubview(view) }
+
+        return window
+    }
+
+    // Whether the overlay has the keyboard once asked to take it, `from` holding it before, or none.
+    private func taken(_ window: NSWindow, from: NSView?) async -> Bool {
+        window.makeFirstResponder(from)
+        let take = JSONValue.object(["channel": .string(Channels.ShellOverlay.take.name), "payload": .object([:])])
+        passage.page(page, told: take)
+        await Task.yield()
+
+        return window.firstResponder === surface.view
     }
 
     private static func rect(_ x: Double, _ y: Double, _ width: Double, _ height: Double) -> Rect {

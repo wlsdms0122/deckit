@@ -10,14 +10,15 @@ import Deck
 import DeckitSystem
 
 // The desktop in the host window, the local seat's view of it, as large as the stage it is laid on: each mod's page
-// with a window there at its front window, taking no pointer, so what its overlay draws for a window lands over it,
-// then each normal window in the seat's order, its frame, its content under the title bar of a titled one and its
-// buttons over it, then the overlay of each page laid that shows anything (Overlay.withOverlays). A window opens where
-// its mod left the window of its name, or cascaded from the key window, or from the front window where none is key, at
-// its size no smaller than its minimum, brought forward as orderFront brings it. The frames the windows were left at
-// are kept in `state`, by mod and name with the level they were left at, read once it is, and the desktop goes on with
-// them whether it keeps them or refuses the write. Its content hears its state as it changes (`onState`), a window that
-// resigns key before one that becomes key, and listeners hear each change (`onChange`).
+// with a window there at its front window, taking no pointer, so what its overlay draws for a window lands over it, its
+// overlay spread over the stage where that is a panel window, then each normal window in the seat's order, its frame,
+// its content under the title bar of a titled one and its buttons over it, then the overlay of each page laid that
+// shows anything (Overlay.withOverlays). A window opens where its mod left the window of its name, or cascaded from the
+// key window, or from the front window where none is key, at its size no smaller than its minimum, brought forward as
+// orderFront brings it. The frames the windows were left at are kept in `state`, by mod and name with the level they
+// were left at, read once it is, and the desktop goes on with them whether it keeps them or refuses the write. Its
+// content hears its state as it changes (`onState`), a window that resigns key before one that becomes key, and
+// listeners hear each change (`onChange`).
 @MainActor
 public final class Desktop {
     // MARK: - Property
@@ -89,14 +90,16 @@ public final class Desktop {
         let mod: String
         let name: String?
         let place: Anchored.Place?
+        weak var page: (any StagePage)?
         var size: Size
         var content: (any StagePage)?
         var told: State?
 
-        init(id: Int, mod: String, name: String?, place: Anchored.Place?, size: Size) {
+        init(id: Int, mod: String, name: String?, page: (any StagePage)?, place: Anchored.Place?, size: Size) {
             self.id = id
             self.mod = mod
             self.name = name
+            self.page = page
             self.place = place
             self.size = size
         }
@@ -231,10 +234,17 @@ public final class Desktop {
         orderFront(id, activates: activates)
     }
 
-    // The panel window `id` of the mod `mod`, `size` big, in the bar right of those opened before it, or a view at
-    // `place`.
-    public func openPanel(_ id: Int, mod: String, name: String?, size: Size, place: Anchored.Place? = nil) {
-        panels.append(Panel(id: id, mod: mod, name: name, place: place, size: size))
+    // The panel window `id` of the mod `mod`, its mod's page `page` laid under it, `size` big, in the bar right of
+    // those opened before it, or a view at `place`.
+    public func openPanel(
+        _ id: Int,
+        mod: String,
+        name: String?,
+        page: (any StagePage)? = nil,
+        size: Size,
+        place: Anchored.Place? = nil
+    ) {
+        panels.append(Panel(id: id, mod: mod, name: name, page: page, place: place, size: size))
         update()
     }
 
@@ -481,6 +491,14 @@ public final class Desktop {
             if fronts[key] == nil { pages.append(key) }
             fronts[key] = (page, one.frame)
         }
+        var spreads: [ObjectIdentifier: Rect] = [:] // the pages whose front window is a panel window, over the stage
+        for (panel, frame) in panelsStanding() {
+            guard let page = panel.page, fronts[ObjectIdentifier(page)] == nil else { continue }
+            let key = ObjectIdentifier(page)
+            pages.append(key)
+            fronts[key] = (page, frame)
+            spreads[key] = Rect(x: 0, y: 0, size: stage.size)
+        }
         let under = pages.compactMap { fronts[$0] }.map { Stage.Layer.page($0.page, rect: $0.frame, input: []) }
         let key = floatingKey == nil ? manager.keyOf(Self.local) : nil
         let windows = drawn.flatMap { window, one in framed(window, as: one, key: window.id == key) }
@@ -492,7 +510,7 @@ public final class Desktop {
         let marked = mark.map { one in
             [Stage.Layer.page(dropMark, rect: one.frame, input: [], opacity: one.opacity, scale: Self.scale(one.scale))]
         } ?? []
-        stage.lay(overlay.withOverlays(under + windows + marked + inBar))
+        stage.lay(overlay.withOverlays(under + windows + marked + inBar, spreads: spreads))
         for one in floating {
             let full = Rect(x: 0, y: 0, size: one.frame.size)
             one.stage.lay(overlay.withOverlays(one.content.map { [Stage.Layer.page($0, rect: full)] } ?? []))

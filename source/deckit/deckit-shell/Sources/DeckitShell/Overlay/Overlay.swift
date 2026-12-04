@@ -5,22 +5,26 @@
 //  Created by JSilver on 12/4/26.
 //
 
-import Foundation
+import AppKit
 import Deck
 import DeckitWire
 import DeckitSystem
 
 // The overlay over each page the shell draws in: a document the page opens beside itself, where the kit draws the
 // page's layers, so they are over everything laid with the page. Whatever lays the page lays its overlay at the same
-// rect over all it lays while the overlay shows anything (`withOverlays`), with a material just under it where what
-// it draws is glass, at the opacity that is drawn at, and what asks whose a page is asks `ownerOf`. The page hears
-// where its overlay is laid, from its own top left. It takes the pointer where it draws what takes it, and the
-// keyboard as the page gives it for an element focused there. `allowSurface(page, name, onOpen)` lets a page open
+// rect, or at a wider one it names, over all it lays while the overlay shows anything (`withOverlays`), with a
+// material just under it where what it draws is glass, at the opacity that is drawn at, and what asks whose a page is
+// asks `ownerOf`. The page hears where its overlay is laid, from its own top left. It takes the pointer where it draws
+// what takes it. It has the keyboard as the page gives it for an element focused there, and gives it back to
+// `keyboardOf(page)` once no element drawn in it holds the focus. `allowSurface(page, name, onOpen)` lets a page open
 // the document `name` beside itself, `onOpen(surface)` told as it does: false for a page that may open none.
 @MainActor
 public final class Overlay {
     // MARK: - Property
     public typealias AllowSurface = (any Page, String, @escaping (any OverlaySurface) -> Void) -> Bool
+
+    // The document of the page's that takes its keyboard back from its overlay.
+    public var keyboardOf: (any Page) -> AnyObject = { $0 }
 
     // The document a page opens beside itself for its overlay, by this name.
     static let name = "deckit-overlay"
@@ -75,16 +79,19 @@ public final class Overlay {
     }
 
     // `layers`, and over them the overlay of each page laid that shows anything, at the page's rect and cut to its
-    // clip, taking the pointer where it draws what takes it, each over the materials of what it draws as glass, cut
-    // to it, each at the opacity it told. Each page laid with an overlay hears where that is.
-    public func withOverlays(_ layers: [Stage.Layer]) -> [Stage.Layer] {
+    // clip, or uncut at its spread, a wider rect on the stage (`spreads`, by page), taking the pointer where it draws
+    // what takes it, each over the materials of what it draws as glass, cut to it, each at the opacity it told. Each
+    // page laid with an overlay hears where that is.
+    public func withOverlays(_ layers: [Stage.Layer], spreads: [ObjectIdentifier: Rect] = [:]) -> [Stage.Layer] {
         let over = layers.flatMap { layer -> [Stage.Layer] in
             guard case let .page(page, rect, clip, _, _, _) = layer else { return [] }
-            tellFrame(page, Rect(x: 0, y: 0, width: rect.width, height: rect.height))
+            let spread = spreads[ObjectIdentifier(page)]
+            let at = spread ?? rect
+            tellFrame(page, Rect(x: at.x - rect.x, y: at.y - rect.y, width: at.width, height: at.height))
             guard let held = overlays[ObjectIdentifier(page)], let surface = shown(held) else { return [] }
-            let glass = held.materials.compactMap { glass in Self.material(glass, in: rect) }
+            let glass = held.materials.compactMap { glass in Self.material(glass, in: at) }
 
-            return glass + [.page(surface, rect: rect, clip: clip, input: held.regions)]
+            return glass + [.page(surface, rect: at, clip: spread == nil ? clip : nil, input: held.regions)]
         }
 
         return layers + over
@@ -141,12 +148,25 @@ public final class Overlay {
         held.regions = Self.items(state["regions"]).compactMap(Self.rect)
         held.materials = Self.items(state["materials"]).compactMap(Self.glass)
         if was != (held.shows, held.regions, held.materials) { tell(page) }
+        giveBack(page, held)
     }
 
-    // The keyboard the page has goes to its overlay, for an element focused there.
+    // The keyboard the page has, or the document of its that takes it back, goes to its overlay, for an element
+    // focused there.
     private func take(_ page: any Page) {
-        guard let held = overlays[ObjectIdentifier(page)], let surface = shown(held) else { return }
-        surface.view.window?.makeFirstResponder(surface.view)
+        guard let held = overlays[ObjectIdentifier(page)], let surface = shown(held),
+            [page as AnyObject, keyboardOf(page)].contains(where: Self.holdsKeyboard)
+        else { return }
+        Self.focus(surface)
+    }
+
+    // An overlay with the keyboard while no element drawn in it holds the focus, as one pressed where nothing takes
+    // it, gives it back: the overlay tells what it holds after each press.
+    private func giveBack(_ page: any Page, _ held: Held) {
+        guard !(held.shows && held.focused), let surface = held.surface, !surface.isClosed,
+            Self.holdsKeyboard(surface)
+        else { return }
+        Self.focus(keyboardOf(page))
     }
 
     // The overlay to lay over a page, while it shows anything, or nil.
@@ -166,6 +186,19 @@ public final class Overlay {
 
     private func tell(_ page: AnyObject) {
         for listener in listeners.values { listener(page) }
+    }
+
+    // Whether the keyboard of the window `page` is laid in is in it.
+    private static func holdsKeyboard(_ page: AnyObject) -> Bool {
+        guard let view = (page as? any StagePage)?.view, let responder = view.window?.firstResponder as? NSView
+        else { return false }
+
+        return responder.isDescendant(of: view)
+    }
+
+    private static func focus(_ page: AnyObject) {
+        guard let view = (page as? any StagePage)?.view else { return }
+        view.window?.makeFirstResponder(view)
     }
 
     private static func items(_ value: JSONValue?) -> [JSONValue] {

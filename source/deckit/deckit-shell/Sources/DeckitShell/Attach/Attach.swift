@@ -124,7 +124,9 @@ public final class Attach {
         self.overlay = overlay
         self.state = state
         self.desktop = desktop
-        windows = Windows(desktop: desktop, allowSurface: Self.allowSurface) { page in (page as? ModPage)?.mod }
+        let windows = Windows(desktop: desktop, allowSurface: Self.allowSurface) { page in (page as? ModPage)?.mod }
+        overlay.keyboardOf = { [weak windows] page in windows?.keyboardOf(page) ?? page }
+        self.windows = windows
     }
 
     // MARK: - Public

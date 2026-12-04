@@ -112,6 +112,15 @@ public final class Windows {
         desktop.setContent(id, content)
     }
 
+    // Where the keyboard of a mod's page goes: the content of its window that is key, or of the first it opened, or
+    // the page itself while it has none.
+    func keyboardOf(_ page: any Page) -> AnyObject {
+        let own = windows.values.filter { $0.page === page && $0.surface != nil }.sorted { $0.id < $1.id }
+        let key = own.first { desktop.isKey($0.id) } ?? own.first
+
+        return key?.surface ?? page
+    }
+
     // MARK: - Private
     // A normal window, `width` by `height`, or `size`, no smaller than its minimum, under the title bar its options
     // give it, key unless `activates` is false; a panel window with no anchor, as big, in the bar, or a view at the
@@ -143,7 +152,7 @@ public final class Windows {
         let number = { (field: String) in options[field]?.finite }
         let size = Size(width: number("width") ?? Self.size.width, height: number("height") ?? Self.size.height)
         if panel {
-            desktop.openPanel(id, mod: mod, name: name, size: size, place: place)
+            desktop.openPanel(id, mod: mod, name: name, page: page as? any StagePage, size: size, place: place)
             return Self.answer(id)
         }
         if level == "overlay" {
