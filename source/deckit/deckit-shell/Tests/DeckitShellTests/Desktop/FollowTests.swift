@@ -28,6 +28,7 @@ struct FollowTests {
     init() {
         desktop.bar = 28
         for id in [1, 2] { open(id) }
+        desktop.pressed(by: Desktop.local, 2)
         desktop.sit("s1", name: "Ann")
         desktop.pressed(by: "s1", 1)
     }
@@ -35,11 +36,14 @@ struct FollowTests {
     // MARK: - Test
     @Test("following a seat shows its view in the host window: its order and its key window, under its bar")
     func shows() throws {
+        // Given
+        let own = view
         // When
         let began = desktop.follow("s1")
         let colour = desktop.seated.first { $0.id == "s1" }?.colour
         // Then
         #expect(began)
+        #expect(own == "1,2*")
         #expect(view == "2,1*", "in s1's order, its key window drawn key")
         #expect(desktop.following.shown == Following.Shown(name: "Ann", colour: colour ?? "", bar: 28))
         #expect(desktop.seated.first { $0.id == "s1" }?.following == true)
@@ -95,6 +99,8 @@ struct FollowTests {
     @Test("a shell key ends it and does no more until a key is let go")
     func shellKey() {
         // Given
+        var asked: [Int] = []
+        desktop.onCloseAsked = { id in asked.append(id) }
         let own = view
         _ = desktop.follow("s1")
         // When
@@ -102,9 +108,11 @@ struct FollowTests {
         let held = desktop.pressKey("closeWindow")
         let ending = desktop.laidLayers.compactMap(laid).last
         _ = desktop.unfollowed(down: false)
+        let after = desktop.pressKey("closeWindow")
         // Then
         #expect(taken && held && view == own)
         #expect(ending?.page === desktop.following && ending?.input == [], "the bar has the keyboard, taking no press")
+        #expect(after && asked == [2], "the key does what it does once let go")
     }
 
     @Test("a key ends it, and so does the seat it follows leaving")
