@@ -547,13 +547,13 @@ final class Host {
 
     // The desktop as the person sees it: `{ active, attention, title }`, the active mod by its id, left out where there
     // is none, the mods that ask for attention, and the title of the desktop's window, as the shell titles it.
-    private func desktopSeen() -> JSONValue {
+    private func desktopSeen(_ seat: String) -> JSONValue {
         guard let desktop = shell?.desktop, let window = desktopWindow else { return none("the shell has not started") }
         var seen: [JSONName: JSONValue] = [
-            "attention": .array(desktop.attention.map(JSONValue.string)),
+            "attention": .array(desktop.attention(seat).map(JSONValue.string)),
             "title": .string(window.title)
         ]
-        if let active = desktop.active { seen["active"] = .string(active) }
+        if let active = desktop.active(seat) { seen["active"] = .string(active) }
         return answers(.object(seen))
     }
 
@@ -573,6 +573,10 @@ final class Host {
         guard let deckit, let machine else { return none("deckit was not connected") }
         let what = asked["look"].flatMap(Self.text) ?? ""
         let mod = asked["mod"].flatMap(Self.text) ?? ""
+        let seat = asked["seat"].flatMap(Self.text) ?? Desktop.local
+        if asked["seat"] != nil, !((try? await deckit.seats().list()) ?? []).contains(where: { $0.id == seat }) {
+            return none("no seat \(seat) is open")
+        }
         switch what {
         case "opened":
             return answers(.array(machine.opened))
@@ -606,7 +610,7 @@ final class Host {
             }))
 
         case "windows":
-            let normal = (shell?.desktop.windowsNow() ?? []).map { seen in (seen, "normal") }
+            let normal = (shell?.desktop.windowsNow(seat) ?? []).map { seen in (seen, "normal") }
             let inBar = (shell?.desktop.panelsNow() ?? []).map { seen in (seen, "panel") }
             let over = (shell?.desktop.floatingNow() ?? []).map { seen in (seen, "overlay") }
             return answers(.array((normal + inBar + over).map { seen, level in
@@ -626,7 +630,7 @@ final class Host {
             }))
 
         case "desktop" where shell != nil:
-            return desktopSeen()
+            return desktopSeen(seat)
 
         case "worn" where shell != nil:
             guard case let .array(names) = asked["properties"] ?? .null else { return await worn(mod, []) }

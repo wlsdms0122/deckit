@@ -182,7 +182,7 @@ final class Apps {
     // Every app, in the catalog's order, marked open, with a normal window open, and asking for the local seat's
     // attention.
     private func listed() -> JSONValue {
-        let (opened, attention) = (desktop.modsOpen, desktop.attention)
+        let (opened, attention) = (desktop.modsOpen, desktop.attention())
         return .array(mods.filter { mod in AppFields.isApp(mod.fields) }.map { mod in
             .object([
                 "id": .string(mod.id),

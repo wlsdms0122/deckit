@@ -102,7 +102,7 @@ struct DesktopTests {
         // Then
         let seen = desktop.windowsNow().map { "\($0.id) \($0.key)" }
         #expect(seen == ["1 false", "2 true"], "the window of the mod asked opens in front, key")
-        #expect(desktop.active == "mod-b" && desktop.attention.isEmpty, "the mod asked is active and asks nothing")
+        #expect(desktop.active() == "mod-b" && desktop.attention().isEmpty, "the mod asked is active and asks nothing")
     }
 
     @Test("a request of a mod that may not activate hands nothing")
@@ -116,7 +116,7 @@ struct DesktopTests {
         // Then
         let seen = desktop.windowsNow().map { "\($0.id) \($0.key)" }
         #expect(seen == ["2 false", "1 true"], "the window of the mod asked opens behind the key window")
-        #expect(desktop.attention == ["mod-b"], "the mod asked, held back, asks for attention")
+        #expect(desktop.attention() == ["mod-b"], "the mod asked, held back, asks for attention")
     }
 
     @Test("the host's window is titled by the key window's mod as it changes, an overlay window's keyboard aside")
@@ -129,7 +129,7 @@ struct DesktopTests {
         desktop.request(from: "mod-a", to: "mod-b")
         // When
         desktop.openFloating(2, mod: "mod-b", name: "f", size: Size(width: 200, height: 100), activates: true)
-        let active = desktop.active
+        let active = desktop.active()
         desktop.close(2)
         desktop.close(1)
         // Then
@@ -263,7 +263,7 @@ struct DesktopTests {
         desktop.setContent(2, content)
         let opened = desktop.floatingNow()
         desktop.press(2)
-        let pressed = (desktop.isKey(1), desktop.isKey(2), desktop.active)
+        let pressed = (desktop.isKey(1), desktop.isKey(2), desktop.active())
         desktop.minimize(2)
         desktop.zoom(2)
         desktop.move(2, by: Point(x: 10, y: 20))

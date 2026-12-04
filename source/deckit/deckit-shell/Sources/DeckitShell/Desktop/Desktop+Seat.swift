@@ -47,6 +47,7 @@ extension Desktop {
         guard type == .string("down") else { return .object(["over": .number(Double(window)), "at": at]) }
         hand.down = (window, hit.page, Point(x: x - hit.at.x, y: y - hit.at.y))
         hand.keys = (window, hit.page)
+        pressed(by: seat, window)
 
         return .object(["over": .number(Double(window)), "key": .bool(true), "at": at])
     }

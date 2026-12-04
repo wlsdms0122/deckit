@@ -137,7 +137,7 @@ public final class Desktop {
     }
 
     // The seat at the host window, and the one space the windows are in.
-    static let local = "local"
+    public static let local = "local"
     private static let space = 0
     // The key the frames are kept by, and the levels a window is left at: a normal window's, an overlay window's.
     private static let framesKey = "window-frames"
@@ -484,14 +484,26 @@ public final class Desktop {
         windows[id]?.title
     }
 
-    public func isKey(_ id: Int) -> Bool {
-        floatingKey.map { $0 == id } ?? (manager.keyOf(Self.local) == id)
+    // Whether `id` is key for `seat`, or for any seat where nil. An overlay window with the keyboard is the local
+    // seat's key window.
+    public func isKey(_ id: Int, for seat: String? = Desktop.local) -> Bool {
+        let seats = seat.map { [$0] } ?? manager.seatsIn(Self.space)
+        return seats.contains { one in
+            one == Self.local && floatingKey != nil ? floatingKey == id : manager.keyOf(one) == id
+        }
     }
 
     public func state(of id: Int) -> State? {
         if let one = floatingOf(id) {
             let size = one.frame.size
-            return State(shown: true, key: isKey(id), width: size.width, height: size.height, titleBar: nil, room: nil)
+            return State(
+                shown: true,
+                key: isKey(id, for: nil),
+                width: size.width,
+                height: size.height,
+                titleBar: nil,
+                room: nil
+            )
         }
         if let frame = panelsStanding().first(where: { $0.panel.id == id })?.frame {
             let atEdge = panels.filter { $0.place == nil }
@@ -504,7 +516,7 @@ public final class Desktop {
         let frame = manager.frameOf(id)
         return State(
             shown: manager.isShown(id),
-            key: isKey(id),
+            key: isKey(id, for: nil),
             width: frame?.width ?? 0,
             height: frame?.height ?? 0,
             titleBar: Layout.guideOf(window.bar),
@@ -512,12 +524,13 @@ public final class Desktop {
         )
     }
 
-    // The normal windows in the local seat's order, back to front.
-    public func windowsNow() -> [Seen] {
-        manager.orderOf(Self.local).compactMap { id in
+    // The normal windows in `seat`'s order, back to front.
+    public func windowsNow(_ seat: String = Desktop.local) -> [Seen] {
+        manager.orderOf(seat).compactMap { id in
             guard let window = windows[id], let frame = manager.frameOf(id) else { return nil }
-            let minimized = manager.isMinimized(Self.local, id)
-            return Seen(id: id, mod: window.mod, name: window.name, frame: frame, key: isKey(id), minimized: minimized)
+            let minimized = manager.isMinimized(seat, id)
+            let key = isKey(id, for: seat)
+            return Seen(id: id, mod: window.mod, name: window.name, frame: frame, key: key, minimized: minimized)
         }
     }
 
@@ -556,9 +569,9 @@ public final class Desktop {
         }
     }
 
-    // The mod active at the desktop, and the mods that ask for the person's attention.
-    public var active: String? { activation.activeOf(Self.local) }
-    public var attention: [String] { activation.attentionOf(Self.local) }
+    // The mod active at the desktop for `seat`, and the mods that ask for its attention.
+    public func active(_ seat: String = Desktop.local) -> String? { activation.activeOf(seat) }
+    public func attention(_ seat: String = Desktop.local) -> [String] { activation.attentionOf(seat) }
     // The mods that were active at the desktop, each once, the one last active first.
     public var fronts: [String] { activation.frontsOf(Self.local) }
     // The mods with a normal window open, each once, in the order the first of their windows open opened.
@@ -597,6 +610,30 @@ public final class Desktop {
         frames = .object(next)
     }
 
+    // `seat` sits at the desktop, in the one space, with no window key for it; and leaves it. The local seat stays.
+    public func sit(_ seat: String) {
+        guard manager.spaceOfSeat(seat) == nil else { return }
+        manager.addSeat(seat, space: Self.space)
+        activation.addSeat(seat)
+        update()
+    }
+
+    public func leave(_ seat: String) {
+        guard seat != Self.local, manager.spaceOfSeat(seat) != nil else { return }
+        manager.removeSeat(seat)
+        activation.removeSeat(seat)
+        hands[seat] = nil
+        update()
+    }
+
+    // `seat`'s press on window `id`: in front for it, and key for it alone.
+    func pressed(by seat: String, _ id: Int) {
+        guard let window = windows[id], !manager.isMinimized(seat, id) else { return }
+        activation.input(seat, window.mod)
+        manager.orderFront(by: seat, id)
+        update()
+    }
+
     // Heard each time the windows change: answers its off.
     @discardableResult
     public func onChange(_ listener: @escaping () -> Void) -> () -> Void {
@@ -613,6 +650,9 @@ public final class Desktop {
     private func update() {
         for (ask, place) in placesOf { _ = dialogs.move(ask, dialogAt(place)) }
         let key = manager.keyOf(Self.local).flatMap { windows[$0]?.mod }
+        for seat in manager.seatsIn(Self.space) where seat != Self.local {
+            activation.setActive(seat, manager.keyOf(seat).flatMap { windows[$0]?.mod })
+        }
         activation.setActive(Self.local, floatingKey.flatMap { id in floatingOf(id)?.mod } ?? key)
         layout()
         focus()

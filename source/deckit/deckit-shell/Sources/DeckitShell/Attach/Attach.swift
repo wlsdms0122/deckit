@@ -238,7 +238,11 @@ public final class Attach {
         style.serve(deckit)
         let (desktop, windows) = (desktop, windows)
         Task { [weak desktop] in
-            _ = try await deckit.seats().serve(input: ({ seat, event in
+            let seats = try await deckit.seats()
+            seats.onOpen { [weak desktop] seat in desktop?.sit(seat.id) }
+            seats.onClose { [weak desktop] seat in desktop?.leave(seat.id) }
+            for seat in seats.list() { desktop?.sit(seat.id) }
+            _ = try seats.serve(input: ({ seat, event in
                 try desktop?.entered(seat.id, event) ?? .null
             }, events: Served.events.mapValues(SeatEvent.init)))
         }
