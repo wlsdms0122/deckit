@@ -156,6 +156,15 @@ public final class ModPage: Page {
         try await web.sendDrop(paths.map { URL(fileURLWithPath: $0) }, at: point)
     }
 
+    // `event` put into the page for a seat, `source` naming its devices (WebPageView.put): each key down made for it
+    // is handed to `putting` before the page has it.
+    public func put(_ event: Put, source: String, putting: (NSEvent) -> Void) throws {
+        try web.put(event, source: source) { made in
+            if made.type == .keyDown { putting(made) }
+            return false
+        }
+    }
+
     // The data store named `name` under `key`, a key of the app's own data: a UUID made from them, as WebKit names a
     // data store, the same one deckit-electron/webkit names.
     public static func store(key: String, name: String) -> UUID {
