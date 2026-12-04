@@ -249,6 +249,11 @@ public final class Connected {
         try await system.core.lastRead()
     }
 
+    // The text of the file at `path` in the bundle of `mod`, or nil for none, or one a link takes outside it.
+    public func readFile(_ path: String, in mod: String) async throws -> String? {
+        try await system.core.readFile(path, in: mod)
+    }
+
     // `listener(id)` is told of a mod installed. Answers its off.
     public func onInstalled(_ listener: @escaping (String) -> Void) async throws -> () -> Void {
         try await started.value.mods.onInstalled(listener)

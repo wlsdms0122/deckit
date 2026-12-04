@@ -19,8 +19,8 @@ import DeckitWire
 // frameworks) once the mod has started, detach() as its run ends, the handle `shell` refused ENDED after. The layer
 // keeps of a mod the frames its windows were left at, in what it keeps between runs. Once deckit is connected,
 // `bind(channels)` binds the shell's channels in the passage, answered over the machine's seam, `serve(deckit)` shows
-// the pages' dialogs, and once it started, `bind(web)` shows the web pages shown apart. The desktop is laid on the
-// stage the host app hands.
+// the pages' dialogs and reads the apps, and once it started, `bind(web)` shows the web pages shown apart. The
+// desktop is laid on the stage the host app hands.
 @MainActor
 public final class Attach {
     // MARK: - Property
@@ -99,6 +99,12 @@ public final class Attach {
     // `onTitled(title)`: the host app's window is titled `title` from now on, the name of the mod of the desktop's key
     // window, or the app's where none is key.
     public var onTitled: (String) -> Void = { _ in }
+    // `onFront()`: the host app's window comes in front of the machine's other apps, and the desktop comes up, as an
+    // app that may activate is opened.
+    public var onFront: () -> Void {
+        get { apps.onFront }
+        set { apps.onFront = newValue }
+    }
 
     public var layer: Layer {
         Layer(
@@ -117,6 +123,7 @@ public final class Attach {
     private let files: Files
     private let style = Style()
     private let windows: Windows
+    private let apps: Apps
     private var titling = 0 // the titles asked: one named after a later was asked is told nothing
 
     // MARK: - Initializer
@@ -139,6 +146,7 @@ public final class Attach {
         let windows = Windows(desktop: desktop, allowSurface: Self.allowSurface) { page in (page as? ModPage)?.mod }
         overlay.keyboardOf = { [weak windows] page in windows?.keyboardOf(page) ?? page }
         self.windows = windows
+        apps = Apps(desktop: desktop)
         input.listeners.append { [weak desktop] event, _ in
             guard event.type == .keyDown, let desktop else { return }
             desktop.input((event.window?.firstResponder as? NSView).flatMap(desktop.modOf))
@@ -152,6 +160,7 @@ public final class Attach {
         try windows.bind(channels)
         try theme.bind(channels)
         try style.bind(channels)
+        try apps.bind(channels)
         try channels.answer(Channels.ShellKey.active) { [screen] _, _ in .bool(screen.inFront) }
     }
 
@@ -172,8 +181,9 @@ public final class Attach {
 
     // The dialogs the pages ask, once: each of a window's content, or of a page laid in it, up on the desktop over it,
     // answered as it answers, and any other refused. Each request one mod makes of another hands activation on, and
-    // the host app's window is titled as its key window's mod changes.
+    // the host app's window is titled as its key window's mod changes. The apps are read of the mods.
     public func serve(_ deckit: Connected) throws {
+        apps.serve(deckit)
         let (desktop, windows) = (desktop, windows)
         _ = deckit.onRequest { [weak desktop] request in desktop?.request(from: request.from, to: request.to) }
         desktop.onTitled = { [weak self] mod in self?.title(by: mod, deckit) }

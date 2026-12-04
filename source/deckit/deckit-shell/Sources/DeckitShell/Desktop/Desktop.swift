@@ -506,6 +506,29 @@ public final class Desktop {
     // The mod active at the desktop, and the mods that ask for the person's attention.
     public var active: String? { activation.activeOf(Self.local) }
     public var attention: [String] { activation.attentionOf(Self.local) }
+    // The mods that were active at the desktop, each once, the one last active first.
+    public var fronts: [String] { activation.frontsOf(Self.local) }
+    // The mods with a normal window open, each once, in the order the first of their windows open opened.
+    public var modsOpen: [String] {
+        var seen: Set<String> = []
+        return windows.keys.sorted().compactMap { id in
+            let mod = windows[id]!.mod
+            return seen.insert(mod).inserted ? mod : nil
+        }
+    }
+
+    public func mayActivate(_ mod: String) -> Bool {
+        activation.mayActivate(Self.local, mod)
+    }
+
+    // Each window of `mod` brought in front as orderFront brings one: its normal windows in the order they stand, back
+    // to front, minimized ones too, then its overlay windows. False where it has none open.
+    public func forward(_ mod: String) -> Bool {
+        let normal = manager.orderOf(Self.local, every: true).filter { id in windows[id]?.mod == mod }
+        let ids = normal + floating.filter { one in one.mod == mod }.map(\.id)
+        for id in ids { orderFront(id) }
+        return !ids.isEmpty
+    }
 
     // Whether a frame a window of `mod` was left at is kept.
     public func keepsFramesOf(_ mod: String) -> Bool {
