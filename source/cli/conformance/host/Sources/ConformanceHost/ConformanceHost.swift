@@ -6,9 +6,10 @@
 //
 
 import AppKit
+import DeckitShell
 
-// The host app in the folder its first argument names, set up by the file DECKIT_CONFORMANCE_SETUP names: never
-// active, nothing of it on the person's screen.
+// The host app in the folder its first argument names, set up by the file DECKIT_CONFORMANCE_SETUP names, with the
+// app's menu bar: never active, nothing of it on the person's screen.
 @main
 @MainActor
 enum ConformanceHost {
@@ -29,6 +30,7 @@ enum ConformanceHost {
             exit(1)
         }
         NSApplication.shared.setActivationPolicy(.prohibited)
+        NSApplication.shared.mainMenu = .menuBar()
         let host = Host(setup: setup, folder: URL(filePath: CommandLine.arguments[1], directoryHint: .isDirectory))
         host.start()
         NSApplication.shared.run()
