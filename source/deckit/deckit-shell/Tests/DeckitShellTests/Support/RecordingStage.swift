@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/4/26.
 //
 
+import AppKit
 @testable import DeckitShell
 
 // A desktop's stage that records what it is laid, resized when a test says.
@@ -24,6 +25,8 @@ final class RecordingStage: DesktopStage {
     func hit(_ layers: [Stage.Layer], at point: Point) -> (page: any StagePage, at: Point)? {
         StageModel.hit(StageModel.laid(layers, webPagesIn: { _ in [] }, isClosed: \.isClosed), at: point)
     }
+
+    func gate(_ mayTake: @escaping (NSView, NSView?) -> Bool) {}
 
     func whenResized(_ listener: @escaping () -> Void) -> () -> Void {
         resized.append(listener)

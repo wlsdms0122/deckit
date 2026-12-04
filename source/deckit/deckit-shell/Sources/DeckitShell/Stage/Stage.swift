@@ -32,6 +32,7 @@ public final class Stage {
     private var clips: [ObjectIdentifier: [ClipView]] = [:] // a page -> the clips it is drawn in, outermost first
     private var materials: [MaterialView] = [] // the materials laid, in the order they are, each kept for the next lay
     private var closed = false
+    private var gate: ((NSView, NSView?) -> Bool)?
 
     // MARK: - Initializer
     // `webPagesIn(page)`: the web pages a page shows, each frame in the page.
@@ -66,6 +67,14 @@ public final class Stage {
         self.bounds = bounds
         self.onClose = onClose
         fit(front: front)
+        guarded()
+    }
+
+    // A view in it takes the keyboard of the window it is in only as `mayTake(view, pressed)` lets it, `pressed` the
+    // view a press of the machine's pointer being handled went down on.
+    public func gate(_ mayTake: @escaping (NSView, NSView?) -> Bool) {
+        gate = mayTake
+        guarded()
     }
 
     // Heard each time the stage changes size: answers its off.
@@ -202,6 +211,14 @@ public final class Stage {
         lay([])
         view.removeFromSuperview()
         onClose?()
+    }
+
+    private func guarded() {
+        guard gate != nil else { return }
+        window?.mayTake = { [weak self] view, pressed in
+            guard let self, let gate, view.isDescendant(of: self.view) else { return true }
+            return gate(view, pressed)
+        }
     }
 
     private func unhear() {

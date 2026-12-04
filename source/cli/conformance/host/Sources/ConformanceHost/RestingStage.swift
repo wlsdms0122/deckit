@@ -52,6 +52,10 @@ final class RestingStage: DesktopStage {
         stage.hit(layers, at: point)
     }
 
+    func gate(_ mayTake: @escaping (NSView, NSView?) -> Bool) {
+        stage.gate(mayTake)
+    }
+
     @discardableResult
     func whenResized(_ listener: @escaping () -> Void) -> () -> Void {
         stage.whenResized(listener)

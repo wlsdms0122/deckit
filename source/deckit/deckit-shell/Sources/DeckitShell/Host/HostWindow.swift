@@ -26,6 +26,12 @@ public final class HostWindow: NSObject {
         set { window.setFrame(Self.flipped(newValue), display: true) }
     }
 
+    // Whether a view may take its keyboard (PlacedWindow); nil, any.
+    var mayTake: ((NSView, NSView?) -> Bool)? {
+        get { (window as? PlacedWindow)?.mayTake }
+        set { (window as? PlacedWindow)?.mayTake = newValue }
+    }
+
     public var contentSize: CGSize {
         window.contentView?.bounds.size ?? .zero
     }

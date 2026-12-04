@@ -250,6 +250,7 @@ public final class Desktop {
         manager.addSeat(Self.local, space: Self.space)
         activation.addSeat(Self.local)
         stage.whenResized { [weak self] in self?.resized() }
+        stage.gate { [weak self] view, pressed in self?.mayTake(view, pressed) ?? true }
         _ = overlay.onChange { [weak self] _ in self?.layout() }
     }
 
@@ -638,6 +639,11 @@ public final class Desktop {
         }
         focused = content
         content?.window?.makeFirstResponder(content)
+    }
+
+    // Whether `view`, on the stage, may have the keyboard of the host app's window (KeyboardGate).
+    private func mayTake(_ view: NSView, _ pressed: NSView?) -> Bool {
+        KeyboardGate.mayTake(view, given: focused, pressed: pressed) { view in view.superview }
     }
 
     // The windows as Drawing draws them, the next frame laid once it is due while a motion runs.
