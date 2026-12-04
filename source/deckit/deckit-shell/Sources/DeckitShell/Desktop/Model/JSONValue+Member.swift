@@ -15,6 +15,12 @@ extension JSONValue {
         return nil
     }
 
+    // The items of an array, or nil.
+    var array: [JSONValue]? {
+        if case let .array(items) = self { return items }
+        return nil
+    }
+
     // A finite number, or nil.
     var finite: Double? {
         if case let .number(number) = self, number.isFinite { return number }

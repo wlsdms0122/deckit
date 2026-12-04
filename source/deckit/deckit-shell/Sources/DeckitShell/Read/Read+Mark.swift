@@ -126,14 +126,18 @@ extension Read {
     }
 
     // The document `document` of `page` is at `count`, as its reader told: the mark goes up where that is news, and
-    // the pair is kept. A page that shows another document than it did lost the one before.
+    // the pair is kept. A page that shows another document than it did lost the one before, which goes as a seat was
+    // told of it.
     func noted(_ page: any ReadPage, _ document: Int, _ count: Int) {
         let had = numbers.object(forKey: page)?.intValue
         if let had, had > document { return }
         numbers.setObject(NSNumber(value: document), forKey: page)
         if let last = documents[document]?.pairs.last, last.count >= count { return }
         raise()
-        if let had, had != document { documents[had] = nil }
+        if let had, had != document, documents.removeValue(forKey: had) != nil, let told = given[had] {
+            went(nil, "document \(told)")
+            (given[had], taken[told]) = (nil, nil)
+        }
         var noted = documents[document] ?? Noted(page: page, born: mark, first: count, pairs: [])
         noted.pairs.append((mark, count))
         if noted.pairs.count > Self.kept { noted.pairs.removeFirst() }

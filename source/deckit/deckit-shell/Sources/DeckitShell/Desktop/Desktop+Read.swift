@@ -8,7 +8,8 @@
 import Foundation
 
 // What a reading takes of the desktop, read only: its size, the seats in the order they sat, a seat's windows front
-// to back, the panel windows, and of a normal window its bar, its title and the dialog up last.
+// to back, the panel windows, of a normal window its bar, its title and the dialog up last, and the pages a window
+// shows.
 extension Desktop {
     // A seat as it is read: its user's name, its colour's name, where its pointer is, and its key window.
     struct SeatFact {
@@ -33,6 +34,15 @@ extension Desktop {
         let tile: String?
         let bar: Layout.Bar?
         let title: String
+    }
+
+    // A page a window shows: the part of the window it is, a child's mod, and the seats whose keys go to it, in the
+    // order they sat.
+    struct PageFact {
+        let page: any StagePage
+        let part: String
+        let name: String?
+        let typing: [String]
     }
 
     // MARK: - Property
@@ -97,10 +107,36 @@ extension Desktop {
         windows[id] == nil ? nil : dialogs.inWindow(id).last
     }
 
+    // The pages the normal window or panel window `id` shows: its content, the overlay its content presents, then the
+    // children its mod's regions lay in it, each named by its mod.
+    func pagesRead(_ id: Int) -> [PageFact] {
+        let panel = panels.first { $0.id == id }
+        guard let mod = windows[id]?.mod ?? panel?.mod else { return [] }
+        let content = windows[id]?.content ?? panel?.content
+        let over = content.flatMap { content in overlay.surfaceOver(content) }
+        return (content.map { [PageFact(page: $0, part: "content", name: nil, typing: typingIn($0, of: id))] } ?? [])
+            + (over.map { [PageFact(page: $0, part: "overlay", name: nil, typing: [])] } ?? [])
+            + children(mod).filter { $0.window == id }.map { one in
+                PageFact(page: one.page, part: "child", name: one.child, typing: typingIn(one.page, of: id))
+            }
+    }
+
     // Whether a normal window or a panel window shows `page` as its content or lays it.
     func shows(_ page: AnyObject) -> Bool {
         if let page = page as? any StagePage, windowAt(page) != nil { return true }
 
         return panels.contains { panel in panel.content === page }
+    }
+
+    // The seats whose keys go to `page` of the normal window `id`: the local seat's to every page of its key window,
+    // another seat's to the page it pressed last there, or to the content.
+    private func typingIn(_ page: any StagePage, of id: Int) -> [String] {
+        guard let content = windows[id]?.content else { return [] }
+        return manager.seatsIn(Self.space).filter { seat in
+            guard seat != Self.local else { return isKey(id, for: seat) }
+            guard manager.keyOf(seat) == id else { return false }
+            let keys = hands[seat]?.keys
+            return (keys?.window == id ? keys?.page : content) === page
+        }
     }
 }

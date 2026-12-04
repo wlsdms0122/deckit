@@ -212,7 +212,7 @@ public final class Desktop {
     private var look = FrameLook(Token.of(dark: true))
     let stage: any DesktopStage
     private let machine: any MachineFloating & MachineScreen
-    private let overlay: Overlay
+    let overlay: Overlay
     private(set) var manager = WindowManager<String, Int, Int>()
     private var activation = Activation<String, String>()
     private(set) var windows: [Int: Window] = [:]

@@ -13,7 +13,10 @@ import DeckitSystem
 // json, as data, each with the mark. The desktop reads its size, the seats and the windows front to back in the
 // seat's order, then the panel windows; a window, its parts the shell draws and the documents it shows. Refs: a window
 // is `w<id>`, its parts `w<id>.close`, `.minimize`, `.zoom`, `.bar`, `.edge.<name>` and its dialog's
-// `.dialog.<part>`. A ref of no part names an element of a document, refused GONE where no document has it.
+// `.dialog.<part>`, and an element `<document>.<n>`, the same for every seat: `n` as the reader numbers the element,
+// and `<document>` a count given a document as a seat is first told of it, in the order it is listed, whichever page
+// answered first. A page that waits on its dialog is not read. A ref of no part names an element of a document,
+// refused GONE where no document has it.
 @MainActor
 final class Read {
     // A part the shell draws of a window: its line and where it is on the desktop.
@@ -27,12 +30,15 @@ final class Read {
     private static let levels = ["desktop", "window", "node", "changes"]
     // The knobs of a reading that count.
     private static let counts = ["depth", "items", "text", "lines"]
+    // The knobs a reading hands the readers.
+    private static let knobs: Set<JSONName> = ["depth", "roles", "all", "items", "text", "lines"]
     // The buttons of a title bar, as they read.
     private static let buttons: [Layout.Button: String] = [.close: "Close", .minimize: "Minimize", .zoom: "Zoom"]
     // How many characters of a field's value read, at most.
     private static let valueLength = 40
 
     let desktop: Desktop
+    let pages: PageRead
     let shown: @MainActor (AnyObject) -> Bool
     let names: @MainActor () async -> [String: String]
     // The mark: one count for the desktop.
@@ -52,6 +58,12 @@ final class Read {
     var telling = false
     // What tells the seats the mark the desktop is at.
     var tell: @MainActor (Int) -> Void = { _ in }
+    // Whether a page waits on its dialog.
+    var waits: @MainActor (AnyObject) -> Bool = { _ in false }
+    // A document's number as `PageRead` has it -> the number a seat was told of it, and back; the last told.
+    var given: [Int: Int] = [:]
+    var taken: [Int: Int] = [:]
+    var last = 0
 
     // MARK: - Initializer
     // `pages`: the readers of the pages heard, `shown` whether a window or a panel window shows a page, and `names`
@@ -64,6 +76,7 @@ final class Read {
         names: @escaping @MainActor () async -> [String: String]
     ) {
         self.desktop = desktop
+        self.pages = pages
         self.shown = shown
         self.names = names
         _ = pages.listen { [weak self] heard in
@@ -102,7 +115,8 @@ final class Read {
             let read = desktopOf(seat, names: names)
             (text, data) = (Reading.desktop(read), Self.json(read))
         case "window":
-            let read = try windowOf(seat, try Self.idOf(window ?? .null), names: names)
+            let knobs = query.filter { name, value in Self.knobs.contains(name) && Self.given(value) != nil }
+            let read = try await windowOf(seat, try Self.idOf(window ?? .null), names: names, knobs: .object(knobs))
             (text, data) = (Reading.window(read), Self.json(read))
         default:
             let read = try nodeOf(seat, ref?.string ?? "")
@@ -153,15 +167,46 @@ final class Read {
 
     // MARK: - Private
     // The window or panel window `id` as `seat` reads it, refused NOT_FOUND where none is open.
-    private func windowOf(_ seat: String, _ id: Int, names: [String: String]) throws -> Reading.Outline {
+    // The documents are numbered in the order they are listed, as the pages answer in any order.
+    private func windowOf(
+        _ seat: String,
+        _ id: Int,
+        names: [String: String],
+        knobs: JSONValue
+    ) async throws -> Reading.Outline {
         let fact = desktop.windowRead(id, for: seat) ?? desktop.panelsRead.first { $0.id == id }
         guard let fact else { throw Self.refusal("NOT_FOUND", "no window \(id) is open") }
+        let read = desktop.pagesRead(id).compactMap { one in
+            (one.page as? any ReadPage).flatMap { page in waits(page) ? nil : (fact: one, page: page) }
+        }
+        let asked = read.map { one in Task { @MainActor in try? await pages.outline(one.page, knobs) } }
+        var outlines: [JSONValue?] = []
+        for each in asked { outlines.append(await each.value) }
+        let documents = zip(read, outlines).compactMap { one, outline -> Reading.Document? in
+            guard let outline, let number = outline["document"]?.finite.map(Int.init) else { return nil }
+            noted(one.page, number, Int(outline["count"]?.finite ?? 0))
+            let document = toldOf(number)
+            let size = Size(width: outline["width"]?.finite ?? 0, height: outline["height"]?.finite ?? 0)
+            let lines = (outline["lines"]?.array ?? []).map { line in
+                Self.elementOf(line, document: document, seats: one.fact.typing)
+            }
+            return Reading.Document(document: document, part: one.fact.part, name: one.fact.name, size: size,
+                                    lines: lines)
+        }
         return Reading.Outline(
             window: Self.factOf(fact, names),
             mark: mark,
             parts: partsOf(id, for: seat).map(\.line),
-            documents: []
+            documents: documents
         )
+    }
+
+    // The number a seat is told of the document `PageRead` numbers `document`: the next count where none was.
+    func toldOf(_ document: Int) -> Int {
+        if let told = given[document] { return told }
+        last += 1
+        (given[document], taken[last]) = (last, document)
+        return last
     }
 
     // What `ref` names: a part the shell draws, with where it is; refused GONE for a ref no part or document has.
@@ -295,8 +340,8 @@ final class Read {
     private static func json(_ outline: Reading.Outline) -> JSONValue {
         .object([
             "window": json(outline.window),
-            "parts": .array(outline.parts.map(json)),
-            "documents": .array([]),
+            "parts": .array(outline.parts.map { part in json(part) }),
+            "documents": .array(outline.documents.map(json)),
             "mark": .number(Double(outline.mark))
         ])
     }
@@ -327,13 +372,52 @@ final class Read {
         return .object(members)
     }
 
-    private static func json(_ element: Reading.Element) -> JSONValue {
+    private static func json(_ document: Reading.Document) -> JSONValue {
+        var members: [JSONName: JSONValue] = [
+            "document": .number(Double(document.document)),
+            "part": .string(document.part),
+            "width": .number(document.size.width),
+            "height": .number(document.size.height),
+            "lines": .array(document.lines.map { line in json(line, depth: true) })
+        ]
+        if let name = document.name { members["name"] = .string(name) }
+        return .object(members)
+    }
+
+    // A line of a document as a reader answered it, its ref in the document `document` as a seat is told it, and the
+    // seats whose keys go to the document after `focused`, in the order they sat.
+    private static func elementOf(_ line: JSONValue, document: Int, seats: [String]) -> Reading.Element {
+        let count = { (name: String) in line[name]?.finite.map(Int.init) }
+        let states = (line["states"]?.array ?? []).compactMap(\.string).map { state in
+            state == "focused" ? ([state] + seats).joined(separator: " ") : state
+        }
+        let ref = line["ref"]?.string?.split(separator: ".", maxSplits: 1).last.map { "\(document).\($0)" }
+        return Reading.Element(
+            role: line["role"]?.string ?? "",
+            name: line["name"]?.string,
+            length: count("length"),
+            states: states,
+            items: count("items"),
+            inView: count("inView"),
+            below: count("below"),
+            ref: ref,
+            depth: count("depth") ?? 0
+        )
+    }
+
+    private static func json(_ element: Reading.Element, depth: Bool = false) -> JSONValue {
         var members: [JSONName: JSONValue] = [
             "role": .string(element.role),
             "states": .array(element.states.map(JSONValue.string))
         ]
         if let name = element.name { members["name"] = .string(name) }
         if let ref = element.ref { members["ref"] = .string(ref) }
+        guard depth else { return .object(members) }
+        members["depth"] = .number(Double(element.depth))
+        let counts: [JSONName: Int?] = [
+            "length": element.length, "items": element.items, "inView": element.inView, "below": element.below
+        ]
+        for case let (name, count?) in counts { members[name] = .number(Double(count)) }
         return .object(members)
     }
 

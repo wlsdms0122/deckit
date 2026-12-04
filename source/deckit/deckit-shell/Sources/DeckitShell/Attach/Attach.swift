@@ -292,6 +292,8 @@ public final class Attach {
         _ = deckit.onRequest { [weak desktop] request in desktop?.request(from: request.from, to: request.to) }
         desktop.onTitled = { [weak self] mod in self?.title(by: mod, deckit) }
         var answers: DialogAnswers?
+        var waiting: [Int: ObjectIdentifier] = [:] // the page each dialog up was asked by, by ask
+        reading.waits = { page in waiting.values.contains(ObjectIdentifier(page)) }
         answers = try deckit.dialogs(
             whose: { [weak windows] page in windows?.whose(page) },
             asked: { [weak desktop, weak windows] asked in
@@ -309,10 +311,15 @@ public final class Attach {
                     answers?.refuse(asked.ask)
                     return
                 }
+                waiting[asked.ask] = ObjectIdentifier(page)
             },
-            withdrawn: { [weak desktop] ask in desktop?.withdrawDialog(ask) }
+            withdrawn: { [weak desktop] ask in
+                waiting[ask] = nil
+                desktop?.withdrawDialog(ask)
+            }
         )
         desktop.onDialogAnswer = { ask, answer in
+            waiting[ask] = nil
             switch answer {
             case let .text(text): answers?.answer(ask, .string(text))
             case let .flag(flag): answers?.answer(ask, .bool(flag))

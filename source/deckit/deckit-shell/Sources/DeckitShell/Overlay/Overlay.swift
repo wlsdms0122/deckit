@@ -99,6 +99,11 @@ public final class Overlay {
         return layers + over
     }
 
+    // The overlay `page` presents, while it is shown; or nil.
+    public func surfaceOver(_ page: AnyObject) -> (any OverlaySurface)? {
+        overlays[ObjectIdentifier(page)].flatMap(shown)
+    }
+
     // The page `page` is: itself, or the page whose overlay it is.
     public func ownerOf(_ page: AnyObject) -> AnyObject {
         guard let owner = overlays.values.first(where: { $0.surface === page })?.page else { return page }
