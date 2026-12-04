@@ -80,7 +80,7 @@ struct KeptFramesTests {
     func notRead() async throws {
         // Given
         let desktop = Desktop(
-            stage: DesktopTests.RecordingStage(),
+            stage: RecordingStage(),
             machine: RecordingMachine(),
             overlay: Overlay { _, _, _ in false },
             state: KeptState(folder: "shell")
@@ -111,7 +111,7 @@ struct KeptFramesTests {
         let state = KeptState(folder: "shell")
         try await state.load(from: core, log: Log(folder: home.appending(path: "log"), name: "test"))
         let desktop = Desktop(
-            stage: DesktopTests.RecordingStage(),
+            stage: RecordingStage(),
             machine: RecordingMachine(),
             overlay: Overlay { _, _, _ in false },
             state: state

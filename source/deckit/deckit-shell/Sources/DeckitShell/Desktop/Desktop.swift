@@ -9,17 +9,6 @@ import Foundation
 import Deck
 import DeckitSystem
 
-// Where the desktop lays its pages: a stage `size` big, laid bottom to top, heard as it resizes.
-@MainActor
-public protocol DesktopStage: AnyObject {
-    var size: Size { get }
-    func lay(_ layers: [Stage.Layer])
-    @discardableResult
-    func whenResized(_ listener: @escaping () -> Void) -> () -> Void
-}
-
-extension Stage: DesktopStage {}
-
 // The desktop in the host window, the local seat's view of it, as large as the stage it is laid on: each mod's page
 // with a window there at its front window, taking no pointer, so what its overlay draws for a window lands over it,
 // then each normal window in the seat's order, its frame, its content under the title bar of a titled one and its

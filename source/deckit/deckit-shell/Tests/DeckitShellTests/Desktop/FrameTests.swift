@@ -16,7 +16,7 @@ import DeckitSystem
 @MainActor
 struct FrameTests {
     // MARK: - Property
-    private let stage = DesktopTests.RecordingStage()
+    private let stage = RecordingStage()
     private let desktop: Desktop
 
     // MARK: - Initializer

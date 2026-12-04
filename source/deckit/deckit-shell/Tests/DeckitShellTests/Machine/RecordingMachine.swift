@@ -21,7 +21,7 @@ final class RecordingMachine: MachineFolders, MachineReveal, MachineKeys, Machin
     var pointerArea: Rect { areas[pointerOn] }
     var pointerOn = 0
     private(set) var dark = false
-    private(set) var floated: [Int: DesktopTests.RecordingStage] = [:]
+    private(set) var floated: [Int: RecordingStage] = [:]
 
     private var held: [Chord.Keystroke: @MainActor () -> Void] = [:]
     private var changed: [@MainActor () -> Void] = []
@@ -63,7 +63,7 @@ final class RecordingMachine: MachineFolders, MachineReveal, MachineKeys, Machin
 
     func float(_ id: Int, at frame: Rect) -> any DesktopStage {
         asked.append("float \(id) \(Self.line(frame))")
-        let stage = DesktopTests.RecordingStage()
+        let stage = RecordingStage()
         stage.size = frame.size
         floated[id] = stage
         return stage

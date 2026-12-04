@@ -8,8 +8,8 @@
 import Foundation
 
 // A view under an anchor is a panel window that stands under a rect another window's mod named in its content
-// (Window/Model/Anchor); a view at a place is one that stands at a place of the stage named here. Every rect is
-// given, none is measured here. Windows are named by the ids the caller keeps.
+// (Anchor); a view at a place is one that stands at a place of the stage named here. Every rect is given, none is
+// measured here. Windows are named by the ids the caller keeps.
 public enum Anchored {
     // How far a view stays inside the stage and the desktop and under its anchor, the widths it is held between, the
     // least it is high, and its corners.

@@ -15,26 +15,6 @@ import DeckitSystem
 @MainActor
 struct DesktopTests {
     // MARK: - Property
-    final class RecordingStage: DesktopStage {
-        var size = Size(width: 1280, height: 800)
-        private(set) var laid: [Stage.Layer] = []
-        private var resized: [() -> Void] = []
-
-        func lay(_ layers: [Stage.Layer]) {
-            laid = layers
-        }
-
-        func whenResized(_ listener: @escaping () -> Void) -> () -> Void {
-            resized.append(listener)
-            return {}
-        }
-
-        func resize(_ size: Size) {
-            self.size = size
-            resized.forEach { $0() }
-        }
-    }
-
     final class Page: StagePage {
         let view = NSView()
         var inputRegion: [CGRect]?
