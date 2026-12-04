@@ -27,7 +27,7 @@ async function swiftOf() {
     // The token reads the system's settings as it is made: here none asks for less motion, transparency or more
     // contrast, the values on the root before any media query.
     globalThis.window ??= { matchMedia: () => ({ matches: false }) };
-    const { tokenOf, propertiesOf } = await import(pathToFileURL(TOKEN).href);
+    const { tokenOf, propertiesOf, SEAT_COLOURS } = await import(pathToFileURL(TOKEN).href);
     const [light, dark] = [LOOKS.light.theme, LOOKS.dark.theme].map((theme) => rootOf(propertiesOf(tokenOf(theme))));
     const names = Object.keys(dark).sort();
     const same = names.filter((name) => light[name] === dark[name]);
@@ -50,7 +50,8 @@ async function swiftOf() {
         '// this differs from what they give.',
         '',
         "// The kit's token on a page's root in the host app's look, dark (true) or light: `theme`, the look the host app",
-        '// hands the kit; `properties`, the custom properties alike in both looks, and `looks`, those that differ.',
+        '// hands the kit; `properties`, the custom properties alike in both looks, and `looks`, those that differ; and',
+        '// `seatColours`, the colours seats are told apart by, in the order they are taken.',
         'enum Token {',
         '    static let theme: [Bool: [String: String]] = [',
         ...looks((_, look) => look.theme, Object.keys(LOOKS.dark.theme).sort()),
@@ -61,6 +62,7 @@ async function swiftOf() {
         '    static let looks: [Bool: [String: String]] = [',
         ...looks((values) => values, differ),
         '    ]',
+        `    static let seatColours = [${SEAT_COLOURS.map(text).join(', ')}]`,
         '',
         "    // The custom properties on a page's root in the look, dark or light.",
         '    static func of(dark: Bool) -> [String: String] {',

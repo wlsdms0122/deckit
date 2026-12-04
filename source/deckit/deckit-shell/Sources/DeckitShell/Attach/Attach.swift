@@ -127,6 +127,7 @@ public final class Attach {
     private let windows: Windows
     private let apps: Apps
     private let region: Region
+    private let seats: ShellSeats
     private let drop = Drop()
     private let keys: Keys
     private var titling = 0 // the titles asked: one named after a later was asked is told nothing
@@ -164,6 +165,8 @@ public final class Attach {
         self.windows = windows
         let apps = Apps(desktop: desktop)
         self.apps = apps
+        let seats = ShellSeats(desktop: desktop)
+        self.seats = seats
         let region = Region(icons: { [weak apps] in await apps?.icons() ?? [:] }) { page in (page as? ModPage)?.mod }
         self.region = region
         apps.onRead = { [weak region] in region?.read() }
@@ -218,6 +221,7 @@ public final class Attach {
         try style.bind(channels)
         try apps.bind(channels)
         try region.bind(channels)
+        try seats.bind(channels)
         try drop.bind(channels)
         try keys.bind(channels)
         try channels.answer(Channels.ShellKey.active) { [screen] _, _ in .bool(screen.inFront) }
@@ -249,9 +253,10 @@ public final class Attach {
         let (desktop, windows) = (desktop, windows)
         Task { [weak self, weak desktop] in
             let seats = try await deckit.seats()
-            seats.onOpen { [weak desktop] seat in desktop?.sit(seat.id) }
-            seats.onClose { [weak desktop] seat in desktop?.leave(seat.id) }
-            for seat in seats.list() { desktop?.sit(seat.id) }
+            seats.onOpen { [weak desktop] seat in desktop?.sit(Self.idOf(seat)) }
+            seats.onClose { [weak desktop] seat in desktop?.leave(Self.idOf(seat)) }
+            for seat in seats.list() { desktop?.sit(Self.idOf(seat)) }
+            self?.seats.serve(seats)
             self?.seatOf = { source in seats.list().first { $0.source == source } }
             self?.teller = try seats.serve(
                 input: ({ seat, event in try desktop?.entered(seat.id, event) ?? .null },
@@ -292,6 +297,11 @@ public final class Attach {
     }
 
     // MARK: - Private
+    // The desktop's id of `seat`: the local seat's its own.
+    private static func idOf(_ seat: OpenSeat) -> String {
+        seat.local ? Desktop.local : seat.id
+    }
+
     // The host app's window titled by the name `mod` is listed by, or by the app's where `mod` is nil or nameless.
     private func title(by mod: String?, _ deckit: Connected) {
         titling += 1

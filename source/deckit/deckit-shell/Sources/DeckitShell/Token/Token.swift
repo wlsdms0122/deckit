@@ -6,7 +6,8 @@
 // this differs from what they give.
 
 // The kit's token on a page's root in the host app's look, dark (true) or light: `theme`, the look the host app
-// hands the kit; `properties`, the custom properties alike in both looks, and `looks`, those that differ.
+// hands the kit; `properties`, the custom properties alike in both looks, and `looks`, those that differ; and
+// `seatColours`, the colours seats are told apart by, in the order they are taken.
 enum Token {
     static let theme: [Bool: [String: String]] = [
         true: [
@@ -185,6 +186,7 @@ enum Token {
             "--deckit-warn-ink": "#8a6100"
         ]
     ]
+    static let seatColours = ["blue", "green", "orange", "purple", "pink", "teal"]
 
     // The custom properties on a page's root in the look, dark or light.
     static func of(dark: Bool) -> [String: String] {

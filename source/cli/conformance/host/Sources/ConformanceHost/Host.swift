@@ -239,12 +239,17 @@ final class Host {
             case "parties":
                 return await partiesSettled(asked["attached"])
 
-            // The machine takes no ask to sit: none is held to name or answer.
+            // The ask to sit handed last that no party names is the party's, as the runner tells.
             case "asked":
+                machine?.name(asked["party"].flatMap(Self.text) ?? "")
                 return .object([:])
 
             case "answer":
-                return none("the host holds no ask of \(asked["party"].flatMap(Self.text) ?? "")")
+                let party = asked["party"].flatMap(Self.text) ?? ""
+                guard machine?.answer(party, allow: asked["allow"] == .bool(true)) == true else {
+                    return none("the host holds no ask of \(party)")
+                }
+                return .object([:])
 
             case "window" where shell != nil:
                 return await hand(asked)

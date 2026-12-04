@@ -16,12 +16,13 @@ import DeckitShell
 // The machine as the conformance host gives it, keeping each thing it is asked for a look and reaching none of the
 // person's: it opens no address, keeping each one; shows no notification, keeping each one and pressing it when asked;
 // keeps the clipboard in a file of the run's; knows the app for an address of a scheme only where the case names one;
-// takes no ask to sit; hears no page's dialog; keeps what the web engine keeps in a file of the host app's folder;
-// lets a request fetched through a web session reach no address but on the loopback address, where the runner serves
-// the case's sites; shows no dialog of folders, the person choosing the folders the case names; shows no path where it
-// lies, keeping each one; has a screen of its own, in the look the case names; floats each overlay window in a
-// window of the host's off every screen, never shown nor given the keyboard; and holds the chords the shell asks for
-// outside the app here, never with the machine, but one the case names unavailable or one held already.
+// holds an ask to sit on the base shell and answers no on another base; hears no page's dialog; keeps what the web
+// engine keeps in a file of the host app's folder; lets a request fetched through a web session reach no address but on
+// the loopback address, where the runner serves the case's sites; shows no dialog of folders, the person choosing the
+// folders the case names; shows no path where it lies, keeping each one; has a screen of its own, in the look the case
+// names; floats each overlay window in a window of the host's off every screen, never shown nor given the keyboard; and
+// holds the chords the shell asks for outside the app here, never with the machine, but one the case names unavailable
+// or one held already.
 @MainActor
 final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpening, MachineApp, MachineSitting,
     MachineDialogs, WebKeeping, WebReaching, MachineFolders, MachineReveal, MachineScreen, MachineFloating,
@@ -58,6 +59,10 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
     private let unavailable: Set<Chord.Keystroke>
     private var held: [Chord.Keystroke: (hold: Int, pressed: @MainActor () -> Void)] = [:]
     private var holds = 0
+    // Each ask to sit held and not yet answered, in order, `party` the name the runner gave it, nil until then. One
+    // whose party left stays held, and its answer seats nobody.
+    private var asks: [(party: String?, answer: CheckedContinuation<Bool, Never>)] = []
+    private let holdsAsks: Bool
 
     // MARK: - Initializer
     init(app: (name: String, version: String), setup: Setup) {
@@ -67,6 +72,7 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
         chosen = setup.chosen
         unavailable = Set((setup.unavailable ?? []).compactMap(Chord.keystrokeOf))
         dark = setup.appearance == "dark"
+        holdsAsks = setup.base == "shell"
         keptFile = URL(filePath: setup.electron).appending(path: "web.json")
         kept = (try? Data(contentsOf: keptFile))
             .flatMap { data in try? JSONDecoder().decode([String: JSONValue].self, from: data) } ?? [:]
@@ -127,7 +133,21 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
     func restart() {}
 
     func ask(toSit user: User) async throws -> Bool {
-        false
+        guard holdsAsks else { return false }
+        return await withCheckedContinuation { answer in asks.append((nil, answer)) }
+    }
+
+    // The ask held last that no party names is `party`'s.
+    func name(_ party: String) {
+        guard let at = asks.lastIndex(where: { ask in ask.party == nil }) else { return }
+        asks[at].party = party
+    }
+
+    // The ask of `party` answered, `allow` whether its user may sit: whether one of it was held.
+    func answer(_ party: String, allow: Bool) -> Bool {
+        guard let at = asks.firstIndex(where: { ask in ask.party == party }) else { return false }
+        asks.remove(at: at).answer.resume(returning: allow)
+        return true
     }
 
     func dialogs(_ answer: @escaping @MainActor (any Page, PageDialog) async -> JSONValue?) {}

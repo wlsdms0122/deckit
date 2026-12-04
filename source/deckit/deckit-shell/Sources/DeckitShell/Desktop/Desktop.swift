@@ -234,6 +234,9 @@ public final class Desktop {
     private var listened = 0
     private var titled: String? // the mod the host app's window was titled by last
     var hands: [String: Hand<Int, any StagePage>] = [:] // each seat's, by its id
+    private var colours = Colours<String>(Token.seatColours) // the colour each seat is told apart by
+    // The seat whose view the host window shows in the local seat's place, the local seat following it; or nil.
+    private(set) var followed: String?
     private(set) var laidLayers: [Stage.Layer] = [] // back to front, as last laid
     private var laidParts = Laid(under: [], windows: [:], over: [], spreads: [:]) // laidLayers, before overlays
     private weak var focused: NSView? // the key window's content, given the keyboard last
@@ -259,6 +262,7 @@ public final class Desktop {
         self.state = state
         manager.addSeat(Self.local, space: Self.space)
         activation.addSeat(Self.local)
+        colours.take(Self.local)
         stage.whenResized { [weak self] in self?.resized() }
         stage.gate { [weak self] view, pressed in self?.mayTake(view, pressed) ?? true }
         _ = overlay.onChange { [weak self] _ in self?.layout() }
@@ -629,6 +633,7 @@ public final class Desktop {
         guard manager.spaceOfSeat(seat) == nil else { return }
         manager.addSeat(seat, space: Self.space)
         activation.addSeat(seat)
+        colours.take(seat)
         update()
     }
 
@@ -636,8 +641,27 @@ public final class Desktop {
         guard seat != Self.local, manager.spaceOfSeat(seat) != nil else { return }
         manager.removeSeat(seat)
         activation.removeSeat(seat)
+        colours.give(seat)
         hands[seat] = nil
+        if followed == seat { followed = nil }
         update()
+    }
+
+    // Who sits, in the order they sat: each seat's id, the name of the colour it is told apart by, and whether the
+    // host window shows its view.
+    public var seated: [(id: String, colour: String, following: Bool)] {
+        manager.seatsIn(Self.space).map { seat in (seat, colours.of(seat) ?? "", seat == followed) }
+    }
+
+    // The host window shows the view of `seat`, the local seat following it, or the local seat's own again with nil
+    // or the local seat: answers whether it shows that seat's now.
+    public func follow(_ seat: String?) -> Bool {
+        let next = seat.flatMap { seat in seat != Self.local && isSeated(seat) ? seat : nil }
+        if next != followed {
+            followed = next
+            update()
+        }
+        return seat != nil && followed == seat
     }
 
     // `seat`'s press on window `id`: in front for it, and key for it alone.
