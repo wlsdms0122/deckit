@@ -40,50 +40,6 @@ final class WebPage: NSObject {
     private static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
     // WebKit's code for a load its navigation's policy turned into something else, a download.
     private static let interruptedByPolicy = (domain: "WebKitErrorDomain", code: 102)
-    // WebKit opens a menu of its own on a press whose `contextmenu` the page did not prevent, and on a press of the
-    // main button or Space on a `select` that shows one option at a time; and a window of its own on a click of the
-    // main button or Space on an `input` of type `date`, `datetime-local` or `color` that is not read-only. Only the
-    // machine's screen would show them. Every frame prevents those before any listener hears them, so none opens; the
-    // event tells each world only what that world's listeners did to it, and goes on to them as before. An element is
-    // told by its tag, not its class: one made in another document, as a window's content is, keeps that document's.
-    // In deckit's world each press or key held but `contextmenu` posts `unsupported`, for the alert shown in place of
-    // what it would open. `showPicker()` of such an `input`, which opens its window whatever is prevented, throws.
-    private static func menuless(posts: Bool) -> String {
-        """
-        (() => {
-            const prevent = Event.prototype.preventDefault;
-            const take = (event) => {
-                let prevented = false;
-                Object.defineProperties(event, {
-                    preventDefault: { value() { prevented ||= event.cancelable; } },
-                    defaultPrevented: { get: () => prevented },
-                    returnValue: { get: () => !prevented, set(value) { if (!value) event.preventDefault(); } }
-                });
-                prevent.call(event);
-            };
-            const windowed = ['date', 'datetime-local', 'color'];
-            const opens = ({ type, target, button, key }) =>
-                (type === 'keydown' ? key === ' ' :
-                    button === 0 && type === (target.localName === 'select' ? 'mousedown' : 'click')) &&
-                (target.localName === 'select' ? !target.multiple && target.size <= 1 :
-                    target.localName === 'input' && !target.readOnly && windowed.includes(target.type));
-            const { showPicker } = HTMLInputElement.prototype;
-            HTMLInputElement.prototype.showPicker = function () {
-                if (windowed.includes(this.type)) throw new DOMException('Not supported', 'NotSupportedError');
-                return showPicker.call(this);
-            };
-            addEventListener('contextmenu', (event) => event.isTrusted && take(event), true);
-            for (const type of ['mousedown', 'click', 'keydown']) {
-                addEventListener(type, (event) => {
-                    if (!event.isTrusted || !opens(event)) return;
-                    take(event);
-                    \(posts ? "webkit.messageHandlers.\(unsupported).postMessage('');" : "")
-                }, true);
-            }
-        })();
-        """
-    }
-
     let id: Int
     let view: WebPageView
     private let emitter: Emitter
@@ -502,10 +458,12 @@ final class WebPage: NSObject {
         emitter.emit("stopped")
     }
 
+    // Each frame starts menuless in both worlds; in deckit's, each press or key it prevents posts `unsupported`, for
+    // the alert shown in place of what it would open. Then `scripts`.
     private static func add(_ scripts: [UserScript], to controller: WKUserContentController) {
         for world in [WKContentWorld.page, deckitWorld] {
             controller.addUserScript(WKUserScript(
-                source: menuless(posts: world == deckitWorld),
+                source: Menuless.script(posting: world == deckitWorld ? unsupported : nil),
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: false,
                 in: world
