@@ -41,6 +41,41 @@ struct ModPageTests {
         }
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func aPageAsksItsDialogsOfItsDialogsAndIsRefusedAsItCloses() async throws {
+        let dialogs = PageDialogs()
+        var asked: [PageDialog] = []
+        var waiting: CheckedContinuation<JSONValue?, Never>?
+        dialogs.dialogs { _, dialog in
+            asked.append(dialog)
+            if dialog.kind == "confirm" { return .bool(true) }
+            return await withCheckedContinuation { continuation in waiting = continuation }
+        }
+        let store = ModPage.store(key: UUID().uuidString, name: "deckit:test:dialogs")
+        let (page, window, _) = try await started(in: store)
+        page.dialogs = dialogs
+        var ended = false
+        _ = dialogs.watch(page) { ended = true }
+
+        let confirmed = try await page.web.callAsyncJavaScript("return confirm('Sure?')", contentWorld: .page)
+        #expect(confirmed as? Bool == true)
+        var prompted: Result<Any?, any Error>?
+        page.web.callAsyncJavaScript("return prompt('Name?', 'a')", in: nil, in: .page) { result in
+            prompted = result.map { $0 }
+        }
+        try await until { asked.count == 2 }
+        #expect(asked.map(\.kind) == ["confirm", "prompt"])
+        #expect(asked.map(\.message) == ["Sure?", "Name?"])
+        #expect(asked.last?.value == "a")
+
+        page.close()
+        #expect(ended)
+        waiting?.resume(returning: .string("late"))
+        try await until { prompted != nil }
+        #expect((try? prompted?.get()) as? String == nil)
+        withExtendedLifetime(window) {}
+    }
+
     @Test
     func aStoreIsNamedAsDeckitElectronNamesIt() {
         // storeOf('key', 'deckit:id:deckit://mod.mod') of deckit-electron/webkit/model/store.js.
@@ -53,6 +88,23 @@ struct ModPageTests {
     // MARK: - Private
     // The page of mod-b in `store`, from its load to its close; the page and its window are let go as it returns.
     private func run(in store: UUID) async throws {
+        let (page, window, main) = try await started(in: store)
+        let asked = main.asked.map { "\($0.carrier) \($0.channel)" }
+        #expect(asked.starts(with: ["sync deckit-shell:page-setup", "sync deckit-shell:mod-load"]))
+        #expect(asked.contains("async deckit-shell:connection-begin"))
+        #expect(main.opened == ["https://example.com/started"])
+
+        page.tell(.object(["channel": .string("deckit-shell:mod-stop"), "id": .number(1), "payload": .object([:])]))
+        try await until { main.told.contains { $0.channel == "deckit-shell:mod-stop" } }
+        #expect(main.told.first { $0.channel == "deckit-shell:mod-stop" }?.body["id"] == .number(1))
+
+        await #expect(throws: StoreInUse.self) { try await ModPage.remove(store: store) }
+        page.close()
+        withExtendedLifetime(window) {}
+    }
+
+    // The page of mod-b in `store`, started, its listener `main`, in a window off screen that is never shown.
+    private func started(in store: UUID) async throws -> (ModPage, NSWindow, Main) {
         let script = try String(contentsOf: Self.root.appendingPathComponent(".build/page.js"), encoding: .utf8)
         let folder = Self.mods.appendingPathComponent("mod-b")
         let main = Main(source: try String(contentsOf: folder.appendingPathComponent("main.js"), encoding: .utf8))
@@ -67,19 +119,9 @@ struct ModPageTests {
         page.listener = main
         window.contentView?.addSubview(page.view)
         page.load()
-
         try await until { main.told.contains { $0.channel == "deckit-shell:mod-started" } }
-        let asked = main.asked.map { "\($0.carrier) \($0.channel)" }
-        #expect(asked.starts(with: ["sync deckit-shell:page-setup", "sync deckit-shell:mod-load"]))
-        #expect(asked.contains("async deckit-shell:connection-begin"))
-        #expect(main.opened == ["https://example.com/started"])
 
-        page.tell(.object(["channel": .string("deckit-shell:mod-stop"), "id": .number(1), "payload": .object([:])]))
-        try await until { main.told.contains { $0.channel == "deckit-shell:mod-stop" } }
-        #expect(main.told.first { $0.channel == "deckit-shell:mod-stop" }?.body["id"] == .number(1))
-
-        await #expect(throws: StoreInUse.self) { try await ModPage.remove(store: store) }
-        page.close()
+        return (page, window, main)
     }
 
     private func until(_ done: () -> Bool) async throws {

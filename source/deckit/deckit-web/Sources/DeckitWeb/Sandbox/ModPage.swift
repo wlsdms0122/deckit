@@ -15,7 +15,8 @@ import DeckitSystem
 // `store`, every frame of it menuless (Menuless) and every document of it starting with `script` in deckit's world,
 // the page's own world seeing none of it. What it tells and asks crosses on the carriers `deck-tell`, `deck-ask` and
 // `deck-ask-sync` to its listener, and on any other carrier to its environment. It takes the pointer only inside its
-// `inputRegion` while it has one.
+// `inputRegion` while it has one. Its dialogs, and its surfaces', are asked of `dialogs`, and refused where it has
+// none.
 @MainActor
 public final class ModPage: Page {
     // MARK: - Property
@@ -33,11 +34,12 @@ public final class ModPage: Page {
 
     public weak var listener: (any PageListener)?
     public weak var environment: (any PageEnvironment)?
+    public weak var dialogs: PageDialogs?
     public var isGone: Bool { closed || navigation.ended }
     let web: WebPageView
     private let messages: Messages
     private let navigation = PageNavigation()
-    private let opening = PageOpening()
+    private let ui = PageUI()
     private var allowed: [String: (SurfacePage) -> Void] = [:] // a name -> who is told of the surface it opens
     private var target: String? // the name the page's window.open under way targets, as the page tells it
     private var surfaces: [String: SurfacePage] = [:] // a name -> the surface open by it
@@ -96,8 +98,12 @@ public final class ModPage: Page {
             return try await environment.page(self, asked: body, on: carrier)
         }
         web.navigationDelegate = navigation
-        web.uiDelegate = opening
-        opening.open = { [weak self] configuration, url in self?.surface(configuration, url: url) }
+        web.uiDelegate = ui
+        ui.open = { [weak self] configuration, url in self?.surface(configuration, url: url) }
+        ui.asking = { [weak self] dialog in
+            guard let self else { return nil }
+            return await dialogs?.ask(self, dialog)
+        }
         navigation.ending = { [weak self] ending in
             guard let self else { return }
             listener?.page(self, ended: ending)
@@ -129,10 +135,12 @@ public final class ModPage: Page {
         ) { _ in }
     }
 
-    // The page stops and runs nothing more; once every page of its store is closed, the store may be removed.
+    // The page stops and runs nothing more, its dialogs refused; once every page of its store is closed, the store may
+    // be removed.
     public func close() {
         guard !closed else { return }
         closed = true
+        ui.refuse()
         web.stopLoading()
         web.configuration.userContentController.removeAllScriptMessageHandlers()
         web.configuration.userContentController.removeAllUserScripts()
@@ -141,6 +149,7 @@ public final class ModPage: Page {
         Self.open[store, default: 1] -= 1
         if Self.open[store] == 0 { Self.open[store] = nil }
         listener?.page(self, ended: .destroyed)
+        dialogs?.ended(self)
     }
 
     // The page may open the document `name` beside itself by `window.open('', name)`, one at a time, `opened(surface)`
@@ -207,6 +216,7 @@ public final class ModPage: Page {
             let opened = allowed[name]
         else { return nil }
         let surface = SurfacePage(name: name, configuration: configuration)
+        surface.dialogs = dialogs
         surfaces[name] = surface
         surface.onClose = { [weak self, weak surface] in
             if let self, self.surfaces[name] === surface { self.surfaces[name] = nil }
@@ -214,21 +224,6 @@ public final class ModPage: Page {
         opened(surface)
 
         return surface.web
-    }
-}
-
-// What a mod's page asks to open, handed to `open(configuration, url)`: the view it opens, or nil for none.
-@MainActor
-private final class PageOpening: NSObject, WKUIDelegate {
-    var open: (WKWebViewConfiguration, URL?) -> WKWebView? = { _, _ in nil }
-
-    func webView(
-        _ webView: WKWebView,
-        createWebViewWith configuration: WKWebViewConfiguration,
-        for navigationAction: WKNavigationAction,
-        windowFeatures: WKWindowFeatures
-    ) -> WKWebView? {
-        open(configuration, navigationAction.request.url)
     }
 }
 

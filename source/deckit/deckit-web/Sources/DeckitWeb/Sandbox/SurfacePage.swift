@@ -7,12 +7,15 @@
 
 import AppKit
 import WebKit
+import Deck
+import DeckitSystem
 
 // A document a mod's page opened beside itself by `window.open('', name)` (ModPage.allowSurface): a page of the
 // opener's engine that runs none of deckit's script, the opener's to draw in, taking the pointer only inside its
-// `inputRegion` while it has one. It is closed with its opener.
+// `inputRegion` while it has one. It is closed with its opener. As a page, it asks its dialogs of the opener's
+// `dialogs` and loads, is told and runs nothing of deckit's.
 @MainActor
-public final class SurfacePage {
+public final class SurfacePage: Page {
     // MARK: - Property
     public let name: String
     public var view: NSView { web }
@@ -21,11 +24,16 @@ public final class SurfacePage {
         set { web.inputRegion = newValue }
     }
 
+    public weak var listener: (any PageListener)?
     public private(set) var isClosed = false
+    public var isGone: Bool { isClosed }
+    public var runsSource: Bool { false }
     // The paths of the files dropped on the page last.
     public var droppedFiles: [String] { web.droppedFiles.map(\.path) }
     let web: WebPageView
     var onClose: () -> Void = {}
+    weak var dialogs: PageDialogs?
+    private let ui = PageUI()
 
     // MARK: - Initializer
     // With the configuration WebKit gives a window the opener opens, its scripts and handlers left out but Menuless.
@@ -39,15 +47,27 @@ public final class SurfacePage {
             in: .page
         ))
         web = WebPageView(frame: .zero, configuration: configuration)
+        web.uiDelegate = ui
+        ui.asking = { [weak self] dialog in
+            guard let self else { return nil }
+            return await dialogs?.ask(self, dialog)
+        }
     }
 
     // MARK: - Public
+    public func load() {}
+
+    public func tell(_ message: JSONValue) {}
+
+    // The page stops, its dialogs refused.
     public func close() {
         guard !isClosed else { return }
         isClosed = true
+        ui.refuse()
         web.stopLoading()
         web.removeFromSuperview()
         onClose()
+        dialogs?.ended(self)
     }
 
     // The files at `paths` dragged in from outside the app and dropped at `point`, from the page's top left, as

@@ -107,6 +107,7 @@ final class Host {
         self.machine = machine
         let key = try runKey()
         let stage = shell ? makeDesktopStage() : nil
+        let dialogs = PageDialogs()
         let attach = stage.map { stage in
             Attach(folders: machine, reveal: machine, floating: machine, keys: machine, stage: stage)
         }
@@ -119,10 +120,10 @@ final class Host {
                 app: machine,
                 sitting: machine,
                 transport: SocketTransport(),
-                dialogs: machine,
+                dialogs: dialogs,
                 keeping: machine,
                 reaching: machine,
-                maker: PageMaking(storage: ModStorage(key: key, id: setup.id), script: script)
+                maker: PageMaking(storage: ModStorage(key: key, id: setup.id), script: script, dialogs: dialogs)
             ),
             config: Connected.Config(
                 id: setup.id,

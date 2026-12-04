@@ -16,7 +16,7 @@ import DeckitShell
 // The machine as the conformance host gives it, keeping each thing it is asked for a look and reaching none of the
 // person's: it opens no address, keeping each one; shows no notification, keeping each one and pressing it when asked;
 // keeps the clipboard in a file of the run's; knows the app for an address of a scheme only where the case names one;
-// holds an ask to sit on the base shell and answers no on another base; hears no page's dialog; keeps what the web
+// holds an ask to sit on the base shell and answers no on another base; keeps what the web
 // engine keeps in a file of the host app's folder; lets a request fetched through a web session reach no address but on
 // the loopback address, where the runner serves the case's sites; shows no dialog of folders, the person choosing the
 // folders the case names; shows no path where it lies, keeping each one; has a screen of its own, in the look the case
@@ -25,8 +25,7 @@ import DeckitShell
 // or one held already.
 @MainActor
 final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpening, MachineApp, MachineSitting,
-    MachineDialogs, WebKeeping, WebReaching, MachineFolders, MachineReveal, MachineScreen, MachineFloating,
-    MachineKeys {
+    WebKeeping, WebReaching, MachineFolders, MachineReveal, MachineScreen, MachineFloating, MachineKeys {
     // MARK: - Property
     // What encodeURIComponent leaves as it is.
     private static let unreserved = CharacterSet(
@@ -148,12 +147,6 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
         guard let at = asks.firstIndex(where: { ask in ask.party == party }) else { return false }
         asks.remove(at: at).answer.resume(returning: allow)
         return true
-    }
-
-    func dialogs(_ answer: @escaping @MainActor (any Page, PageDialog) async -> JSONValue?) {}
-
-    func watch(_ page: any Page, ended: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
-        {}
     }
 
     func reach(_ url: URL) throws {
