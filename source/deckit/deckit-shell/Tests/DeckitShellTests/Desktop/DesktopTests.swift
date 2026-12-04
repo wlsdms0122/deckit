@@ -230,7 +230,14 @@ struct DesktopTests {
         desktop.onState = { id, state in told.append("\(id) \(state.key) \(state.room == nil)") }
         desktop.bar = 52
         // When
-        desktop.openPanel(1, mod: "mod-a", name: "v", size: Size(width: 320, height: 240), place: .topRight)
+        desktop.openPanel(
+            1,
+            mod: "mod-a",
+            name: "v",
+            size: Size(width: 320, height: 240),
+            place: .topRight,
+            activates: false
+        )
         desktop.setContent(1, content)
         desktop.openPanel(2, mod: "mod-a", name: "p", size: Size(width: 120, height: 32))
         // Then

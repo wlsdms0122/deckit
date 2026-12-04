@@ -1,0 +1,151 @@
+//
+//  ViewTests.swift
+//  DeckitShellTests
+//
+//  Created by JSilver on 12/5/26.
+//
+
+import Testing
+import Deck
+import DeckitSystem
+@testable import DeckitShell
+
+@Suite("View")
+@MainActor
+struct ViewTests {
+    // MARK: - Property
+    private let desktop = Desktop(
+        stage: RecordingStage(),
+        machine: RecordingMachine(),
+        overlay: Overlay { _, _, _ in false },
+        state: KeptState(folder: "shell")
+    )
+
+    // MARK: - Test
+    @Test("a view opened where its mod acts for no seat is on no screen and told not shown")
+    func forNobody() {
+        // Given
+        desktop.sit("s1", name: "Ann")
+        // When
+        view(5)
+        // Then
+        #expect(on(5) == [], "no seat's screen")
+        #expect(desktop.state(of: 5)?.shown == false, "told not shown")
+    }
+
+    @Test("a view opened with activates false is on every seat's screen")
+    func forEvery() {
+        // Given
+        desktop.sit("s1", name: "Ann")
+        // When
+        view(5, activates: false)
+        // Then
+        #expect(on(5) == [Desktop.local, "s1"], "every seat's screen")
+        #expect(desktop.state(of: 5)?.shown == true, "told shown")
+    }
+
+    @Test("a view is shown by activation for the seat its mod acts for alone")
+    func byActivation() {
+        // Given
+        window(1)
+        desktop.sit("s1", name: "Ann")
+        desktop.pressed(by: "s1", 1)
+        // When
+        view(5)
+        // Then
+        #expect(on(5) == ["s1"], "the screen of the seat whose input reached its mod")
+        #expect(desktop.panelsNow().map(\.id) == [5], "on some seat's screen")
+    }
+
+    @Test("toggle puts away a view shown for the seat, shows it again, and does nothing where its mod acts for none")
+    func toggle() {
+        // Given
+        window(1)
+        desktop.sit("s1", name: "Ann")
+        view(6, mod: "mod-b")
+        desktop.pressed(by: "s1", 1)
+        view(5)
+        // When
+        desktop.toggle(5)
+        let away = on(5)
+        desktop.toggle(5)
+        desktop.toggle(6)
+        // Then
+        #expect(away == [], "put away for s1")
+        #expect(on(5) == ["s1"], "shown again for s1")
+        #expect(on(6) == [], "mod-b acts for no seat")
+    }
+
+    @Test("a view shown for a seat by activation puts away the one that was")
+    func putsAway() {
+        // Given
+        window(1)
+        desktop.sit("s1", name: "Ann")
+        desktop.pressed(by: "s1", 1)
+        view(5)
+        // When
+        view(6, place: .topLeft)
+        // Then
+        #expect(on(5) == [] && on(6) == ["s1"], "one view a seat")
+    }
+
+    @Test("the toggle is for the seat whose input reached the mod last")
+    func lastInput() {
+        // Given
+        window(1)
+        desktop.sit("s1", name: "Ann")
+        desktop.sit("s2", name: "Bo")
+        view(5)
+        desktop.pressed(by: "s1", 1)
+        desktop.pressed(by: "s2", 1)
+        // When
+        desktop.toggle(5)
+        // Then
+        #expect(on(5) == ["s2"], "s2 pressed last")
+    }
+
+    @Test("a view shown for a seat is put away as the seat leaves")
+    func leaves() {
+        // Given
+        window(1)
+        desktop.sit("s1", name: "Ann")
+        desktop.pressed(by: "s1", 1)
+        view(5)
+        // When
+        desktop.leave("s1")
+        // Then
+        #expect(on(5) == [], "on no screen")
+        #expect(desktop.state(of: 5)?.shown == false, "told not shown")
+    }
+
+    // MARK: - Private
+    // The seats on whose screens `id` is, in the order they sat.
+    private func on(_ id: Int) -> [String] {
+        desktop.seated.map(\.id).filter { seat in desktop.panelsNow(seat).contains { $0.id == id } }
+    }
+
+    private func window(_ id: Int) {
+        desktop.open(
+            id,
+            mod: "mod-a",
+            name: "w\(id)",
+            page: nil,
+            size: Size(width: 720, height: 480),
+            minimum: Size(width: 0, height: 0),
+            bar: Layout.Bar(),
+            title: "w\(id)",
+            activates: true
+        )
+    }
+
+    private func view(_ id: Int, mod: String = "mod-a", place: Anchored.Place = .topRight, activates: Bool = true) {
+        desktop.openPanel(
+            id,
+            mod: mod,
+            name: "v\(id)",
+            size: Size(width: 320, height: 240),
+            place: place,
+            activates: activates
+        )
+    }
+}

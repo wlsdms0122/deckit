@@ -79,6 +79,7 @@ public final class Windows {
             (Channels.ShellWindow.zoom, { [weak self] id, _ in self?.desktop.zoom(id) }),
             (Channels.ShellWindow.orderFront, { [weak self] id, _ in self?.desktop.orderFront(id, activates: false) }),
             (Channels.ShellWindow.makeKeyAndOrderFront, { [weak self] id, _ in self?.desktop.orderFront(id) }),
+            (Channels.ShellWindow.toggle, { [weak self] id, _ in self?.desktop.toggle(id) }),
             (Channels.ShellWindow.resize, { [weak self] id, told in self?.resize(id, told) }),
             (Channels.ShellWindow.move, { [weak self] id, told in self?.move(id, told) }),
             (Channels.ShellWindow.doubleClick, { [weak self] id, _ in self?.desktop.doubleClick(id) }),
@@ -157,18 +158,23 @@ public final class Windows {
     // MARK: - Private
     // A normal window, `width` by `height`, or `size`, no smaller than its minimum, under the title bar its options
     // give it, key unless `activates` is false; a panel window with no anchor, as big, in the bar, or a view at the
-    // place it names; or an overlay window, as big, floating over every app's, given the keyboard unless `activates`
-    // is false. Answers `{ id, surface }`.
+    // place it names, a place the shell does not name refused; or an overlay window, as big, floating over every
+    // app's, given the keyboard unless `activates` is false. One open of its name already is brought forward, a view
+    // shown by activation. Answers `{ id, surface }`.
     private func open(_ page: any Page, _ options: JSONValue) throws -> JSONValue {
         took(page)
         let name = options["name"]?.string ?? ""
         let activates = options["activates"] != .bool(false)
         if let same = windows.values.first(where: { $0.page === page && $0.name == name }) {
             desktop.orderFront(same.id, activates: activates)
+            if activates { desktop.show(same.id) }
             return Self.answer(same.id)
         }
         let level = options["level"]?.string ?? "normal"
         let place = options["place"]?.string.flatMap(Anchored.Place.init(rawValue:))
+        if level == "panel", options["place"] != nil, place == nil {
+            throw CallError("[deckit] the shell names no such place", kind: "INVALID_ARGUMENT", stage: "call")
+        }
         let panel = level == "panel" && options["anchor"] == nil && (options["place"] == nil || place != nil)
         guard ["normal", "overlay"].contains(level) || panel, let mod = modOf(page) else {
             throw CallError("[deckit] a window of the level \(level) opens on no desktop")
@@ -186,7 +192,15 @@ public final class Windows {
         let number = { (field: String) in options[field]?.finite }
         let size = Size(width: number("width") ?? Self.size.width, height: number("height") ?? Self.size.height)
         if panel {
-            desktop.openPanel(id, mod: mod, name: name, page: page as? any StagePage, size: size, place: place)
+            desktop.openPanel(
+                id,
+                mod: mod,
+                name: name,
+                page: page as? any StagePage,
+                size: size,
+                place: place,
+                activates: activates
+            )
             return Self.answer(id)
         }
         if level == "overlay" {

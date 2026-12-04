@@ -61,8 +61,9 @@ extension Desktop {
         }
     }
 
-    var panelsRead: [WindowFact] {
-        panelsStanding().map { panel, frame in
+    // The panel windows on `seat`'s screen.
+    func panelsRead(_ seat: String) -> [WindowFact] {
+        panelsStanding(seat).map { panel, frame in
             WindowFact(
                 id: panel.id,
                 panel: true,

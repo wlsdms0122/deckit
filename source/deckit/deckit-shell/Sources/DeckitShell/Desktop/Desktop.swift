@@ -59,6 +59,7 @@ public final class Desktop {
         let under: [Stage.Layer]
         let windows: [Int: [Stage.Layer]]
         let over: [Stage.Layer]
+        let panels: [Int: [Stage.Layer]]
         let spreads: [ObjectIdentifier: Rect]
     }
 
@@ -214,7 +215,8 @@ public final class Desktop {
     private let machine: any MachineFloating & MachineScreen
     let overlay: Overlay
     private(set) var manager = WindowManager<String, Int, Int>()
-    private var activation = Activation<String, String>()
+    var activation = Activation<String, String>()
+    var showing = Showing<String, Int>() // which seats' screens each view is on
     private(set) var windows: [Int: Window] = [:]
     private(set) var panels: [Panel] = [] // in the order they opened
     private var floating: [Floating] = [] // back to front
@@ -251,7 +253,7 @@ public final class Desktop {
     private(set) var followed: String?
     private var ending = false // the key that ended a following is down still: what it would do is not done
     private(set) var laidLayers: [Stage.Layer] = [] // back to front, as last laid
-    private var laidParts = Laid(under: [], windows: [:], over: [], spreads: [:]) // laidLayers, before overlays
+    private var laidParts = Laid(under: [], windows: [:], over: [], panels: [:], spreads: [:]) // before overlays
     private weak var focused: NSView? // the key window's content, given the keyboard last
 
     // Where the normal windows show: the stage under the host's bar.
@@ -275,6 +277,7 @@ public final class Desktop {
         self.state = state
         manager.addSeat(Self.local, space: Self.space)
         activation.addSeat(Self.local)
+        showing.addSeat(Self.local)
         colours.take(Self.local)
         stage.whenResized { [weak self] in self?.resized() }
         stage.gate { [weak self] view, pressed in self?.mayTake(view, pressed) ?? true }
@@ -314,16 +317,19 @@ public final class Desktop {
     }
 
     // The panel window `id` of the mod `mod`, its mod's page `page` laid under it, `size` big, in the bar right of
-    // those opened before it, or a view at `place`.
+    // those opened before it, or a view at `place`: shown for every seat with `activates` false, else for the seat
+    // its mod acts for.
     public func openPanel(
         _ id: Int,
         mod: String,
         name: String?,
         page: (any StagePage)? = nil,
         size: Size,
-        place: Anchored.Place? = nil
+        place: Anchored.Place? = nil,
+        activates: Bool = true
     ) {
         panels.append(Panel(id: id, mod: mod, name: name, page: page, place: place, size: size))
+        if place != nil { showing.open(id, activates: activates, seat: activation.causeOf(mod)) }
         update()
     }
 
@@ -361,6 +367,7 @@ public final class Desktop {
     public func close(_ id: Int) {
         if panel(id) != nil {
             panels.removeAll { $0.id == id }
+            showing.close(id)
             return update()
         }
         if floatingOf(id) != nil {
@@ -542,12 +549,13 @@ public final class Desktop {
                 room: nil
             )
         }
-        if let frame = panelsStanding().first(where: { $0.panel.id == id })?.frame {
+        if case let (panel, frame)? = panelsPlaced().first(where: { $0.panel.id == id }) {
             let atEdge = panels.filter { $0.place == nil }
             // The host's bar has no controls of its own.
             let rooms = Layout.roomsIn(atEdge.map(\.size), width: stage.size.width, bar: bar, controls: 0)
             let room = atEdge.firstIndex { $0.id == id }.map { rooms[$0] }
-            return State(shown: true, key: false, width: frame.width, height: frame.height, titleBar: nil, room: room)
+            let shown = panel.place == nil || showing.isShown(id)
+            return State(shown: shown, key: false, width: frame.width, height: frame.height, titleBar: nil, room: room)
         }
         guard let window = windows[id] else { return nil }
         let frame = manager.frameOf(id)
@@ -595,12 +603,6 @@ public final class Desktop {
     }
 
     // The panel windows in the bar, in the order they opened, then the views.
-    public func panelsNow() -> [Seen] {
-        panelsStanding().map { panel, frame in
-            Seen(id: panel.id, mod: panel.mod, name: panel.name, frame: frame, key: false, minimized: false)
-        }
-    }
-
     // The children's views laid, back to front: in the windows, in the panel windows, then in the overlay windows.
     public func childrenNow() -> [Child] {
         laidChildren
@@ -661,6 +663,7 @@ public final class Desktop {
         guard manager.spaceOfSeat(seat) == nil else { return }
         manager.addSeat(seat, space: Self.space)
         activation.addSeat(seat)
+        showing.addSeat(seat)
         colours.take(seat)
         update()
     }
@@ -669,6 +672,7 @@ public final class Desktop {
         guard seat != Self.local, manager.spaceOfSeat(seat) != nil else { return }
         manager.removeSeat(seat)
         activation.removeSeat(seat)
+        showing.removeSeat(seat)
         colours.give(seat)
         names[seat] = nil
         hands[seat] = nil
@@ -738,7 +742,8 @@ public final class Desktop {
         let windows = manager.viewOf(seat).flatMap { one in
             self.windows[one.id].map { window in rested(window, at: one.frame) } ?? []
         }
-        return overlay.withOverlays(laidParts.under + windows + laidParts.over, spreads: laidParts.spreads)
+        let views = panelsStanding(seat).flatMap { panel, _ in laidParts.panels[panel.id] ?? [] }
+        return overlay.withOverlays(laidParts.under + windows + laidParts.over + views, spreads: laidParts.spreads)
     }
 
     // The layers of `window` where it rests at `frame`, the children its regions show laid over it.
@@ -811,7 +816,7 @@ public final class Desktop {
     // MARK: - Private
     // Laid again, each dialog where its window's content is now, the keyboard given to a new key window, the contents
     // told their state, the host app's window titled where its key window's mod changed, and each listener.
-    private func update() {
+    func update() {
         for (ask, place) in placesOf { _ = dialogs.move(ask, dialogAt(place)) }
         let key = manager.keyOf(Self.local).flatMap { windows[$0]?.mod }
         for seat in manager.seatsIn(Self.space) where seat != Self.local {
@@ -882,12 +887,14 @@ public final class Desktop {
             return (window.id, framed(window, as: one, key: window.id == key, children: children))
         }
         let windows = each.flatMap { _, layers in layers }
-        let inBar = panelsStanding().flatMap { panel, frame -> [Stage.Layer] in
+        var placed: [Int: [Stage.Layer]] = [:] // each panel window on some seat's screen, by its id
+        for (panel, frame) in panelsStanding() {
             let radius = panel.place == nil ? Layout.panelRadius(frame) : Anchored.View.radius
             let children = laid(panel.mod, panel.id, panel.name, frame, frame, Point(x: 0, y: 0))
-            return [.material(.popover, rect: frame, cornerRadius: radius)]
+            placed[panel.id] = [.material(.popover, rect: frame, cornerRadius: radius)]
                 + (panel.content.map { [Stage.Layer.page($0, rect: frame)] } ?? []) + children
         }
+        let inBar = panelsStanding(Self.local).flatMap { panel, _ in placed[panel.id] ?? [] }
         let over = floating.map { one in
             let full = Rect(x: 0, y: 0, size: one.frame.size)
             let children = laid(one.mod, one.id, one.name, full, full, Point(x: one.frame.x, y: one.frame.y))
@@ -915,7 +922,7 @@ public final class Desktop {
         let marked = mark.map { one in
             [Stage.Layer.page(dropMark, rect: one.frame, input: [], opacity: one.opacity, scale: Self.scale(one.scale))]
         } ?? []
-        laidParts = Laid(under: under, windows: Dictionary(each) { one, _ in one }, over: marked + inBar,
+        laidParts = Laid(under: under, windows: Dictionary(each) { one, _ in one }, over: marked, panels: placed,
                          spreads: spreads)
         let full = Rect(x: 0, y: 0, size: stage.size)
         let cursors = Marks.apart(manager.seatsIn(Self.space).count)
@@ -951,8 +958,6 @@ public final class Desktop {
         return Rect(x: x, y: y, width: width, height: max(0, min(rect.y + rect.height, frame.y + frame.height) - y))
     }
 
-    // The panel windows in the bar, in the order they opened, each at its frame there; then the views, each at its
-    // place on the desktop.
     // The fold of the name of `seat`'s cursor is due: it waits on what the pointer did since, and the cursors are
     // drawn again once the name shows no longer.
     private func foldDue(_ seat: String) {
@@ -968,13 +973,14 @@ public final class Desktop {
         let band = Marks.Stand(id: -1, frame: Rect(x: 0, y: 0, width: stage.size.width, height: bar))
         return manager.viewOf(seat).map { one in Marks.Stand(id: one.id, frame: one.frame, radius: Layout.radius) }
             + [band]
-            + panelsStanding().map { panel, frame in
+            + panelsStanding(seat).map { panel, frame in
                 let radius = panel.place == nil ? Layout.panelRadius(frame) : Anchored.View.radius
                 return Marks.Stand(id: panel.id, frame: frame, radius: radius)
             }
     }
 
-    func panelsStanding() -> [(panel: Panel, frame: Rect)] {
+    // Every panel window at its frame, the views whether shown or not.
+    func panelsPlaced() -> [(panel: Panel, frame: Rect)] {
         let atEdge = panels.filter { $0.place == nil }
         let views = panels.compactMap { panel in panel.place.map { (panel, $0) } }
         let bounds = Anchored.Bounds(stage: stage.size, desktop: area)

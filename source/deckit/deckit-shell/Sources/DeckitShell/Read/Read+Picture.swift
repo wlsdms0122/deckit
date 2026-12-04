@@ -32,7 +32,7 @@ extension Read {
         var of = Rect(x: 0, y: 0, size: desktop.sizeRead)
         if let window {
             let id = try Self.idOf(window)
-            let fact = desktop.windowRead(id, for: seat) ?? desktop.panelsRead.first { $0.id == id }
+            let fact = desktop.windowRead(id, for: seat) ?? desktop.panelsRead(seat).first { $0.id == id }
             guard let fact else { throw Self.refusal("NOT_FOUND", "no window \(id) is open") }
             (of, layers) = (fact.frame, desktop.layers(ofWindow: id))
         } else if let ref {

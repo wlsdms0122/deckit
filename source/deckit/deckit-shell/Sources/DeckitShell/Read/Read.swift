@@ -147,7 +147,7 @@ final class Read {
             mark: mark,
             seats: seats,
             windows: desktop.windowsRead(seat).map { Self.factOf($0, names) },
-            panels: desktop.panelsRead.map { Self.factOf($0, names) }
+            panels: desktop.panelsRead(seat).map { Self.factOf($0, names) }
         )
     }
 
@@ -177,7 +177,7 @@ final class Read {
         names: [String: String],
         knobs: JSONValue
     ) async throws -> Reading.Outline {
-        let fact = desktop.windowRead(id, for: seat) ?? desktop.panelsRead.first { $0.id == id }
+        let fact = desktop.windowRead(id, for: seat) ?? desktop.panelsRead(seat).first { $0.id == id }
         guard let fact else { throw Self.refusal("NOT_FOUND", "no window \(id) is open") }
         let read = desktop.pagesRead(id).compactMap { one in
             (one.page as? any ReadPage).flatMap { page in waits(page) ? nil : (fact: one, page: page) }

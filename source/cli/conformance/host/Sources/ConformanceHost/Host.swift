@@ -624,7 +624,7 @@ final class Host {
 
         case "windows":
             let normal = (shell?.desktop.windowsNow(seat) ?? []).map { seen in (seen, "normal") }
-            let inBar = (shell?.desktop.panelsNow() ?? []).map { seen in (seen, "panel") }
+            let inBar = (shell?.desktop.panelsNow(seat) ?? []).map { seen in (seen, "panel") }
             let floating = seat == Desktop.local ? shell?.desktop.floatingNow() ?? [] : []
             let over = floating.map { seen in (seen, "overlay") }
             return answers(.array((normal + inBar + over).map { seen, level in
