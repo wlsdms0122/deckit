@@ -160,6 +160,7 @@ public final class Connected {
     private let passage: Passage
     private let setup: Setup
     private let dialog: Dialogs
+    private let webDialogs: WebDialogs
     private lazy var started = Task { try await start() }
     private lazy var launched = Task { try await started.value.runner.start() }
 
@@ -190,7 +191,8 @@ public final class Connected {
         system = DeckitSystem(id: config.id, home: folders.home, user: folders.user)
         passage = Passage(identity: identity, log: system.log)
         setup = Setup(passage: passage, identity: identity)
-        dialog = Dialogs(core: system.core, identity: identity, machine: machine.dialogs)
+        webDialogs = WebDialogs(machine: machine.dialogs)
+        dialog = Dialogs(core: system.core, identity: identity, machine: webDialogs)
         if mainProcess { setup.stack(MainProcess.layer) }
         if web { setup.stack(webLayer()) }
         for layer in layers { setup.stack(layer) }
@@ -341,7 +343,8 @@ public final class Connected {
                 downloads: folders.downloads,
                 opening: opening,
                 clipboard: machine.clipboard,
-                reaching: machine.reaching
+                reaching: machine.reaching,
+                dialogs: webDialogs
             )
             : nil
         let maker = web.map { web in WebMaking(maker: machine.maker, web: web) } ?? machine.maker
@@ -438,24 +441,5 @@ public final class Connected {
                 erase: { [weak self] mod in await (try? await self?.started.value.web)??.erase(mod) }
             )
         )
-    }
-}
-
-// Makes each mod's page with `maker`, a mod's page showing its web pages through `web`.
-@MainActor
-private final class WebMaking: PageMaker {
-    private let maker: any PageMaker
-    private let web: WebPages
-
-    init(maker: any PageMaker, web: WebPages) {
-        self.maker = maker
-        self.web = web
-    }
-
-    func page(for mod: Mod) -> any Page {
-        let page = maker.page(for: mod)
-        if let page = page as? ModPage { web.embed(page) }
-
-        return page
     }
 }

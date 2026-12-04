@@ -8,13 +8,14 @@
 import AppKit
 import DeckitSystem
 
-// A web page a mod's page shows apart, as its web.window asks: `view` the web page, `embedder` the mod's page that
-// asked, `title` as it asked. `close()` closes the web page; `closed` is heard once as it closes, however it closes;
-// `pressed` is heard on each press of the mouse's button in it.
+// A web page a mod's page shows apart, as its web.window asks: `view` the web page, `page` the web page as the page
+// that asks its dialogs, `embedder` the mod's page that asked, `title` as it asked. `close()` closes the web page;
+// `closed` is heard once as it closes, however it closes; `pressed` is heard on each press of the mouse's button in it.
 @MainActor
 public final class WebApart {
     // MARK: - Property
     public let view: NSView
+    public weak var page: (any Page)?
     public weak var embedder: (any Page)?
     public let title: String
     public var closed: () -> Void = {}
@@ -22,8 +23,9 @@ public final class WebApart {
     private let closing: () -> Void
 
     // MARK: - Initializer
-    init(view: NSView, embedder: any Page, title: String, close: @escaping () -> Void) {
+    init(view: NSView, page: any Page, embedder: any Page, title: String, close: @escaping () -> Void) {
         self.view = view
+        self.page = page
         self.embedder = embedder
         self.title = title
         closing = close

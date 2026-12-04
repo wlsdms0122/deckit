@@ -113,13 +113,18 @@ public final class Windows {
         desktop.setContent(id, content)
     }
 
-    // The normal window whose content `page` is, or nil.
+    // The normal window whose content `page` is, or that shows it as a web page apart, or nil.
     func windowOf(_ page: any Page) -> Int? {
         windows.values.first { $0.surface === page as AnyObject }?.id
+            ?? aparts.first { $0.value.apart.page === page }?.key
     }
 
-    // Whose a page that asks a dialog is: the mod of the window whose content it is, or nil for any other page.
+    // Whose a page that asks a dialog is: the mod whose page shows it as a web page apart, or the mod of the window
+    // whose content it is; or nil for any other page.
     func whose(_ page: any Page) -> PageOwner? {
+        if let apart = aparts.values.first(where: { $0.apart.page === page })?.apart {
+            return apart.embedder.flatMap(modOf).map { mod in PageOwner(mod: mod, web: true) }
+        }
         let held = windows.values.first { $0.surface === page as AnyObject }
         return held?.page.flatMap(modOf).map { mod in PageOwner(mod: mod, web: false) }
     }

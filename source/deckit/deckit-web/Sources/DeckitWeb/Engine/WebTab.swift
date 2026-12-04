@@ -21,7 +21,7 @@ import DeckitSystem
 // a notification is shown where `notifying` shows it, `permitting` tells whether a site may have one, `held` what
 // sites have as each document starts, and the clipboard is read by `reading` and written by `writing`.
 @MainActor
-final class WebTab: NSObject {
+final class WebTab: NSObject, Page {
     // MARK: - Property
     // What a page goes to itself; any other scheme is an app's.
     private static let shown: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
@@ -62,6 +62,11 @@ final class WebTab: NSObject {
     var reading: (WebTab, _ origin: String) async -> String? = { _, _ in nil }
     // Whether the site wrote `text`, nil for what is no string, to the clipboard.
     var writing: (WebTab, _ origin: String, _ text: String?) async -> Bool = { _, _, _ in false }
+    // The reply to a JavaScript dialog the page asks, or nil for the refusal (MachineDialogs).
+    var asking: (WebTab, PageDialog) async -> JSONValue? = { _, _ in nil }
+    // As a page that asks dialogs: deckit tells it nothing, and it is gone once closed.
+    weak var listener: (any PageListener)?
+    private(set) var isGone = false
     private(set) var muted = false
     private var icon = ""
     private var audible = false
@@ -79,6 +84,13 @@ final class WebTab: NSObject {
     // have notifications.
     private var starting = "{}"
     private var news: [(origin: String, waiting: CheckedContinuation<Bool, Never>)] = []
+
+    // A notification a site showed, and its word waiting for its click.
+    private struct Shown {
+        let origin: String
+        var clicked = false
+        var waiting: CheckedContinuation<Bool, Never>?
+    }
 
     // MARK: - Initializer
     // A window's `configuration` is WebKit's copy of its opener's, whose scripts and handlers are the opener's: the
@@ -237,7 +249,12 @@ final class WebTab: NSObject {
         waiting.resume(returning: true)
     }
 
+    func load() {}
+
+    func tell(_ message: JSONValue) {}
+
     func close() {
+        isGone = true
         forget()
         view.configuration.userContentController.removeAllScriptMessageHandlers()
         observations = []
@@ -357,26 +374,6 @@ extension WebTab {
         }
         changed(self)
     }
-}
-
-// WebKit's way to run a script that says whether it gives a user activation.
-@objc private protocol Gestureless {
-    @objc(_evaluateJavaScript:withSourceURL:inFrame:inContentWorld:withUserGesture:completionHandler:)
-    func evaluate(
-        _ source: String,
-        url: URL?,
-        frame: WKFrameInfo?,
-        world: WKContentWorld,
-        gesture: Bool,
-        completion: @escaping @Sendable (Any?, (any Error)?) -> Void
-    )
-}
-
-// A notification a site showed, and its word waiting for its click.
-private struct Shown {
-    let origin: String
-    var clicked = false
-    var waiting: CheckedContinuation<Bool, Never>?
 }
 
 extension WebTab: WKNavigationDelegate {
@@ -531,36 +528,66 @@ extension WebTab: WKUIDelegate {
             decisionHandler(await requesting(self, site, permissions) ? .grant : .deny)
         }
     }
-}
 
-// A web page's view, telling of the mouse's button pressed in it and of the keyboard it takes, and holding whether
-// its last press or key has opened a window.
-private final class TabView: WKWebView {
-    var pressed: () -> Void = {}
-    var focused: () -> Void = {}
-    private var unspent = false
-
-    override func mouseDown(with event: NSEvent) {
-        unspent = true
-        pressed()
-        super.mouseDown(with: event)
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor () -> Void
+    ) {
+        ask("alert", message, frame: frame) { _ in completionHandler() }
     }
 
-    override func keyDown(with event: NSEvent) {
-        unspent = true
-        super.keyDown(with: event)
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor (Bool) -> Void
+    ) {
+        ask("confirm", message, frame: frame) { reply in completionHandler(reply == .bool(true)) }
     }
 
-    // Whether a window may open: once for each press or key.
-    func spend() -> Bool {
-        defer { unspent = false }
-        return unspent
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptTextInputPanelWithPrompt prompt: String,
+        defaultText: String?,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor (String?) -> Void
+    ) {
+        ask("prompt", prompt, value: defaultText ?? "", frame: frame) { reply in
+            guard case let .string(text) = reply else { return completionHandler(nil) }
+            completionHandler(text)
+        }
     }
 
-    override func becomeFirstResponder() -> Bool {
-        let became = super.becomeFirstResponder()
-        if became { focused() }
+    // WebKit's own hook, which it asks on a navigation of the page whose document asks to be let go. Its text is the
+    // engine's, never the page's, so the message is empty; refused, the page leaves.
+    @objc(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:)
+    func webView(
+        _ webView: WKWebView,
+        runBeforeUnloadConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping @MainActor (Bool) -> Void
+    ) {
+        ask("leave", "", frame: frame) { reply in completionHandler(reply != .bool(false)) }
+    }
 
-        return became
+    // A JavaScript dialog of `kind` the frame `frame` asks, its reply handed `reply` once it is answered or refused.
+    private func ask(
+        _ kind: String,
+        _ message: String,
+        value: String = "",
+        frame: WKFrameInfo,
+        reply: @escaping @MainActor (JSONValue?) -> Void
+    ) {
+        let origin = frame.securityOrigin
+        let port = origin.port == 0 ? "" : ":\(origin.port)"
+        let dialog = PageDialog(
+            kind: kind,
+            message: message,
+            value: value,
+            origin: Site.origin(of: "\(origin.protocol)://\(origin.host)\(port)")
+        )
+        Task { @MainActor in reply(await asking(self, dialog)) }
     }
 }

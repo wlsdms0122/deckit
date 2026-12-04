@@ -116,6 +116,7 @@ public final class WebPages {
     private let downloads: WebDownloads
     private let opening: Opening
     private let clipboard: any MachineClipboard
+    private let dialogs: WebDialogs?
 
     // MARK: - Initializer
     public init(
@@ -127,9 +128,11 @@ public final class WebPages {
         downloads: URL,
         opening: Opening,
         clipboard: any MachineClipboard,
-        reaching: (any WebReaching)? = nil
+        reaching: (any WebReaching)? = nil,
+        dialogs: WebDialogs? = nil
     ) {
         self.passage = passage
+        self.dialogs = dialogs
         self.reaching = reaching
         self.identity = identity
         self.key = key
@@ -152,7 +155,7 @@ public final class WebPages {
             if !Site.isBlank(url), let address = URL(string: url) { tab.load(address) }
             if let showApart {
                 let title = Self.text(payload["title"])
-                let apart = WebApart(view: tab.view, embedder: page, title: title) { [weak self, weak tab] in
+                let apart = WebApart(view: tab.view, page: tab, embedder: page, title: title) { [weak self, weak tab] in
                     if let tab { self?.close(tab) }
                 }
                 tab.pressed = { [weak apart] _ in apart?.pressed() }
@@ -350,6 +353,7 @@ public final class WebPages {
 
     // A web page the mod's page `page` shows, which goes with its document.
     private func adopt(_ tab: WebTab, in page: any Page) -> WebTab {
+        tab.asking = { [weak self] tab, dialog in await self?.dialogs?.ask(tab, dialog) }
         tab.loading = { [weak self] tab, to, from, followed in
             self?.verdict(tab, to: to, from: from, followed: followed) ?? .refuse
         }
@@ -546,6 +550,7 @@ public final class WebPages {
         guard tabs.removeValue(forKey: tab.id) != nil else { return }
         handed.remove(tab.id)
         tab.close()
+        dialogs?.ended(tab)
         for (id, question) in questions where question.tab == tab.id { settle(id, false) }
         for key in refused.keys {
             refused[key]?[tab.id] = nil

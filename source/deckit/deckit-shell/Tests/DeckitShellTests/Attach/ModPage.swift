@@ -13,7 +13,7 @@ import DeckitSystem
 // A mod's page as a test stands it in: the test asks main through it, as the page's script would, and reads what
 // main told it. It is laid on a stage as any page is.
 @MainActor
-final class ModPage: Page, StagePage {
+final class ModPage: Page, OverlaySurface {
     // MARK: - Property
     weak var listener: (any PageListener)?
     var isGone = false
