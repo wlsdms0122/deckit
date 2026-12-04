@@ -112,6 +112,17 @@ public final class Windows {
         desktop.setContent(id, content)
     }
 
+    // The normal window whose content `page` is, or nil.
+    func windowOf(_ page: any Page) -> Int? {
+        windows.values.first { $0.surface === page as AnyObject }?.id
+    }
+
+    // Whose a page that asks a dialog is: the mod of the window whose content it is, or nil for any other page.
+    func whose(_ page: any Page) -> PageOwner? {
+        let held = windows.values.first { $0.surface === page as AnyObject }
+        return held?.page.flatMap(modOf).map { mod in PageOwner(mod: mod, web: false) }
+    }
+
     // Where the keyboard of a mod's page goes: the content of its window that is key, or of the first it opened, or
     // the page itself while it has none.
     func keyboardOf(_ page: any Page) -> AnyObject {

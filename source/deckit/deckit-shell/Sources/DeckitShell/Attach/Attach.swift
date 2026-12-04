@@ -16,8 +16,9 @@ import DeckitWeb
 // which so learns the shell is attached and stacks the shell's lifecycle over the system's: attach(shell, deckit,
 // frameworks) once the mod has started, detach() as its run ends, the handle `shell` refused ENDED after. The layer
 // keeps of a mod the frames its windows were left at, in what it keeps between runs. Once deckit is connected,
-// `bind(channels)` binds the shell's channels in the passage, answered over the machine's seam, and once it started,
-// `bind(web)` shows the web pages shown apart. The desktop is laid on the stage the host app hands.
+// `bind(channels)` binds the shell's channels in the passage, answered over the machine's seam, `serve(deckit)` shows
+// the pages' dialogs, and once it started, `bind(web)` shows the web pages shown apart. The desktop is laid on the
+// stage the host app hands.
 @MainActor
 public final class Attach {
     // MARK: - Property
@@ -141,6 +142,40 @@ public final class Attach {
     // The web pages mods' pages show apart, each shown in a window on the desktop.
     public func bind(_ web: WebPages) {
         web.showApart = { [weak self] apart in self?.windows.show(apart) }
+    }
+
+    // The dialogs the pages ask, once: each of a window's content up on the desktop over it, answered as it answers,
+    // and any other refused.
+    public func serve(_ deckit: Connected) throws {
+        let (desktop, windows) = (desktop, windows)
+        var answers: DialogAnswers?
+        answers = try deckit.dialogs(
+            whose: { [weak windows] page in windows?.whose(page) },
+            asked: { [weak desktop, weak windows] asked in
+                let id = windows?.windowOf(asked.page)
+                guard let kind = Dialog<Int, Int>.Kind(rawValue: asked.kind),
+                    desktop?.askDialog(
+                        asked.ask,
+                        of: id,
+                        kind: kind,
+                        message: asked.message,
+                        value: asked.value,
+                        from: asked.from
+                    ) == true
+                else {
+                    answers?.refuse(asked.ask)
+                    return
+                }
+            },
+            withdrawn: { [weak desktop] ask in desktop?.withdrawDialog(ask) }
+        )
+        desktop.onDialogAnswer = { ask, answer in
+            switch answer {
+            case let .text(text): answers?.answer(ask, .string(text))
+            case let .flag(flag): answers?.answer(ask, .bool(flag))
+            case .null: answers?.answer(ask, .null)
+            }
+        }
     }
 
     // MARK: - Private

@@ -144,6 +144,7 @@ final class Host {
         )
         if let attach {
             try attach.bind(deckit.channels)
+            try attach.serve(deckit)
             attach.desktop.bar = setup.bar ?? 0
             self.shell = attach
         }

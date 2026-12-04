@@ -5,7 +5,7 @@
 //  Created by JSilver on 12/4/26.
 //
 
-import Foundation
+import AppKit
 import Deck
 import DeckitSystem
 
@@ -16,9 +16,10 @@ import DeckitSystem
 // shows anything (Overlay.withOverlays). A window opens where its mod left the window of its name, or cascaded from the
 // key window, or from the front window where none is key, at its size no smaller than its minimum, brought forward as
 // orderFront brings it. The frames the windows were left at are kept in `state`, by mod and name with the level they
-// were left at, read once it is, and the desktop goes on with them whether it keeps them or refuses the write. Its
-// content hears its state as it changes (`onState`), a window that resigns key before one that becomes key, and
-// listeners hear each change (`onChange`).
+// were left at, read once it is, and the desktop goes on with them whether it keeps them or refuses the write. A
+// dialog asked of a window's content stands over that content (Dialogs), drawn over its buttons, answered by a key or
+// a press (`onDialogAnswer`). Its content hears its state as it changes (`onState`), a window that resigns key before
+// one that becomes key, and listeners hear each change (`onChange`).
 @MainActor
 public final class Desktop {
     // MARK: - Property
@@ -62,6 +63,7 @@ public final class Desktop {
         var told: State?
         let frame: WindowFrame
         let buttons: WindowButtons
+        let dialog = WindowDialog()
 
         init(
             id: Int,
@@ -147,6 +149,8 @@ public final class Desktop {
     public var onState: (Int, State) -> Void = { _, _ in }
     // `onCloseAsked(id)`: the person clicked the window's close button; the window closes as its owner closes it.
     public var onCloseAsked: (Int) -> Void = { _ in }
+    // `onDialogAnswer(ask, answer)`: dialog `ask` is answered, by a key pressed to it or a press on its button.
+    public var onDialogAnswer: (Int, Dialog<Int, Int>.Answer) -> Void = { _, _ in }
     // The height of the bar the host lays over the stage's top, which the desktop lies under.
     public var bar: Double = 0 {
         didSet { resized() }
@@ -171,6 +175,7 @@ public final class Desktop {
     private var moving: (id: Int, from: Rect, grab: Point)?
     private let clock: any DesktopClock
     private var drawing = Drawing<Int>()
+    private var dialogs = Dialogs<Int, Int>() // the dialogs up, by window
     private let dropMark = DropMark()
     private var dropping: Layout.Tile? // the tile the window the hand moves takes let go now
     private var drops = Drawing<Int>() // the drop mark, by the times it was shown
@@ -229,7 +234,10 @@ public final class Desktop {
         let least = Layout.minimumOf(minimum, bar: bar)
         let sized = Size(width: max(size.width, least.width), height: max(size.height, least.height))
         let frame = Layout.placed(size: sized, restored: restored, after: after, desktop: area, bar: bar.height)
-        windows[id] = Window(id: id, mod: mod, name: name, bar: bar, page: page, title: title, hand: self)
+        let window = Window(id: id, mod: mod, name: name, bar: bar, page: page, title: title, hand: self)
+        window.dialog.keyed = { [weak self] key, text in self?.keyDialog(id, key: key, text: text) }
+        window.dialog.pressed = { [weak self] point in self?.pressDialog(id, at: point) }
+        windows[id] = window
         manager.open(by: Self.local, id, frame: frame, minimum: least, space: Self.space)
         orderFront(id, activates: activates)
     }
@@ -324,6 +332,37 @@ public final class Desktop {
         update()
     }
 
+
+    // Dialog `ask` of the content of the normal window `id`, nil for a page in no window, of `kind`: up over the
+    // window's content, moved with it, taking the keyboard where the window is key. False where it stands nowhere, to
+    // be refused.
+    public func askDialog(
+        _ ask: Int,
+        of id: Int?,
+        kind: Dialog<Int, Int>.Kind,
+        message: String,
+        value: String,
+        from: String
+    ) -> Bool {
+        let window = id.flatMap { windows[$0] }
+        let at = window.flatMap(dialogAt)
+        guard let window, dialogs.ask(ask, kind: kind, message: message, value: value, from: from, at: at) != nil
+        else { return false }
+        update()
+        if manager.keyOf(Self.local) == window.id { window.dialog.window?.makeFirstResponder(window.dialog) }
+        return true
+    }
+
+    // Dialog `ask` is up no more, however it went: where it held the keyboard and none is left in its window, the
+    // keyboard goes back to the window's content.
+    public func withdrawDialog(_ ask: Int) {
+        guard let id = dialogs.of(ask)?.window, dialogs.withdraw(ask) else { return }
+        update()
+        guard let window = windows[id], dialogs.inWindow(id).isEmpty, let content = window.content?.view,
+            let responder = window.dialog.window?.firstResponder as? NSView, responder.isDescendant(of: window.dialog)
+        else { return }
+        content.window?.makeFirstResponder(content)
+    }
 
     // The person's input reached `mod`, or no mod.
     public func input(_ mod: String?) {
@@ -463,8 +502,11 @@ public final class Desktop {
     }
 
     // MARK: - Private
-    // Laid again, the contents told their state, and each listener.
+    // Laid again, each dialog where its window's content is now, the contents told their state, and each listener.
     private func update() {
+        for window in windows.values {
+            for dialog in dialogs.inWindow(window.id) { _ = dialogs.move(dialog.ask, dialogAt(window)) }
+        }
         let active = floatingKey.flatMap { id in floatingOf(id)?.mod }
         activation.setActive(Self.local, active ?? manager.keyOf(Self.local).flatMap { windows[$0]?.mod })
         layout()
@@ -552,12 +594,54 @@ public final class Desktop {
         }
         let buttons = Rect(x: frame.x, y: frame.y, size: room.size)
         let edges = input([parts.window] + reaches)
+        let up = dialogs.inWindow(window.id)
+        window.dialog.dialogs = up
+        let dialog = up.isEmpty
+            ? nil
+            : Stage.Layer.page(window.dialog, rect: frame, input: input(up.map(\.rect)), opacity: opacity, scale: scale)
         let laid: [Stage.Layer?] = [
             .page(window.frame, rect: parts.rect, input: edges, opacity: opacity, scale: scale),
             content,
-            .page(window.buttons, rect: buttons, input: input(room.input), opacity: opacity, scale: scale)
+            .page(window.buttons, rect: buttons, input: input(room.input), opacity: opacity, scale: scale),
+            dialog
         ]
         return laid.compactMap { $0 }
+    }
+
+    // Where a dialog of the window's content stands: over the content, from the window's top left.
+    private func dialogAt(_ window: Window) -> Dialog<Int, Int>.At? {
+        manager.frameOf(window.id).map { frame in
+            let content = Layout.contentOf(Rect(x: 0, y: 0, size: frame.size), bar: window.bar)
+            return Dialog<Int, Int>.At(window: window.id, content: content)
+        }
+    }
+
+    // A key pressed to the dialogs of window `id`, on the one asked last: Return and Escape answer it, and in a prompt
+    // text and Backspace edit its text.
+    private func keyDialog(_ id: Int, key: String?, text: String?) {
+        guard let dialog = dialogs.inWindow(id).last else { return }
+        if let text {
+            _ = dialogs.type(dialog.ask, dialog.value + text)
+        } else if key == "Backspace" {
+            _ = dialogs.type(dialog.ask, String(dialog.value.dropLast()))
+        } else if let part = key.flatMap({ Dialog<Int, Int>.keyed(dialog.kind, $0) }) {
+            answer(dialog, part)
+        }
+        update()
+    }
+
+    // A press on the dialogs of window `id`, at `point` from its top left, on the one asked last that stands there.
+    private func pressDialog(_ id: Int, at point: Point) {
+        let holds = { (rect: Rect) in
+            point.x >= rect.x && point.y >= rect.y && point.x < rect.x + rect.width && point.y < rect.y + rect.height
+        }
+        guard let dialog = dialogs.inWindow(id).last(where: { holds($0.rect) }) else { return }
+        answer(dialog, dialog.partAt(point))
+    }
+
+    private func answer(_ dialog: Dialog<Int, Int>, _ part: String) {
+        guard let answer = Dialog<Int, Int>.answerOf(dialog.kind, value: dialog.value, part) else { return }
+        onDialogAnswer(dialog.ask, answer)
     }
 
     private static func scale(_ scale: Motion.Scale?) -> StageModel.Scale? {
