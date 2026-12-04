@@ -31,7 +31,7 @@ final class Apps {
     var onFront: () -> Void = {}
 
     private let desktop: Desktop
-    private var deckit: Connected?
+    private var deckit: (any ModsCatalog)?
     private var channels: LayerChannels?
     private var mods: [Read] = []
     private var reading: Task<Void, Never>? // the read under way, or the last one
@@ -88,7 +88,7 @@ final class Apps {
     }
 
     // The mods read once deckit started, and again on each change of them.
-    func serve(_ deckit: Connected) {
+    func serve(_ deckit: any ModsCatalog) {
         self.deckit = deckit
         reading = Task { [weak self] in
             _ = try? await deckit.onChange { Task { @MainActor [weak self] in self?.read() } }
