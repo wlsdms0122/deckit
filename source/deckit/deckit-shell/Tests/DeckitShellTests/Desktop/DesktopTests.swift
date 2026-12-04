@@ -119,6 +119,24 @@ struct DesktopTests {
         #expect(desktop.attention == ["mod-b"], "the mod asked, held back, asks for attention")
     }
 
+    @Test("the host's window is titled by the key window's mod as it changes, an overlay window's keyboard aside")
+    func titled() {
+        // Given
+        var titled: [String?] = []
+        desktop.onTitled = { mod in titled.append(mod) }
+        desktop.input("mod-a")
+        open(1)
+        desktop.request(from: "mod-a", to: "mod-b")
+        // When
+        desktop.openFloating(2, mod: "mod-b", name: "f", size: Size(width: 200, height: 100), activates: true)
+        let active = desktop.active
+        desktop.close(2)
+        desktop.close(1)
+        // Then
+        #expect(active == "mod-b", "the overlay window has the keyboard, its mod active")
+        #expect(titled == ["mod-a", nil], "titled by mod-a, kept while mod-b's overlay window has the keyboard")
+    }
+
     @Test("a window opens where its mod left the window of its name, kept or not")
     func framesKept() {
         // Given

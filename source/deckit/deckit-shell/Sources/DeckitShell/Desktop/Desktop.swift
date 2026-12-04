@@ -155,6 +155,9 @@ public final class Desktop {
 
     // `onDialogAnswer(ask, answer)`: dialog `ask` is answered, by a key pressed to it or a press on its button.
     public var onDialogAnswer: (Int, Dialog<Int, Int>.Answer) -> Void = { _, _ in }
+    // `onTitled(mod)`: the host app's window is titled anew by `mod`, the mod of the key window, an overlay window's
+    // keyboard aside, or by the app where none is key.
+    public var onTitled: (String?) -> Void = { _ in }
     // The height of the bar the host lays over the stage's top, which the desktop lies under.
     public var bar: Double = 0 {
         didSet { resized() }
@@ -192,6 +195,7 @@ public final class Desktop {
     private var frames: JSONValue? // mod -> window name -> the frame it was left at, as kept, once read
     private var listeners: [Int: () -> Void] = [:]
     private var listened = 0
+    private var titled: String? // the mod the host app's window was titled by last
 
     // Where the normal windows show: the stage under the host's bar.
     private var area: Rect {
@@ -519,13 +523,18 @@ public final class Desktop {
     }
 
     // MARK: - Private
-    // Laid again, each dialog where its window's content is now, the contents told their state, and each listener.
+    // Laid again, each dialog where its window's content is now, the contents told their state, the host app's window
+    // titled where its key window's mod changed, and each listener.
     private func update() {
         for (ask, place) in placesOf { _ = dialogs.move(ask, dialogAt(place)) }
-        let active = floatingKey.flatMap { id in floatingOf(id)?.mod }
-        activation.setActive(Self.local, active ?? manager.keyOf(Self.local).flatMap { windows[$0]?.mod })
+        let key = manager.keyOf(Self.local).flatMap { windows[$0]?.mod }
+        activation.setActive(Self.local, floatingKey.flatMap { id in floatingOf(id)?.mod } ?? key)
         layout()
         tell()
+        if key != titled {
+            titled = key
+            onTitled(key)
+        }
         for listener in listeners.values { listener() }
     }
 

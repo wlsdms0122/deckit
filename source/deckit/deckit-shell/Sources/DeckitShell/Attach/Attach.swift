@@ -92,6 +92,9 @@ public final class Attach {
 
     // The theme the pages wear, which the host app gives.
     public let theme = Theme()
+    // `onTitled(title)`: the host app's window is titled `title` from now on, the name of the mod of the desktop's key
+    // window, or the app's where none is key.
+    public var onTitled: (String) -> Void = { _ in }
 
     public var layer: Layer {
         Layer(
@@ -110,6 +113,7 @@ public final class Attach {
     private let files: Files
     private let style = Style()
     private let windows: Windows
+    private var titling = 0 // the titles asked: one named after a later was asked is told nothing
 
     // MARK: - Initializer
     // `floating`: the machine's windows the overlay windows float in, on its screen.
@@ -159,10 +163,12 @@ public final class Attach {
     }
 
     // The dialogs the pages ask, once: each of a window's content, or of a page laid in it, up on the desktop over it,
-    // answered as it answers, and any other refused. Each request one mod makes of another hands activation on.
+    // answered as it answers, and any other refused. Each request one mod makes of another hands activation on, and
+    // the host app's window is titled as its key window's mod changes.
     public func serve(_ deckit: Connected) throws {
         let (desktop, windows) = (desktop, windows)
         _ = deckit.onRequest { [weak desktop] request in desktop?.request(from: request.from, to: request.to) }
+        desktop.onTitled = { [weak self] mod in self?.title(by: mod, deckit) }
         var answers: DialogAnswers?
         answers = try deckit.dialogs(
             whose: { [weak windows] page in windows?.whose(page) },
@@ -194,6 +200,18 @@ public final class Attach {
     }
 
     // MARK: - Private
+    // The host app's window titled by the name `mod` is listed by, or by the app's where `mod` is nil or nameless.
+    private func title(by mod: String?, _ deckit: Connected) {
+        titling += 1
+        let asked = titling
+        Task { [weak self] in
+            let mods = mod == nil ? [] : ((try? await deckit.list()) ?? [])
+            let name = mods.first { one in one.manifest.id == mod }?.manifest.name ?? ""
+            guard let self, titling == asked else { return }
+            onTitled(name.isEmpty ? deckit.name : name)
+        }
+    }
+
     // A document opened beside a mod's page as its own engine opens a window.
     private static func allowSurface(
         _ page: any Page,

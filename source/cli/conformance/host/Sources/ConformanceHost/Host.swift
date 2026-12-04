@@ -146,6 +146,7 @@ final class Host {
             try attach.bind(deckit.channels)
             try attach.serve(deckit)
             attach.desktop.bar = setup.bar ?? 0
+            attach.onTitled = { [weak self] title in self?.desktopWindow?.title = title }
             self.shell = attach
         }
 
@@ -447,15 +448,12 @@ final class Host {
     }
 
     // The desktop as the person sees it: `{ active, attention, title }`, the active mod by its id, left out where there
-    // is none, the mods that ask for attention, and the title: the name of the key window's mod, or the app's.
-    private func desktopSeen() async -> JSONValue {
-        guard let desktop = shell?.desktop else { return none("the shell has not started") }
-        let key = desktop.windowsNow().first { seen in seen.key }?.mod
-        let found = key == nil ? [] : ((try? await deckit?.list()) ?? [])
-        let named = found.first { one in one.manifest.id == key }?.manifest.name
+    // is none, the mods that ask for attention, and the title of the desktop's window, as the shell titles it.
+    private func desktopSeen() -> JSONValue {
+        guard let desktop = shell?.desktop, let window = desktopWindow else { return none("the shell has not started") }
         var seen: [JSONName: JSONValue] = [
             "attention": .array(desktop.attention.map(JSONValue.string)),
-            "title": .string(named.flatMap { name in name.isEmpty ? nil : name } ?? "Deckit conformance")
+            "title": .string(window.title)
         ]
         if let active = desktop.active { seen["active"] = .string(active) }
         return answers(.object(seen))
@@ -514,7 +512,7 @@ final class Host {
             }))
 
         case "desktop" where shell != nil:
-            return await desktopSeen()
+            return desktopSeen()
 
         case "heard", "delegated":
             let (page, none) = await runningPage(of: mod)
