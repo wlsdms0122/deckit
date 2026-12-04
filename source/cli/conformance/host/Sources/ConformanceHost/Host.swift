@@ -199,7 +199,7 @@ final class Host {
     }
 
     // A quit ends every run first; any other message is answered under its id, after an input once no run is between
-    // two states.
+    // two states, a run a page starts or ends as it takes what it was told too.
     private func heard(_ asked: JSONValue) {
         let members = Self.members(asked)
         if members["quit"] == .bool(true) {
@@ -211,7 +211,11 @@ final class Host {
         }
         Task {
             let came = await answer(members)
-            if members["input"] != nil { await runsSettled() }
+            if members["input"] != nil {
+                await runsSettled()
+                await told()
+                while await runsSettled() { await told() }
+            }
             socket?.say(.object(["id": members["id"] ?? .null, "came": came]))
         }
     }
@@ -683,7 +687,6 @@ final class Host {
         return .object([:])
     }
 
-    // Returns once no run is between two states: each has started, or has ended.
     // On the base shell, once each running mod's page is quiet, twice over, so that what it was told came to what it
     // asks of the shell before an input or a look.
     private func told() async {
@@ -696,11 +699,16 @@ final class Host {
         }
     }
 
-    private func runsSettled() async {
+    // Returns once no run is between two states: each has started, or has ended. Answers whether one was.
+    @discardableResult
+    private func runsSettled() async -> Bool {
+        var was = false
         while let runs = try? await deckit?.runs(),
             runs.contains(where: { one in one.run.state == .launching || one.run.state == .terminating }) {
+            was = true
             try? await Task.sleep(for: .milliseconds(10))
         }
+        return was
     }
 
     // `view` seen, its animation frames running, in a window off every screen, which the system takes for covered:
