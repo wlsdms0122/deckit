@@ -48,6 +48,10 @@ final class RestingStage: DesktopStage {
         stage.lay(layers)
     }
 
+    func hit(_ layers: [Stage.Layer], at point: Point) -> (page: any StagePage, at: Point)? {
+        stage.hit(layers, at: point)
+    }
+
     @discardableResult
     func whenResized(_ listener: @escaping () -> Void) -> () -> Void {
         stage.whenResized(listener)

@@ -12,6 +12,8 @@ import Foundation
 public protocol DesktopStage: AnyObject {
     var size: Size { get }
     func lay(_ layers: [Stage.Layer])
+    // The page a press at `point` reaches were `layers` what is laid, and the point from that page's top left.
+    func hit(_ layers: [Stage.Layer], at point: Point) -> (page: any StagePage, at: Point)?
     @discardableResult
     func whenResized(_ listener: @escaping () -> Void) -> () -> Void
 }

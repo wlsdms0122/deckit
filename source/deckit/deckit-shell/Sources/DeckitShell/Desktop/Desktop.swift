@@ -169,6 +169,9 @@ public final class Desktop {
     // `onTitled(mod)`: the host app's window is titled anew by `mod`, the mod of the key window, an overlay window's
     // keyboard aside, or by the app where none is key.
     public var onTitled: (String?) -> Void = { _ in }
+    // `put(page, event)`: a seat's event, `{ event, type, ..., source }`, put into `page`, a pointer's point from the
+    // page's top left (entered).
+    public var put: (any StagePage, [JSONName: JSONValue]) throws -> Void = { _, _ in }
     // `children(mod)`: the children's views `mod`'s regions lay, each with the id of the window it is laid in and its
     // rect in that window's content; `onChildren(pages)`: the children's pages laid on screen, once each layout.
     public var children: (String) -> [(child: String, page: any StagePage, window: Int, rect: Rect)] = { _ in [] }
@@ -193,7 +196,7 @@ public final class Desktop {
         }
     }
     private var look = FrameLook(Token.of(dark: true))
-    private let stage: any DesktopStage
+    let stage: any DesktopStage
     private let machine: any MachineFloating & MachineScreen
     private let overlay: Overlay
     private var manager = WindowManager<String, Int, Int>()
@@ -221,6 +224,8 @@ public final class Desktop {
     private var listeners: [Int: () -> Void] = [:]
     private var listened = 0
     private var titled: String? // the mod the host app's window was titled by last
+    var hands: [String: Hand<Int, any StagePage>] = [:] // each seat's, by its id
+    private(set) var laidLayers: [Stage.Layer] = [] // back to front, as last laid
     private weak var focused: NSView? // the key window's content, given the keyboard last
 
     // Where the normal windows show: the stage under the host's bar.
@@ -523,6 +528,14 @@ public final class Desktop {
         return floating.first { one in holds(one.content) }?.mod
     }
 
+    // The normal window whose content is `page` or lays it, or nil.
+    func windowAt(_ page: any StagePage) -> Int? {
+        windows.values.first { window in
+            window.content === page
+                || children(window.mod).contains { one in one.page === page && one.window == window.id }
+        }?.id
+    }
+
     // The panel windows in the bar, in the order they opened, then the views.
     public func panelsNow() -> [Seen] {
         panelsStanding().map { panel, frame in
@@ -691,7 +704,8 @@ public final class Desktop {
         let marked = mark.map { one in
             [Stage.Layer.page(dropMark, rect: one.frame, input: [], opacity: one.opacity, scale: Self.scale(one.scale))]
         } ?? []
-        stage.lay(overlay.withOverlays(under + windows + marked + inBar, spreads: spreads))
+        laidLayers = overlay.withOverlays(under + windows + marked + inBar, spreads: spreads)
+        stage.lay(laidLayers)
         for (one, layers) in over {
             one.stage.lay(overlay.withOverlays(layers))
         }

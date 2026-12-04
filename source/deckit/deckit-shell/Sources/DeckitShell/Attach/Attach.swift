@@ -176,6 +176,19 @@ public final class Attach {
             guard event.type == .keyDown, let desktop else { return }
             desktop.input((event.window?.firstResponder as? NSView).flatMap(desktop.modOf))
         }
+        desktop.put = { [weak input, weak keys] page, event in
+            guard case let .string(source)? = event["source"] else { return }
+            let put = try Put(event)
+            let putting = { (made: NSEvent) in
+                guard let keys else { return }
+                input?.putting(made, into: keys, source: source)
+            }
+            switch page {
+            case let page as ModPage: try page.put(put, source: source, putting: putting)
+            case let page as SurfacePage: try page.put(put, source: source, putting: putting)
+            default: break
+            }
+        }
     }
 
     // MARK: - Public
@@ -215,15 +228,20 @@ public final class Attach {
         }
     }
 
-    // The dialogs the pages ask, once: each of a window's content, or of a page laid in it, up on the desktop over it,
-    // answered as it answers, and any other refused. Each request one mod makes of another hands activation on, and
-    // the host app's window is titled as its key window's mod changes. The apps, the regions and the styles are read
-    // of the mods.
+    // What the seats' devices do, entering the desktop, and the dialogs the pages ask, once: each of a window's
+    // content, or of a page laid in it, up on the desktop over it, answered as it answers, and any other refused. Each
+    // request one mod makes of another hands activation on, and the host app's window is titled as its key window's
+    // mod changes. The apps, the regions and the styles are read of the mods.
     public func serve(_ deckit: Connected) throws {
         apps.serve(deckit)
         region.serve(deckit)
         style.serve(deckit)
         let (desktop, windows) = (desktop, windows)
+        Task { [weak desktop] in
+            _ = try await deckit.seats().serve(input: ({ seat, event in
+                try desktop?.entered(seat.id, event) ?? .null
+            }, events: Served.events.mapValues(SeatEvent.init)))
+        }
         _ = deckit.onRequest { [weak desktop] request in desktop?.request(from: request.from, to: request.to) }
         desktop.onTitled = { [weak self] mod in self?.title(by: mod, deckit) }
         var answers: DialogAnswers?

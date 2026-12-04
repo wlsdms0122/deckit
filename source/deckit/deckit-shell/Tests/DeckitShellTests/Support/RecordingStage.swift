@@ -21,6 +21,10 @@ final class RecordingStage: DesktopStage {
         laid = layers
     }
 
+    func hit(_ layers: [Stage.Layer], at point: Point) -> (page: any StagePage, at: Point)? {
+        StageModel.hit(StageModel.laid(layers, webPagesIn: { _ in [] }, isClosed: \.isClosed), at: point)
+    }
+
     func whenResized(_ listener: @escaping () -> Void) -> () -> Void {
         resized.append(listener)
         return {}
