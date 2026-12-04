@@ -38,7 +38,7 @@ public struct WindowManager<Seat: Hashable, ID: Hashable, Space: Hashable> {
     private var ids: [ID] = []
     private var windows: [ID: Window] = [:]
     // The seats, in the order they sat.
-    private var seatOrder: [Seat] = []
+    public private(set) var seatOrder: [Seat] = []
     private var seats: [Seat: Held] = [:]
 
     // MARK: - Initializer

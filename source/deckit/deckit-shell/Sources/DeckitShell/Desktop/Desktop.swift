@@ -158,9 +158,8 @@ public final class Desktop {
         }
     }
 
-    // The seat at the host window, and the one space the windows are in.
+    // The seat at the host window.
     public static let local = "local"
-    static let space = 0
     // The key the frames are kept by, and the levels a window is left at: a normal window's, an overlay window's.
     private static let framesKey = "window-frames"
     private static let level = "normal"
@@ -168,6 +167,8 @@ public final class Desktop {
     // The shell's keys that click a button of the key window and those that tile it, by their id, and the button each
     // clicks or the tile each takes.
     private static let buttonKeys: [String: Layout.Button] = ["closeWindow": .close, "minimizeWindow": .minimize]
+    // The keys that take the seat to the space beside its own, by their id, and the step each takes in the order.
+    private static let spaceKeys: [String: Int] = ["nextSpace": 1, "previousSpace": -1]
     private static let tileKeys: [String: Layout.Tile] = [
         "tileLeft": .left,
         "tileRight": .right,
@@ -226,7 +227,7 @@ public final class Desktop {
     let stage: any DesktopStage
     private let machine: any MachineFloating & MachineScreen
     let overlay: Overlay
-    private(set) var manager = WindowManager<String, Int, Int>()
+    var manager = WindowManager<String, Int, String>()
     var activation = Activation<String, String>()
     var showing = Showing<String, Int>() // which seats' screens each view is on
     var lastKey: [String: Int] = [:] // each seat's key window as the views were settled last
@@ -251,10 +252,14 @@ public final class Desktop {
     private var inHand: Set<Int> = [] // the windows the hand moves or resizes, drawn where they are at once
     private var atOnce = false // every window drawn where it is at once, as the desktop changes size
     private var ticking = false // the next frame of the windows' motion is due
-    private let state: KeptState
+    let state: KeptState
     private var frames: JSONValue? // mod -> window name -> the frame it was left at, as kept, once read
+    var spaces = Spaces() // the kept ones once read (readSpaces)
+    var spacesRead = false
+    var spacesTold: SpacesNow? // what the spaces' listeners were told of last
+    var spaceListeners: [Int: () -> Void] = [:]
     private var listeners: [Int: () -> Void] = [:]
-    private var listened = 0
+    var listened = 0
     private var titled: String? // the mod the host app's window was titled by last
     var hands: [String: Hand<Int, any StagePage>] = [:] { // each seat's, by its id
         didSet { seatCursors.cursors = cursors }
@@ -289,7 +294,7 @@ public final class Desktop {
         self.machine = machine
         self.overlay = overlay
         self.state = state
-        manager.addSeat(Self.local, space: Self.space)
+        manager.addSeat(Self.local, space: spaces.first)
         activation.addSeat(Self.local)
         showing.addSeat(Self.local)
         colours.take(Self.local)
@@ -315,8 +320,10 @@ public final class Desktop {
         title: String,
         activates: Bool
     ) {
-        let key = manager.keyOf(Self.local).flatMap(manager.frameOf)
-        let after = key ?? manager.viewOf(Self.local).last?.frame
+        readSpaces()
+        let seat = activation.causeOf(mod) ?? Self.local
+        let key = manager.keyOf(seat).flatMap(manager.frameOf)
+        let after = key ?? manager.viewOf(seat).last?.frame
         let twin = windows.values.contains { $0.mod == mod && $0.name == name }
         let restored = twin ? nil : name.flatMap { name in leftAt(mod, name) }
         let least = Layout.minimumOf(minimum, bar: bar)
@@ -326,7 +333,7 @@ public final class Desktop {
         window.dialog.keyed = { [weak self] key, text in self?.keyDialog(id, key: key, text: text) }
         window.dialog.pressed = { [weak self] from, to in self?.pressDialog(id, from: from, to: to) }
         windows[id] = window
-        manager.open(by: Self.local, id, frame: frame, minimum: least, space: Self.space)
+        manager.open(by: seat, id, frame: frame, minimum: least, space: manager.spaceOfSeat(seat) ?? spaces.first)
         orderFront(id, activates: activates)
     }
 
@@ -423,7 +430,7 @@ public final class Desktop {
             return update()
         }
         guard let window = windows[id] else { return }
-        for seat in manager.seatsIn(Self.space) {
+        for seat in manager.seatOrder {
             if activation.mayActivate(seat, window.mod) {
                 if activates, seat == Self.local { floatingKey = nil }
                 manager.orderFront(by: seat, id, activates: activates)
@@ -519,6 +526,10 @@ public final class Desktop {
             if let window { self.tile(window, tile) }
             return true
         }
+        if let step = Self.spaceKeys[key] {
+            toSpace(seat, step)
+            return true
+        }
         guard key == "restoreWindow" else { return false }
         if let window { restore(window) }
         return true
@@ -554,7 +565,7 @@ public final class Desktop {
     // Whether `id` is key for `seat`, or for any seat where nil. An overlay window with the keyboard is the local
     // seat's key window.
     public func isKey(_ id: Int, for seat: String? = Desktop.local) -> Bool {
-        let seats = seat.map { [$0] } ?? manager.seatsIn(Self.space)
+        let seats = seat.map { [$0] } ?? manager.seatOrder
         return seats.contains { one in
             if let view = showing.of(one) { return view == id }
             return one == Self.local && floatingKey != nil ? floatingKey == id : manager.keyOf(one) == id
@@ -698,12 +709,14 @@ public final class Desktop {
         frames = .object(next)
     }
 
-    // `seat` sits at the desktop, in the one space, with no window key for it, its user named `name`; and leaves it.
+    // `seat` sits at the desktop, in the space the local seat is in, with no window key for it, its user named `name`;
+    // and leaves it.
     // The local seat stays.
     public func sit(_ seat: String, name: String) {
         names[seat] = name
         guard manager.spaceOfSeat(seat) == nil else { return }
-        manager.addSeat(seat, space: Self.space)
+        readSpaces()
+        manager.addSeat(seat, space: manager.spaceOfSeat(Self.local) ?? spaces.first)
         activation.addSeat(seat)
         showing.addSeat(seat)
         colours.take(seat)
@@ -725,7 +738,7 @@ public final class Desktop {
     // Who sits, in the order they sat: each seat's id, the name of the colour it is told apart by, and whether the
     // host window shows its view.
     public var seated: [(id: String, colour: String, following: Bool)] {
-        manager.seatsIn(Self.space).map { seat in (seat, colours.of(seat) ?? "", seat == followed) }
+        manager.seatOrder.map { seat in (seat, colours.of(seat) ?? "", seat == followed) }
     }
 
     // The host window shows the view of `seat`, the local seat following it, or the local seat's own again with nil
@@ -824,9 +837,9 @@ public final class Desktop {
     // host window shows, once its pointer is somewhere, in the order they sat, covered as Marks.cursorOn says of what
     // stands on its screen and on the one the host window shows.
     var cursors: [SeatCursor] {
-        let seats = manager.seatsIn(Self.space)
-        guard Marks.apart(seats.count) else { return [] }
+        guard Marks.apart(manager.seatOrder.count) else { return [] }
         let shown = followed ?? Self.local
+        let seats = manager.spaceOfSeat(shown).map(manager.seatsIn) ?? []
         let viewed = stackOf(shown)
         return seats.compactMap { seat in
             guard seat != shown, let hand = hands[seat], let point = hand.pointer else { return nil }
@@ -868,7 +881,7 @@ public final class Desktop {
         settleViews()
         let key = manager.keyOf(Self.local).flatMap { windows[$0]?.mod }
         let viewOf = { (seat: String) in self.showing.of(seat).flatMap { self.panel($0)?.mod } }
-        for seat in manager.seatsIn(Self.space) where seat != Self.local {
+        for seat in manager.seatOrder where seat != Self.local {
             activation.setActive(seat, viewOf(seat) ?? manager.keyOf(seat).flatMap { windows[$0]?.mod })
         }
         let overlay = floatingKey.flatMap { id in floatingOf(id)?.mod }
@@ -876,6 +889,7 @@ public final class Desktop {
         layout()
         focus()
         tell()
+        tellSpaces()
         if key != titled {
             titled = key
             onTitled(key)
@@ -981,7 +995,7 @@ public final class Desktop {
         laidParts = Laid(under: under, windows: Dictionary(each) { one, _ in one }, over: marked, panels: placed,
                          spreads: spreads)
         let full = Rect(x: 0, y: 0, size: stage.size)
-        let cursors = Marks.apart(manager.seatsIn(Self.space).count)
+        let cursors = Marks.apart(manager.seatOrder.count)
             ? [Stage.Layer.page(seatCursors, rect: full, input: [])] : []
         let shows = followed != nil || ending
         let followingLaid = shows ? [Stage.Layer.page(following, rect: full, input: followed == nil ? [] : nil)] : []
@@ -1056,7 +1070,7 @@ public final class Desktop {
     // seats are told apart (Marks.apart), its buttons, and its dialogs.
     private func framed(_ window: Window, as drawn: Drawing<Int>.Drawn, key: Bool, children: [Stage.Layer])
         -> [Stage.Layer] {
-        let rings = Marks.apart(manager.seatsIn(Self.space).count)
+        let rings = Marks.apart(manager.seatOrder.count)
             ? manager.seatsOf(window.id).compactMap { colours.of($0) } : []
         window.frame.draw(frame: drawn.frame, title: window.title, key: key, rings: rings, look: look)
         window.buttons.draw(key: key)

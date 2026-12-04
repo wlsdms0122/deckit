@@ -49,8 +49,10 @@ extension Desktop {
     // MARK: - Property
     var sizeRead: Size { stage.size }
 
-    var seatsRead: [SeatFact] {
-        manager.seatsIn(Self.space).map { seat in
+    // The seats in the space `seat` is in, or every seat for nil, in the order they sat.
+    func seatsRead(_ seat: String? = nil) -> [SeatFact] {
+        let seats = seat.map { manager.spaceOfSeat($0).map(manager.seatsIn) ?? [] } ?? manager.seatOrder
+        return seats.map { seat in
             SeatFact(
                 id: seat,
                 name: names[seat] ?? seat,
@@ -144,7 +146,7 @@ extension Desktop {
     // another seat's to the page it pressed last there, or to the content.
     private func typingIn(_ page: any StagePage, of id: Int) -> [String] {
         guard let content = windows[id]?.content else { return [] }
-        return manager.seatsIn(Self.space).filter { seat in
+        return manager.seatOrder.filter { seat in
             guard seat != Self.local else { return isKey(id, for: seat) }
             guard keyContent(seat)?.window == id else { return false }
             let keys = hands[seat]?.keys

@@ -132,7 +132,7 @@ final class Read {
 
     // The desktop as `seat` reads it.
     func desktopOf(_ seat: String, names: [String: String]) -> Reading.Desktop {
-        let seats = desktop.seatsRead.map { one in
+        let seats = desktop.seatsRead(seat).map { one in
             Reading.Seat(
                 id: one.id,
                 name: one.name,

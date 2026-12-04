@@ -65,7 +65,7 @@ extension Desktop {
             for panel in panels where panel.anchor != nil && frames[panel.id] == nil { showing.unanchored(panel.id) }
         }
         var keys: [String: Int] = [:]
-        for seat in manager.seatsIn(Self.space) {
+        for seat in manager.seatOrder {
             let key = manager.keyOf(seat)
             if let key, key != lastKey[seat] { _ = showing.putAway(seat) }
             keys[seat] = key

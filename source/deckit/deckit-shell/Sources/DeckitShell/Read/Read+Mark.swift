@@ -53,7 +53,7 @@ extension Read {
     func settle(_ names: [String: String]) {
         documents = documents.filter { _, noted in noted.page.map(shown) ?? false }
         let seen = Dictionary(
-            desktop.seatsRead.map { seat in
+            desktop.seatsRead().map { seat in
                 let lines = linesOf(desktopOf(seat.id, names: names), held: true)
                 return (seat.id, Dictionary(lines) { _, last in last })
             }

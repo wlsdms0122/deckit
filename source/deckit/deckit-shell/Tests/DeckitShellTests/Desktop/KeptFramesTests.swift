@@ -96,6 +96,30 @@ struct KeptFramesTests {
         #expect(refused != nil && desktop.keepsFramesOf("mod-a"), "the desktop goes on with what it was not let keep")
     }
 
+    @Test("the spaces are kept in the shell's state and stand on the next run, a seat in one not kept in the first",
+          .timeLimit(.minutes(1)))
+    func spacesAcrossRuns() async throws {
+        // Given
+        let spaces = home.appending(path: "state/shell/spaces.json")
+        let (first, _) = try await run()
+        first.addSpace("Work")
+        first.renameSpace("1", "Home")
+        try await until { (try? String(contentsOf: spaces, encoding: .utf8))?.contains("Home") == true }
+        #expect(try Self.read(spaces)["made"] == .number(2), "how many ids were made is kept")
+        try Data(#"{"made":3,"spaces":[{"id":"3","name":"Play"},{"id":"2","name":"Work"}]}"#.utf8).write(to: spaces)
+
+        // When
+        let (second, _) = try await run()
+        open(second, 1, mod: "mod-a")
+        let id = second.addSpace("Next")
+
+        // Then
+        let now = second.spacesNow().spaces
+        #expect(now.map(\.name) == ["Play", "Work", "Next"], "the spaces kept, in their order")
+        #expect(id == "4", "an id never made before")
+        #expect(now[0].seats == [Desktop.local] && now[0].windows.map(\.id) == [1], "in the first space kept")
+    }
+
     // MARK: - Private
     // A run: a core over the home, its shell's state read, and a desktop on it.
     private func run() async throws -> (Desktop, Core) {
