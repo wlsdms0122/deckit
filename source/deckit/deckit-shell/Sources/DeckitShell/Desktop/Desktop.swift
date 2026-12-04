@@ -568,6 +568,13 @@ public final class Desktop {
         }?.id
     }
 
+    // The normal window whose frame, buttons or dialogs `page` is, or nil.
+    func windowDrawing(_ page: any StagePage) -> Int? {
+        windows.values.first { window in
+            window.frame === page || window.buttons === page || window.dialog === page
+        }?.id
+    }
+
     // The panel windows in the bar, in the order they opened, then the views.
     public func panelsNow() -> [Seen] {
         panelsStanding().map { panel, frame in
@@ -1068,36 +1075,32 @@ public final class Desktop {
     }
 }
 
-// The person's hand on a normal window, as the frame takes it and as a driver gives it: none on a window minimized or
-// gone. Each reaches the window's mod as the person's input and brings the window in front as the key window first.
+// The hand of `seat`, the person's where it is not told, on a normal window, as the frame takes it and as a driver
+// gives it: none on a window the seat minimized or gone. Each reaches the window's mod as the seat's input and brings
+// the window in front as the seat's key window first.
 extension Desktop: FrameHand {
     // A press in the window.
-    public func press(_ id: Int) {
-        if byHand(floating: id, { _ in }) { return }
-        byHand(id) { _ in }
+    public func press(_ id: Int, by seat: String = Desktop.local) {
+        if seat == Self.local, byHand(floating: id, { _ in }) { return }
+        byHand(id, by: seat) { _ in }
     }
 
     // A click of the button `button` of its title bar, where it acts: close asks the window's owner to close it.
-    public func click(_ id: Int, _ button: Layout.Button) {
-        click(id, button, by: Self.local)
-    }
-
-    // A click of the button `button` of its title bar by `seat`.
-    func click(_ id: Int, _ button: Layout.Button, by seat: String) {
+    public func click(_ id: Int, _ button: Layout.Button, by seat: String = Desktop.local) {
         byHand(id, by: seat) { window in clicked(window, button, by: seat) }
     }
 
     // A drag of its title bar by `by`, let go, or of an overlay window, which moves by `by`, the frame it is left at
     // kept.
-    public func move(_ id: Int, by: Point) {
-        let moved = byHand(floating: id) { one in
+    public func move(_ id: Int, by: Point, seat: String = Desktop.local) {
+        let moved = seat == Self.local && byHand(floating: id) { one in
             one.frame = Rect(x: one.frame.x + by.x, y: one.frame.y + by.y, size: one.frame.size)
             machine.place(id, at: one.frame)
             if let name = one.name { keep(one.frame, of: one.mod, name, level: Self.floatingLevel) }
         }
         if moved { return }
-        move(id, .began, by: Point(x: 0, y: 0))
-        move(id, .ended, by: by)
+        move(id, .began, by: Point(x: 0, y: 0), seat: seat)
+        move(id, .ended, by: by, seat: seat)
     }
 
     // A drag of its title bar, or of its content's drag regions pressed at `pressed` in the content, the middle of its
@@ -1106,8 +1109,8 @@ extension Desktop: FrameHand {
     // it starts to move, at the frame it had, the pointer held where it grabbed it across the title bar. Let go with
     // the pointer at a side of the tile area, a resizable window takes the tile there, which DropMark shows over the
     // windows while the pointer is there; otherwise it is left where its title bar can be reached.
-    public func move(_ id: Int, _ phase: Phase, by: Point, pressed: Point? = nil) {
-        guard let window = windows[id], !manager.isMinimized(Self.local, id), let from = manager.frameOf(id) else {
+    public func move(_ id: Int, _ phase: Phase, by: Point, pressed: Point? = nil, seat: String = Desktop.local) {
+        guard let window = windows[id], !manager.isMinimized(seat, id), let from = manager.frameOf(id) else {
             return
         }
         if phase == .began {
@@ -1115,7 +1118,7 @@ extension Desktop: FrameHand {
             let grab = pressed.map { Point(x: $0.x, y: $0.y + inset) }
                 ?? Point(x: (from.width / 2).rounded(), y: (window.bar.height / 2).rounded())
             moving = (id, from, grab)
-            return press(id)
+            return press(id, by: seat)
         }
         guard var held = moving, held.id == id else { return }
         if by != Point(x: 0, y: 0), manager.tileNameOf(id) != nil, let before = manager.standardFrameOf(id) {
@@ -1124,7 +1127,7 @@ extension Desktop: FrameHand {
             held.from = Rect(x: left, y: held.from.y, width: before.width, height: before.height)
             held.grab.x = across
             moving = held
-            manager.untile(by: Self.local, id, frame: held.from)
+            manager.untile(by: seat, id, frame: held.from)
         }
         let tileArea = Layout.tiledIn(area)
         let goes = Rect(x: held.from.x + by.x, y: held.from.y + by.y, width: held.from.width, height: held.from.height)
@@ -1137,13 +1140,13 @@ extension Desktop: FrameHand {
         guard phase == .ended else {
             inHand.insert(id)
             drop(tile)
-            return manager.setFrame(by: Self.local, id, frame)
+            return manager.setFrame(by: seat, id, frame)
         }
         endMove()
         if let tile {
-            manager.tile(by: Self.local, id, tile, frame: Layout.tileOf(tile, area: tileArea))
+            manager.tile(by: seat, id, tile, frame: Layout.tileOf(tile, area: tileArea))
         } else {
-            manager.setFrame(by: Self.local, id, Layout.kept(frame, desktop: area, bar: window.bar.height))
+            manager.setFrame(by: seat, id, Layout.kept(frame, desktop: area, bar: window.bar.height))
         }
         remember(id)
     }
@@ -1151,10 +1154,10 @@ extension Desktop: FrameHand {
     // A drag of its edge or corner `edge` by `by`, let go: the sides it moves land on the edges they come within
     // Layout.snap of, under the host's bar, never below the window's minimum, the window kept where its title bar can
     // be reached. A window that is not resizable takes none.
-    public func resize(_ id: Int, edge: Layout.Edge, by: Point) {
+    public func resize(_ id: Int, edge: Layout.Edge, by: Point, seat: String = Desktop.local) {
         inHand.insert(id)
         defer { inHand.remove(id) }
-        byHand(id) { window in
+        byHand(id, by: seat) { window in
             guard window.bar.enabled[.zoom] == true, let from = manager.frameOf(id) else { return }
             let minimum = manager.minimumOf(id) ?? Layout.minimum
             let resized = Layout.resized(from, edge: edge, dx: by.x, dy: by.y, minimum: minimum)
@@ -1166,16 +1169,16 @@ extension Desktop: FrameHand {
                 minimum: minimum
             )
             let frame = Layout.underBar(met, desktop: area, moved: false)
-            manager.setFrame(by: Self.local, id, Layout.kept(frame, desktop: area, bar: window.bar.height))
+            manager.setFrame(by: seat, id, Layout.kept(frame, desktop: area, bar: window.bar.height))
             remember(id)
         }
     }
 
     // A double click on its title bar does what the person set it to, where the window's button for it acts.
-    public func doubleClick(_ id: Int) {
-        byHand(id) { window in
+    public func doubleClick(_ id: Int, by seat: String = Desktop.local) {
+        byHand(id, by: seat) { window in
             guard let action = actionOnDoubleClick(), action != .close else { return }
-            clicked(window, action)
+            clicked(window, action, by: seat)
         }
     }
 

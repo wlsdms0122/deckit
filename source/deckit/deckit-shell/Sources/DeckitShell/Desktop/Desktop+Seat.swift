@@ -29,7 +29,8 @@ extension Desktop {
     // MARK: - Private
     // A press and a scroll go to the page laid at the point, front first, and a move with no button held too; a move
     // with a button held and the let go that ends it go to the page the press went down in, at the point of that page,
-    // and reach nothing where no press is held. A press where no window lies reaches the desktop, and the seat's keys
+    // and reach nothing where no press is held. A press on a part the shell draws of a window is taken there (reach)
+    // and makes the window the seat's key window. A press where no window lies reaches the desktop, and the seat's keys
     // go to its key window's content again; a press in a panel window leaves the seat's keys where they go.
     private func pointed(_ seat: String, _ event: [JSONName: JSONValue]) throws -> JSONValue {
         let given = JSONValue.object(event)
@@ -49,7 +50,7 @@ extension Desktop {
         if type == "up" || (type == "move" && held) {
             guard let down = hand.down else { return .object(["over": .null, "at": at]) }
             if type == "up" { hand.down = nil }
-            try put(down.page, Self.event(event, at: Point(x: x - down.origin.x, y: y - down.origin.y)))
+            try reach(down.page, event, at: Point(x: x - down.origin.x, y: y - down.origin.y), by: seat)
             return .object(["over": .number(Double(down.window)), "at": at])
         }
         let inside = point.x >= 0 && point.y >= 0 && point.x < stage.size.width && point.y < stage.size.height
@@ -68,6 +69,12 @@ extension Desktop {
             hand.down = (window, hit.page, origin)
             hand.keys = (window, hit.page)
             pressed(by: seat, window)
+            return .object(["over": .number(Double(window)), "key": .bool(true), "at": at])
+        }
+        if let window = windowDrawing(hit.page) {
+            if type == "down" { hand.down = (window, hit.page, origin) }
+            try reach(hit.page, event, at: hit.at, by: seat)
+            guard type == "down" else { return .object(["over": .number(Double(window)), "at": at]) }
             return .object(["over": .number(Double(window)), "key": .bool(true), "at": at])
         }
         guard type == "down", let panel = pressed(by: seat, panelOf: hit.page) else {
@@ -90,6 +97,27 @@ extension Desktop {
         try put(page ?? key.page, event)
 
         return .object(["to": .number(Double(key.window))])
+    }
+
+    // `event` at `point` of `page` put into it, or, on a part the shell draws of a window, taken there as the
+    // machine's pointer is: a press and let go of the main button on its frame or its buttons, a press of it on its
+    // dialogs, and a press of another button as a press in the window.
+    private func reach(_ page: any StagePage, _ event: [JSONName: JSONValue], at point: Point, by seat: String) throws {
+        guard let id = windowDrawing(page) else { return try put(page, Self.event(event, at: point)) }
+        let type = event["type"]?.string ?? ""
+        guard [nil, .number(0)].contains(event["button"]) else {
+            if type == "down" { press(id, by: seat) }
+            return
+        }
+        switch page {
+        case let frame as WindowFrame:
+            let count = if case let .number(count)? = event["count"] { Int(count) } else { 1 }
+            frame.pointed(type, at: point, count: count, by: seat)
+        case let buttons as WindowButtons:
+            buttons.pointed(type, at: point, by: seat)
+        default:
+            if type == "down" { (page as? WindowDialog)?.pressed(point) }
+        }
     }
 
     private static func refused(_ message: String) -> CallError {

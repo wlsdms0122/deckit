@@ -40,6 +40,11 @@ final class WindowButtons: StagePage {
         buttonsView.needsDisplay = true
     }
 
+    // A press or let go of the main button of `seat` on them (ButtonsView.pointed).
+    func pointed(_ type: String, at point: Point, by seat: String) {
+        buttonsView.pointed(type, at: point, by: seat)
+    }
+
     func close() {
         isClosed = true
     }

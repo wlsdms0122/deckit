@@ -15,7 +15,7 @@ final class ButtonsView: NSView {
     private let id: Int
     private let bar: Layout.Bar
     private weak var hand: (any FrameHand)?
-    private var down: Layout.Button?
+    private var downs: [String: Layout.Button] = [:] // by seat
 
     private static let colours: [Layout.Button: NSColor] = [
         .close: .systemRed,
@@ -52,18 +52,26 @@ final class ButtonsView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        down = buttonAt(event)
+        pointed("down", at: pointOf(event), by: Desktop.local)
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let button = down, buttonAt(event) == button else { return }
-        down = nil
-        hand?.click(id, button)
+        pointed("up", at: pointOf(event), by: Desktop.local)
+    }
+
+    // MARK: - Public
+    // A press (`down`) or let go (`up`) of the main button of `seat` at `point` from the top left: let go on the
+    // button the seat pressed, it clicks it.
+    func pointed(_ type: String, at point: Point, by seat: String) {
+        let button = Layout.buttonsOf(bar).first { $0.rect.contains(point) }?.button
+        if type == "down" { return downs[seat] = button }
+        guard type == "up", let down = downs.removeValue(forKey: seat), button == down else { return }
+        hand?.click(id, down, by: seat)
     }
 
     // MARK: - Private
-    private func buttonAt(_ event: NSEvent) -> Layout.Button? {
+    private func pointOf(_ event: NSEvent) -> Point {
         let at = convert(event.locationInWindow, from: nil)
-        return Layout.buttonsOf(bar).first { $0.rect.contains(Point(x: at.x, y: at.y)) }?.button
+        return Point(x: at.x, y: at.y)
     }
 }

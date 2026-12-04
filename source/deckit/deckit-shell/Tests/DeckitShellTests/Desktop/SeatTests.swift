@@ -48,7 +48,46 @@ struct SeatTests {
         #expect(desktop.layers(of: "s1").count < front, "window 1 is left out of what s1 sees")
     }
 
+    @Test("a seat's drag of a title bar moves the window and its click of close asks it closed")
+    func frame() throws {
+        // Given
+        var asked: [Int] = []
+        desktop.onCloseAsked = { id in asked.append(id) }
+        open(1)
+        desktop.sit("s1")
+        let from = try #require(desktop.windowsNow("s1").first).frame
+        let bar = Point(x: from.x + from.width / 2, y: from.y + Layout.titleBarHeight / 2)
+        // When
+        _ = try desktop.entered("s1", pointer("down", at: bar))
+        _ = try desktop.entered("s1", pointer("move", at: Point(x: bar.x + 30, y: bar.y + 40)))
+        _ = try desktop.entered("s1", pointer("up", at: Point(x: bar.x + 30, y: bar.y + 40)))
+        let moved = try #require(desktop.windowsNow("s1").first).frame
+        let close = try #require(Layout.buttonsOf().first { $0.button == .close }).rect
+        let button = Point(x: moved.x + close.x + close.width / 2, y: moved.y + close.y + close.height / 2)
+        _ = try desktop.entered("s1", pointer("down", at: button))
+        _ = try desktop.entered("s1", pointer("up", at: button))
+        // Then
+        #expect(Point(x: moved.x - from.x, y: moved.y - from.y) == Point(x: 30, y: 40))
+        #expect(asked == [1])
+    }
+
     // MARK: - Private
+    private func pointer(_ type: String, at point: Point) -> [JSONName: JSONValue] {
+        var event: [JSONName: JSONValue] = [
+            "event": .string("pointer"),
+            "type": .string(type),
+            "x": .number(point.x),
+            "y": .number(point.y)
+        ]
+        if type == "move" {
+            event["buttons"] = .array([.number(0)])
+        } else {
+            event["button"] = .number(0)
+            event["count"] = .number(1)
+        }
+        return event
+    }
+
     private func open(_ id: Int) {
         desktop.open(
             id,

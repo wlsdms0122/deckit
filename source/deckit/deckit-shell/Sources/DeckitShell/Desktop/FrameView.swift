@@ -22,7 +22,7 @@ final class FrameView: NSView {
     private let id: Int
     private let bar: Layout.Bar
     private weak var hand: (any FrameHand)?
-    private var down: (at: CGPoint, edge: Layout.Edge?, bar: Bool)?
+    private var downs: [String: (at: Point, edge: Layout.Edge?, bar: Bool)] = [:] // by seat
 
     // MARK: - Initializer
     init(id: Int, bar: Layout.Bar, hand: any FrameHand) {
@@ -77,29 +77,41 @@ final class FrameView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        let at = convert(event.locationInWindow, from: nil)
-        let point = Point(x: at.x, y: at.y)
-        let parts = Layout.partsOf(shown.frame)
-        let edge = parts.edges.first { $0.rect.contains(point) }?.edge
-        let onBar = edge == nil && Layout.titleBarOf(shown.frame, bar: bar).contains(point)
-        if onBar, event.clickCount == 2 {
-            down = nil
-            hand?.doubleClick(id)
-            return
-        }
-        down = (event.locationInWindow, edge, onBar)
-        if edge == nil, !onBar { hand?.press(id) }
+        pointed("down", at: pointOf(event), count: event.clickCount, by: Desktop.local)
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let down else { return }
-        self.down = nil
-        let to = event.locationInWindow
-        let by = Point(x: (to.x - down.at.x).rounded(), y: (down.at.y - to.y).rounded())
-        if let edge = down.edge {
-            hand?.resize(id, edge: edge, by: by)
-        } else if down.bar {
-            if by == Point(x: 0, y: 0) { hand?.press(id) } else { hand?.move(id, by: by) }
+        pointed("up", at: pointOf(event), count: 1, by: Desktop.local)
+    }
+
+    // MARK: - Public
+    // A press (`down`) or let go (`up`) of the main button of `seat` at `point` from the top left, `count` the
+    // press's: each seat's press is held apart until its let go.
+    func pointed(_ type: String, at point: Point, count: Int, by seat: String) {
+        if type == "down" {
+            let edge = Layout.partsOf(shown.frame).edges.first { $0.rect.contains(point) }?.edge
+            let onBar = edge == nil && Layout.titleBarOf(shown.frame, bar: bar).contains(point)
+            if onBar, count == 2 {
+                downs[seat] = nil
+                hand?.doubleClick(id, by: seat)
+                return
+            }
+            downs[seat] = (point, edge, onBar)
+            if edge == nil, !onBar { hand?.press(id, by: seat) }
+            return
         }
+        guard type == "up", let down = downs.removeValue(forKey: seat) else { return }
+        let by = Point(x: (point.x - down.at.x).rounded(), y: (point.y - down.at.y).rounded())
+        if let edge = down.edge {
+            hand?.resize(id, edge: edge, by: by, seat: seat)
+        } else if down.bar {
+            if by == Point(x: 0, y: 0) { hand?.press(id, by: seat) } else { hand?.move(id, by: by, seat: seat) }
+        }
+    }
+
+    // MARK: - Private
+    private func pointOf(_ event: NSEvent) -> Point {
+        let at = convert(event.locationInWindow, from: nil)
+        return Point(x: at.x, y: at.y)
     }
 }
