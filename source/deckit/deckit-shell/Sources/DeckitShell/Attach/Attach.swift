@@ -122,7 +122,8 @@ public final class Attach {
     private let files: Files
     private let fonts: Fonts
     private let theme: Theme
-    private let style = Style { page in (page as? ModPage)?.mod }
+    private let style: Style
+    private let look: Look
     private let windows: Windows
     private let apps: Apps
     private let keys: Keys
@@ -142,12 +143,15 @@ public final class Attach {
         let state = KeptState(folder: Self.name)
         let desktop = Desktop(stage: stage, machine: floating, overlay: overlay, state: state)
         desktop.reducedMotion = floating.reducedMotion
-        desktop.properties = Token.of(dark: floating.dark)
         files = Files(folders: folders, reveal: reveal)
         screen = floating
         let fonts = Fonts(state: state)
         self.fonts = fonts
-        theme = Theme(screen: floating, fonts: fonts)
+        let theme = Theme(screen: floating, fonts: fonts)
+        self.theme = theme
+        let style = Style { page in (page as? ModPage)?.mod }
+        self.style = style
+        look = Look(theme: theme, fonts: fonts, style: style, desktop: desktop)
         self.overlay = overlay
         self.state = state
         self.desktop = desktop
@@ -166,6 +170,13 @@ public final class Attach {
     }
 
     // MARK: - Public
+    // What the desktop wears once the styles read so far are worn: whether its look is dark, and the custom
+    // properties on its root.
+    public func worn() async -> (dark: Bool, properties: [String: String]) {
+        await look.settled()
+        return (look.dark, look.properties)
+    }
+
     public func bind(_ channels: LayerChannels) throws {
         try files.bind(channels)
         try overlay.bind(channels)

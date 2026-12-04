@@ -612,10 +612,15 @@ final class Host {
         return answers(.string(run.state.rawValue))
     }
 
-    // What the page of the running run of `mod` wears: `{ dark, properties }`, whether its colour scheme is dark, and
-    // the value, trimmed, of each custom property of `names` its root holds. The desktop is drawn in no page here.
+    // What the page of the running run of `mod` wears, or the desktop where `mod` is empty: `{ dark, properties }`,
+    // whether its colour scheme is dark, and the value, trimmed, of each custom property of `names` its root holds.
     private func worn(_ mod: String, _ names: [String]) async -> JSONValue {
-        guard !mod.isEmpty else { return none("the desktop is drawn in no page on this host") }
+        if mod.isEmpty, let shell {
+            let worn = await shell.worn()
+            var properties: [JSONName: JSONValue] = [:]
+            for name in names { if let value = worn.properties[name] { properties[JSONName(name)] = .string(value) } }
+            return answers(.object(["dark": .bool(worn.dark), "properties": .object(properties)]))
+        }
         let (page, none) = await runningPage(of: mod)
         guard let web = (page as? ModPage)?.view as? WKWebView else { return none }
         let source = """

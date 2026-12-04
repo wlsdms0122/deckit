@@ -24,6 +24,9 @@ final class Style {
     static let permission = "deckit.styles"
     static let everyPage = "*"
 
+    // `onChange()` hears each new read of the styles.
+    var onChange: () -> Void = {}
+
     private struct Given {
         let id: String
         let declared: [String: String]
@@ -50,7 +53,7 @@ final class Style {
             let key = ObjectIdentifier(page)
             if pages[key] == nil { channels.whenEnds(page) { [weak self] _ in self?.pages[key] = nil } }
             let mod = modOf(page)
-            let worn = stylesFor(mod)
+            let worn = styles(of: mod)
             pages[key] = (page, mod, worn)
             return .array(worn.map(JSONValue.string))
         }
@@ -65,9 +68,16 @@ final class Style {
         read()
     }
 
-    // MARK: - Private
+    // Returns once the styles read so far are read.
+    func settled() async {
+        while let now = reading {
+            await now.value
+            guard now != reading else { return }
+        }
+    }
+
     // What the page of `mod`, or one the shell made for nil, wears.
-    private func stylesFor(_ mod: String?) -> [String] {
+    func styles(of mod: String?) -> [String] {
         given.flatMap { one in
             [one.declared, one.registered].flatMap { styles in
                 [styles[Self.everyPage], mod.flatMap { mod in styles[mod] }].compactMap { css in css }
@@ -75,6 +85,7 @@ final class Style {
         }
     }
 
+    // MARK: - Private
     private func read() {
         let before = reading
         reading = Task { [weak self] in
@@ -104,13 +115,14 @@ final class Style {
             }
             self?.given = next
             self?.tell()
+            self?.onChange()
         }
     }
 
     // Each page is told its styles where they changed.
     private func tell() {
         for (key, one) in pages {
-            let worn = stylesFor(one.mod)
+            let worn = styles(of: one.mod)
             guard worn != one.worn else { continue }
             pages[key]?.worn = worn
             try? channels?.tell(one.page, on: Channels.ShellStyle.changed, .object([

@@ -21,9 +21,12 @@ final class Theme {
         .object(Dictionary(uniqueKeysWithValues: look.map { name, value in (JSONName(name), JSONValue.string(value)) }))
     }
 
+    // `onChange()` hears each new look or fonts.
+    var onChange: () -> Void = {}
+    private(set) var dark: Bool
+
     private let screen: any MachineScreen
     private let fonts: Fonts
-    private var dark: Bool
     private var pages: [ObjectIdentifier: any Page] = [:] // the pages that asked for the theme
     private var channels: LayerChannels?
 
@@ -61,6 +64,7 @@ final class Theme {
     }
 
     private func tell() {
+        onChange()
         for page in pages.values { try? channels?.tell(page, on: Channels.ShellTheme.change, told) }
     }
 }
