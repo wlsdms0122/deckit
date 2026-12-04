@@ -244,6 +244,9 @@ final class Host {
             case "desktop" where shell != nil:
                 return scroll(asked)
 
+            case "key" where shell != nil:
+                return key(Self.members(asked["keystroke"] ?? .null))
+
             case "appearance" where shell != nil:
                 machine?.turn(dark: asked["appearance"] == .string("dark"))
                 return .object([:])
@@ -435,6 +438,38 @@ final class Host {
             }
             await told()
         }
+        return .object([:])
+    }
+
+    // A key the person presses on the desktop's window, `{ code, meta, control, alt, shift }`, down and up, as the app
+    // gets it: what the shell's input does not take goes to the window's keyboard.
+    private func key(_ keystroke: [JSONName: JSONValue]) -> JSONValue {
+        let name = keystroke["code"].flatMap(Self.text) ?? ""
+        guard let window = desktopWindow?.window, let input = shell?.input, let code = KeyCode(name: name) else {
+            return none("no key \(name) to press")
+        }
+        let flags: [(JSONName, NSEvent.ModifierFlags)] = [
+            ("meta", .command), ("control", .control), ("alt", .option), ("shift", .shift)
+        ]
+        let held = flags.filter { name, _ in keystroke[name] == .bool(true) }.map { _, flag in flag }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(
+                with: type,
+                location: .zero,
+                modifierFlags: NSEvent.ModifierFlags(held),
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                characters: "",
+                charactersIgnoringModifiers: "",
+                isARepeat: false,
+                keyCode: code.value
+            ) else {
+                return none("the window took no key")
+            }
+            if !input.took(event) { window.sendEvent(event) }
+        }
+
         return .object([:])
     }
 

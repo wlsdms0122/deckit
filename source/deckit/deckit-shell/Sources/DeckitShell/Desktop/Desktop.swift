@@ -196,6 +196,7 @@ public final class Desktop {
     private var listeners: [Int: () -> Void] = [:]
     private var listened = 0
     private var titled: String? // the mod the host app's window was titled by last
+    private weak var focused: NSView? // the key window's content, given the keyboard last
 
     // Where the normal windows show: the stage under the host's bar.
     private var area: Rect {
@@ -480,6 +481,14 @@ public final class Desktop {
         }
     }
 
+    // The mod of the normal or overlay window whose content holds `view`, or nil for a view in none.
+    public func modOf(_ view: NSView) -> String? {
+        let holds = { (page: (any StagePage)?) in page.map { page in view.isDescendant(of: page.view) } ?? false }
+        if let window = windows.values.first(where: { window in holds(window.content) }) { return window.mod }
+
+        return floating.first { one in holds(one.content) }?.mod
+    }
+
     // The panel windows in the bar, in the order they opened, then the views.
     public func panelsNow() -> [Seen] {
         panelsStanding().map { panel, frame in
@@ -523,19 +532,37 @@ public final class Desktop {
     }
 
     // MARK: - Private
-    // Laid again, each dialog where its window's content is now, the contents told their state, the host app's window
-    // titled where its key window's mod changed, and each listener.
+    // Laid again, each dialog where its window's content is now, the keyboard given to a new key window, the contents
+    // told their state, the host app's window titled where its key window's mod changed, and each listener.
     private func update() {
         for (ask, place) in placesOf { _ = dialogs.move(ask, dialogAt(place)) }
         let key = manager.keyOf(Self.local).flatMap { windows[$0]?.mod }
         activation.setActive(Self.local, floatingKey.flatMap { id in floatingOf(id)?.mod } ?? key)
         layout()
+        focus()
         tell()
         if key != titled {
             titled = key
             onTitled(key)
         }
         for listener in listeners.values { listener() }
+    }
+
+    // The keyboard of the host app's window given to the key window's content, or to its dialogs while one is up,
+    // where no overlay window has it; taken from the view that had it where no window is key.
+    private func focus() {
+        guard floatingKey == nil else { return }
+        let window = manager.keyOf(Self.local).flatMap { id in windows[id] }
+        let content = window.flatMap { key -> NSView? in
+            dialogs.inWindow(key.id).isEmpty ? key.content?.view : key.dialog
+        }
+        guard content !== focused else { return }
+        if content == nil, let had = focused, let responder = had.window?.firstResponder as? NSView,
+            responder.isDescendant(of: had) {
+            had.window?.makeFirstResponder(nil)
+        }
+        focused = content
+        content?.window?.makeFirstResponder(content)
     }
 
     // The windows as Drawing draws them, the next frame laid once it is due while a motion runs.

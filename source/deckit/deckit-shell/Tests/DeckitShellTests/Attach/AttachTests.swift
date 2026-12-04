@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/4/26.
 //
 
+import AppKit
 import Foundation
 import Testing
 import Deck
@@ -17,7 +18,58 @@ import DeckitSystem
 @Suite("Attach")
 @MainActor
 struct AttachTests {
+    // MARK: - Property
+    // A window's content that takes the keyboard.
+    final class Page: StagePage {
+        let view: NSView = Field()
+        var inputRegion: [CGRect]?
+        var isClosed = false
+    }
+
+    final class Field: NSView {
+        override var acceptsFirstResponder: Bool { true }
+    }
+
     // MARK: - Test
+    @Test("a key into the key window's content is input of its mod, one where no window is key input of none")
+    func keyInput() throws {
+        // Given
+        let stage = Stage()
+        let host = HostWindow(size: CGSize(width: 1280, height: 800), title: "", activates: false)
+        stage.place(in: host)
+        let attach = Attach(
+            folders: RecordingMachine(),
+            reveal: RecordingMachine(),
+            floating: RecordingMachine(),
+            stage: stage
+        )
+        let desktop = attach.desktop
+        open(1, mod: "mod-a", on: desktop)
+        desktop.setContent(1, Page())
+        desktop.press(1)
+        desktop.request(from: "mod-a", to: "mod-b")
+        let key = {
+            let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: host.window.windowNumber, context: nil, characters: "a",
+                charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0x00
+            )
+            _ = event.map(attach.input.took)
+        }
+        let seen = { desktop.windowsNow().map { "\($0.id) \($0.key)" } }
+        // When
+        key()
+        open(2, mod: "mod-b", on: desktop)
+        let typed = seen()
+        desktop.close(2)
+        desktop.minimize(1)
+        key()
+        desktop.orderFront(1)
+        // Then
+        #expect(typed == ["2 false", "1 true"], "a key into main is mod-a's input, which ends what the request handed")
+        #expect(seen() == ["1 false"], "a key where no window is key is input of none: main comes in front, not key")
+    }
+
     @Test("the shell reads the fields of the desktop, the view, the icon, the keywords, then the styles")
     func fields() {
         // Given
@@ -77,6 +129,21 @@ struct AttachTests {
                 .object(["name": .string("shell"), "setup": .null])
             ])])]),
             "a mod's page is told the shell is attached, over the layers stacked before it, handed nothing"
+        )
+    }
+
+    // MARK: - Private
+    private func open(_ id: Int, mod: String, on desktop: Desktop) {
+        desktop.open(
+            id,
+            mod: mod,
+            name: "main",
+            page: nil,
+            size: Size(width: 720, height: 480),
+            minimum: Size(width: 0, height: 0),
+            bar: Layout.Bar(),
+            title: "",
+            activates: true
         )
     }
 }

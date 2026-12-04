@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/4/26.
 //
 
+import AppKit
 import Foundation
 import Deck
 import Deckit
@@ -89,6 +90,9 @@ public final class Attach {
     // The overlay over each page, opened beside a mod's page as its own engine opens a window.
     public let overlay: Overlay
     public let desktop: Desktop
+    // What the app gets of the person's input, a key into a window's content being input of its mod, one into no
+    // window's of none. The host app starts it, or hands it each event itself.
+    public let input = InputMonitor { _ in nil }
 
     // The theme the pages wear, which the host app gives.
     public let theme = Theme()
@@ -135,6 +139,10 @@ public final class Attach {
         let windows = Windows(desktop: desktop, allowSurface: Self.allowSurface) { page in (page as? ModPage)?.mod }
         overlay.keyboardOf = { [weak windows] page in windows?.keyboardOf(page) ?? page }
         self.windows = windows
+        input.listeners.append { [weak desktop] event, _ in
+            guard event.type == .keyDown, let desktop else { return }
+            desktop.input((event.window?.firstResponder as? NSView).flatMap(desktop.modOf))
+        }
     }
 
     // MARK: - Public
