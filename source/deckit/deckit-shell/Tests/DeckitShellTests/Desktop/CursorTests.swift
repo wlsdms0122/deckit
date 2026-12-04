@@ -48,19 +48,19 @@ struct CursorTests {
     }
 
     @Test("a seat's press under the cursors' surface reaches the window laid under it")
-    func pressUnder() throws {
+    func pressUnder() async throws {
         // Given
         open(1)
         desktop.sit("s1", name: "Ann")
         let frame = try #require(desktop.windowsNow("s1").first).frame
         // When
-        let answered = try desktop.entered("s1", pointer("down", at: Point(x: frame.x + 100, y: frame.y + 100)))
+        let answered = try await desktop.entered("s1", pointer("down", at: Point(x: frame.x + 100, y: frame.y + 100)))
         // Then
         #expect(answered["over"] == .number(1))
     }
 
     @Test("a seat's cursor is at its point, covered by what lies over what it is over on the viewer's screen")
-    func covered() throws {
+    func covered() async throws {
         // Given
         open(1)
         desktop.sit("s1", name: "Ann")
@@ -69,9 +69,9 @@ struct CursorTests {
         let bare = Point(x: frame.x + frame.width + 10, y: frame.y + 10)
         // When
         let none = desktop.cursors
-        _ = try desktop.entered("s1", pointer("move", at: bare))
+        _ = try await desktop.entered("s1", pointer("move", at: bare))
         let onDesktop = try #require(desktop.cursors.first)
-        _ = try desktop.entered("s1", pointer("move", at: inWindow))
+        _ = try await desktop.entered("s1", pointer("move", at: inWindow))
         let onWindow = try #require(desktop.cursors.first)
         // Then
         #expect(none.isEmpty, "no cursor for a pointer nowhere yet")
@@ -82,15 +82,15 @@ struct CursorTests {
     }
 
     @Test("a press leaves a ring while its button is held, and the seat's user's name folds once the pointer rests")
-    func pressAndName() throws {
+    func pressAndName() async throws {
         // Given
         desktop.sit("s1", name: "Ann")
         let from = Point(x: 900, y: 600)
         // When
-        _ = try desktop.entered("s1", pointer("down", at: from))
-        _ = try desktop.entered("s1", pointer("move", at: Point(x: 950, y: 650)))
+        _ = try await desktop.entered("s1", pointer("down", at: from))
+        _ = try await desktop.entered("s1", pointer("move", at: Point(x: 950, y: 650)))
         let held = try #require(desktop.cursors.first)
-        _ = try desktop.entered("s1", pointer("up", at: Point(x: 950, y: 650)))
+        _ = try await desktop.entered("s1", pointer("up", at: Point(x: 950, y: 650)))
         let let_go = try #require(desktop.cursors.first)
         clock.run(Marks.name + 100)
         let rests = try #require(desktop.cursors.first)
@@ -102,10 +102,10 @@ struct CursorTests {
     }
 
     @Test("the cursor of the seat whose view the host window shows is not drawn")
-    func followed() throws {
+    func followed() async throws {
         // Given
         desktop.sit("s1", name: "Ann")
-        _ = try desktop.entered("s1", pointer("move", at: Point(x: 10, y: 10)))
+        _ = try await desktop.entered("s1", pointer("move", at: Point(x: 10, y: 10)))
         // When
         _ = desktop.follow("s1")
         // Then

@@ -132,10 +132,10 @@ struct FollowTests {
     }
 
     @Test("while it follows a seat, the band a cursor is cut against last is the host's bar across the top")
-    func band() throws {
+    func band() async throws {
         // Given
         desktop.sit("s2", name: "Bo")
-        _ = try desktop.entered("s2", pointer("move", at: Point(x: 900, y: 150)))
+        _ = try await desktop.entered("s2", pointer("move", at: Point(x: 900, y: 150)))
         // When
         _ = desktop.follow("s1")
         // Then

@@ -181,6 +181,11 @@ public final class Desktop {
     // `put(page, event)`: a seat's event, `{ event, type, ..., source }`, put into `page`, a pointer's point from the
     // page's top left (entered).
     public var put: (any StagePage, [JSONName: JSONValue]) throws -> Void = { _, _ in }
+    // `place(seat, ref)`: where the pointer of `seat` goes for what `ref` names, `at` the desktop's point at the middle
+    // of what shows of it and `window` the window it is of, or nil; refused GONE for a ref that names nothing.
+    public var place: (String, String) async throws -> (at: Point, window: Int?) = { _, _ in
+        throw CallError("nothing read here has that ref", kind: "GONE", stage: "call")
+    }
     // `children(mod)`: the children's views `mod`'s regions lay, each with the id of the window it is laid in and its
     // rect in that window's content; `onChildren(pages)`: the children's pages laid on screen, once each layout.
     public var children: (String) -> [(child: String, page: any StagePage, window: Int, rect: Rect)] = { _ in [] }
@@ -238,6 +243,7 @@ public final class Desktop {
     var hands: [String: Hand<Int, any StagePage>] = [:] { // each seat's, by its id
         didSet { seatCursors.cursors = cursors }
     }
+    var waits: [String: Task<JSONValue, any Error>] = [:] // each seat's last event that waits its turn, by its id
     private var folding: Set<String> = [] // the seats the fold of whose cursor's name is due
     private(set) var colours = Colours<String>(Token.seatColours) // the colour each seat is told apart by
     private(set) var names: [String: String] = [:] // the name of each seat's user, by the seat's id
@@ -301,7 +307,7 @@ public final class Desktop {
         let frame = Layout.placed(size: sized, restored: restored, after: after, desktop: area, bar: bar.height)
         let window = Window(id: id, mod: mod, name: name, bar: bar, page: page, title: title, hand: self)
         window.dialog.keyed = { [weak self] key, text in self?.keyDialog(id, key: key, text: text) }
-        window.dialog.pressed = { [weak self] point in self?.pressDialog(id, at: point) }
+        window.dialog.pressed = { [weak self] from, to in self?.pressDialog(id, from: from, to: to) }
         windows[id] = window
         manager.open(by: Self.local, id, frame: frame, minimum: least, space: Self.space)
         orderFront(id, activates: activates)
@@ -1022,13 +1028,16 @@ public final class Desktop {
         update()
     }
 
-    // A press on the dialogs of window `id`, at `point` from its top left, on the one asked last that stands there.
-    private func pressDialog(_ id: Int, at point: Point) {
+    // A press on the dialogs of window `id` from `from` to `to`, each from its top left: on the one asked last that
+    // stands where it went down, answered as the part it went down on says, where it is let go on that part.
+    private func pressDialog(_ id: Int, from: Point, to: Point) {
         let holds = { (rect: Rect) in
-            point.x >= rect.x && point.y >= rect.y && point.x < rect.x + rect.width && point.y < rect.y + rect.height
+            from.x >= rect.x && from.y >= rect.y && from.x < rect.x + rect.width && from.y < rect.y + rect.height
         }
         guard let dialog = dialogs.inWindow(id).last(where: { holds($0.rect) }) else { return }
-        answer(dialog, dialog.partAt(point))
+        let part = dialog.partAt(from)
+        guard dialog.partAt(to) == part else { return }
+        answer(dialog, part)
     }
 
     private func answer(_ dialog: Dialog<Int, Int>, _ part: String) {

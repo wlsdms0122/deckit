@@ -13,20 +13,55 @@ import DeckitSystem
 // order of the windows and the key window of the host app's window stay.
 extension Desktop {
     // MARK: - Public
-    // `event`, `{ event, type, ..., source }`, entered for `seat`. A pointer event answers `{ over, key?, at }`: the
-    // window it reached or null, for a press whether the seat's keys go to that window after it, and the desktop's
-    // point it went to. A key, text or paste answers `{ to }`, the window it went to, or null where none. Refused
-    // NOT_FOUND for a seat not at the desktop.
-    public func entered(_ seat: String, _ event: [JSONName: JSONValue]) throws -> JSONValue {
-        guard seat != Self.local, isSeated(seat) else {
-            throw CallError("the seat is not at the desktop", kind: "NOT_FOUND", stage: "call")
+    // `event`, `{ event, type, ..., source }`, entered for `seat` in its turn: a pointer event at a ref, and every
+    // event of the seat that enters while one waits, waits for the seat's event before it. A pointer event answers
+    // `{ over, key?, at }`: the window it reached or null, for a press whether the seat's keys go to that window after
+    // it, and the desktop's point it went to. A key, text or paste answers `{ to }`, the window it went to, or null
+    // where none. Refused NOT_FOUND for a seat not at the desktop.
+    public func entered(_ seat: String, _ event: [JSONName: JSONValue]) async throws -> JSONValue {
+        let ref = event["event"] == .string("pointer") ? event["ref"]?.string : nil
+        let before = waits[seat]
+        guard Routes.waits(ref: ref, carried: false, waiting: before != nil) else {
+            return try turn(seat, event)
         }
+        let answer = Task {
+            _ = try? await before?.value
+            return try await ref == nil ? turn(seat, event) : placed(seat, event)
+        }
+        waits[seat] = answer
+        defer { if waits[seat] == answer { waits[seat] = nil } }
+        return try await answer.value
+    }
+
+    // MARK: - Private
+    private func turn(_ seat: String, _ event: [JSONName: JSONValue]) throws -> JSONValue {
+        guard seat != Self.local, isSeated(seat) else { throw Self.notSeated }
         if event["event"] == .string("pointer") { return try pointed(seat, event) }
 
         return try typed(seat, event)
     }
 
-    // MARK: - Private
+    // A pointer event placed by `ref`, what a reading named: the pointer goes to the middle of what shows of it, and
+    // the event enters there as one at that point does. Where another window covers that place in the seat's order,
+    // the window the ref is of comes to the front of that order first, as the seat's press on it brings it, but for a
+    // move with no button held, which presses nothing.
+    private func placed(_ seat: String, _ event: [JSONName: JSONValue]) async throws -> JSONValue {
+        guard seat != Self.local, isSeated(seat) else { throw Self.notSeated }
+        guard Routes.placeOf(.object(event)) == .ref, let ref = event["ref"]?.string else {
+            throw Self.refused("a pointer event is at a point, x and y, or at a ref")
+        }
+        let (at, window) = try await place(seat, ref)
+        guard isSeated(seat) else { throw Self.notSeated }
+        var event = event
+        event["ref"] = nil
+        event["x"] = .number(at.x)
+        event["y"] = .number(at.y)
+        let lone = Routes.hovers(type: event["type"]?.string ?? "", buttons: hands[seat]?.buttons ?? [])
+        if !lone, let window, Routes.raises(window, reached: windowUnder(seat, at)) { press(window, by: seat) }
+
+        return try pointed(seat, event)
+    }
+
     // A press and a scroll go to the page laid at the point, front first, and a move with no button held too; a move
     // with a button held and the let go that ends it go to the page the press went down in, at the point of that page,
     // and reach nothing where no press is held. A press on a part the shell draws of a window is taken there (reach)
@@ -124,8 +159,19 @@ extension Desktop {
         case let buttons as WindowButtons:
             buttons.pointed(type, at: point, by: seat)
         default:
-            if type == "down" { (page as? WindowDialog)?.pressed(point) }
+            (page as? WindowDialog)?.pointed(type, at: point, by: seat)
         }
+    }
+
+    // The window a press at `point` reaches in what is laid for `seat`, its content or a part the shell draws of it;
+    // or nil where it reaches the desktop, a panel window or nothing.
+    private func windowUnder(_ seat: String, _ point: Point) -> Int? {
+        guard let hit = stage.hit(layers(of: seat), at: point) else { return nil }
+        return windowAt(hit.page) ?? windowDrawing(hit.page)
+    }
+
+    private static var notSeated: CallError {
+        CallError("the seat is not at the desktop", kind: "NOT_FOUND", stage: "call")
     }
 
     private static func refused(_ message: String) -> CallError {

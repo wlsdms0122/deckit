@@ -267,6 +267,10 @@ public final class Attach {
             let mods = (try? await deckit.list()) ?? []
             return Dictionary(mods.map { mod in (mod.manifest.id, mod.manifest.name) }) { first, _ in first }
         }
+        desktop.place = { [weak reading] seat, ref in
+            guard let reading else { throw CallError("nothing read here has that ref", kind: "GONE", stage: "call") }
+            return try reading.place(seat, ref)
+        }
         Task { [weak self, weak desktop] in
             let seats = try await deckit.seats()
             seats.onOpen { [weak desktop] seat in desktop?.sit(Self.idOf(seat), name: seat.user.name) }
@@ -275,7 +279,7 @@ public final class Attach {
             self?.seats.serve(seats)
             self?.seatOf = { source in seats.list().first { $0.source == source } }
             self?.teller = try seats.serve(
-                input: ({ seat, event in try desktop?.entered(seat.id, event) ?? .null },
+                input: ({ seat, event in try await desktop?.entered(seat.id, event) ?? .null },
                         events: Served.events.mapValues(SeatEvent.init)),
                 read: ({ seat, query in try await reading.answer(Self.idOf(seat), query) }, reads: Served.reads),
                 tells: Served.tells.mapValues { told in SeatTell(fields: told.fields, on: told.on) }

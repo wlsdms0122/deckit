@@ -43,14 +43,14 @@ struct RingTests {
     }
 
     @Test("a window key for two seats is ringed in both colours, in the order they sat")
-    func two() throws {
+    func two() async throws {
         // Given
         open(1)
         desktop.press(1)
         desktop.sit("s1", name: "Ann")
         let frame = try #require(desktop.windowsNow("s1").first).frame
         // When
-        _ = try desktop.entered("s1", press(at: Point(x: frame.x + 100, y: frame.y + 100)))
+        _ = try await desktop.entered("s1", press(at: Point(x: frame.x + 100, y: frame.y + 100)))
         // Then
         #expect(laidRings == desktop.seated.map(\.colour))
         #expect(laidRings?.count == 2)

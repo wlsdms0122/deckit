@@ -145,7 +145,7 @@ struct WindowDialogTests {
         #expect(answers == ["2 text(\"ac\")", "1 flag(false)"], "Return answers the prompt, Escape the confirm")
     }
 
-    @Test("a press on a dialog's button answers it")
+    @Test("a press on a dialog's button let go there answers it")
     func pressed() throws {
         // Given
         var answers: [String] = []
@@ -153,11 +153,14 @@ struct WindowDialogTests {
         _ = ask(1, kind: .alert)
         let (view, _) = try #require(laid())
         let button = try #require(view.dialogs.first?.parts.buttons.first?.rect)
+        let on = Point(x: button.x + 1, y: button.y + 1)
+        let beside = Point(x: button.x, y: button.y - 1)
         // When
-        view.pressed(Point(x: button.x, y: button.y - 1))
-        view.pressed(Point(x: button.x + 1, y: button.y + 1))
+        view.pressed(beside, beside)
+        view.pressed(on, beside)
+        view.pressed(on, on)
         // Then
-        #expect(answers == ["1 flag(true)"], "a press beside the button answers nothing, on it OK")
+        #expect(answers == ["1 flag(true)"], "beside the button, or let go off it, answers nothing; on it OK")
     }
 
     // MARK: - Private

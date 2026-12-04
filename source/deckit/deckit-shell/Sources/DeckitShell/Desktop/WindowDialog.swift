@@ -23,7 +23,8 @@ final class WindowDialog: NSView, StagePage {
         didSet { needsDisplay = true }
     }
     var keyed: (_ key: String?, _ text: String?) -> Void = { _, _ in }
-    var pressed: (Point) -> Void = { _ in }
+    var pressed: (_ from: Point, _ to: Point) -> Void = { _, _ in }
+    private var downs: [String: Point] = [:] // by seat
 
     // The key codes of the keys a dialog takes by name.
     private static let keys: [UInt16: String] = [36: "Enter", 76: "Enter", 53: "Escape", 51: "Backspace"]
@@ -60,8 +61,11 @@ final class WindowDialog: NSView, StagePage {
     }
 
     override func mouseDown(with event: NSEvent) {
-        let at = convert(event.locationInWindow, from: nil)
-        pressed(Point(x: at.x, y: at.y))
+        pointed("down", at: pointOf(event), by: Desktop.local)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        pointed("up", at: pointOf(event), by: Desktop.local)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -70,7 +74,21 @@ final class WindowDialog: NSView, StagePage {
         if !text.isEmpty { keyed(nil, text) }
     }
 
+    // MARK: - Public
+    // A press (`down`) or let go (`up`) of the main button of `seat` at `point` from the top left: a press let go is
+    // `pressed` from where it went down to where it was let go, each seat's held apart.
+    func pointed(_ type: String, at point: Point, by seat: String) {
+        if type == "down" { return downs[seat] = point }
+        guard type == "up", let down = downs.removeValue(forKey: seat) else { return }
+        pressed(down, point)
+    }
+
     // MARK: - Private
+    private func pointOf(_ event: NSEvent) -> Point {
+        let at = convert(event.locationInWindow, from: nil)
+        return Point(x: at.x, y: at.y)
+    }
+
     private func write(
         _ text: String,
         in rect: CGRect,

@@ -17,7 +17,7 @@ import DeckitSystem
 @MainActor
 final class Read {
     // A part the shell draws of a window: its line and where it is on the desktop.
-    private struct Part {
+    struct Part {
         let line: Reading.Element
         let rect: Rect
     }
@@ -105,7 +105,7 @@ final class Read {
             let read = try windowOf(seat, try Self.idOf(window ?? .null), names: names)
             (text, data) = (Reading.window(read), Self.json(read))
         default:
-            let read = try nodeOf(ref?.string ?? "")
+            let read = try nodeOf(seat, ref?.string ?? "")
             (text, data) = (Reading.node(read), Self.json(read))
         }
         if format == .string("json") { return .object(["data": data, "mark": .number(Double(mark))]) }
@@ -159,21 +159,21 @@ final class Read {
         return Reading.Outline(
             window: Self.factOf(fact, names),
             mark: mark,
-            parts: partsOf(id).map(\.line),
+            parts: partsOf(id, for: seat).map(\.line),
             documents: []
         )
     }
 
     // What `ref` names: a part the shell draws, with where it is; refused GONE for a ref no part or document has.
-    private func nodeOf(_ ref: String) throws -> Reading.Node {
-        guard let part = partOf(ref) else { throw Self.refusal("GONE", "nothing read here has that ref") }
+    private func nodeOf(_ seat: String, _ ref: String) throws -> Reading.Node {
+        guard let part = partOf(ref, for: seat) else { throw Self.refusal("GONE", "nothing read here has that ref") }
         return Reading.Node(node: part.line, rect: part.rect)
     }
 
-    // The parts of the normal window `id` that are listed: the buttons of its title bar, its bar, named by its title,
-    // and its dialog's parts.
-    private func partsOf(_ id: Int) -> [Part] {
-        guard let window = desktop.windowRead(id, for: Desktop.local), let bar = window.bar else { return [] }
+    // The parts of the normal window `id` as `seat` reads it that are listed: the buttons of its title bar, its bar,
+    // named by its title, and its dialog's parts.
+    private func partsOf(_ id: Int, for seat: String) -> [Part] {
+        guard let window = desktop.windowRead(id, for: seat), let bar = window.bar else { return [] }
         let frame = window.frame
         let buttons = Layout.buttonsOf(bar).map { button, rect in
             Part(
@@ -213,12 +213,12 @@ final class Read {
             + parts.buttons.map { button in part("button", button.label, [], button.rect, button.name) }
     }
 
-    // A part the shell draws by its ref, or nil for a ref that names none.
-    private func partOf(_ ref: String) -> Part? {
+    // A part the shell draws by its ref as `seat` reads it, or nil for a ref that names none.
+    func partOf(_ ref: String, for seat: String) -> Part? {
         let named = ref.split(separator: ".", maxSplits: 1).map(String.init)
         guard named.count == 2, named[0].first == "w", let id = Int(named[0].dropFirst()), id >= 0 else { return nil }
-        if let part = partsOf(id).first(where: { $0.line.ref == ref }) { return part }
-        guard named[1].hasPrefix("edge."), let window = desktop.windowRead(id, for: Desktop.local),
+        if let part = partsOf(id, for: seat).first(where: { $0.line.ref == ref }) { return part }
+        guard named[1].hasPrefix("edge."), let window = desktop.windowRead(id, for: seat),
             let edge = Layout.Edge(rawValue: String(named[1].dropFirst("edge.".count)))
         else { return nil }
         let parts = Layout.partsOf(window.frame)
