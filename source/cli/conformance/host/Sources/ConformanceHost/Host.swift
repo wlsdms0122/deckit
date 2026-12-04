@@ -224,6 +224,12 @@ final class Host {
             case "answer":
                 return none("the host holds no ask of \(asked["party"].flatMap(Self.text) ?? "")")
 
+            case "window" where shell != nil:
+                return hand(asked)
+
+            case "desktop" where shell != nil:
+                return scroll(asked)
+
             case "appearance" where shell != nil:
                 machine?.turn(dark: asked["appearance"] == .string("dark"))
                 return .object([:])
@@ -338,6 +344,61 @@ final class Host {
         windows[owner] = window
     }
 
+    // What a person's hand on a window comes to: `{}`, or `{ none }` where the mod has no window of the name on the
+    // desktop. On the newest one not minimized, a press in it, a click of its button `action` (`close`, `minimize`,
+    // `zoom`), a drag of its title bar by `by`, a drag of its edge `edge` by `by`, or a double click on its title bar.
+    private func hand(_ asked: [JSONName: JSONValue]) -> JSONValue {
+        guard let desktop = shell?.desktop else { return none("the shell has not started") }
+        let mod = asked["mod"].flatMap(Self.text) ?? ""
+        let name = asked["name"].flatMap(Self.text)
+        let action = asked["action"].flatMap(Self.text) ?? ""
+        guard let window = desktop.windowsNow().last(where: { seen in
+            seen.mod == mod && seen.name == name && !seen.minimized
+        }) else {
+            return none("\(mod) has no window \(name ?? "") on screen")
+        }
+        let by = asked["by"].map(Self.members) ?? [:]
+        let moved = Point(x: by["x"].flatMap(Self.number) ?? 0, y: by["y"].flatMap(Self.number) ?? 0)
+        switch action {
+        case "press": desktop.press(window.id)
+        case "move": desktop.move(window.id, by: moved)
+        case "doubleClick": desktop.doubleClick(window.id)
+        case "resize":
+            guard let edge = asked["edge"].flatMap(Self.text).flatMap(Layout.Edge.init) else {
+                return none("a resize needs an edge")
+            }
+            desktop.resize(window.id, edge: edge, by: moved)
+        default:
+            guard let button = Layout.Button(rawValue: action) else { return none("no hand gives \(action)") }
+            desktop.click(window.id, button)
+        }
+        return .object([:])
+    }
+
+    // What a scroll on the desktop at `at` comes to: `{}` where no window lies, which moves nothing, or `{ none }`
+    // where a window takes it, since this host gives no page a scroll.
+    private func scroll(_ asked: [JSONName: JSONValue]) -> JSONValue {
+        let at = asked["at"].map(Self.members) ?? [:]
+        let point = Point(x: at["x"].flatMap(Self.number) ?? 0, y: at["y"].flatMap(Self.number) ?? 0)
+        let on = shell?.desktop.windowsNow().contains { seen in !seen.minimized && seen.frame.contains(point) }
+        return on == false ? .object([:]) : none("this host gives no page a scroll")
+    }
+
+    // The desktop as the person sees it: `{ active, attention, title }`, the active mod by its id, left out where there
+    // is none, the mods that ask for attention, and the title: the name of the key window's mod, or the app's.
+    private func desktopSeen() async -> JSONValue {
+        guard let desktop = shell?.desktop else { return none("the shell has not started") }
+        let key = desktop.windowsNow().first { seen in seen.key }?.mod
+        let found = key == nil ? [] : ((try? await deckit?.list()) ?? [])
+        let named = found.first { one in one.manifest.id == key }?.manifest.name
+        var seen: [JSONName: JSONValue] = [
+            "attention": .array(desktop.attention.map(JSONValue.string)),
+            "title": .string(named.flatMap { name in name.isEmpty ? nil : name } ?? "Deckit conformance")
+        ]
+        if let active = desktop.active { seen["active"] = .string(active) }
+        return answers(.object(seen))
+    }
+
     // The notification at the place `place` in what shown answers pressed, `{}`, or `{ none }` where there is none.
     private func press(_ place: Double) -> JSONValue {
         let at = Int(place) - 1
@@ -386,6 +447,9 @@ final class Host {
                     "minimized": .bool(seen.minimized)
                 ])
             }))
+
+        case "desktop" where shell != nil:
+            return await desktopSeen()
 
         case "heard", "delegated":
             let (page, none) = await runningPage(of: mod)
