@@ -168,6 +168,10 @@ public final class Desktop {
     private var moving: (id: Int, from: Rect, grab: Point)?
     private let clock: any DesktopClock
     private var drawing = Drawing<Int>()
+    private let dropMark = DropMark()
+    private var dropping: Layout.Tile? // the tile the window the hand moves takes let go now
+    private var drops = Drawing<Int>() // the drop mark, by the times it was shown
+    private var dropShown = 0
     private var inHand: Set<Int> = [] // the windows the hand moves or resizes, drawn where they are at once
     private var atOnce = false // every window drawn where it is at once, as the desktop changes size
     private var ticking = false // the next frame of the windows' motion is due
@@ -280,6 +284,7 @@ public final class Desktop {
         window.frame.close()
         window.buttons.close()
         drawing.forget(id)
+        if moving?.id == id { endMove() }
         manager.close(by: Self.local, id)
         if !windows.values.contains(where: { $0.mod == window.mod }) { activation.cancelAttention(window.mod) }
         update()
@@ -462,7 +467,12 @@ public final class Desktop {
         let view = manager.viewOf(Self.local).filter { windows[$0.id] != nil }
         let drawn = drawing.drawnNow(view, at: clock.now, held: inHand, atOnce: atOnce)
             .compactMap { one in windows[one.id].map { ($0, one) } }
-        if drawing.running { tick() }
+        let mark = drops.drawnNow(
+            dropping.map { tile in [(id: dropShown, frame: Layout.tileOf(tile, area: Layout.tiledIn(area)))] } ?? [],
+            at: clock.now,
+            atOnce: atOnce
+        ).last
+        if drawing.running || drops.running { tick() }
         var fronts: [ObjectIdentifier: (page: any StagePage, frame: Rect)] = [:]
         var pages: [ObjectIdentifier] = []
         for (window, one) in drawn where !one.leaving {
@@ -479,7 +489,10 @@ public final class Desktop {
             return [.material(.popover, rect: frame, cornerRadius: radius)]
                 + (panel.content.map { [Stage.Layer.page($0, rect: frame)] } ?? [])
         }
-        stage.lay(overlay.withOverlays(under + windows + inBar))
+        let marked = mark.map { one in
+            [Stage.Layer.page(dropMark, rect: one.frame, input: [], opacity: one.opacity, scale: Self.scale(one.scale))]
+        } ?? []
+        stage.lay(overlay.withOverlays(under + windows + marked + inBar))
         for one in floating {
             let full = Rect(x: 0, y: 0, size: one.frame.size)
             one.stage.lay(overlay.withOverlays(one.content.map { [Stage.Layer.page($0, rect: full)] } ?? []))
@@ -513,7 +526,7 @@ public final class Desktop {
         window.frame.draw(frame: frame, title: window.title, key: key)
         window.buttons.draw(key: key)
         let room = WindowButtons.roomOf(window.bar)
-        let (opacity, scale) = (drawn.opacity, drawn.scale.map { StageModel.Scale(by: $0.by, x: $0.x, y: $0.y) })
+        let (opacity, scale) = (drawn.opacity, Self.scale(drawn.scale))
         let input = { (rects: [Rect]?) in drawn.leaving ? [] : rects }
         let content = window.content.map { page in
             let rect = Layout.contentOf(frame, bar: window.bar)
@@ -527,6 +540,26 @@ public final class Desktop {
             .page(window.buttons, rect: buttons, input: input(room.input), opacity: opacity, scale: scale)
         ]
         return laid.compactMap { $0 }
+    }
+
+    private static func scale(_ scale: Motion.Scale?) -> StageModel.Scale? {
+        scale.map { StageModel.Scale(by: $0.by, x: $0.x, y: $0.y) }
+    }
+
+    // The tile the window the hand moves takes let go now, or none, its mark shown anew as it comes from none.
+    private func drop(_ tile: Layout.Tile?) {
+        if dropping == nil, tile != nil {
+            drops.forget(dropShown)
+            dropShown += 1
+        }
+        dropping = tile
+    }
+
+    // The drag of the window the hand moves ends, its mark going.
+    private func endMove() {
+        if let id = moving?.id { inHand.remove(id) }
+        moving = nil
+        drop(nil)
     }
 
     // The next frame of the windows' motion laid once it is due.
@@ -666,8 +699,8 @@ extension Desktop: FrameHand {
     // title bar where it is not told, `by` from the press: it begins as a press in the window, and the window follows,
     // its edges landing on those they come within Layout.snap of, under the host's bar. A tiled one leaves its tile as
     // it starts to move, at the frame it had, the pointer held where it grabbed it across the title bar. Let go with
-    // the pointer at a side of the tile area, a resizable window takes the tile there; otherwise it is left where its
-    // title bar can be reached.
+    // the pointer at a side of the tile area, a resizable window takes the tile there, which DropMark shows over the
+    // windows while the pointer is there; otherwise it is left where its title bar can be reached.
     public func move(_ id: Int, _ phase: Phase, by: Point, pressed: Point? = nil) {
         guard let window = windows[id], !manager.isMinimized(Self.local, id), let from = manager.frameOf(id) else {
             return
@@ -693,15 +726,16 @@ extension Desktop: FrameHand {
         let sides: Set<Layout.Side> = [.top, .bottom, .left, .right]
         let snapped = Layout.snapped(goes, sides: sides, others: others(id), area: tileArea)
         let frame = Layout.underBar(snapped, desktop: area, moved: true)
+        let pointer = Point(x: held.from.x + held.grab.x + by.x, y: held.from.y + held.grab.y + by.y)
+        let tile = window.bar.enabled[.zoom] == true ? Layout.dropAt(pointer, area: tileArea) : nil
         defer { update() }
         guard phase == .ended else {
             inHand.insert(id)
+            drop(tile)
             return manager.setFrame(by: Self.local, id, frame)
         }
-        moving = nil
-        inHand.remove(id)
-        let pointer = Point(x: held.from.x + held.grab.x + by.x, y: held.from.y + held.grab.y + by.y)
-        if window.bar.enabled[.zoom] == true, let tile = Layout.dropAt(pointer, area: tileArea) {
+        endMove()
+        if let tile {
             manager.tile(by: Self.local, id, tile, frame: Layout.tileOf(tile, area: tileArea))
         } else {
             manager.setFrame(by: Self.local, id, Layout.kept(frame, desktop: area, bar: window.bar.height))

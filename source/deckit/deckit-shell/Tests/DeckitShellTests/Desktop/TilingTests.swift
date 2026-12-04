@@ -119,6 +119,51 @@ struct TilingTests {
         )
     }
 
+    @Test("a tiled window dragged away is back at its size before, and one dragged to a side shows the tile there")
+    func dragging() throws {
+        // Given
+        open()
+        clock.run(400)
+        let before = try #require(listed())
+        let leftTile = Layout.tileOf(.left, area: zone)
+        let rightTile = Layout.tileOf(.right, area: zone)
+        _ = desktop.pressKey("tileRight")
+        clock.run(400)
+        let tileWidth = try #require(listed()).width
+
+        // When, then
+        desktop.move(1, .began, by: Point(x: 0, y: 0), pressed: Point(x: 300, y: 20))
+        desktop.move(1, .changed, by: Point(x: -50, y: 30))
+        let pulled = try #require(listed())
+        let grabbed = (300 * before.width / tileWidth).rounded()
+        #expect(
+            pulled.width == before.width && pulled.height == before.height
+                && pulled.x + grabbed == rightTile.x + 300 - 50 && contentLayer()?.rect == pulled,
+            Comment(
+                rawValue: "a tiled window dragged away is back at its size before, under the pointer where it was "
+                    + "grabbed, drawn there at once"
+            )
+        )
+        let pointer = rightTile.x + 300
+        desktop.move(1, .changed, by: Point(x: zone.x - pointer, y: 300))
+        clock.run(400)
+        let shown = markLayer()
+        desktop.move(1, .changed, by: Point(x: zone.x - pointer + 200, y: 300))
+        clock.run(400)
+        let hidden = markLayer()
+        desktop.move(1, .changed, by: Point(x: zone.x - pointer - 30, y: 300))
+        desktop.move(1, .ended, by: Point(x: zone.x - pointer - 30, y: 300))
+        clock.run(400)
+        #expect(
+            shown?.rect == leftTile && shown?.opacity == 1 && hidden == nil && markLayer() == nil
+                && listed() == leftTile,
+            Comment(
+                rawValue: "a window dragged with the pointer at the tile area's left side shows the half it takes "
+                    + "there, none away from it, and takes it as it is let go"
+            )
+        )
+    }
+
     // MARK: - Private
     private func open() {
         desktop.open(
@@ -146,6 +191,10 @@ struct TilingTests {
 
     private func frameLayer() -> Laid? {
         layer { $0 is WindowFrame }
+    }
+
+    private func markLayer() -> Laid? {
+        layer { $0 is DropMark }
     }
 
     private func layer(_ matches: (any StagePage) -> Bool) -> Laid? {
