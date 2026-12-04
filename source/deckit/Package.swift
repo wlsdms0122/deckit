@@ -64,6 +64,9 @@ let package = Package(
                 "SchemeAnswer.swift",
                 "CookieKeeper.swift",
                 "WebPageView.swift",
+                "WebPageView+Drop.swift",
+                "Drag.swift",
+                "OffScreen.swift",
                 "PointerRelay.swift"
             ]
         ),
