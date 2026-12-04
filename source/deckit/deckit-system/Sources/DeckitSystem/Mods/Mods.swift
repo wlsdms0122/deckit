@@ -30,6 +30,7 @@ public final class Mods {
     private var watching: [ObjectIdentifier: any Page] = [:]
     private var installedListeners: [Int: (String) -> Void] = [:]
     private var removedListeners: [Int: (String) -> Void] = [:]
+    private var changeListeners: [Int: () -> Void] = [:]
     private var sequence = 0
 
     // The channels it declares as deckit's own.
@@ -111,6 +112,16 @@ public final class Mods {
         return { [weak self] in self?.removedListeners[id] = nil }
     }
 
+    // `listener` is told as what `list`, `runs` or `interfaces` answer may have changed. Answers its off.
+    @discardableResult
+    public func onChange(_ listener: @escaping () -> Void) -> () -> Void {
+        sequence += 1
+        let id = sequence
+        changeListeners[id] = listener
+
+        return { [weak self] in self?.changeListeners[id] = nil }
+    }
+
     // MARK: - Private
     private func listen() {
         passage.answer(Channels.DeckitMods.list) { [weak self] _, _ in
@@ -170,6 +181,7 @@ public final class Mods {
 
     private func tellChanged() {
         for page in watching.values { passage.tell(page, on: Channels.DeckitMods.modsChanged) }
+        for (_, listener) in changeListeners.sorted(by: { one, other in one.key < other.key }) { listener() }
     }
 
     // Every mod the core last read, in the mods' order, each `{ id, mod, refusal, folder, installed, shipped, system,

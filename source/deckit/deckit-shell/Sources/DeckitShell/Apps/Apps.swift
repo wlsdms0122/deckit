@@ -87,14 +87,13 @@ final class Apps {
         desktop.onChange { [weak self] in self?.changed() }
     }
 
-    // The mods read now, and again as one is installed or removed.
+    // The mods read once deckit started, and again on each change of them.
     func serve(_ deckit: Connected) {
         self.deckit = deckit
-        read()
-        Task { [weak self] in
-            _ = try? await deckit.onInstalled { _ in Task { @MainActor [weak self] in self?.read() } }
-            _ = try? await deckit.onRemoved { _ in Task { @MainActor [weak self] in self?.read() } }
+        reading = Task { [weak self] in
+            _ = try? await deckit.onChange { Task { @MainActor [weak self] in self?.read() } }
         }
+        read()
     }
 
     // MARK: - Private

@@ -264,6 +264,11 @@ public final class Connected {
         try await started.value.mods.onRemoved(listener)
     }
 
+    // `listener` is told as the mods as the core last read them, or their runs, may have changed. Answers its off.
+    public func onChange(_ listener: @escaping () -> Void) async throws -> () -> Void {
+        try await started.value.mods.onChange(listener)
+    }
+
     // Each mod's latest run and the mod's page: the one the run runs on, or the next run's once it ended.
     public func runs() async throws -> [(run: ModRun, page: (any Page)?)] {
         let runner = try await started.value.runner
