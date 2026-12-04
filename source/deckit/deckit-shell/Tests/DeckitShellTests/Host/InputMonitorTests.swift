@@ -17,6 +17,7 @@ struct InputMonitorTests {
     // A page as a test stands it in: what it is handed, each a line.
     private final class RecordingPage: HostPage {
         // MARK: - Property
+        var takes = true // what it answers of a key handed as unhandled
         private(set) var asked: [String] = []
 
         // MARK: - Lifecycle
@@ -27,7 +28,7 @@ struct InputMonitorTests {
 
         func unhandled(_ event: NSEvent, source: String?) -> Bool {
             asked.append("unhandled \(event.keyCode) \(source ?? "machine")")
-            return true
+            return takes
         }
 
         func pointed(_ event: NSEvent) {
@@ -54,6 +55,26 @@ struct InputMonitorTests {
         #expect(
             took && !again && page.asked == ["unhandled 0 seat 1"] && heard == 1,
             "a key put into a page is handed to it as unhandled with its source, and goes no further"
+        )
+    }
+
+    @Test("a key put that its page does not take goes to what was given for it")
+    func putKeyNotTaken() throws {
+        // Given
+        let page = RecordingPage()
+        page.takes = false
+        let monitor = InputMonitor { _ in page }
+        let event = try #require(Self.key(.keyDown, code: 0x08))
+        var otherwise: [UInt16] = []
+
+        // When
+        monitor.putting(event, into: page, source: "seat 1") { event in otherwise.append(event.keyCode) }
+        let took = monitor.took(event)
+
+        // Then
+        #expect(
+            took && page.asked == ["unhandled 8 seat 1"] && otherwise == [0x08],
+            "a key put that its page does not take goes to what was given for it"
         )
     }
 

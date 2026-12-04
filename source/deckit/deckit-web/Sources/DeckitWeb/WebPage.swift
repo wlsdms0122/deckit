@@ -15,7 +15,7 @@ import CNodeAPI
 // `failed` ({ code, description, url }), `gone`, `focus`, `close`, `mouse` ({ type }), `message` ({ body, origin, main,
 // evaluate, answer }), what deckit's own scripts post in a frame (received), `external` ({ url, origin }), an address
 // of an app's the page asked to go to, and `clipboard` ({ text, source }), the text of a copy or cut key put for
-// `source` (copied). Asked, answered at once: `navigate` ({ url }), "load" to let it; `open`
+// `source` (WebPageView.edit). Asked, answered at once: `navigate` ({ url }), "load" to let it; `open`
 // ({ url, ownWindow, background, width, height, origin }), `{ listener, scripts }` for the page given for the window,
 // `listener` a function to hear it and `scripts` those its documents start with, as `run` takes them, or nothing for
 // none, each `origin` the frame's that asks (origin(of:)); `download` ({ url }), a function to hear the
@@ -356,60 +356,10 @@ final class WebPage: NSObject {
         return "\(origin.protocol)://\(origin.host)\(port)"
     }
 
-    // What the app's menu does for `event` had it been the machine's key, done on this page's view for `source`: the
-    // action of the menu's item whose key equivalent it is, sent to the view, where the view takes that action. One the
-    // view does not take, as the app's own are, is done nowhere, and nothing goes to what has the window's keyboard. A
-    // copy, a cut and a paste reach no clipboard of the machine's: a copy or a cut is heard by the page (copied), and a
-    // paste is done nowhere, `source` pasting only by the event (paste(_:)).
+    // What the app's menu would do for `event`, done on this page's view for `source`: a copy or a cut is told for
+    // `source` (`clipboard`).
     private func edit(_ event: NSEvent, source: String) {
-        guard event.type == .keyDown,
-              let item = NSApp.mainMenu.flatMap({ Self.item(of: event, in: $0) }),
-              let action = item.action,
-              view.responds(to: action) else { return }
-        switch action {
-        case #selector(NSText.copy(_:)): copied("copy", source: source)
-        case #selector(NSText.cut(_:)): copied("cut", source: source)
-        case #selector(NSText.paste(_:)), #selector(NSTextView.pasteAsPlainText(_:)): return
-        default: NSApp.sendAction(action, to: view, from: item)
-        }
-    }
-
-    // A copy or a cut, `kind`, heard by the page's focused element as the machine's: the text, what the page set for it
-    // where it prevented the event or else what is selected, is told for `source` (`clipboard`), and a cut the page did
-    // not prevent deletes what is selected, an edit the view's undo takes back.
-    private func copied(_ kind: String, source: String) {
-        let script = """
-            const data = new DataTransfer();
-            const event = new ClipboardEvent('\(kind)', \(WebPageView.clipboardEvent));
-            (document.activeElement ?? document).dispatchEvent(event);
-            if (event.defaultPrevented) return data.getData('text/plain');
-            const text = getSelection().toString();
-            if (event.type === 'cut') document.execCommand('delete');
-            return text;
-            """
-        evaluate(script, in: .deckit) { [weak self] result in
-            guard let json = try? result.get(), let text = try? JSONDecoder().decode(String.self, from: Data(json.utf8))
-            else { return }
-            self?.emitter.emit("clipboard", ["text": text, "source": source])
-        }
-    }
-
-    // The item of `menu` or of a menu under it whose key equivalent `event` is.
-    private static func item(of event: NSEvent, in menu: NSMenu) -> NSMenuItem? {
-        let held: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
-        let typed = (event.charactersIgnoringModifiers ?? "").lowercased()
-        guard !typed.isEmpty else { return nil }
-        for item in menu.items {
-            if let found = item.submenu.flatMap({ Self.item(of: event, in: $0) }) { return found }
-            let equivalent = item.keyEquivalent
-            guard !equivalent.isEmpty, equivalent.lowercased() == typed else { continue }
-            // An equivalent written in capitals holds shift, whatever its mask says.
-            var mask = item.keyEquivalentModifierMask.intersection(held)
-            if equivalent != equivalent.lowercased() { mask.insert(.shift) }
-            if mask == event.modifierFlags.intersection(held) { return item }
-        }
-
-        return nil
+        view.edit(event) { [weak self] text in self?.emitter.emit("clipboard", ["text": text, "source": source]) }
     }
 
     private static func keystroke(of event: NSEvent) -> [String: Any?] {

@@ -118,6 +118,24 @@ extension WebPageView {
         callAsyncJavaScript(script, arguments: [:], in: nil, in: .world(name: "deckit"))
     }
 
+    // What the app's menu does for `event`, a key down put for a seat, had it been the machine's key: the action of the
+    // menu's item whose key equivalent it is, sent to the view, where the view takes that action. One the view does
+    // not take, as the app's own are, is done nowhere. A copy, a cut and a paste reach no clipboard of the machine's:
+    // a copy or a cut is heard by the page, its text handed to `copied`, and a paste is done nowhere, a seat pasting
+    // only by the event (paste(_:)).
+    func edit(_ event: NSEvent, copied: @escaping @MainActor (String) -> Void) {
+        guard event.type == .keyDown,
+              let item = NSApp.mainMenu.flatMap({ Self.item(of: event, in: $0) }),
+              let action = item.action,
+              responds(to: action) else { return }
+        switch action {
+        case #selector(NSText.copy(_:)): copy("copy", copied: copied)
+        case #selector(NSText.cut(_:)): copy("cut", copied: copied)
+        case #selector(NSText.paste(_:)), #selector(NSTextView.pasteAsPlainText(_:)): return
+        default: NSApp.sendAction(action, to: self, from: item)
+        }
+    }
+
     // The window the view shows in, which takes input made for it; none while it is off screen.
     func shownWindow() throws -> NSWindow {
         guard let window, !isHiddenOrHasHiddenAncestor else {
@@ -128,6 +146,45 @@ extension WebPageView {
     }
 
     // MARK: - Private
+    // A copy or a cut, `kind`, heard by the page's focused element as the machine's: the text, what the page set for it
+    // where it prevented the event or else what is selected, is handed to `copied`, and a cut the page did not prevent
+    // deletes what is selected, an edit the view's undo takes back.
+    private func copy(_ kind: String, copied: @escaping @MainActor (String) -> Void) {
+        let script = """
+            const data = new DataTransfer();
+            const event = new ClipboardEvent('\(kind)', \(Self.clipboardEvent));
+            (document.activeElement ?? document).dispatchEvent(event);
+            if (event.defaultPrevented) return data.getData('text/plain');
+            const text = getSelection().toString();
+            if (event.type === 'cut') document.execCommand('delete');
+            return text;
+            """
+        callAsyncJavaScript(script, arguments: [:], in: nil, in: .world(name: "deckit")) { result in
+            MainActor.assumeIsolated {
+                guard case let .success(text as String) = result else { return }
+                copied(text)
+            }
+        }
+    }
+
+    // The item of `menu` or of a menu under it whose key equivalent `event` is.
+    private static func item(of event: NSEvent, in menu: NSMenu) -> NSMenuItem? {
+        let held: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+        let typed = (event.charactersIgnoringModifiers ?? "").lowercased()
+        guard !typed.isEmpty else { return nil }
+        for item in menu.items {
+            if let found = item.submenu.flatMap({ Self.item(of: event, in: $0) }) { return found }
+            let equivalent = item.keyEquivalent
+            guard !equivalent.isEmpty, equivalent.lowercased() == typed else { continue }
+            // An equivalent written in capitals holds shift, whatever its mask says.
+            var mask = item.keyEquivalentModifierMask.intersection(held)
+            if equivalent != equivalent.lowercased() { mask.insert(.shift) }
+            if mask == event.modifierFlags.intersection(held) { return item }
+        }
+
+        return nil
+    }
+
     // An event of the app's own that carries nothing: the app ends the undo step of the edits before it, as it does
     // at each event of the machine's devices.
     private static func step() {

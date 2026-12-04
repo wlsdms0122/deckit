@@ -65,5 +65,11 @@ public final class SurfacePage {
         }
     }
 
+    // What the app's menu does for `event`, a key down put for a seat that nothing took, in this page alone: the text
+    // a copy or a cut takes is handed to `copied` (WebPageView.edit).
+    public func edit(_ event: NSEvent, copied: @escaping @MainActor (String) -> Void) {
+        web.edit(event, copied: copied)
+    }
+
     // MARK: - Private
 }

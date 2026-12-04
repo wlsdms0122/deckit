@@ -130,6 +130,8 @@ public final class Attach {
     private let drop = Drop()
     private let keys: Keys
     private var titling = 0 // the titles asked: one named after a later was asked is told nothing
+    private var seatOf: (String) -> OpenSeat? = { _ in nil } // the seat open whose devices a source names
+    private var teller: SeatTeller? // what tells a seat an output
 
     // MARK: - Initializer
     // `floating`: the machine's windows the overlay windows float in, on its screen; `keys`: the chords it holds over
@@ -176,12 +178,20 @@ public final class Attach {
             guard event.type == .keyDown, let desktop else { return }
             desktop.input((event.window?.firstResponder as? NSView).flatMap(desktop.modOf))
         }
-        desktop.put = { [weak input, weak keys] page, event in
-            guard case let .string(source)? = event["source"] else { return }
+        // A key down of a seat's goes to the shell's key of its chord for that seat, and where none takes it the app's
+        // menu does for it in the page alone what it does for the machine's key, a copy or a cut told to the seat.
+        desktop.put = { [weak self, weak input, weak keys] page, event in
+            guard case let .string(source)? = event["source"], let seat = self?.seatOf(source) else { return }
             let put = try Put(event)
+            let copied: @MainActor (String) -> Void = { [weak self] text in
+                _ = try? self?.teller?.tell(seat, of: "clipboard", ["text": .string(text)])
+            }
             let putting = { (made: NSEvent) in
                 guard let keys else { return }
-                input?.putting(made, into: keys, source: source)
+                input?.putting(made, into: keys, source: seat.id) { [weak page] made in
+                    (page as? ModPage)?.edit(made, copied: copied)
+                    (page as? SurfacePage)?.edit(made, copied: copied)
+                }
             }
             switch page {
             case let page as ModPage: try page.put(put, source: source, putting: putting)
@@ -237,14 +247,17 @@ public final class Attach {
         region.serve(deckit)
         style.serve(deckit)
         let (desktop, windows) = (desktop, windows)
-        Task { [weak desktop] in
+        Task { [weak self, weak desktop] in
             let seats = try await deckit.seats()
             seats.onOpen { [weak desktop] seat in desktop?.sit(seat.id) }
             seats.onClose { [weak desktop] seat in desktop?.leave(seat.id) }
             for seat in seats.list() { desktop?.sit(seat.id) }
-            _ = try seats.serve(input: ({ seat, event in
-                try desktop?.entered(seat.id, event) ?? .null
-            }, events: Served.events.mapValues(SeatEvent.init)))
+            self?.seatOf = { source in seats.list().first { $0.source == source } }
+            self?.teller = try seats.serve(
+                input: ({ seat, event in try desktop?.entered(seat.id, event) ?? .null },
+                        events: Served.events.mapValues(SeatEvent.init)),
+                tells: Served.tells.mapValues { told in SeatTell(fields: told.fields, on: told.on) }
+            )
         }
         _ = deckit.onRequest { [weak desktop] request in desktop?.request(from: request.from, to: request.to) }
         desktop.onTitled = { [weak self] mod in self?.title(by: mod, deckit) }

@@ -174,6 +174,12 @@ public final class ModPage: Page {
         }
     }
 
+    // What the app's menu does for `event`, a key down put for a seat that nothing took, in this page alone: the text
+    // a copy or a cut takes is handed to `copied` (WebPageView.edit).
+    public func edit(_ event: NSEvent, copied: @escaping @MainActor (String) -> Void) {
+        web.edit(event, copied: copied)
+    }
+
     // The data store named `name` under `key`, a key of the app's own data: a UUID made from them, as WebKit names a
     // data store, the same one deckit-electron/webkit names.
     public static func store(key: String, name: String) -> UUID {

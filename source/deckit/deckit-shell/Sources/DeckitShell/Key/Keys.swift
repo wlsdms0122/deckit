@@ -140,9 +140,10 @@ final class Keys: HostPage {
         return handle(Self.keystroke(of: event), in: Self.modOf(event, desktop))
     }
 
-    // A key the page did not handle, to the shell's key of its chord: whether one ran.
+    // A key the page did not handle, to the shell's key of its chord for the seat `source` names, a key put for a
+    // seat, or else for the local seat: whether one ran.
     func unhandled(_ event: NSEvent, source: String?) -> Bool {
-        pass(Self.keystroke(of: event))
+        pass(Self.keystroke(of: event), by: source ?? Desktop.local)
     }
 
     func pointed(_ event: NSEvent) {}
@@ -213,10 +214,10 @@ final class Keys: HostPage {
         return true
     }
 
-    // A key no page took to the shell's key of its chord: whether one ran.
-    private func pass(_ keystroke: Chord.Keystroke) -> Bool {
+    // A key no page took to the shell's key of its chord, pressed by `seat`: whether one ran.
+    private func pass(_ keystroke: Chord.Keystroke, by seat: String = Desktop.local) -> Bool {
         guard case let .shell(id) = taken[keystroke] else { return false }
-        return desktop.pressKey(id)
+        return desktop.pressKey(id, by: seat)
     }
 
     // A press of a chord a mod took told to its page, input of its mod, its release at once where `modified` is false.

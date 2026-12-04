@@ -66,7 +66,7 @@ public final class InputMonitor {
         case .keyDown, .keyUp, .flagsChanged:
             if let key = put.object(forKey: event) {
                 put.removeObject(forKey: event)
-                _ = key.page?.unhandled(event, source: key.source)
+                if key.page?.unhandled(event, source: key.source) != true { key.otherwise(event) }
                 return true
             }
             if let page = handed.object(forKey: event) as? any HostPage {
@@ -96,9 +96,15 @@ public final class InputMonitor {
         }
     }
 
-    // A key down put into `page` for what `source` names, known when it comes to the app again.
-    public func putting(_ event: NSEvent, into page: any HostPage, source: String) {
-        put.setObject(PutKey(page: page, source: source), forKey: event)
+    // A key down put into `page` for what `source` names, known when it comes to the app again: one `page` does not
+    // take then goes to `otherwise`.
+    public func putting(
+        _ event: NSEvent,
+        into page: any HostPage,
+        source: String,
+        otherwise: @escaping (NSEvent) -> Void = { _ in }
+    ) {
+        put.setObject(PutKey(page: page, source: source, otherwise: otherwise), forKey: event)
     }
 
     // MARK: - Private
