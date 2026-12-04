@@ -139,24 +139,34 @@ public final class Attach {
         try style.bind(channels)
     }
 
-    // The web pages mods' pages show apart, each shown in a window on the desktop.
+    // The web pages mods' pages show apart, each shown in a window on the desktop, and those they lay in a page, each
+    // of the window whose content it is laid over.
     public func bind(_ web: WebPages) {
         web.showApart = { [weak self] apart in self?.windows.show(apart) }
+        web.pressed = { [weak self] page in self?.windows.pressed(page) }
+        web.placed = { [weak self] _ in self?.desktop.pagePlaced() }
+        windows.pageFor = { [weak web] page in web?.pageFor(page) }
+        windows.placeOf = { [weak web] page in
+            web?.placeOf(page).map { place in
+                let frame = place.frame
+                return (place.over, Rect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))
+            }
+        }
     }
 
-    // The dialogs the pages ask, once: each of a window's content up on the desktop over it, answered as it answers,
-    // and any other refused.
+    // The dialogs the pages ask, once: each of a window's content, or of a page laid in it, up on the desktop over it,
+    // answered as it answers, and any other refused.
     public func serve(_ deckit: Connected) throws {
         let (desktop, windows) = (desktop, windows)
         var answers: DialogAnswers?
         answers = try deckit.dialogs(
             whose: { [weak windows] page in windows?.whose(page) },
             asked: { [weak desktop, weak windows] asked in
-                let id = windows?.windowOf(asked.page)
+                let page = asked.page
                 guard let kind = Dialog<Int, Int>.Kind(rawValue: asked.kind),
                     desktop?.askDialog(
                         asked.ask,
-                        of: id,
+                        at: { [weak windows, weak page] in page.flatMap { page in windows?.windowOf(page) } },
                         kind: kind,
                         message: asked.message,
                         value: asked.value,

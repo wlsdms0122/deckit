@@ -26,7 +26,7 @@ struct WindowsTests {
     private let desktop: Desktop
     private let windows: Windows
     private let stage = RecordingStage()
-    private let surfaces = [ModPage(), ModPage()]
+    private let surfaces = [ModPage(), ModPage(), ModPage()]
 
     // MARK: - Initializer
     init() throws {
@@ -54,82 +54,142 @@ struct WindowsTests {
     }
 
     // MARK: - Test
-    @Test("a press in a web page apart in a window is a press on that window")
-    func pressedApart() {
+    @Test("a press in a web page laid in a window's content, or apart in a window, is a press on that window")
+    func pressed() async {
         // Given
-        desktop.input("a")
-        let apart = WebApart(view: NSView(), page: ModPage(), embedder: page, title: "web-apart") {}
-        windows.show(apart)
-        desktop.open(
-            2,
-            mod: "a",
-            name: "w2",
-            page: page,
-            size: Size(width: 300, height: 200),
-            minimum: Size(width: 0, height: 0),
-            bar: Layout.Bar(style: .titled),
-            title: "",
-            activates: true
-        )
-        desktop.setContent(2, ModPage())
-        let before = keys()
+        let shown = await open()
         // When
-        apart.pressed()
+        windows.pressed(shown.laid)
+        let first = keys()
+        shown.apart.pressed()
         // Then
         #expect(
-            [before, keys()] == [[2], [1]],
-            "a press in a web page apart in a window is a press on that window"
+            [first, keys()] == [[1], [2]],
+            "a press in a web page laid in a window's content, or apart in a window, is a press on that window"
         )
     }
 
     @Test("a page's dialog is the mod's of the window whose content it is, or of the page that shows it as a web page")
-    func whose() async throws {
+    func whose() async {
         // Given
-        desktop.input("a")
-        _ = await page.ask(
-            Channels.ShellWindow.open.name,
-            .object(["name": .string("w1"), "level": .string("normal")]),
-            sync: true
-        )
-        let web = ModPage()
-        let apart = WebApart(view: NSView(), page: web, embedder: page, title: "web-apart") {}
-        windows.show(apart)
-        let lost = ModPage()
+        let shown = await open()
+        let pages = [surfaces[0], shown.laid, shown.web, ModPage()]
         // When
-        let owners = [surfaces[0], web, lost].map { one in windows.whose(one) }
-        let ids = [surfaces[0], web, lost].map { one in windows.windowOf(one) }
+        let owners = pages.map { one in windows.whose(one) }
+        let ids = pages.map { one in windows.windowOf(one)?.id }
         // Then
         #expect(
-            owners == [PageOwner(mod: "a", web: false), PageOwner(mod: "a", web: true), nil],
+            owners == [false, true, true].map { web in PageOwner(mod: "a", web: web) } + [nil],
             Comment(rawValue: "a page's dialog is the mod's of the window whose content it is, or of the page that "
                 + "shows it as a web page")
         )
-        #expect(ids == [1, 2, nil], "the window of a window's content, or of a web page shown apart in it")
+        #expect(ids == [1, 1, 2, nil], "the window of a window's content, or of a web page laid or apart in it")
     }
 
-    @Test("a web page apart's dialog stands over its window's content, and only one in no window is refused")
-    func dialogOfApart() {
+    @Test("a dialog stands over its window's content, or a laid page's rect in it")
+    func dialogsStand() async {
         // Given
-        desktop.input("a")
-        let web = ModPage()
-        windows.show(WebApart(view: NSView(), page: web, embedder: page, title: "web-apart") {})
+        let shown = await open()
         // When
-        let asked = [web, ModPage()].enumerated().map { at, one in
-            desktop.askDialog(at + 1, of: windows.windowOf(one), kind: .confirm, message: "Sure?", value: "", from: "A")
-        }
+        let asked = ask([surfaces[0], shown.laid, shown.web, ModPage()])
         // Then
-        #expect(asked == [true, false], "a web page apart's dialog is up, and one of a page in no window refused")
-        let frame = desktop.windowsNow().first { $0.id == 1 }?.frame
-        let content = frame.map { frame in
-            Layout.contentOf(Rect(x: 0, y: 0, size: frame.size), bar: Layout.Bar(style: .titled))
-        }
+        let content = [1, 2].map(contentOf)
+        let laid = Rect(x: 10, y: content[0].y + 10, width: 100, height: 80)
         #expect(
-            dialogs().map(\.rect) == content.map { [$0] },
-            "a web page apart's dialog stands over its window's content"
+            asked == [true, true, true, false]
+                && standing(1) == [Standing(1, content[0], true), Standing(2, laid, false)]
+                && standing(2) == [Standing(3, content[1], true)],
+            Comment(rawValue: "a dialog stands over its window's content, or a laid page's rect in it, and only one "
+                + "in no window is refused")
+        )
+    }
+
+    @Test("a laid page's dialog moves with it to the window it is laid in now, and is gone once withdrawn")
+    func dialogsMove() async {
+        // Given
+        let shown = await open()
+        _ = ask([surfaces[0], shown.laid, shown.web, ModPage()])
+        // When
+        shown.layIn(3)
+        desktop.pagePlaced()
+        let moved = [1, 3].map { id in standing(id).map(\.ask) }
+        for ask in [1, 2, 3] { desktop.withdrawDialog(ask) }
+        // Then
+        #expect(
+            moved == [[1], [2]] && [1, 2, 3].allSatisfy { id in standing(id).isEmpty },
+            "a laid page's dialog moves with it to the window it is laid in now, and is gone once withdrawn"
         )
     }
 
     // MARK: - Private
+    // Where a dialog stands in its window: its ask, its rect and whether it covers the whole content.
+    private struct Standing: Equatable {
+        let ask: Int
+        let rect: Rect
+        let whole: Bool
+
+        init(_ ask: Int, _ rect: Rect, _ whole: Bool) {
+            self.ask = ask
+            self.rect = rect
+            self.whole = whole
+        }
+    }
+
+    // As `webPageChecks` opens them: windows 1 and 3 of the mod's own, opened through the passage, and a web page apart
+    // in window 2; and a web page laid in window 1's content at (10, 10), 100 by 80, which `layIn` lays in another's.
+    private func open() async -> (laid: ModPage, web: ModPage, apart: WebApart, layIn: (Int) -> Void) {
+        desktop.input("a")
+        let laid = ModPage()
+        let web = ModPage()
+        var laidIn = 1
+        windows.pageFor = { [page] one in one === laid || one === web ? page : nil }
+        let frame = Rect(x: 10, y: 10, width: 100, height: 80)
+        windows.placeOf = { [surfaces] one -> (over: AnyObject, frame: Rect)? in
+            guard one === laid else { return nil }
+
+            return (over: surfaces[laidIn - 1], frame: frame)
+        }
+        let opening = { (name: String) in
+            JSONValue.object([
+                "name": .string(name),
+                "level": .string("normal"),
+                "width": .number(300),
+                "height": .number(200)
+            ])
+        }
+        _ = await page.ask(Channels.ShellWindow.open.name, opening("w1"), sync: true)
+        let apart = WebApart(view: NSView(), page: web, embedder: page, title: "web-apart") {}
+        windows.show(apart)
+        _ = await page.ask(Channels.ShellWindow.open.name, opening("w3"), sync: true)
+
+        return (laid, web, apart, { id in laidIn = id })
+    }
+
+    // Dialogs 1, 2, ... of `pages` asked, each where its page shows: whether each is up.
+    private func ask(_ pages: [ModPage]) -> [Bool] {
+        pages.enumerated().map { at, one in
+            desktop.askDialog(
+                at + 1,
+                at: { [windows] in windows.windowOf(one) },
+                kind: .confirm,
+                message: "Sure?",
+                value: "",
+                from: "A"
+            )
+        }
+    }
+
+    // The dialogs up in window `id`, as the stage lays them.
+    private func standing(_ id: Int) -> [Standing] {
+        dialogs().filter { $0.window == id }.map { dialog in Standing(dialog.ask, dialog.rect, dialog.whole) }
+    }
+
+    // The content of window `id`, from its frame's top left.
+    private func contentOf(_ id: Int) -> Rect {
+        let frame = desktop.windowsNow().first { $0.id == id }?.frame ?? Rect(x: 0, y: 0, width: 0, height: 0)
+        return Layout.contentOf(Rect(x: 0, y: 0, size: frame.size), bar: Layout.Bar(style: .titled))
+    }
+
     // The dialogs up as the stage lays them.
     private func dialogs() -> [Dialog<Int, Int>] {
         stage.laid.flatMap { layer -> [Dialog<Int, Int>] in

@@ -15,7 +15,7 @@ import DeckitWeb
 // itself by the name the open answers (`allowSurface`), and it closes with the page's document. One window of a name
 // per run: opening the one open orders it front. Each page is told of its windows as they change, and of each it had
 // that closed, unless the page is what went. A web page a mod's page shows apart is shown in a window of the mod's
-// too, which no page is told of.
+// too, which no page is told of. One it lays in its page is of the window whose content it is laid over.
 @MainActor
 public final class Windows {
     // MARK: - Property
@@ -35,6 +35,11 @@ public final class Windows {
             self.name = name
         }
     }
+
+    // The web pages mods' pages lay in themselves (WebPages): the mod's page that shows one, and where one shows, the
+    // page it is laid over and its rect there; nil where it is no such page or shows nowhere.
+    var pageFor: (any Page) -> (any Page)? = { _ in nil }
+    var placeOf: (any Page) -> (over: AnyObject, frame: Rect)? = { _ in nil }
 
     private let desktop: Desktop
     private let allowSurface: Overlay.AllowSurface
@@ -113,17 +118,26 @@ public final class Windows {
         desktop.setContent(id, content)
     }
 
-    // The normal window whose content `page` is, or that shows it as a web page apart, or nil.
-    func windowOf(_ page: any Page) -> Int? {
-        windows.values.first { $0.surface === page as AnyObject }?.id
-            ?? aparts.first { $0.value.apart.page === page }?.key
+    // The normal window whose content `page` is, or that shows it as a web page apart, or whose content it is laid
+    // over with its rect there; or nil.
+    func windowOf(_ page: any Page) -> (id: Int, rect: Rect?)? {
+        let place = placeOf(page)
+        let held = place?.over ?? page
+        let id = windows.values.first { $0.surface === held }?.id ?? aparts.first { $0.value.apart.page === page }?.key
+        return id.map { id in (id, place?.frame) }
     }
 
-    // Whose a page that asks a dialog is: the mod whose page shows it as a web page apart, or the mod of the window
-    // whose content it is; or nil for any other page.
+    // A press in `page` is a press on its window.
+    func pressed(_ page: any Page) {
+        if let window = windowOf(page) { desktop.press(window.id) }
+    }
+
+    // Whose a page that asks a dialog is: the mod whose page shows it as a web page, apart or laid in it, or the mod
+    // of the window whose content it is; or nil for any other page.
     func whose(_ page: any Page) -> PageOwner? {
-        if let apart = aparts.values.first(where: { $0.apart.page === page })?.apart {
-            return apart.embedder.flatMap(modOf).map { mod in PageOwner(mod: mod, web: true) }
+        let apart = aparts.values.first { $0.apart.page === page }?.apart
+        if let shows = apart?.embedder ?? pageFor(page) {
+            return modOf(shows).map { mod in PageOwner(mod: mod, web: true) }
         }
         let held = windows.values.first { $0.surface === page as AnyObject }
         return held?.page.flatMap(modOf).map { mod in PageOwner(mod: mod, web: false) }

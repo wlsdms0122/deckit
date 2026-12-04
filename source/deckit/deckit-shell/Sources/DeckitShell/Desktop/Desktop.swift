@@ -149,6 +149,10 @@ public final class Desktop {
     public var onState: (Int, State) -> Void = { _, _ in }
     // `onCloseAsked(id)`: the person clicked the window's close button; the window closes as its owner closes it.
     public var onCloseAsked: (Int) -> Void = { _ in }
+    // Where the page of a dialog shows: the normal window it is of, and its rect in that window's content for a page
+    // laid there, or nil for a page in no window.
+    public typealias DialogPlace = () -> (id: Int, rect: Rect?)?
+
     // `onDialogAnswer(ask, answer)`: dialog `ask` is answered, by a key pressed to it or a press on its button.
     public var onDialogAnswer: (Int, Dialog<Int, Int>.Answer) -> Void = { _, _ in }
     // The height of the bar the host lays over the stage's top, which the desktop lies under.
@@ -176,6 +180,7 @@ public final class Desktop {
     private let clock: any DesktopClock
     private var drawing = Drawing<Int>()
     private var dialogs = Dialogs<Int, Int>() // the dialogs up, by window
+    private var placesOf: [Int: DialogPlace] = [:] // where the page of each dialog up shows, by ask
     private let dropMark = DropMark()
     private var dropping: Layout.Tile? // the tile the window the hand moves takes let go now
     private var drops = Drawing<Int>() // the drop mark, by the times it was shown
@@ -333,21 +338,22 @@ public final class Desktop {
     }
 
 
-    // Dialog `ask` of the content of the normal window `id`, nil for a page in no window, of `kind`: up over the
-    // window's content, moved with it, taking the keyboard where the window is key. False where it stands nowhere, to
-    // be refused.
+    // Dialog `ask` of a page `place` places, of `kind`: up over the content of the normal window it is of, or over its
+    // rect in that content for a page laid there, moved as the window or the page is, taking the keyboard where the
+    // window is key. False where it stands nowhere, to be refused.
     public func askDialog(
         _ ask: Int,
-        of id: Int?,
+        at place: @escaping DialogPlace,
         kind: Dialog<Int, Int>.Kind,
         message: String,
         value: String,
         from: String
     ) -> Bool {
-        let window = id.flatMap { windows[$0] }
-        let at = window.flatMap(dialogAt)
-        guard let window, dialogs.ask(ask, kind: kind, message: message, value: value, from: from, at: at) != nil
+        let window = place().flatMap { placed in windows[placed.id] }
+        guard let window,
+            dialogs.ask(ask, kind: kind, message: message, value: value, from: from, at: dialogAt(place)) != nil
         else { return false }
+        placesOf[ask] = place
         update()
         if manager.keyOf(Self.local) == window.id { window.dialog.window?.makeFirstResponder(window.dialog) }
         return true
@@ -356,12 +362,18 @@ public final class Desktop {
     // Dialog `ask` is up no more, however it went: where it held the keyboard and none is left in its window, the
     // keyboard goes back to the window's content.
     public func withdrawDialog(_ ask: Int) {
+        placesOf[ask] = nil
         guard let id = dialogs.of(ask)?.window, dialogs.withdraw(ask) else { return }
         update()
         guard let window = windows[id], dialogs.inWindow(id).isEmpty, let content = window.content?.view,
             let responder = window.dialog.window?.firstResponder as? NSView, responder.isDescendant(of: window.dialog)
         else { return }
         content.window?.makeFirstResponder(content)
+    }
+
+    // A page shows somewhere else now: each dialog stands where its page shows.
+    public func pagePlaced() {
+        update()
     }
 
     // The person's input reached `mod`, or no mod.
@@ -504,9 +516,7 @@ public final class Desktop {
     // MARK: - Private
     // Laid again, each dialog where its window's content is now, the contents told their state, and each listener.
     private func update() {
-        for window in windows.values {
-            for dialog in dialogs.inWindow(window.id) { _ = dialogs.move(dialog.ask, dialogAt(window)) }
-        }
+        for (ask, place) in placesOf { _ = dialogs.move(ask, dialogAt(place)) }
         let active = floatingKey.flatMap { id in floatingOf(id)?.mod }
         activation.setActive(Self.local, active ?? manager.keyOf(Self.local).flatMap { windows[$0]?.mod })
         layout()
@@ -608,12 +618,14 @@ public final class Desktop {
         return laid.compactMap { $0 }
     }
 
-    // Where a dialog of the window's content stands: over the content, from the window's top left.
-    private func dialogAt(_ window: Window) -> Dialog<Int, Int>.At? {
-        manager.frameOf(window.id).map { frame in
-            let content = Layout.contentOf(Rect(x: 0, y: 0, size: frame.size), bar: window.bar)
-            return Dialog<Int, Int>.At(window: window.id, content: content)
+    // Where a dialog of a page `place` places stands: over its window's content, or its rect there, from the window's
+    // top left.
+    private func dialogAt(_ place: DialogPlace) -> Dialog<Int, Int>.At? {
+        guard let placed = place(), let window = windows[placed.id], let frame = manager.frameOf(placed.id) else {
+            return nil
         }
+        let content = Layout.contentOf(Rect(x: 0, y: 0, size: frame.size), bar: window.bar)
+        return Dialog<Int, Int>.At(window: window.id, content: content, rect: placed.rect)
     }
 
     // A key pressed to the dialogs of window `id`, on the one asked last: Return and Escape answer it, and in a prompt

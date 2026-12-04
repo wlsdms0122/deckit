@@ -162,7 +162,7 @@ struct WindowDialogTests {
 
     // MARK: - Private
     private func ask(_ ask: Int, of id: Int? = 1, kind: Dialog<Int, Int>.Kind = .alert) -> Bool {
-        desktop.askDialog(ask, of: id, kind: kind, message: "Sure?", value: "", from: "A")
+        desktop.askDialog(ask, at: { id.map { id in (id, nil) } }, kind: kind, message: "Sure?", value: "", from: "A")
     }
 
     // The dialogs' view laid and its rect, or nil.

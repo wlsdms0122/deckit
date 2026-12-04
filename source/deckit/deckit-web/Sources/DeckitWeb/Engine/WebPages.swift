@@ -94,6 +94,11 @@ public final class WebPages {
     // What shows a web page a mod's page shows apart (`WebApart`), as the host app hands it; with none, it is shown
     // nowhere.
     public var showApart: ((WebApart) -> Void)?
+    // Who is told of a web page laid in a mod's page as it is placed (`placeOf`) or pressed in.
+    public var placed: ((any Page) -> Void)?
+    public var pressed: ((any Page) -> Void)?
+    // Where each web page laid in a mod's page shows, by id: the page its element is in and its frame there.
+    private var places: [Int: Place] = [:]
     // The windows handed to their mod's pages that none has shown yet, by id.
     private var handed: Set<Int> = []
     // The web pages shown apart, by id.
@@ -254,6 +259,18 @@ public final class WebPages {
     }
 
     // The view of the web page `id`, while it is there.
+    // The mod's page that shows web page `page`, or nil for a page no mod's page shows.
+    public func pageFor(_ page: any Page) -> (any Page)? {
+        tabs.values.first { tab in tab === page }?.embedder
+    }
+
+    // Where web page `page` laid in a mod's page shows, the page its element is in and its frame there: nil for one
+    // shown apart, not visible, or over a page closed.
+    public func placeOf(_ page: any Page) -> (over: AnyObject, frame: CGRect)? {
+        guard let tab = page as? WebTab, let place = places[tab.id], let over = place.over else { return nil }
+        return (over, place.frame)
+    }
+
     public func view(of id: Int) -> WKWebView? {
         tabs[id]?.view
     }
@@ -549,6 +566,7 @@ public final class WebPages {
     private func close(_ tab: WebTab) {
         guard tabs.removeValue(forKey: tab.id) != nil else { return }
         handed.remove(tab.id)
+        places[tab.id] = nil
         tab.close()
         dialogs?.ended(tab)
         for (id, question) in questions where question.tab == tab.id { settle(id, false) }
@@ -749,11 +767,11 @@ public final class WebPages {
 
 // The web pages a mod's page shows in itself, as deckit-electron/web/renderer.js asks for them: `web-show`
 // `{ partition, url }` answers the id of a web page of the mod's session `partition` spells, loaded at `url`, laid in
-// the mod's page and hidden until `web-place` `{ id, frame, visible }` places it, by the frame of its element in the
-// page, and `{ page }` answers `page`, a window handed to the mod's page, laid in it the same way, once. `web-focus`
-// and `web-unfocus` `{ id }` hand it the keyboard and take it back, and `web-remove` `{ id }` closes it. The page is
-// told `web-told` `{ id, event }` as the web page takes the keyboard (`focus`), is pressed in (`press`), or closes
-// itself (`close`).
+// the mod's page and hidden until `web-place` `{ id, frame, visible, surface }` places it, by the frame of its element
+// in the page, or in its surface named `surface`, and `{ page }` answers `page`, a window handed to the mod's page,
+// laid in it the same way, once. `web-focus` and `web-unfocus` `{ id }` hand it the keyboard and take it back, and
+// `web-remove` `{ id }` closes it. The page is told `web-told` `{ id, event }` as the web page takes the keyboard
+// (`focus`), is pressed in (`press`), or closes itself (`close`).
 extension WebPages: PageEnvironment {
     // The mod's page `page` shows its web pages through the web engine.
     public func embed(_ page: ModPage) {
@@ -764,13 +782,18 @@ extension WebPages: PageEnvironment {
         guard case let .object(payload) = body, let tab = guest(of: page, payload) else { return }
         switch carrier {
         case "web-place":
-            guard payload["surface"] == nil, case let .object(frame) = payload["frame"] else { return }
+            guard case let .object(frame) = payload["frame"] else { return }
             let number = { (name: JSONName) -> Double in
                 if case let .number(value)? = frame[name] { return value }
                 return 0
             }
-            tab.view.frame = NSRect(x: number("x"), y: number("y"), width: number("width"), height: number("height"))
-            tab.view.isHidden = payload["visible"] != .bool(true)
+            let over: (page: AnyObject, view: NSView)? = if let name = payload["surface"] {
+                page.surface(Self.text(name)).map { surface in (surface, surface.view) }
+            } else {
+                (page, page.view)
+            }
+            let rect = NSRect(x: number("x"), y: number("y"), width: number("width"), height: number("height"))
+            place(tab, over: over, frame: rect, visible: payload["visible"] == .bool(true))
 
         case "web-focus":
             tab.view.window?.makeFirstResponder(tab.view)
@@ -812,8 +835,26 @@ extension WebPages: PageEnvironment {
     private func lay(_ tab: WebTab, in page: ModPage) {
         tab.view.isHidden = true
         page.view.addSubview(tab.view)
-        tab.pressed = { tab in Self.told(tab, "press") }
+        tab.pressed = { [weak self] tab in
+            Self.told(tab, "press")
+            self?.pressed?(tab)
+        }
         tab.focused = { tab in Self.told(tab, "focus") }
+    }
+
+    // The web page `tab` shown at `frame` in the page `over` its element is in, a mod's page or a surface of it, or
+    // hidden where it is not visible or the surface is not open; who hears it told where it shows now.
+    private func place(_ tab: WebTab, over: (page: AnyObject, view: NSView)?, frame: NSRect, visible: Bool) {
+        if let over, tab.view.superview !== over.view { over.view.addSubview(tab.view) }
+        tab.view.frame = frame
+        tab.view.isHidden = !visible || over == nil
+        places[tab.id] = over.flatMap { over in visible ? Place(over: over.page, frame: frame) : nil }
+        placed?(tab)
+    }
+
+    private struct Place {
+        weak var over: AnyObject?
+        let frame: CGRect
     }
 
     private static func told(_ tab: WebTab, _ event: String) {

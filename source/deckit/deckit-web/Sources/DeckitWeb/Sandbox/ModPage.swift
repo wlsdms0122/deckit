@@ -142,6 +142,11 @@ public final class ModPage: Page {
         allowed[name] = opened
     }
 
+    // The surface the page has open by `name`, or nil.
+    public func surface(_ name: String) -> SurfacePage? {
+        surfaces[name]
+    }
+
     // The data store named `name` under `key`, a key of the app's own data: a UUID made from them, as WebKit names a
     // data store, the same one deckit-electron/webkit names.
     public static func store(key: String, name: String) -> UUID {
