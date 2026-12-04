@@ -222,6 +222,7 @@ public final class Desktop {
     private var dialogs = Dialogs<Int, Int>() // the dialogs up, by window
     private var placesOf: [Int: DialogPlace] = [:] // where the page of each dialog up shows, by ask
     private let dropMark = DropMark()
+    private let seatCursors = SeatCursors()
     private var dropping: Layout.Tile? // the tile the window the hand moves takes let go now
     private var drops = Drawing<Int>() // the drop mark, by the times it was shown
     private var dropShown = 0
@@ -233,7 +234,10 @@ public final class Desktop {
     private var listeners: [Int: () -> Void] = [:]
     private var listened = 0
     private var titled: String? // the mod the host app's window was titled by last
-    var hands: [String: Hand<Int, any StagePage>] = [:] // each seat's, by its id
+    var hands: [String: Hand<Int, any StagePage>] = [:] { // each seat's, by its id
+        didSet { seatCursors.cursors = cursors }
+    }
+    private var folding: Set<String> = [] // the seats the fold of whose cursor's name is due
     private var colours = Colours<String>(Token.seatColours) // the colour each seat is told apart by
     // The seat whose view the host window shows in the local seat's place, the local seat following it; or nil.
     private(set) var followed: String?
@@ -712,6 +716,30 @@ public final class Desktop {
         return (id, page)
     }
 
+    // The cursors the stage draws while seats are told apart (Marks.apart): of each seat but the one whose view the
+    // host window shows, once its pointer is somewhere, in the order they sat, covered as Marks.cursorOn says of what
+    // stands on its screen and on the one the host window shows.
+    var cursors: [SeatCursor] {
+        let seats = manager.seatsIn(Self.space)
+        guard Marks.apart(seats.count) else { return [] }
+        let shown = followed ?? Self.local
+        let viewed = stackOf(shown)
+        return seats.compactMap { seat in
+            guard seat != shown, let hand = hands[seat], let point = hand.pointer else { return nil }
+            let cursor = Marks.cursorOn(point, stackOf(seat), viewed)
+            let named = Marks.nameLeft(hand.acted, clock.now) > 0
+            return SeatCursor(id: seat, colour: colours.of(seat) ?? "", at: point, under: cursor.under, named: named,
+                              press: hand.press, glide: Marks.glides(.point))
+        }
+    }
+
+    // `seat`'s pointer did something now: its cursor's name shows from then, and its fold is due once.
+    func acted(_ seat: String) {
+        hands[seat]?.acted = clock.now
+        guard folding.insert(seat).inserted else { return }
+        clock.after(Marks.name) { [weak self] in self?.foldDue(seat) }
+    }
+
     // Heard each time the windows change: answers its off.
     @discardableResult
     public func onChange(_ listener: @escaping () -> Void) -> () -> Void {
@@ -831,7 +859,11 @@ public final class Desktop {
         } ?? []
         laidParts = Laid(under: under, windows: Dictionary(each) { one, _ in one }, over: marked + inBar,
                          spreads: spreads)
-        laidLayers = overlay.withOverlays(under + windows + marked + inBar, spreads: spreads)
+        let full = Rect(x: 0, y: 0, size: stage.size)
+        let cursors = Marks.apart(manager.seatsIn(Self.space).count)
+            ? [Stage.Layer.page(seatCursors, rect: full, input: [])] : []
+        laidLayers = overlay.withOverlays(under + windows + marked + inBar, spreads: spreads) + cursors
+        seatCursors.cursors = self.cursors
         stage.lay(laidLayers)
         for (one, layers) in over {
             one.stage.lay(overlay.withOverlays(layers))
@@ -848,6 +880,27 @@ public final class Desktop {
 
     // The panel windows in the bar, in the order they opened, each at its frame there; then the views, each at its
     // place on the desktop.
+    // The fold of the name of `seat`'s cursor is due: it waits on what the pointer did since, and the cursors are
+    // drawn again once the name shows no longer.
+    private func foldDue(_ seat: String) {
+        let left = Marks.nameLeft(hands[seat]?.acted, clock.now)
+        guard left <= 0 else { return clock.after(left) { [weak self] in self?.foldDue(seat) } }
+        folding.remove(seat)
+        seatCursors.cursors = cursors
+    }
+
+    // What stands on the screen of `seat`, from the back: its windows in its order, the band of the host's bar, then
+    // the panel windows.
+    private func stackOf(_ seat: String) -> [Marks.Stand<Int>] {
+        let band = Marks.Stand(id: -1, frame: Rect(x: 0, y: 0, width: stage.size.width, height: bar))
+        return manager.viewOf(seat).map { one in Marks.Stand(id: one.id, frame: one.frame, radius: Layout.radius) }
+            + [band]
+            + panelsStanding().map { panel, frame in
+                let radius = panel.place == nil ? Layout.panelRadius(frame) : Anchored.View.radius
+                return Marks.Stand(id: panel.id, frame: frame, radius: radius)
+            }
+    }
+
     private func panelsStanding() -> [(panel: Panel, frame: Rect)] {
         let atEdge = panels.filter { $0.place == nil }
         let views = panels.compactMap { panel in panel.place.map { (panel, $0) } }

@@ -45,7 +45,15 @@ extension Desktop {
         let point = Point(x: x, y: y)
         let at = JSONValue.object(["x": .number(x), "y": .number(y)])
         var hand = hands[seat] ?? Hand()
-        defer { hands[seat] = hand }
+        let button = if case let .number(button)? = event["button"] { Int(button) } else { 0 }
+        hand.pointer = point
+        if type == "down", !hand.buttons.contains(button) { hand.buttons.append(button) }
+        if type == "up" { hand.buttons.removeAll { $0 == button } }
+        hand.press = hand.buttons.isEmpty ? nil : hand.press ?? point
+        defer {
+            hands[seat] = hand
+            acted(seat)
+        }
         let held = if case let .array(buttons)? = event["buttons"] { !buttons.isEmpty } else { hand.down != nil }
         if type == "up" || (type == "move" && held) {
             guard let down = hand.down else { return .object(["over": .null, "at": at]) }

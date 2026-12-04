@@ -43,7 +43,7 @@ struct FrameLook: Equatable {
 
     // MARK: - Private
     // The first colour written in `value`, as `#rgb`, `#rrggbb`, `rgb(r, g, b)` or `rgba(r, g, b, a)`.
-    private static func colourIn(_ value: String) -> NSColor? {
+    static func colourIn(_ value: String) -> NSColor? {
         if let hash = value.firstIndex(of: "#") {
             let hex = value[value.index(after: hash)...].prefix { $0.isHexDigit }
             let digits = hex.count == 3 ? hex.map { "\($0)\($0)" }.joined() : String(hex)
