@@ -25,6 +25,8 @@ public final class Overlay {
 
     // The document of the page's that takes its keyboard back from its overlay.
     public var keyboardOf: (any Page) -> AnyObject = { $0 }
+    // A page that asks for its overlay is taken.
+    var took: (any Page) -> Void = { _ in }
 
     // The document a page opens beside itself for its overlay, by this name.
     static let name = "deckit-overlay"
@@ -116,6 +118,7 @@ public final class Overlay {
     // Each document of the page asks as it starts. One loaded again in its place finds the overlay the last one
     // opened, by its name, and draws it anew; a page that went takes its overlay with it.
     private func open(_ page: any Page) throws -> String {
+        took(page)
         let key = ObjectIdentifier(page)
         let was = overlays[key]
         let held = was ?? Held(page: page)

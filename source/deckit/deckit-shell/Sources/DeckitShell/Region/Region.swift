@@ -21,6 +21,8 @@ final class Region {
     // MARK: - Property
     // What the children's views are laid out in changed.
     var onChange: () -> Void = {}
+    // Each run's page is taken as the runs are read.
+    var took: (any Page) -> Void = { _ in }
 
     private let icons: () async -> [String: String]
     private let modOf: (any Page) -> String?
@@ -106,6 +108,7 @@ final class Region {
             guard let self else { return }
             regions.kin = Self.kin(listed)
             self.runs = Dictionary(runs.map { one in (one.run.mod, one) }) { _, last in last }
+            runs.compactMap(\.page).forEach(took)
             self.iconOf = iconOf
             changed()
         }

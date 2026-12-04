@@ -40,6 +40,8 @@ public final class Windows {
     // page it is laid over and its rect there; nil where it is no such page or shows nowhere.
     var pageFor: (any Page) -> (any Page)? = { _ in nil }
     var placeOf: (any Page) -> (over: AnyObject, frame: Rect)? = { _ in nil }
+    // A page that opens a window is taken.
+    var took: (any Page) -> Void = { _ in }
 
     private let desktop: Desktop
     private let allowSurface: Overlay.AllowSurface
@@ -158,6 +160,7 @@ public final class Windows {
     // place it names; or an overlay window, as big, floating over every app's, given the keyboard unless `activates`
     // is false. Answers `{ id, surface }`.
     private func open(_ page: any Page, _ options: JSONValue) throws -> JSONValue {
+        took(page)
         let name = options["name"]?.string ?? ""
         let activates = options["activates"] != .bool(false)
         if let same = windows.values.first(where: { $0.page === page && $0.name == name }) {

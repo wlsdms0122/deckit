@@ -147,10 +147,10 @@ public final class Attach {
         stage: any DesktopStage
     ) {
         let read = PageRead()
-        let allowSurface: Overlay.AllowSurface = { page, name, onOpen in
-            Self.allowSurface(page, name, read: read, onOpen)
-        }
+        let allowSurface: Overlay.AllowSurface = { page, name, onOpen in Self.allowSurface(page, name, onOpen) }
+        let took = Self.taking(read)
         let overlay = Overlay(allowSurface: allowSurface)
+        overlay.took = took
         let state = KeptState(folder: Self.name)
         let desktop = Desktop(stage: stage, machine: floating, overlay: overlay, state: state)
         desktop.reducedMotion = floating.reducedMotion
@@ -169,12 +169,14 @@ public final class Attach {
         self.desktop = desktop
         let windows = Windows(desktop: desktop, allowSurface: allowSurface) { page in (page as? ModPage)?.mod }
         overlay.keyboardOf = { [weak windows] page in windows?.keyboardOf(page) ?? page }
+        windows.took = took
         self.windows = windows
         let apps = Apps(desktop: desktop)
         self.apps = apps
         let seats = ShellSeats(desktop: desktop)
         self.seats = seats
         let region = Region(icons: { [weak apps] in await apps?.icons() ?? [:] }) { page in (page as? ModPage)?.mod }
+        region.took = took
         self.region = region
         apps.onRead = { [weak region] in region?.read() }
         region.onChange = { [weak desktop] in desktop?.pagePlaced() }
@@ -321,20 +323,27 @@ public final class Attach {
         }
     }
 
-    // A document opened beside a mod's page as its own engine opens a window; what the readers of the page and its
-    // documents seal is told to `read`.
+    // A document opened beside a mod's page as its own engine opens a window.
     private static func allowSurface(
         _ page: any Page,
         _ name: String,
-        read: PageRead,
         _ onOpen: @escaping (any OverlaySurface) -> Void
     ) -> Bool {
         guard let page = page as? ModPage else { return false }
-        page.onReader = { [weak read] page, key, count in
-            guard let page = page as? any ReadPage else { return }
-            read?.told(page, key: key, count: count)
-        }
         page.allowSurface(name) { surface in onOpen(surface) }
         return true
+    }
+
+    // Each mod's page the shell takes, once: what the readers of the page and its documents seal is told to `read`.
+    private static func taking(_ read: PageRead) -> (any Page) -> Void {
+        let taken = NSHashTable<AnyObject>.weakObjects()
+        return { [weak read] page in
+            guard let page = page as? ModPage, !taken.contains(page) else { return }
+            taken.add(page)
+            page.onReader = { page, key, count in
+                guard let page = page as? any ReadPage else { return }
+                read?.told(page, key: key, count: count)
+            }
+        }
     }
 }
