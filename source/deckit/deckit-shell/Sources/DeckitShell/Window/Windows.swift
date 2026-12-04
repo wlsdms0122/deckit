@@ -83,7 +83,8 @@ public final class Windows {
 
     // MARK: - Private
     // A normal window, `width` by `height`, or `size`, no smaller than its minimum, under the title bar its options
-    // give it, key unless `activates` is false. Answers `{ id, surface }`.
+    // give it, key unless `activates` is false; or a panel window in the bar, `width` by `height`, or `size`, where it
+    // has no anchor and no place. Answers `{ id, surface }`.
     private func open(_ page: any Page, _ options: JSONValue) throws -> JSONValue {
         let name = options["name"]?.string ?? ""
         let activates = options["activates"] != .bool(false)
@@ -92,7 +93,8 @@ public final class Windows {
             return Self.answer(same.id)
         }
         let level = options["level"]?.string ?? "normal"
-        guard level == "normal", let mod = modOf(page) else {
+        let inBar = level == "panel" && options["anchor"] == nil && options["place"] == nil
+        guard level == "normal" || inBar, let mod = modOf(page) else {
             throw CallError("[deckit] a window of the level \(level) opens on no desktop")
         }
         count += 1
@@ -106,12 +108,17 @@ public final class Windows {
             desktop.setContent(id, surface)
         }
         let number = { (field: String) in options[field]?.finite }
+        let size = Size(width: number("width") ?? Self.size.width, height: number("height") ?? Self.size.height)
+        if inBar {
+            desktop.openPanel(id, mod: mod, name: name, size: size)
+            return Self.answer(id)
+        }
         desktop.open(
             id,
             mod: mod,
             name: name,
             page: page as? any StagePage,
-            size: Size(width: number("width") ?? Self.size.width, height: number("height") ?? Self.size.height),
+            size: size,
             minimum: Size(width: number("minWidth") ?? 0, height: number("minHeight") ?? 0),
             bar: Self.barOf(options),
             title: options["title"]?.string ?? "",
@@ -161,7 +168,9 @@ public final class Windows {
             "width": .number(state.width),
             "height": .number(state.height),
             "titleBar": titleBar,
-            "room": .null
+            "room": state.room.map { room in
+                .object(["width": .number(room.width), "height": .number(room.height)])
+            } ?? .null
         ]))
     }
 

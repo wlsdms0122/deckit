@@ -349,11 +349,15 @@ final class Host {
     // What a person's hand on a window comes to: `{}`, or `{ none }` where the mod has no window of the name on the
     // desktop. On the newest one not minimized, a press in it, a click of its button `action` (`close`, `minimize`,
     // `zoom`), a drag of its title bar by `by`, a drag of its edge `edge` by `by`, or a double click on its title bar.
+    // On a panel window, a press alone, which leaves the key window key.
     private func hand(_ asked: [JSONName: JSONValue]) -> JSONValue {
         guard let desktop = shell?.desktop else { return none("the shell has not started") }
         let mod = asked["mod"].flatMap(Self.text) ?? ""
         let name = asked["name"].flatMap(Self.text)
         let action = asked["action"].flatMap(Self.text) ?? ""
+        if desktop.panelsNow().contains(where: { seen in seen.mod == mod && seen.name == name }) {
+            return action == "press" ? .object([:]) : none("a panel window has no \(action) a hand gives")
+        }
         guard let window = desktop.windowsNow().last(where: { seen in
             seen.mod == mod && seen.name == name && !seen.minimized
         }) else {
@@ -434,11 +438,13 @@ final class Host {
             return answers(.array(machine.revealed.map(JSONValue.string)))
 
         case "windows":
-            return answers(.array((shell?.desktop.windowsNow() ?? []).map { seen in
+            let normal = (shell?.desktop.windowsNow() ?? []).map { seen in (seen, "normal") }
+            let inBar = (shell?.desktop.panelsNow() ?? []).map { seen in (seen, "panel") }
+            return answers(.array((normal + inBar).map { seen, level in
                 .object([
                     "mod": .string(seen.mod),
                     "name": seen.name.map(JSONValue.string) ?? .null,
-                    "level": .string("normal"),
+                    "level": .string(level),
                     "frame": .object([
                         "x": .number(seen.frame.x),
                         "y": .number(seen.frame.y),

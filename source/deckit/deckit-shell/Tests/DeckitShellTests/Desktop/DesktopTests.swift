@@ -135,6 +135,39 @@ struct DesktopTests {
         )
     }
 
+    @Test("a panel window stands in the bar on its material, never key, told its room as another opens beside it")
+    func panelInBar() {
+        // Given
+        let content = Page()
+        var told: [String] = []
+        desktop.onState = { id, state in
+            told.append("\(id) \(state.key) \(state.room.map { "\(Int($0.width))x\(Int($0.height))" } ?? "none")")
+        }
+        desktop.bar = 52
+        open(1)
+        let key = desktop.isKey(1)
+        // When
+        desktop.openPanel(2, mod: "mod-a", name: "p", size: Size(width: 120, height: 32))
+        desktop.setContent(2, content)
+        desktop.openPanel(3, mod: "mod-a", name: "q", size: Size(width: 60, height: 80))
+        // Then
+        let frame = Rect(x: 1152, y: 10, width: 120, height: 32)
+        #expect(desktop.panelsNow().map(\.frame) == [frame, Rect(x: 1084, y: 0, width: 60, height: 52)])
+        #expect(desktop.isKey(1) == key && !desktop.isKey(2), "the panel window is never key, nor takes the key")
+        #expect(told == ["2 false 1264x52", "2 false 1196x52"], "the content is told its room as it changes")
+        let laid = stage.laid.suffix(3).map { layer -> String in
+            switch layer {
+            case let .material(material, rect, radius, _): "\(material) \(rect == frame) \(Int(radius))"
+            case let .page(page, rect, _, _, _, _): "page \(page === content) \(rect == frame)"
+            case .hidden: "hidden"
+            }
+        }
+        #expect(
+            laid == ["popover true 16", "page true true", "popover false 26"],
+            "each content lies on its material, over the windows"
+        )
+    }
+
     // MARK: - Private
     private func open(_ id: Int, mod: String = "mod-a", page: Page? = nil, size: Size = Size(width: 720, height: 480)) {
         desktop.open(

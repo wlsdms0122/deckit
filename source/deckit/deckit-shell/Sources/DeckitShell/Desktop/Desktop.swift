@@ -32,14 +32,15 @@ extension Stage: DesktopStage {}
 @MainActor
 public final class Desktop {
     // MARK: - Property
-    // What a window's content is told of it: `shown` on the screen, `key` while it holds the keyboard, its size, and
-    // the title bar over it where the content is under none of the shell's.
+    // What a window's content is told of it: `shown` on the screen, `key` while it holds the keyboard, its size, the
+    // title bar over it where the content is under none of the shell's, and the room a panel window has in the bar.
     public struct State: Equatable {
         public let shown: Bool
         public let key: Bool
         public let width: Double
         public let height: Double
         public let titleBar: Layout.Guide?
+        public let room: Size?
     }
 
     // A window as the host reads it.
@@ -85,6 +86,23 @@ public final class Desktop {
         }
     }
 
+    // A panel window in the bar: never key, never minimized, its frame where Layout.panelsIn stands it.
+    private final class Panel {
+        let id: Int
+        let mod: String
+        let name: String?
+        var size: Size
+        var content: (any StagePage)?
+        var told: State?
+
+        init(id: Int, mod: String, name: String?, size: Size) {
+            self.id = id
+            self.mod = mod
+            self.name = name
+            self.size = size
+        }
+    }
+
     // The seat at the host window, and the one space the windows are in.
     static let local = "local"
     private static let space = 0
@@ -107,6 +125,7 @@ public final class Desktop {
     private var manager = WindowManager<String, Int, Int>()
     private var activation = Activation<String, String>()
     private var windows: [Int: Window] = [:]
+    private var panels: [Panel] = [] // in the order they opened
     private let state: KeptState
     private var frames: JSONValue? // mod -> window name -> the frame it was left at, as kept, once read
     private var listeners: [Int: () -> Void] = [:]
@@ -154,13 +173,24 @@ public final class Desktop {
         orderFront(id, activates: activates)
     }
 
+    // The panel window `id` of the mod `mod`, `size` big, in the bar right of those opened before it.
+    public func openPanel(_ id: Int, mod: String, name: String?, size: Size) {
+        panels.append(Panel(id: id, mod: mod, name: name, size: size))
+        update()
+    }
+
     // The content the window's mod opened in it.
     public func setContent(_ id: Int, _ content: any StagePage) {
         windows[id]?.content = content
+        panel(id)?.content = content
         update()
     }
 
     public func close(_ id: Int) {
+        if panel(id) != nil {
+            panels.removeAll { $0.id == id }
+            return update()
+        }
         guard let window = windows.removeValue(forKey: id) else { return }
         window.frame.close()
         window.buttons.close()
@@ -201,8 +231,13 @@ public final class Desktop {
         update()
     }
 
-    // `size` big, its top left where it was as far as its title bar stays in reach.
+    // `size` big, its top left where it was as far as its title bar stays in reach; a panel window stood in the bar
+    // again.
     public func resize(_ id: Int, _ size: Size) {
+        if let panel = panel(id) {
+            panel.size = size
+            return update()
+        }
         guard let window = windows[id], let frame = manager.frameOf(id) else { return }
         manager.setFrame(by: Self.local, id, Layout.sizedIn(frame, size: size, desktop: area, bar: window.bar.height))
         remember(id)
@@ -223,6 +258,12 @@ public final class Desktop {
     }
 
     public func state(of id: Int) -> State? {
+        if let at = panels.firstIndex(where: { $0.id == id }) {
+            let frame = panelFrames()[at]
+            // The host's bar has no controls of its own.
+            let room = Layout.roomsIn(panels.map(\.size), width: stage.size.width, bar: bar, controls: 0)[at]
+            return State(shown: true, key: false, width: frame.width, height: frame.height, titleBar: nil, room: room)
+        }
         guard let window = windows[id] else { return nil }
         let frame = manager.frameOf(id)
         return State(
@@ -230,7 +271,8 @@ public final class Desktop {
             key: isKey(id),
             width: frame?.width ?? 0,
             height: frame?.height ?? 0,
-            titleBar: Layout.guideOf(window.bar)
+            titleBar: Layout.guideOf(window.bar),
+            room: nil
         )
     }
 
@@ -240,6 +282,13 @@ public final class Desktop {
             guard let window = windows[id], let frame = manager.frameOf(id) else { return nil }
             let minimized = manager.isMinimized(Self.local, id)
             return Seen(id: id, mod: window.mod, name: window.name, frame: frame, key: isKey(id), minimized: minimized)
+        }
+    }
+
+    // The panel windows in the bar, in the order they opened.
+    public func panelsNow() -> [Seen] {
+        zip(panels, panelFrames()).map { panel, frame in
+            Seen(id: panel.id, mod: panel.mod, name: panel.name, frame: frame, key: false, minimized: false)
         }
     }
 
@@ -293,7 +342,20 @@ public final class Desktop {
         let under = pages.compactMap { fronts[$0] }.map { Stage.Layer.page($0.page, rect: $0.frame, input: []) }
         let key = manager.keyOf(Self.local)
         let windows = view.flatMap { window, frame in framed(window, at: frame, key: window.id == key) }
-        stage.lay(overlay.withOverlays(under + windows))
+        let inBar = zip(panels, panelFrames()).flatMap { panel, frame in
+            [.material(.popover, rect: frame, cornerRadius: Layout.panelRadius(frame))]
+                + (panel.content.map { [Stage.Layer.page($0, rect: frame)] } ?? [])
+        }
+        stage.lay(overlay.withOverlays(under + windows + inBar))
+    }
+
+    // The frames of the panel windows in the bar, in the order they opened.
+    private func panelFrames() -> [Rect] {
+        Layout.panelsIn(panels.map(\.size), width: stage.size.width, bar: bar)
+    }
+
+    private func panel(_ id: Int) -> Panel? {
+        panels.first { $0.id == id }
     }
 
     // A window as it is laid: its frame, taking a press on the window and on the reaches that resize it, its content,
@@ -316,6 +378,11 @@ public final class Desktop {
     // Each content told its state as it changed: one that resigns key first.
     private func tell() {
         var told: [(id: Int, state: State)] = []
+        for panel in panels where panel.content != nil {
+            guard let state = state(of: panel.id), state != panel.told else { continue }
+            panel.told = state
+            told.append((panel.id, state))
+        }
         for id in windows.keys.sorted() {
             guard let window = windows[id], window.content != nil, let state = state(of: id), state != window.told
             else { continue }
