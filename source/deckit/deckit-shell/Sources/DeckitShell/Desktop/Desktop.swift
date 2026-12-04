@@ -1368,6 +1368,7 @@ extension Desktop: FrameHand {
         activation.input(seat, window.mod)
         if seat == Self.local { floatingKey = nil }
         manager.orderFront(by: seat, id)
+        _ = showing.pressed(seat)
         handler(window)
         update()
     }
