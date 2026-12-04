@@ -47,7 +47,12 @@ struct DesktopTests {
 
     // MARK: - Initializer
     init() {
-        desktop = Desktop(stage: stage, machine: machine, overlay: Overlay { _, _, _ in false }, state: KeptState(folder: "shell"))
+        desktop = Desktop(
+            stage: stage,
+            machine: machine,
+            overlay: Overlay { _, _, _ in false },
+            state: KeptState(folder: "shell")
+        )
     }
 
     // MARK: - Test

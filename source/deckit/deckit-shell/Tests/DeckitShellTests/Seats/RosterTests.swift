@@ -29,7 +29,7 @@ struct RosterTests {
             both.seats.map { Roster.Seat(id: "", name: $0.name, colour: $0.colour, idle: $0.idle) }
                 == [
                     Roster.Seat(id: "", name: "user local", colour: "blue"),
-                    Roster.Seat(id: "", name: "user s1", colour: "blue", idle: true),
+                    Roster.Seat(id: "", name: "user s1", colour: "blue", idle: true)
                 ]
                 && object.map { Array($0.keys) } == ["seats"]
                 && Set(ids).count == 2

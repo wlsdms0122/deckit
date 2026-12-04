@@ -19,7 +19,7 @@ struct ChordTests {
     func listed() {
         // Given
         let state: [String: Any] = [
-            "closeWindow": ["code": "KeyB", "meta": true], "gone": NSNull(), "cycleWindows": "none",
+            "closeWindow": ["code": "KeyB", "meta": true], "gone": NSNull(), "cycleWindows": "none"
         ]
 
         // When
@@ -61,7 +61,7 @@ struct ChordTests {
         // Given
         let asked: [Any] = [
             ["scope": "app"], ["scope": "global"], ["scope": "other"], ["scope": 5],
-            [String: Any](), NSNull(), "global",
+            [String: Any](), NSNull(), "global"
         ]
 
         // When

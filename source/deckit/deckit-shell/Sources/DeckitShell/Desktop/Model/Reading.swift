@@ -212,7 +212,6 @@ public enum Reading {
         public var line: String
     }
 
-    // MARK: - Public
     public static func seatLine(_ seat: Seat) -> String {
         joined(
             "seat",
@@ -303,7 +302,6 @@ public enum Reading {
         (["changes \(from) to \(to)"] + entries.map { "\($0.kind) \($0.line)" }).joined(separator: "\n")
     }
 
-    // MARK: - Private
     private static func selectionLine(_ selection: Selection) -> String {
         switch selection {
         case let .field(start, end):

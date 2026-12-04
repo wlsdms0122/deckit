@@ -83,7 +83,6 @@ public enum Anchored {
         }
     }
 
-    // MARK: - Public
     // Every anchor `windows` tell, in the order they opened. Where a mod names one id in two windows, the one of the
     // window opened first stands.
     public static func toldBy<ID>(_ windows: [Window<ID>]) -> [Told<ID>] {
@@ -191,7 +190,6 @@ public enum Anchored {
         return (told.compactMap { onStage(contents, $0) }, frames)
     }
 
-    // MARK: - Private
     private static func find<ID>(_ told: [Told<ID>], _ name: Anchor.Name) -> Told<ID>? {
         told.first { $0.owner == name.mod && $0.id == name.id }
     }

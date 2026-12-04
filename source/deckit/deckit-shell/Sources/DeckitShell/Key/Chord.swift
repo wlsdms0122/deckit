@@ -89,7 +89,6 @@ public enum Chord {
         }
     }
 
-    // MARK: - Property
     // The shell's own keys, in the order a person reads them. The tiles' keys are Control and Option, under one hand,
     // with an arrow for a half, the whole and the way back, and for a quarter the letter at its corner of the square
     // U, I, J, K. The spaces' keys are Control and an arrow to the space that way.
@@ -106,7 +105,7 @@ public enum Chord {
         key("tileBottomRight", "Tile Window to Bottom Right Quarter", tiling("KeyK")),
         key("restoreWindow", "Restore Window", tiling("ArrowDown")),
         key("nextSpace", "Next Space", Keystroke(code: "ArrowRight", control: true)),
-        key("previousSpace", "Previous Space", Keystroke(code: "ArrowLeft", control: true)),
+        key("previousSpace", "Previous Space", Keystroke(code: "ArrowLeft", control: true))
     ]
 
     // A key that is no letter or digit, by its code, as a chord writes it.
@@ -131,7 +130,7 @@ public enum Chord {
         "ArrowUp": "↑",
         "ArrowDown": "↓",
         "ArrowLeft": "←",
-        "ArrowRight": "→",
+        "ArrowRight": "→"
     ]
 
     // The modifier each key that is one holds, by its code.
@@ -143,10 +142,9 @@ public enum Chord {
         "ShiftLeft": .shift,
         "ShiftRight": .shift,
         "MetaLeft": .meta,
-        "MetaRight": .meta,
+        "MetaRight": .meta
     ]
 
-    // MARK: - Public
     // The keystroke `value` is, its five members alone, or nil for what has no code.
     public static func keystrokeOf(_ value: JSONValue) -> Keystroke? {
         guard let code = value["code"]?.string, !code.isEmpty else { return nil }
@@ -212,7 +210,6 @@ public enum Chord {
         (asked["scope"]?.string.flatMap(Scope.init(rawValue:)) ?? .app).permission
     }
 
-    // MARK: - Private
     private static func key(_ id: String, _ name: String, _ keystroke: Keystroke) -> Key {
         Key(id: id, name: name, keystroke: keystroke)
     }
@@ -224,9 +221,9 @@ public enum Chord {
     // Whether `value` counts as held: false, zero, an empty text, null and none do not.
     private static func truthy(_ value: JSONValue?) -> Bool {
         switch value {
-        case .bool(let bool): bool
-        case .number(let number): number != 0 && !number.isNaN
-        case .string(let text): !text.isEmpty
+        case let .bool(bool): bool
+        case let .number(number): number != 0 && !number.isNaN
+        case let .string(text): !text.isEmpty
         case .array, .object: true
         case .null, nil: false
         }

@@ -36,7 +36,6 @@ public enum Levels {
         public let level: Level
     }
 
-    // MARK: - Public
     // The layers of `parts` that lie under the pages' overlays, bottom to top. A level left out lays nothing.
     public static func under<Layer>(_ parts: [Level: [Layer]]) throws -> [Layer] {
         try stacked(parts, Level.allCases.prefix { $0 != .overlays })
@@ -72,7 +71,6 @@ public enum Levels {
         )
     }
 
-    // MARK: - Private
     private static func stacked<Layer>(_ parts: [Level: [Layer]], _ levels: some Sequence<Level>) throws -> [Layer] {
         try known(parts)
         return levels.flatMap { level in parts[level] ?? [] }

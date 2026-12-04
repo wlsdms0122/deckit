@@ -86,14 +86,12 @@ public enum Marks {
         public var after: Double
     }
 
-    // MARK: - Property
     // How long the name beside a seat's cursor shows after its pointer's last act, ms.
     public static let name: Double = 1500
     public static let ring = Measure(room: 2, line: 1, radius: 4)
     // How far a seat's cursor is drawn across and down from its point.
     public static let mark: Double = 16
 
-    // MARK: - Public
     // The id of what is in front at `point` in `stack`, from the back, or nil where none of it is.
     public static func topAt<ID>(_ stack: [Stand<ID>], _ point: Point) -> ID? {
         stack.last { contains($0.frame, point) }?.id
@@ -171,7 +169,6 @@ public enum Marks {
         count > 1
     }
 
-    // MARK: - Private
     private static func contains(_ frame: Rect, _ point: Point) -> Bool {
         point.x >= frame.x && point.y >= frame.y && point.x < frame.x + frame.width && point.y < frame.y + frame.height
     }

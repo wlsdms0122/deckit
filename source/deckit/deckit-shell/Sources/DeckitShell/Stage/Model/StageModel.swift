@@ -78,7 +78,6 @@ public enum StageModel {
         case material(Material, frame: Rect, cornerRadius: Double, opacity: Double)
     }
 
-    // MARK: - Public
     // `layers` as they are laid, each page's web pages just over it (`webPagesIn(page)`, each frame in the page), cut
     // to the page's clip and its rect, taking no pointer where the page takes none and all of theirs where it takes
     // some. A page that `isClosed` is left out.
@@ -133,7 +132,6 @@ public enum StageModel {
         return nil
     }
 
-    // MARK: - Private
     private static func drawn(_ opacity: Double) -> Double {
         min(1, max(0, opacity))
     }

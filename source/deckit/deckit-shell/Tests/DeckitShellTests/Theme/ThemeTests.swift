@@ -21,7 +21,12 @@ struct ThemeTests {
     private let identity = Identity()
     private let page = ModPage()
     private let passage: Passage
-    private let attach = Attach(folders: RecordingMachine(), reveal: RecordingMachine(), floating: RecordingMachine(), stage: Stage())
+    private let attach = Attach(
+        folders: RecordingMachine(),
+        reveal: RecordingMachine(),
+        floating: RecordingMachine(),
+        stage: Stage()
+    )
 
     // MARK: - Initializer
     init() throws {

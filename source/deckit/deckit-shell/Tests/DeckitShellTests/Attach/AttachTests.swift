@@ -62,7 +62,12 @@ struct AttachTests {
         setup.stack(Layer(name: "web"))
 
         // When
-        setup.stack(Attach(folders: RecordingMachine(), reveal: RecordingMachine(), floating: RecordingMachine(), stage: Stage()).layer)
+        setup.stack(Attach(
+            folders: RecordingMachine(),
+            reveal: RecordingMachine(),
+            floating: RecordingMachine(),
+            stage: Stage()
+        ).layer)
         let answer = await page.ask(Channels.DeckitSetup.setup.name, sync: true)
 
         // Then

@@ -23,7 +23,6 @@ public enum Routes {
         case ref
     }
 
-    // MARK: - Property
     // The route of each kind of event.
     public static let routes: [String: Route] = [
         "pointer": .place,
@@ -32,7 +31,6 @@ public enum Routes {
         "clipboard": .keyboard
     ]
 
-    // MARK: - Public
     // The route of `event`, or nil for one of no kind.
     public static func routeOf(_ event: JSONValue) -> Route? {
         event["event"]?.string.flatMap { routes[$0] }

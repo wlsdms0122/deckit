@@ -23,7 +23,6 @@ public enum Served {
         public let on: Bool
     }
 
-    // MARK: - Property
     // How a reading of the desktop, a window or a node is asked.
     public static let reading: [Field] = [
         Field("window", .string, optional: true),

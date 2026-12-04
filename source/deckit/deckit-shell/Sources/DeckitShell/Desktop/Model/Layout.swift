@@ -9,7 +9,6 @@ import Foundation
 
 // Where windows go on the desktop and the parts of their frames.
 public enum Layout {
-    // MARK: - Property
     // A window's frame: the margin its shadow takes around it, as far as the key window's shadow reaches below it, the
     // rounding of its corners, and its title bar's height where its mod gives none, the kit's title bar's, a 32 control
     // with 8 above and below.
@@ -55,7 +54,6 @@ public enum Layout {
     static let handleIn = handleGap + handleThickness / 2
     static let handleRadius = radius - handleIn
 
-    // MARK: - Public
     // Where normal windows show in a rect, the desktop, or a stage of a size at 0,0, with `strip` px at its top for the
     // host's bar: the rect under the bar.
     public static func desktopOf(_ rect: Rect, strip: Double) -> Rect {
@@ -359,7 +357,6 @@ public enum Layout {
         return starts[side] + on(from, straights[side % 2])
     }
 
-    // MARK: - Private
     // How long the straight parts of a window's outline are, across and down.
     private static func sidesOf(_ size: Size) -> (Double, Double) {
         (max(0, size.width - 2 * radius), max(0, size.height - 2 * radius))
