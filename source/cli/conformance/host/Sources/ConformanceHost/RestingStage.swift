@@ -1,0 +1,66 @@
+//
+//  RestingStage.swift
+//  ConformanceHost
+//
+//  Created by JSilver on 12/4/26.
+//
+
+import DeckitShell
+import Foundation
+
+// The desktop's stage, which tells when what the desktop lays there rests: a window drawn scaled or moving is laid
+// anew a frame at a time.
+@MainActor
+final class RestingStage: DesktopStage {
+    // MARK: - Property
+    // How long nothing is laid anew before the stage rests, and how long the hand waits for it at most.
+    private static let rests = Duration.milliseconds(50)
+    private static let waits = Duration.seconds(2)
+
+    var size: Size { stage.size }
+
+    private let stage: Stage
+    private var laid: [Drawn] = [] // each layer laid last
+
+    // MARK: - Initializer
+    init(_ stage: Stage) {
+        self.stage = stage
+    }
+
+    // MARK: - Public
+    func lay(_ layers: [Stage.Layer]) {
+        laid = layers.compactMap { layer in
+            switch layer {
+            case let .page(_, rect, _, _, _, scale): Drawn(rect: rect, scale: scale)
+            case let .material(_, rect, _, _): Drawn(rect: rect, scale: nil)
+            case .hidden: nil
+            }
+        }
+        stage.lay(layers)
+    }
+
+    @discardableResult
+    func whenResized(_ listener: @escaping () -> Void) -> () -> Void {
+        stage.whenResized(listener)
+    }
+
+    // Once nothing drawn scaled is laid and nothing was laid anew for `rests`, within `waits`.
+    func atRest() async {
+        var seen: [Drawn]?
+        var waited = Duration.zero
+        while waited < Self.waits {
+            if laid == seen, !laid.contains(where: { $0.scale != nil }) { return }
+            seen = laid
+            try? await Task.sleep(for: Self.rests)
+            waited += Self.rests
+        }
+    }
+}
+
+extension RestingStage {
+    // A layer as laid: its frame and the scale it is drawn at.
+    private struct Drawn: Equatable {
+        let rect: Rect
+        let scale: StageModel.Scale?
+    }
+}

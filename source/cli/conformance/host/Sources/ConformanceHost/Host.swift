@@ -45,6 +45,7 @@ final class Host {
     // The window the desktop fills on the base shell, the machine's screen's size, off every screen and never shown.
     private var desktopWindow: HostWindow?
     private var desktopView: NSView? // the stage's view, which fills that window
+    private var desktopStage: RestingStage? // the stage the desktop lays, which tells when it rests
     private var settled = false
     private var windows: [ObjectIdentifier: NSWindow] = [:] // each view shown in a window of the host's, by its owner
     private var showed: [Double: WKWebView] = [:] // a show's place -> the web page it showed
@@ -105,7 +106,8 @@ final class Host {
         let machine = RecordingMachine(app: (name: "Deckit conformance", version: version), setup: setup)
         self.machine = machine
         let key = try runKey()
-        let attach = shell ? Attach(folders: machine, reveal: machine, floating: machine, stage: desktopStage()) : nil
+        let stage = shell ? makeDesktopStage() : nil
+        let attach = stage.map { stage in Attach(folders: machine, reveal: machine, floating: machine, stage: stage) }
 
         let deckit = Connected.connect(
             machine: Connected.Machine(
@@ -150,7 +152,7 @@ final class Host {
     }
 
     // A stage that fills the desktop's window, 1280 by 800.
-    private func desktopStage() -> Stage {
+    private func makeDesktopStage() -> RestingStage {
         let window = HostWindow(size: CGSize(width: 1280, height: 800), title: "Deckit conformance", activates: false)
         window.frame = CGRect(origin: CGPoint(x: -40000, y: -38000), size: window.frame.size)
         window.hide()
@@ -158,8 +160,10 @@ final class Host {
         let stage = Stage()
         stage.place(in: window)
         desktopView = stage.view
+        let resting = RestingStage(stage)
+        desktopStage = resting
 
-        return stage
+        return resting
     }
 
     // The run's data key, kept in the host app's own folder of data from the run's first start: every data store is
@@ -355,8 +359,8 @@ final class Host {
     // What a person's hand on a window comes to: `{}`, or `{ none }` where the mod has no window of the name on the
     // desktop. On the newest one not minimized, a press in it, a click of its button `action` (`close`, `minimize`,
     // `zoom`), a drag of its title bar by `by` (dragBar), a drag of its edge `edge` by `by`, or a double click on its
-    // title bar. On a panel window, a press alone, which leaves the key window key. On an overlay window, a press, or a
-    // drag by `by`.
+    // title bar, each once what the desktop lays rests, as the hand finds the window where it is drawn. On a panel
+    // window, a press alone, which leaves the key window key. On an overlay window, a press, or a drag by `by`.
     private func hand(_ asked: [JSONName: JSONValue]) async -> JSONValue {
         guard let desktop = shell?.desktop else { return none("the shell has not started") }
         let mod = asked["mod"].flatMap(Self.text) ?? ""
@@ -369,6 +373,7 @@ final class Host {
         }
         let normal = desktop.windowsNow().last { seen in seen.mod == mod && seen.name == name && !seen.minimized }
         if let window = normal {
+            await desktopStage?.atRest()
             switch action {
             case "press": desktop.press(window.id)
             case "move": return await dragBar(window.frame, by: moved)
