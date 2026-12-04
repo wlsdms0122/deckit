@@ -18,11 +18,13 @@ import DeckitShell
 // takes no ask to sit; hears no page's dialog; keeps what the web engine keeps in a file of the host app's folder;
 // lets a request fetched through a web session reach no address but on the loopback address, where the runner serves
 // the case's sites; shows no dialog of folders, the person choosing the folders the case names; shows no path where it
-// lies, keeping each one; has a screen of its own, in the look the case names; and floats each overlay window in a
-// window of the host's off every screen, never shown nor given the keyboard.
+// lies, keeping each one; has a screen of its own, in the look the case names; floats each overlay window in a
+// window of the host's off every screen, never shown nor given the keyboard; and holds the chords the shell asks for
+// outside the app here, never with the machine, but one the case names unavailable or one held already.
 @MainActor
 final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpening, MachineApp, MachineSitting,
-    MachineDialogs, WebKeeping, WebReaching, MachineFolders, MachineReveal, MachineScreen, MachineFloating {
+    MachineDialogs, WebKeeping, WebReaching, MachineFolders, MachineReveal, MachineScreen, MachineFloating,
+    MachineKeys {
     // MARK: - Property
     // What encodeURIComponent leaves as it is.
     private static let unreserved = CharacterSet(
@@ -52,6 +54,9 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
     private let chosen: [String]
     private var changed: [@MainActor () -> Void] = []
     private var floating: [Int: (window: HostWindow, stage: Stage)] = [:] // each overlay window's, by its id
+    private let unavailable: Set<Chord.Keystroke>
+    private var held: [Chord.Keystroke: (hold: Int, pressed: @MainActor () -> Void)] = [:]
+    private var holds = 0
 
     // MARK: - Initializer
     init(app: (name: String, version: String), setup: Setup) {
@@ -59,6 +64,7 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
         clipboard = URL(filePath: setup.clipboard)
         apps = setup.apps
         chosen = setup.chosen
+        unavailable = Set((setup.unavailable ?? []).compactMap(Chord.keystrokeOf))
         dark = setup.appearance == "dark"
         keptFile = URL(filePath: setup.electron).appending(path: "web.json")
         kept = (try? Data(contentsOf: keptFile))
@@ -66,6 +72,21 @@ final class RecordingMachine: MachineClipboard, MachineNotifications, MachineOpe
     }
 
     // MARK: - Public
+    func hold(_ keystroke: Chord.Keystroke, pressed: @escaping @MainActor () -> Void) -> (@MainActor () -> Void)? {
+        guard !unavailable.contains(keystroke), held[keystroke] == nil else { return nil }
+        holds += 1
+        let hold = holds
+        held[keystroke] = (hold, pressed)
+        return { [weak self] in
+            if self?.held[keystroke]?.hold == hold { self?.held[keystroke] = nil }
+        }
+    }
+
+    // A key pressed in another app, which reaches the chord held of its keystroke alone.
+    func pressOutside(_ keystroke: Chord.Keystroke) {
+        held[keystroke]?.pressed()
+    }
+
     // The clipboard's text in the run's file, "" while there is none: it stands as the host app quits and starts.
     func readText() -> String {
         (try? String(contentsOf: clipboard, encoding: .utf8)) ?? ""

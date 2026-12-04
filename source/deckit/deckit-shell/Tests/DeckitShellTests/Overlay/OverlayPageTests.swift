@@ -103,6 +103,7 @@ struct OverlayPageTests {
             folders: RecordingMachine(),
             reveal: RecordingMachine(),
             floating: RecordingMachine(),
+            keys: RecordingMachine(),
             stage: stage
         )
         try attach.bind(passage.layerChannels)

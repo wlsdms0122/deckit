@@ -134,7 +134,9 @@ public final class Desktop {
     private static let framesKey = "window-frames"
     private static let level = "normal"
     private static let floatingLevel = "overlay"
-    // The shell's keys that tile the key window, by their id, and the tile each takes.
+    // The shell's keys that click a button of the key window and those that tile it, by their id, and the button each
+    // clicks or the tile each takes.
+    private static let buttonKeys: [String: Layout.Button] = ["closeWindow": .close, "minimizeWindow": .minimize]
     private static let tileKeys: [String: Layout.Tile] = [
         "tileLeft": .left,
         "tileRight": .right,
@@ -404,10 +406,19 @@ public final class Desktop {
         update()
     }
 
-    // A press of the shell's key `key` for the local seat: a tile's key tiles its key window, Restore Window takes that
-    // out of its tile. Answers whether the key is one of these.
+    // A press of the shell's key `key` for the local seat: Close Window and Minimize Window click that button of its
+    // key window, Cycle Through Windows brings the back-most window of its mod in front, a tile's key tiles it,
+    // Restore Window takes it out of its tile. Answers whether the key is one of these.
     public func pressKey(_ key: String) -> Bool {
         let window = (floatingKey == nil ? manager.keyOf(Self.local) : nil).flatMap { windows[$0] }
+        if let button = Self.buttonKeys[key] {
+            if let window { click(window.id, button) }
+            return true
+        }
+        if key == "cycleWindows" {
+            if let window { cycle(window) }
+            return true
+        }
         if let tile = Self.tileKeys[key] {
             if let window { self.tile(window, tile) }
             return true
@@ -828,6 +839,15 @@ public final class Desktop {
     }
 
     // Out of its tile, back at the frame it had before it took one.
+    // The back-most of the windows of `window`'s mod on screen comes in front, where it has two or more.
+    private func cycle(_ window: Window) {
+        let ids = manager.orderOf(Self.local).filter { id in
+            windows[id]?.mod == window.mod && !manager.isMinimized(Self.local, id)
+        }
+        guard ids.count > 1 else { return }
+        orderFront(ids[0])
+    }
+
     private func restore(_ window: Window) {
         guard manager.tileNameOf(window.id) != nil else { return }
         manager.untile(by: Self.local, window.id)

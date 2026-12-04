@@ -41,6 +41,7 @@ struct AttachTests {
             folders: RecordingMachine(),
             reveal: RecordingMachine(),
             floating: RecordingMachine(),
+            keys: RecordingMachine(),
             stage: stage
         )
         let desktop = attach.desktop
@@ -118,6 +119,7 @@ struct AttachTests {
             folders: RecordingMachine(),
             reveal: RecordingMachine(),
             floating: RecordingMachine(),
+            keys: RecordingMachine(),
             stage: Stage()
         ).layer)
         let answer = await page.ask(Channels.DeckitSetup.setup.name, sync: true)

@@ -91,8 +91,9 @@ public final class Attach {
     public let overlay: Overlay
     public let desktop: Desktop
     // What the app gets of the person's input, a key into a window's content being input of its mod, one into no
-    // window's of none. The host app starts it, or hands it each event itself.
-    public let input = InputMonitor { _ in nil }
+    // window's of none, and every key pressed going by the shell's keys. The host app starts it, or hands it each
+    // event itself.
+    public let input: InputMonitor
 
     // The theme the pages wear, which the host app gives.
     public let theme = Theme()
@@ -124,14 +125,17 @@ public final class Attach {
     private let style = Style()
     private let windows: Windows
     private let apps: Apps
+    private let keys: Keys
     private var titling = 0 // the titles asked: one named after a later was asked is told nothing
 
     // MARK: - Initializer
-    // `floating`: the machine's windows the overlay windows float in, on its screen.
+    // `floating`: the machine's windows the overlay windows float in, on its screen; `keys`: the chords it holds over
+    // the whole machine.
     public init(
         folders: any MachineFolders,
         reveal: any MachineReveal,
         floating: any MachineFloating & MachineScreen,
+        keys machineKeys: any MachineKeys,
         stage: any DesktopStage
     ) {
         let overlay = Overlay(allowSurface: Self.allowSurface)
@@ -147,7 +151,11 @@ public final class Attach {
         overlay.keyboardOf = { [weak windows] page in windows?.keyboardOf(page) ?? page }
         self.windows = windows
         apps = Apps(desktop: desktop)
-        input.listeners.append { [weak desktop] event, _ in
+        let keys = Keys(desktop: desktop, machine: machineKeys, state: state)
+        self.keys = keys
+        input = InputMonitor { [weak keys] _ in keys }
+        input.listeners.append { [weak desktop, weak keys] event, page in
+            keys?.heard(event, in: page)
             guard event.type == .keyDown, let desktop else { return }
             desktop.input((event.window?.firstResponder as? NSView).flatMap(desktop.modOf))
         }
@@ -161,6 +169,7 @@ public final class Attach {
         try theme.bind(channels)
         try style.bind(channels)
         try apps.bind(channels)
+        try keys.bind(channels)
         try channels.answer(Channels.ShellKey.active) { [screen] _, _ in .bool(screen.inFront) }
     }
 

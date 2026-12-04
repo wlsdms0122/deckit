@@ -25,6 +25,7 @@ struct ThemeTests {
         folders: RecordingMachine(),
         reveal: RecordingMachine(),
         floating: RecordingMachine(),
+        keys: RecordingMachine(),
         stage: Stage()
     )
 

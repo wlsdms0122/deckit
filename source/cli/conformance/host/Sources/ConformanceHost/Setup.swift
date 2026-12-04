@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Deck
 import Deckit
 import DeckitSystem
 
@@ -33,6 +34,8 @@ struct Setup: Decodable {
     let appearance: String
     // The height of the bar the host window lays over the desktop's top, where the case names one.
     let bar: Double?
+    // The chords the machine does not give the host app outside it.
+    let unavailable: [JSONValue]?
     let fields: [String]
     let mainProcess: Bool
     let permissions: [Permission]

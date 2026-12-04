@@ -107,7 +107,9 @@ final class Host {
         self.machine = machine
         let key = try runKey()
         let stage = shell ? makeDesktopStage() : nil
-        let attach = stage.map { stage in Attach(folders: machine, reveal: machine, floating: machine, stage: stage) }
+        let attach = stage.map { stage in
+            Attach(folders: machine, reveal: machine, floating: machine, keys: machine, stage: stage)
+        }
 
         let deckit = Connected.connect(
             machine: Connected.Machine(
@@ -146,6 +148,7 @@ final class Host {
             try attach.bind(deckit.channels)
             try attach.serve(deckit)
             attach.desktop.bar = setup.bar ?? 0
+            attach.input.start()
             attach.onTitled = { [weak self] title in self?.desktopWindow?.title = title }
             self.shell = attach
         }
@@ -245,7 +248,7 @@ final class Host {
                 return scroll(asked)
 
             case "key" where shell != nil:
-                return key(Self.members(asked["keystroke"] ?? .null))
+                return key(Self.members(asked["keystroke"] ?? .null), outside: asked["outside"] == .bool(true))
 
             case "appearance" where shell != nil:
                 machine?.turn(dark: asked["appearance"] == .string("dark"))
@@ -442,8 +445,13 @@ final class Host {
     }
 
     // A key the person presses on the desktop's window, `{ code, meta, control, alt, shift }`, down and up, as the app
-    // gets it: what the shell's input does not take goes to the window's keyboard.
-    private func key(_ keystroke: [JSONName: JSONValue]) -> JSONValue {
+    // gets it: what the shell's input does not take goes to the window's keyboard. Pressed `outside`, in another app in
+    // front: the chord the machine gave the host app, if it gave it.
+    private func key(_ keystroke: [JSONName: JSONValue], outside: Bool) -> JSONValue {
+        if outside {
+            Chord.keystrokeOf(.object(keystroke)).map { keystroke in machine?.pressOutside(keystroke) }
+            return .object([:])
+        }
         let name = keystroke["code"].flatMap(Self.text) ?? ""
         guard let window = desktopWindow?.window, let input = shell?.input, let code = KeyCode(name: name) else {
             return none("no key \(name) to press")
