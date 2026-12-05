@@ -176,6 +176,36 @@ struct ViewTests {
         #expect(on(5) == [], "put away")
     }
 
+    @Test("a view shown for a seat by activation lies over a view at a place opened after it, on that seat's screen")
+    func overPlace() {
+        // Given
+        window(1)
+        desktop.sit("s1", name: "Ann")
+        desktop.sit("s2", name: "Bo")
+        desktop.pressed(by: "s1", 1)
+        view(5)
+        // When
+        view(7, mod: "mod-b", activates: false)
+        // Then
+        #expect(desktop.panelsNow("s1").map(\.id) == [7, 5], "bottom to top")
+        #expect(desktop.panelsNow("s2").map(\.id) == [7])
+    }
+
+    @Test("a view shown for the local seat is put away as the local seat begins to follow another")
+    func follow() {
+        // Given
+        window(1)
+        desktop.pressed(by: Desktop.local, 1)
+        view(5)
+        let shown = on(5)
+        desktop.sit("s1", name: "Ann")
+        // When
+        let following = desktop.follow("s1")
+        // Then
+        #expect(shown == [Desktop.local])
+        #expect(following && on(5) == [], "put away")
+    }
+
     // The seats on whose screens `id` is, in the order they sat.
     private func on(_ id: Int) -> [String] {
         desktop.seated.map(\.id).filter { seat in desktop.panelsNow(seat).contains { $0.id == id } }

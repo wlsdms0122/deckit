@@ -203,6 +203,32 @@ struct SeatTests {
         #expect([zed, why] == [.number(1), .number(1)] && puts.codes(1) == ["KeyZ", "KeyY"], "\(puts.events)")
     }
 
+    @Test("a seat's press on the host's bar where no panel window stands reaches the desktop")
+    func barDesktop() async throws {
+        // Given
+        open(1)
+        desktop.sit("s1", name: "Ann")
+        // When
+        let over = try await desktop.entered("s1", pointer("down", at: Point(x: 640, y: 4)))["over"]
+        // Then
+        #expect(over == .string("desktop"))
+    }
+
+    @Test("a seat's key window stays key for it, and takes its keys, as the seat presses the desktop")
+    func desktopKeeps() async throws {
+        // Given
+        let puts = contents([1])
+        desktop.sit("s1", name: "Ann")
+        desktop.pressed(by: "s1", 1)
+        // When
+        let over = try await desktop.entered("s1", pointer("down", at: Point(x: 4, y: 400)))["over"]
+        let to = try await desktop.entered("s1", key("KeyA"))["to"]
+        // Then
+        #expect(over == .string("desktop"))
+        #expect(desktop.isKey(1, for: "s1") && desktop.state(of: 1)?.key == true)
+        #expect(to == .number(1) && puts.codes(1) == ["KeyA"], "\(puts.events)")
+    }
+
     @Test("a seat that left is not at the desktop")
     func left() async {
         // Given
