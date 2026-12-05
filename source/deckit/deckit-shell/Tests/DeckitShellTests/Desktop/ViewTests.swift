@@ -118,7 +118,64 @@ struct ViewTests {
         #expect(desktop.state(of: 5)?.shown == false, "told not shown")
     }
 
-    // MARK: - Private
+    @Test("a press down outside a view shown for two seats puts it away for that seat alone, key for the other")
+    func pressOutside() {
+        // Given
+        window(1)
+        desktop.sit("s1", name: "Ann")
+        desktop.sit("s2", name: "Bo")
+        desktop.pressed(by: "s1", 1)
+        view(5)
+        desktop.pressed(by: "s2", 1)
+        desktop.toggle(5)
+        let both = on(5)
+        // When
+        desktop.pressedDesktop(by: "s1")
+        // Then
+        #expect(both == ["s1", "s2"], "shown for the second seat too")
+        #expect(on(5) == ["s2"], "put away for s1 alone")
+        #expect(desktop.isKey(5, for: "s2") && !desktop.isKey(5, for: "s1"))
+        #expect(desktop.state(of: 5)?.shown == true, "told shown")
+    }
+
+    @Test("Escape left unhandled puts a view away for the seat that pressed it there, and no other key does")
+    func escape() {
+        // Given
+        window(1)
+        desktop.sit("s1", name: "Ann")
+        desktop.sit("s2", name: "Bo")
+        desktop.pressed(by: "s1", 1)
+        view(5)
+        // When
+        let others = [
+            desktop.escaped("KeyA", plain: true, by: "s1"),
+            desktop.escaped("Escape", plain: false, by: "s1"),
+            desktop.escaped("Escape", plain: true, by: "s2")
+        ]
+        let kept = on(5)
+        let escaped = desktop.escaped("Escape", plain: true, by: "s1")
+        // Then
+        #expect(others == [false, false, false] && kept == ["s1"])
+        #expect(escaped && on(5) == [], "put away for s1")
+        #expect(!desktop.escaped("Escape", plain: true, by: "s1"), "none is left to put away")
+    }
+
+    @Test("a window that becomes a seat's key window puts its view away")
+    func newKey() {
+        // Given
+        window(1)
+        desktop.sit("s1", name: "Ann")
+        desktop.pressed(by: "s1", 1)
+        view(5)
+        let shown = on(5)
+        // When
+        window(2)
+        // Then
+        #expect(shown == ["s1"])
+        #expect(desktop.windowsNow("s1").first(where: \.key)?.id == 2, "window 2 is s1's key window")
+        #expect(on(5) == [], "put away")
+    }
+
     // The seats on whose screens `id` is, in the order they sat.
     private func on(_ id: Int) -> [String] {
         desktop.seated.map(\.id).filter { seat in desktop.panelsNow(seat).contains { $0.id == id } }
