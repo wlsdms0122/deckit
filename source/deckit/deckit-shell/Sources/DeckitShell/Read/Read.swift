@@ -267,11 +267,10 @@ final class Read {
     func pageOf(_ ref: String) throws -> (page: any ReadPage, ref: String, window: Int, fact: Desktop.PageFact) {
         guard let match = ref.wholeMatch(of: /([0-9]+)\.([0-9]+)/), let told = Int(match.1),
             let document = taken[told], let page = documents[document]?.page,
-            let window = (page as? any StagePage).flatMap({ one in desktop.windowAt(one) }),
-            let fact = desktop.pagesRead(window).first(where: { one in one.page === page })
+            let shown = desktop.pageRead(page)
         else { throw Self.refusal("GONE", "nothing read here has that ref") }
         if waits(page) { throw Self.refusal("REFUSED", "its page waits on its dialog, which is answered first") }
-        return (page, "\(document).\(match.2)", window, fact)
+        return (page, "\(document).\(match.2)", shown.window, shown.fact)
     }
 
     // The parts of the normal window `id` as `seat` reads it that are listed: the buttons of its title bar, its bar,

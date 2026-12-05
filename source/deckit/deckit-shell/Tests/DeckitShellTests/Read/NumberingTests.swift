@@ -41,7 +41,9 @@ struct NumberingTests {
                 "count": .number(1),
                 "width": .number(200),
                 "height": .number(172),
-                "lines": .array([line])
+                "lines": .array([line]),
+                "line": line,
+                "rect": .object(["x": .number(4), "y": .number(2), "width": .number(20), "height": .number(10)])
             ])
         }
     }
@@ -75,6 +77,31 @@ struct NumberingTests {
         // Then
         #expect(both == ["1 1.2", "2 2.2"])
         #expect(again == "1 1.2")
+    }
+
+    @Test("an element of a panel window's page is read where the panel window lies")
+    func panel() async throws {
+        // Given
+        let desktop = Desktop(
+            stage: RecordingStage(),
+            machine: RecordingMachine(),
+            overlay: Overlay { _, _, _ in false },
+            state: KeptState(folder: "shell")
+        )
+        let pages = PageRead()
+        let read = Read(desktop: desktop, pages: pages, shown: { page in desktop.shows(page) }) { [:] }
+        desktop.openPanel(1, mod: "mod-a", name: "p", size: Size(width: 120, height: 32))
+        desktop.setContent(1, Content())
+        let frame = try #require(desktop.panelsNow().first?.frame)
+        // When
+        let documents = try await documentsOf(read, "w1")
+        let query: [JSONName: JSONValue] = ["of": .string("node"), "ref": .string("1.2"), "format": .string("json")]
+        let answer = try await read.answer(Desktop.local, query)
+        // Then
+        #expect(documents == "1 1.2")
+        #expect(answer["data"]?["rect"] == .object([
+            "x": .number(frame.x + 4), "y": .number(frame.y + 2), "width": .number(20), "height": .number(10)
+        ]))
     }
 
     // MARK: - Private

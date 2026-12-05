@@ -135,6 +135,14 @@ extension Desktop {
             }
     }
 
+    // The normal window or panel window that shows `page`, and how it shows it, or nil.
+    func pageRead(_ page: AnyObject) -> (window: Int, fact: PageFact)? {
+        for id in windows.keys.sorted() + panelsStanding().map(\.panel.id) {
+            if let fact = pagesRead(id).first(where: { one in one.page === page }) { return (id, fact) }
+        }
+        return nil
+    }
+
     // Whether a normal window or a panel window shows `page` as its content or lays it.
     func shows(_ page: AnyObject) -> Bool {
         if let page = page as? any StagePage, windowAt(page) != nil { return true }
