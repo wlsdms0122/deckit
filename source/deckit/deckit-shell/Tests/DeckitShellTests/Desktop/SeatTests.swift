@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/4/26.
 //
 
+import AppKit
 import Testing
 import Deck
 import DeckitSystem
@@ -153,7 +154,103 @@ struct SeatTests {
         #expect(up["over"] == .number(1), "the let go found the press the ref placed")
     }
 
+    @Test("the local seat keeps its key window as seats sit")
+    func localKeeps() {
+        // Given
+        for id in [1, 2] { open(id) }
+        desktop.pressed(by: Desktop.local, 1)
+        let key = desktop.windowsNow().first(where: \.key)?.id
+        // When
+        desktop.sit("s1", name: "Ann")
+        desktop.sit("s2", name: "Bo")
+        // Then
+        #expect(key != nil && desktop.windowsNow().first(where: \.key)?.id == key)
+    }
+
+    @Test("two seats press two windows and type at once: each key goes to its own seat's key window")
+    func twoTyping() async throws {
+        // Given
+        let puts = contents([1, 2])
+        desktop.sit("s1", name: "Ann")
+        desktop.sit("s2", name: "Bo")
+        let local = desktop.windowsNow().first(where: \.key)?.id
+        desktop.pressed(by: "s1", 1)
+        desktop.pressed(by: "s2", 2)
+        // When
+        var to: [JSONValue?] = []
+        for (seat, code) in [("s1", "KeyA"), ("s2", "KeyB"), ("s1", "KeyC")] {
+            to.append(try await desktop.entered(seat, key(code))["to"])
+        }
+        // Then
+        #expect(to == [.number(1), .number(2), .number(1)])
+        #expect(puts.codes(1) == ["KeyA", "KeyC"] && puts.codes(2) == ["KeyB"], "\(puts.events)")
+        #expect(desktop.windowsNow().first(where: \.key)?.id == local, "the local seat's key window stays")
+    }
+
+    @Test("a press on another seat's key window makes it the key window of both, and the keys of each go to it")
+    func sharedKey() async throws {
+        // Given
+        let puts = contents([1, 2])
+        desktop.sit("s1", name: "Ann")
+        desktop.sit("s2", name: "Bo")
+        desktop.pressed(by: "s1", 1)
+        // When
+        desktop.pressed(by: "s2", 1)
+        let zed = try await desktop.entered("s2", key("KeyZ"))["to"]
+        let why = try await desktop.entered("s1", key("KeyY"))["to"]
+        // Then
+        #expect(desktop.isKey(1, for: "s1") && desktop.isKey(1, for: "s2"))
+        #expect([zed, why] == [.number(1), .number(1)] && puts.codes(1) == ["KeyZ", "KeyY"], "\(puts.events)")
+    }
+
+    @Test("a seat that left is not at the desktop")
+    func left() async {
+        // Given
+        desktop.sit("s1", name: "Ann")
+        // When
+        desktop.leave("s1")
+        // Then
+        await #expect(throws: CallError("the seat is not at the desktop", kind: "NOT_FOUND", stage: "call")) {
+            try await desktop.entered("s1", key("KeyA"))
+        }
+    }
+
     // MARK: - Private
+    // The pages put into, each event with the window whose content it is.
+    private final class Puts {
+        var events: [(window: Int, event: [JSONName: JSONValue])] = []
+
+        func codes(_ window: Int) -> [String] {
+            events.filter { $0.window == window }.compactMap { $0.event["code"]?.string }
+        }
+    }
+
+    private final class Page: StagePage {
+        let view = NSView()
+        var inputRegion: [CGRect]?
+        var isClosed = false
+    }
+
+    // The windows `ids` opened, each with a content of its own, and what is put into those.
+    private func contents(_ ids: [Int]) -> Puts {
+        let puts = Puts()
+        let pages = ids.map { id in
+            open(id)
+            let page = Page()
+            desktop.setContent(id, page)
+            return (id, page)
+        }
+        desktop.put = { page, event in
+            guard let id = pages.first(where: { $0.1 === page })?.0 else { return }
+            puts.events.append((id, event))
+        }
+        return puts
+    }
+
+    private func key(_ code: String) -> [JSONName: JSONValue] {
+        ["event": .string("key"), "type": .string("down"), "code": .string(code)]
+    }
+
     private func pointer(_ type: String, at point: Point) -> [JSONName: JSONValue] {
         var event: [JSONName: JSONValue] = [
             "event": .string("pointer"),
