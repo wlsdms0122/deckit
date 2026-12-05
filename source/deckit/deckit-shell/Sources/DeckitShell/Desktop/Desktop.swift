@@ -61,6 +61,7 @@ public final class Desktop {
         let over: [Stage.Layer]
         let panels: [Int: [Stage.Layer]]
         let spreads: [ObjectIdentifier: Rect]
+        let fronts: [ObjectIdentifier: Int] // the window each mod's page is laid at, by page
     }
 
     // Where a drag of a window is: pressed, moved, let go.
@@ -272,7 +273,8 @@ public final class Desktop {
     private(set) var followed: String?
     private var ending = false // the key that ended a following is down still: what it would do is not done
     private(set) var laidLayers: [Stage.Layer] = [] // back to front, as last laid
-    private var laidParts = Laid(under: [], windows: [:], over: [], panels: [:], spreads: [:]) // before overlays
+    // before overlays
+    private var laidParts = Laid(under: [], windows: [:], over: [], panels: [:], spreads: [:], fronts: [:])
     private weak var focused: NSView? // the key window's content, given the keyboard last
 
     // Where the normal windows show: the stage under the host's bar.
@@ -648,6 +650,12 @@ public final class Desktop {
         }?.id
     }
 
+    // The normal window or panel window a mod's `page` is laid at, under it, as last laid: its front window on the
+    // screen; or nil.
+    func frontOf(_ page: AnyObject) -> Int? {
+        laidParts.fronts[ObjectIdentifier(page)]
+    }
+
     // The normal window whose frame, buttons or dialogs `page` is, or nil.
     func windowDrawing(_ page: any StagePage) -> Int? {
         windows.values.first { window in
@@ -970,13 +978,13 @@ public final class Desktop {
             let children = laid(one.mod, one.id, one.name, full, full, Point(x: one.frame.x, y: one.frame.y))
             return (one, (one.content.map { [Stage.Layer.page($0, rect: full)] } ?? []) + children)
         }
-        var fronts: [ObjectIdentifier: (page: any StagePage, frame: Rect)] = [:]
+        var fronts: [ObjectIdentifier: (page: any StagePage, frame: Rect, window: Int)] = [:]
         var pages: [ObjectIdentifier] = []
         for (window, one) in drawn where !one.leaving {
             guard let page = window.page, !childPages.contains(ObjectIdentifier(page)) else { continue }
             let key = ObjectIdentifier(page)
             if fronts[key] == nil { pages.append(key) }
-            fronts[key] = (page, one.frame)
+            fronts[key] = (page, one.frame, window.id)
         }
         var spreads: [ObjectIdentifier: Rect] = [:] // the pages whose front window is a panel window, over the stage
         for (panel, frame) in panelsStanding() {
@@ -985,7 +993,7 @@ public final class Desktop {
             else { continue }
             let key = ObjectIdentifier(page)
             pages.append(key)
-            fronts[key] = (page, frame)
+            fronts[key] = (page, frame, panel.id)
             spreads[key] = Rect(x: 0, y: 0, size: stage.size)
         }
         let under = pages.compactMap { fronts[$0] }.map { Stage.Layer.page($0.page, rect: $0.frame, input: []) }
@@ -993,7 +1001,7 @@ public final class Desktop {
             [Stage.Layer.page(dropMark, rect: one.frame, input: [], opacity: one.opacity, scale: Self.scale(one.scale))]
         } ?? []
         laidParts = Laid(under: under, windows: Dictionary(each) { one, _ in one }, over: marked, panels: placed,
-                         spreads: spreads)
+                         spreads: spreads, fronts: fronts.mapValues(\.window))
         let full = Rect(x: 0, y: 0, size: stage.size)
         let cursors = Marks.apart(manager.seatOrder.count)
             ? [Stage.Layer.page(seatCursors, rect: full, input: [])] : []

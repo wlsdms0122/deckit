@@ -111,28 +111,36 @@ extension Desktop {
         windows[id] == nil ? nil : dialogs.inWindow(id).last
     }
 
-    // The pages the normal window or panel window `id` shows: its content, the overlay its content presents, then the
-    // children its mod's regions lay in it, each named by its mod.
+    // The pages the normal window or panel window `id` shows: its content, the children its mod's regions lay in it,
+    // each named by its mod, then the overlays over them: of its mod's page where it is the page's front window, laid
+    // at its frame, or over the stage for a panel window, then of each child.
     func pagesRead(_ id: Int) -> [PageFact] {
         let panel = panelsStanding().first { $0.panel.id == id }
         let window = windows[id]
         guard let mod = window?.mod ?? panel?.panel.mod,
-            let rect = window.flatMap({ one in manager.frameOf(id).map { Layout.contentOf($0, bar: one.bar) } })
-                ?? panel?.frame
+            let frame = manager.frameOf(id) ?? panel?.frame,
+            let rect = window.map({ one in Layout.contentOf(frame, bar: one.bar) }) ?? panel?.frame
         else { return [] }
-        let content = window?.content ?? panel?.panel.content
-        let over = content.flatMap { content in overlay.surfaceOver(content) }
-        let shown = content.map { one in
-            [PageFact(page: one, part: "content", name: nil, rect: rect, typing: typingIn(one, of: id))]
+        let content = (window?.content ?? panel?.panel.content).map { one in
+            PageFact(page: one, part: "content", name: nil, rect: rect, typing: typingIn(one, of: id))
         }
-        return (shown ?? [])
-            + (over.map { [PageFact(page: $0, part: "overlay", name: nil, rect: rect, typing: [])] } ?? [])
-            + children(mod).filter { $0.window == id }.map { one in
-                let at = Rect(x: rect.x + one.rect.x, y: rect.y + one.rect.y, width: one.rect.width,
-                              height: one.rect.height).rounded()
-                return PageFact(page: one.page, part: "child", name: one.child, rect: at,
-                                typing: typingIn(one.page, of: id))
+        let laidIn = children(mod).filter { $0.window == id }.map { one in
+            let at = Rect(x: rect.x + one.rect.x, y: rect.y + one.rect.y, width: one.rect.width,
+                          height: one.rect.height).rounded()
+            return PageFact(page: one.page, part: "child", name: one.child, rect: at,
+                            typing: typingIn(one.page, of: id))
+        }
+        let front = (window?.page ?? panel?.panel.page).flatMap { page in frontOf(page) == id ? page : nil }
+        let laid = front.map { page in
+            [(page: page as AnyObject, rect: window == nil ? Rect(x: 0, y: 0, size: stage.size) : frame)]
+        } ?? []
+        let overlays = (laid + laidIn.map { one in (one.page as AnyObject, one.rect) }).compactMap { page, rect in
+            overlay.surfaceOver(page).map { one in
+                PageFact(page: one, part: "overlay", name: nil, rect: rect, typing: [])
             }
+        }
+
+        return [content].compactMap { $0 } + laidIn + overlays
     }
 
     // The normal window or panel window that shows `page`, and how it shows it, or nil.
@@ -143,8 +151,11 @@ extension Desktop {
         return nil
     }
 
-    // Whether a normal window or a panel window shows `page` as its content or lays it.
+    // Whether a normal window or a panel window shows `page` as its content or lays it, or, for an overlay that shows
+    // anything, lays the page it is over: a page shown, or a mod's page at its front window.
     func shows(_ page: AnyObject) -> Bool {
+        let owner = overlay.ownerOf(page)
+        if owner !== page { return overlay.surfaceOver(owner) === page && (frontOf(owner) != nil || shows(owner)) }
         if let page = page as? any StagePage, windowAt(page) != nil { return true }
 
         return panels.contains { panel in panel.content === page }

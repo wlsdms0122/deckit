@@ -6,8 +6,10 @@
 //
 
 import AppKit
+import Foundation
 import Testing
 import Deck
+import DeckitWire
 import DeckitSystem
 @testable import DeckitShell
 
@@ -16,8 +18,8 @@ import DeckitSystem
 @Suite("Numbering")
 @MainActor
 struct NumberingTests {
-    // A window's content whose reader answers its outline of one line, after `delay`.
-    private final class Content: StagePage, ReadPage {
+    // A window's content or an overlay whose reader answers its outline of one line, after `delay`.
+    private final class Content: OverlaySurface, ReadPage {
         let view = NSView()
         var inputRegion: [CGRect]?
         var isClosed = false
@@ -25,6 +27,10 @@ struct NumberingTests {
 
         init(delay: Duration = .zero) {
             self.delay = delay
+        }
+
+        func close() {
+            isClosed = true
         }
 
         func reader(_ call: String) async -> JSONValue? {
@@ -104,6 +110,42 @@ struct NumberingTests {
         ]))
     }
 
+    @Test("the overlay of a mod's page is listed after the content of the window the page is laid at")
+    func overlay() async throws {
+        // Given
+        let folder = FileManager.default.temporaryDirectory.appending(path: "numbering-tests-\(UUID().uuidString)")
+        let identity = Identity()
+        let passage = Passage(identity: identity, log: Log(folder: folder, name: "test"))
+        let page = ModPage()
+        page.listener = passage
+        identity.add(page, mod: PageMod(id: "mod-a", granted: []))
+        let surface = Content()
+        let overlay = Overlay { _, name, onOpen in
+            if name == "deckit-overlay" { onOpen(surface) }
+            return true
+        }
+        try overlay.bind(passage.layerChannels)
+        let desktop = Desktop(
+            stage: RecordingStage(),
+            machine: RecordingMachine(),
+            overlay: overlay,
+            state: KeptState(folder: "shell")
+        )
+        let read = Read(desktop: desktop, pages: PageRead(), shown: { page in desktop.shows(page) }) { [:] }
+        open(desktop, 1, page: page)
+        desktop.setContent(1, Content())
+        _ = await page.ask(Channels.ShellOverlay.open.name, sync: true)
+        let state = JSONValue.object([
+            "shows": .bool(true), "focused": .bool(false), "regions": .array([]), "materials": .array([])
+        ])
+        passage.page(page, told: .object(["channel": .string(Channels.ShellOverlay.state.name), "payload": state]))
+        await Task.yield()
+        // When
+        let documents = try await documentsOf(read, "w1")
+        // Then
+        #expect(documents == "1 1.2,2 2.2")
+    }
+
     // MARK: - Private
     // Each document `window` reads, as its number and the ref of its first line.
     private func documentsOf(_ read: Read, _ window: String) async throws -> String {
@@ -118,12 +160,12 @@ struct NumberingTests {
         }.joined(separator: ",")
     }
 
-    private func open(_ desktop: Desktop, _ id: Int) {
+    private func open(_ desktop: Desktop, _ id: Int, page: (any StagePage)? = nil) {
         desktop.open(
             id,
             mod: "mod-a",
             name: "w\(id)",
-            page: nil,
+            page: page,
             size: Size(width: 200, height: 200),
             minimum: Size(width: 0, height: 0),
             bar: Layout.Bar(),
