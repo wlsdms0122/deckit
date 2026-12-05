@@ -206,15 +206,60 @@ struct ViewTests {
         #expect(following && on(5) == [], "put away")
     }
 
+    @Test("a press down on the desktop ends what a seat handed: no toggle nor show that follows shows it the view")
+    func desktopEnds() {
+        // Given
+        window(1, mod: "mod-b")
+        desktop.sit("s1", name: "Ann")
+        desktop.sit("s2", name: "Bo")
+        desktop.pressed(by: "s2", 1)
+        desktop.request(from: "mod-b", to: "mod-a")
+        view(5)
+        let shown = on(5)
+        // When
+        desktop.pressedDesktop(by: "s2")
+        let put = on(5)
+        desktop.toggle(5)
+        desktop.show(5)
+        // Then
+        #expect(shown == ["s2"], "shown for the seat that handed it")
+        #expect(put == [], "put away")
+        #expect(on(5) == [], "shown for nobody after")
+    }
+
+    @Test("a move, resize, button or double click by the hand is the local seat's press: it puts the view away")
+    func byHand() {
+        // Given
+        window(1)
+        desktop.press(1)
+        view(5)
+        let gestures: [() -> Void] = [
+            { self.desktop.move(1, by: Point(x: 10, y: 0)) },
+            { self.desktop.resize(1, edge: .right, by: Point(x: 10, y: 0)) },
+            { self.desktop.click(1, .zoom) },
+            { self.desktop.doubleClick(1) }
+        ]
+        var gestured: [String] = []
+        // When
+        for gesture in gestures {
+            if on(5).isEmpty { desktop.toggle(5) }
+            let shown = on(5)
+            gesture()
+            gestured.append("\(shown.joined(separator: ","))>\(on(5).joined(separator: ","))")
+        }
+        // Then
+        #expect(gestured == Array(repeating: "\(Desktop.local)>", count: 4))
+    }
+
     // The seats on whose screens `id` is, in the order they sat.
     private func on(_ id: Int) -> [String] {
         desktop.seated.map(\.id).filter { seat in desktop.panelsNow(seat).contains { $0.id == id } }
     }
 
-    private func window(_ id: Int) {
+    private func window(_ id: Int, mod: String = "mod-a") {
         desktop.open(
             id,
-            mod: "mod-a",
+            mod: mod,
             name: "w\(id)",
             page: nil,
             size: Size(width: 720, height: 480),
