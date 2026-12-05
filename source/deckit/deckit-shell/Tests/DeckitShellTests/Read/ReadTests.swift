@@ -45,6 +45,18 @@ struct ReadTests {
         #expect(left.text.split(separator: "\n").contains("- s1"), "\(left.text)")
     }
 
+    @Test("what changed since the mark now is nothing where nothing did")
+    func quiet() async throws {
+        // Given
+        let read = Read(desktop: desktop, pages: PageRead(), shown: { _ in false }) { [:] }
+        open(1)
+        let now = try await text(read, since: nil)
+        // When
+        let quiet = try await text(read, since: now.mark)
+        // Then
+        #expect(quiet.text == "changes \(now.mark) to \(now.mark)")
+    }
+
     @Test("a mark the desktop never had is refused STALE, and one below 0 as no count")
     func stale() async throws {
         // Given
