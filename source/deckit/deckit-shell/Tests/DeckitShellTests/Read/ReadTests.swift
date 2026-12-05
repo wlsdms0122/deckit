@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/5/26.
 //
 
+import AppKit
 import Foundation
 import Testing
 import Deck
@@ -15,6 +16,43 @@ import DeckitSystem
 @Suite("Read")
 @MainActor
 struct ReadTests {
+    // A window's content whose reader answers its outline of one line, and the changes since a count as that line
+    // reading otherwise, keeping each changes call it is asked.
+    private final class Content: OverlaySurface, ReadPage {
+        let view = NSView()
+        var inputRegion: [CGRect]?
+        var isClosed = false
+        private(set) var asked: [String] = []
+
+        func close() {
+            isClosed = true
+        }
+
+        func reader(_ call: String) async -> JSONValue? {
+            let fields: [JSONName: JSONValue] = [
+                "depth": .number(0),
+                "role": .string("textbox"),
+                "name": .string("Line"),
+                "states": .array([]),
+                "number": .number(2)
+            ]
+            let line: JSONValue = .object(fields)
+            guard call.hasPrefix("changes(") else {
+                return .object([
+                    "key": .string("k"),
+                    "count": .number(1),
+                    "width": .number(200),
+                    "height": .number(172),
+                    "lines": .array([line]),
+                    "line": line
+                ])
+            }
+            asked.append(call)
+            let changed: JSONValue = .object(fields.merging(["kind": .string("~")]) { one, _ in one })
+            return .object(["from": .number(1), "count": .number(300), "entries": .array([changed])])
+        }
+    }
+
     // MARK: - Property
     private let desktop = Desktop(
         stage: RecordingStage(),
@@ -71,6 +109,25 @@ struct ReadTests {
                                         stage: "call")) {
             _ = try await read.answer(Desktop.local, ["of": .string("changes"), "since": .number(-1)])
         }
+    }
+
+    @Test("what changed since a mark older than the marks a document keeps is since the count it was first read at")
+    func old() async throws {
+        // Given
+        let pages = PageRead()
+        let read = Read(desktop: desktop, pages: pages, shown: { page in desktop.shows(page) }) { [:] }
+        let content = Content()
+        open(1)
+        desktop.setContent(1, content)
+        pages.told(content, key: "k", count: 1)
+        let before = try await text(read, since: nil)
+        for count in 2 ... Read.kept + 44 { pages.told(content, key: "k", count: count) }
+        // When
+        let changes = try await text(read, since: before.mark)
+        // Then
+        #expect(changes.mark - before.mark >= Read.kept + 43, "a mark for each change")
+        #expect(content.asked == ["changes(\"k\", 1)"], "asked since the count it was first read at")
+        #expect(changes.text.split(separator: "\n").dropFirst().map { $0.hasPrefix("~ textbox \"Line\"") } == [true])
     }
 
     @Test("the seats are told the mark at most once a frame, never twice for one mark")
