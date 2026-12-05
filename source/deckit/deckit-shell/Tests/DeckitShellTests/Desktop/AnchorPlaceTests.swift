@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/6/26.
 //
 
+import AppKit
 import Testing
 import Deck
 import DeckitSystem
@@ -14,13 +15,25 @@ import DeckitSystem
 @MainActor
 struct AnchorPlaceTests {
     // MARK: - Property
-    private let desktop = Desktop(
-        stage: RecordingStage(),
-        machine: RecordingMachine(),
-        overlay: Overlay { _, _, _ in false },
-        state: KeptState(folder: "shell")
-    )
+    final class Page: StagePage {
+        let view = NSView()
+        var inputRegion: [CGRect]?
+        var isClosed = false
+    }
+
+    private let stage = RecordingStage()
+    private let desktop: Desktop
     private let clock = Anchor(id: "clock", rect: Rect(x: 100, y: 2, width: 60, height: 16), mod: "clock")
+
+    // MARK: - Initializer
+    init() {
+        desktop = Desktop(
+            stage: stage,
+            machine: RecordingMachine(),
+            overlay: Overlay { _, _, _ in false },
+            state: KeptState(folder: "shell")
+        )
+    }
 
     // MARK: - Test
     @Test("an anchor stands at its rect from its window's content, a titled window's under its title bar")
@@ -116,7 +129,46 @@ struct AnchorPlaceTests {
         #expect(at(3) == nil, "nowhere as the window that tells it closes")
     }
 
+    @Test("a view's content is laid over the panel windows at an edge, cut to its corners, its material under it")
+    func laid() throws {
+        // Given
+        let contents = (band: Page(), view: Page(), other: Page())
+        let page = Page()
+        band(2)
+        desktop.setAnchors(2, [clock])
+        view(3, page: page)
+        band(4)
+        desktop.setContent(2, contents.band)
+        desktop.setContent(3, contents.view)
+        desktop.setContent(4, contents.other)
+        // When
+        let frame = try #require(at(3))
+        let shown = try #require(laidAt(contents.view))
+        let next = try #require(laidAt(contents.other))
+        let edge = try #require(laidAt(contents.band))
+        // Then
+        #expect(shown.index > next.index && next.index > edge.index, "over the panel windows at an edge")
+        #expect(shown.rect == frame, "at its frame")
+        withKnownIssue("the content of a view is laid uncut") {
+            #expect(shown.clip == StageModel.Clip(rect: frame, cornerRadius: 12), "cut to its corners")
+        }
+        guard case let .material(material, rect, radius, _) = stage.laid[shown.index - 1] else {
+            Issue.record("a material under it")
+            return
+        }
+        #expect(material == .popover && rect == frame && radius == 12, "its material under it, rounded by 12")
+        #expect(laidAt(page)?.rect == frame, "its mod's page at the view")
+    }
+
     // MARK: - Private
+    // Where `page` lies in what the stage was laid last, from the bottom, at its rect and clip.
+    private func laidAt(_ page: Page) -> (index: Int, rect: Rect, clip: StageModel.Clip?)? {
+        for (index, layer) in stage.laid.enumerated() {
+            if case let .page(laid, rect, clip, _, _, _) = layer, laid === page { return (index, rect, clip) }
+        }
+        return nil
+    }
+
     // Every anchor that stands, in the order its window opened.
     private func standing() -> [Anchored.Told<Int>] {
         Anchored.standingOf(desktop.bounds, desktop.openedNow().opened).anchors
@@ -146,12 +198,13 @@ struct AnchorPlaceTests {
         desktop.openPanel(id, mod: "bar", name: "w\(id)", size: Size(width: 200, height: 20))
     }
 
-    // A view of `clock` under the anchor `clock` of `bar`, opened activating for nobody.
-    private func view(_ id: Int) {
+    // A view of `clock` under the anchor `clock` of `bar`, its mod's page `page`, opened activating for nobody.
+    private func view(_ id: Int, page: Page? = nil) {
         desktop.openPanel(
             id,
             mod: "clock",
             name: "v\(id)",
+            page: page,
             size: Size(width: 320, height: 200),
             anchor: Anchor.Name(mod: "bar", id: "clock"),
             activates: false
