@@ -149,9 +149,7 @@ struct AnchorPlaceTests {
         // Then
         #expect(shown.index > next.index && next.index > edge.index, "over the panel windows at an edge")
         #expect(shown.rect == frame, "at its frame")
-        withKnownIssue("the content of a view is laid uncut") {
-            #expect(shown.clip == StageModel.Clip(rect: frame, cornerRadius: 12), "cut to its corners")
-        }
+        #expect(shown.clip == StageModel.Clip(rect: frame, cornerRadius: 12), "cut to its corners")
         guard case let .material(material, rect, radius, _) = stage.laid[shown.index - 1] else {
             Issue.record("a material under it")
             return

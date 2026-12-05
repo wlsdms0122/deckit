@@ -941,13 +941,14 @@ public final class Desktop {
         if drawing.running || drops.running { tick() }
         laidChildren = []
         var childPages: Set<ObjectIdentifier> = []
-        let laid = { (mod: String, id: Int, name: String?, content: Rect, frame: Rect, origin: Point) in
+        let laid = { (mod: String, id: Int, name: String?, content: Rect, frame: Rect, radius: Double, origin: Point) in
             self.childrenOf(mod, id, content: content).map { one -> Stage.Layer in
                 childPages.insert(ObjectIdentifier(one.page))
                 let cut = Self.cut(one.rect, to: frame)
                 let seen = Rect(x: origin.x + cut.x, y: origin.y + cut.y, width: cut.width, height: cut.height)
                 self.laidChildren.append(Child(mod: one.child, parent: mod, window: name, frame: seen))
-                return .page(one.page, rect: one.rect, clip: StageModel.Clip(rect: frame), input: nil)
+                let clip = StageModel.Clip(rect: frame, cornerRadius: radius)
+                return .page(one.page, rect: one.rect, clip: clip, input: nil)
             }
         }
         let key = if let followed { manager.keyOf(followed) } else {
@@ -956,16 +957,17 @@ public final class Desktop {
         let each = drawn.map { window, one in
             let content = Layout.contentOf(one.frame, bar: window.bar)
             let origin = Point(x: 0, y: 0)
-            let children = one.leaving ? [] : laid(window.mod, window.id, window.name, content, one.frame, origin)
+            let children = one.leaving ? [] : laid(window.mod, window.id, window.name, content, one.frame, 0, origin)
             return (window.id, framed(window, as: one, key: window.id == key, children: children))
         }
         let windows = each.flatMap { _, layers in layers }
         var placed: [Int: [Stage.Layer]] = [:] // each panel window on some seat's screen, by its id
         for (panel, frame) in panelsStanding() {
             let radius = panel.isView ? Anchored.View.radius : Layout.panelRadius(frame)
-            let children = laid(panel.mod, panel.id, panel.name, frame, frame, Point(x: 0, y: 0))
+            let children = laid(panel.mod, panel.id, panel.name, frame, frame, radius, Point(x: 0, y: 0))
+            let clip = StageModel.Clip(rect: frame, cornerRadius: radius)
             placed[panel.id] = [.material(.popover, rect: frame, cornerRadius: radius)]
-                + (panel.content.map { [Stage.Layer.page($0, rect: frame)] } ?? []) + children
+                + (panel.content.map { [Stage.Layer.page($0, rect: frame, clip: clip)] } ?? []) + children
         }
         let inBar = panelsStanding(Self.local).flatMap { panel, _ in placed[panel.id] ?? [] }
         // The content of each view on other seats' screens alone, laid unseen at the bottom to take their input.
@@ -975,7 +977,7 @@ public final class Desktop {
         }
         let over = floating.map { one in
             let full = Rect(x: 0, y: 0, size: one.frame.size)
-            let children = laid(one.mod, one.id, one.name, full, full, Point(x: one.frame.x, y: one.frame.y))
+            let children = laid(one.mod, one.id, one.name, full, full, 0, Point(x: one.frame.x, y: one.frame.y))
             return (one, (one.content.map { [Stage.Layer.page($0, rect: full)] } ?? []) + children)
         }
         var fronts: [ObjectIdentifier: (page: any StagePage, frame: Rect, window: Int)] = [:]
