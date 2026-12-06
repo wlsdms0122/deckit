@@ -177,8 +177,13 @@ function connect({ port }) {
         return { windows, urls, named };
     }
     const pageAt = async (window, at) => valueOf(await call('pageAt', { window, ...at }));
-    const windows = async () => valueOf(await call('windows', {}));
-    const panels = async () => valueOf(await call('panels', {}));
+    // The answer's value, or its error thrown.
+    const valued = (answer) => {
+        if ('error' in answer) throw new Error(answer.error);
+        return answer.value;
+    };
+    const windows = async () => valued(await call('windows', {}));
+    const panels = async () => valued(await call('panels', {}));
     const mouse = async (page, event) =>
         valueOf(await call('mouse', { page: idOf(page), button: 0, clicks: 1, ...event }));
     async function materialsNow() {
