@@ -15,10 +15,6 @@ const NAMES = Object.fromEntries(
     )
 );
 
-// What the test reads of a document a page opened beside itself: its name, its opener's address, and whether it draws
-// a window's frame as the key window's.
-const SURFACE = `return ([window.name, window.opener?.location.href ?? '', !!document.querySelector('.deckit-window-material[data-key]')])`;
-
 // The two answers of the machine's box that asks whether a user may sit, by the buttons it shows, and what its
 // message says after the user's name (deckit-electron/environment).
 const ANSWERS = { allow: 'Allow', deny: 'Deny' };
@@ -63,31 +59,17 @@ function drawn(layers) {
     return from < 0 ? [] : layers.slice(from).filter(({ hidden }) => !hidden);
 }
 
-// What reads the desktop through `main`, `pageById` and `compose`, a client's (devtools.js), and `desktop()`, the
-// session of the desktop's page.
-function seat({ main, pageById, compose, desktop }) {
+// What reads the desktop through a client's (devtools.js, driver.js) calls, and `desktop()`, the session of the
+// desktop's page.
+function seat({ laid, pageAt: hit, capture, mouse, boxes, answer: box, pageById, compose, desktop }) {
     // Every window of WebKit's module: its content's size, and its stages from the bottom, each whether it is shown
     // and the pages on it, bottom to top, `{ id, width, height, stages: [{ shown, rect, pages: [{ id, url, name,
     // opener, keyed, rect, clips, hidden, responder, input, scaled }] }] }`, a page's rect on its stage, through the
     // clips it is drawn in, those clips' `{ rect, radius }` on the stage, outermost first, its name, opener and `keyed`
-    // those of a document a page opened beside itself (SURFACE), and `scaled` whether it or a clip it is in is drawn
+    // those of a document a page opened beside itself (devtools.js's SURFACE), and `scaled` whether it or a clip it is in is drawn
     // scaled. A page that waits on its dialog runs nothing: what it told last stands for it.
     const laidNow = async () => {
-        const found = await main(`
-            const urls = Object.fromEntries(webkit.pages().map((id) => [id, webkit.state(id).url]));
-            const named = {};
-            const kept = (globalThis.deckitTestSurfaces ??= {});
-            for (const [id, url] of Object.entries(urls)) {
-                if (url !== 'about:blank') continue;
-                try {
-                    const late = new Promise((resolve) => setTimeout(resolve, 1000));
-                    const asked = webkit.evaluate(Number(id), ${JSON.stringify(SURFACE)}, 'page');
-                    const told = await Promise.race([asked, late]);
-                    if (typeof told === 'string') kept[id] = JSON.parse(told);
-                } catch {}
-                named[id] = kept[id] ?? null;
-            }
-            return { windows: webkit.windows().map((id) => ({ id, tree: webkit.tree(id) })), urls, named };`);
+        const found = await laid();
         return (found?.windows || []).map(({ id, tree }) => {
             const lines = tree.split('\n');
             const stages = [];
@@ -157,7 +139,7 @@ function seat({ main, pageById, compose, desktop }) {
         const laid = await desktopLaid();
         if (!laid) return null;
         const at = { x: laid.rect.x + x, y: laid.rect.y + y };
-        return main(`return webkit.pageAt(${laid.window}, ${JSON.stringify(at)})`);
+        return hit(laid.window, at);
     };
     // The windows on the desktop, back to front, as the local seat sees them: `{ id, mod, url, rect, key, content,
     // scaled }` each, `mod` the mod whose page opened its content, `rect` its content's on the desktop, `key` whether
@@ -248,18 +230,17 @@ function seat({ main, pageById, compose, desktop }) {
     // A picture of the stage as `layers`, `desktopLaid`'s, have it, `rect` of it at `scale` pixels a point, taken as
     // the stage takes one (Capture): a PNG in base64.
     const stagePicture = (layers, rect, scale = 1) =>
-        main(
-            `return webkit.capture(${JSON.stringify(
-                layers.map(({ material, id, rect: frame, clips = [], radius, opacity }) =>
-                    material
-                        ? { material: 'menu', frame, cornerRadius: radius, opacity }
-                        : {
-                              page: id,
-                              frame,
-                              clips: clips.map(({ rect: cut, radius: cornerRadius }) => ({ ...cut, cornerRadius })),
-                          }
-                )
-            )}, ${JSON.stringify({ rect, scale })})`
+        capture(
+            layers.map(({ material, id, rect: frame, clips = [], radius, opacity }) =>
+                material
+                    ? { material: 'menu', frame, cornerRadius: radius, opacity }
+                    : {
+                          page: id,
+                          frame,
+                          clips: clips.map(({ rect: cut, radius: cornerRadius }) => ({ ...cut, cornerRadius })),
+                      }
+            ),
+            { rect, scale }
         );
     // The desktop as a person sees it, as the stage takes its picture (drawn), with `compose`'s options.
     const desktopShot = async (name, options) => {
@@ -294,8 +275,7 @@ function seat({ main, pageById, compose, desktop }) {
             return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
         })()`);
         if (!at) return null;
-        for (const type of ['down', 'up'])
-            await main(`return webkit.sendMouse(${page.id}, ${JSON.stringify({ type, ...at })})`);
+        for (const type of ['down', 'up']) await mouse(page.id, { type, ...at });
         return { x: page.rect.x + at.x, y: page.rect.y + at.y };
     };
     // The Seats mod's item in the status bar as the capsule draws it, `{ name, text, cut, x, y }`, what it is called,
@@ -356,7 +336,7 @@ function seat({ main, pageById, compose, desktop }) {
     // The users that ask to sit, by name, in the order they asked, as the machine's boxes ask of each, held by the
     // stand-in for them (inactive.js) and shown on no screen.
     const asksNow = async () => {
-        const messages = await main('return (globalThis.deckitTestBoxes ?? []).map(({ message }) => message)');
+        const messages = await boxes();
         return messages.filter((message) => message.endsWith(ASKS)).map((message) => message.slice(0, -ASKS.length));
     };
     // Whether the machine asks of the user named `name` within `within` ms.
@@ -364,12 +344,11 @@ function seat({ main, pageById, compose, desktop }) {
         until(async () => (await asksNow()).includes(name) && { name, word }, within);
     // The machine's press at a point of the desktop's page, the local seat's.
     const pressAt = async (at) => {
-        for (const type of ['down', 'up'])
-            await main(`return webkit.sendMouse(${desktop().id}, ${JSON.stringify({ type, ...at })})`);
+        for (const type of ['down', 'up']) await mouse(desktop().id, { type, ...at });
     };
     // What the machine's pointer does at a point of the desktop's page, the local seat's: `type` 'down', 'dragged',
     // a move with the button held, or 'up'.
-    const mouseAt = (type, at) => main(`return webkit.sendMouse(${desktop().id}, ${JSON.stringify({ type, ...at })})`);
+    const mouseAt = (type, at) => mouse(desktop().id, { type, ...at });
     // What `script` answers in the desktop's page.
     const inDesktop = (script) => desktop()?.evaluate(script);
     // The answer, 'allow' or 'deny', of whoever is at the machine to the user named `name`, pressed on the machine's
@@ -377,11 +356,7 @@ function seat({ main, pageById, compose, desktop }) {
     const answer = async (name, word, within = 10000) => {
         const found = await answerOf(name, word, within);
         const asking = found && (await asksNow());
-        if (found)
-            await main(`
-                const box = globalThis.deckitTestBoxes.find(({ message }) => message === ${JSON.stringify(name + ASKS)});
-                box?.answer(box.buttons.indexOf(${JSON.stringify(ANSWERS[word])}));
-            `);
+        if (found) await box(name + ASKS, ANSWERS[word]);
         return asking;
     };
     // What `attaching` comes to, whoever is at the machine allowing the user named `name` where it is asked.

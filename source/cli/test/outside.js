@@ -54,6 +54,7 @@ async function run({
     home,
     logged,
     main,
+    evaluateBody,
     windowsNow,
     desktopLaid,
     idleTime,
@@ -1073,7 +1074,8 @@ async function run({
                 later,
             JSON.stringify({ stood, stage, asWindow, posted: await mark('posted') })
         );
-        if (toast) await VIEWS.standing({ check, main, desktopLaid, area: 'outside' }, 'notifications', 'toast');
+        if (toast)
+            await VIEWS.standing({ check, evaluateBody, desktopLaid, area: 'outside' }, 'notifications', 'toast');
         const onLater = later ? seatA.as('press', later) : '';
         const ranLater = await until(async () => (await mark('noted')) === 'later', 6000);
         const gone = await until(() => !viewsOf(seatA).length && !viewsOf(seatB).length, 6000);
@@ -1093,7 +1095,8 @@ async function run({
             )?.[1] ?? null;
         if (again && item()) seatA.as('press', item());
         const center = await until(() => viewsOf(seatA).find(({ id, key }) => id !== again?.id && key), 6000);
-        if (center) await VIEWS.standing({ check, main, desktopLaid, area: 'outside' }, 'notifications', 'center');
+        if (center)
+            await VIEWS.standing({ check, evaluateBody, desktopLaid, area: 'outside' }, 'notifications', 'center');
         // A point where both stand: in the center's head, clear of its button, and on the toast's card.
         const shared = center && again ? Math.min(center.x, again.x) + 360 - Math.max(center.x, again.x) : 0;
         const both = shared > 80 ? `${Math.max(center.x, again.x) + 40},${again.y + 32}` : null;
@@ -1307,7 +1310,7 @@ async function run({
             .catch((error) => error);
         const asked = await until(async () => (await asksNow()).includes('Asker'), 8000);
         const [now, wants] = [await rows(), await item()];
-        await VIEWS.standing({ check, main, desktopLaid, area: 'outside' }, 'seats', 'seats');
+        await VIEWS.standing({ check, evaluateBody, desktopLaid, area: 'outside' }, 'seats', 'seats');
         let read = '';
         const listed = await until(() => {
             read = readBy(seatA);

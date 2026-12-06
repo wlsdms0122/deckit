@@ -14,6 +14,13 @@ const GATHER = 500;
 // Where a watched page keeps what it threw until it is gathered.
 const THROWN = "Symbol.for('deckit-test:thrown')";
 
+// What the test reads of a document a page opened beside itself: its name, its opener's address, and whether it draws
+// a window's frame as the key window's.
+const SURFACE = `return ([window.name, window.opener?.location.href ?? '', !!document.querySelector('.deckit-window-material[data-key]')])`;
+
+// The material views of every window of the app's, each line of WebKit's module's tree, in the main process.
+const MATERIALS = `webkit.windows().flatMap((id) => webkit.tree(id).split('\\n')).filter((line) => /^ *MaterialView /.test(line)).map((line) => line.trim())`;
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Polls until `probe` answers something truthy, or gives up after `ms`.
@@ -142,6 +149,58 @@ function connect({ port, shots, module }) {
         return typeof json === 'string' ? JSON.parse(json) : json;
     }
 
+    // Every window of WebKit's module, `{ windows: [{ id, tree }], urls, named }`: each window's tree of views, the
+    // address of each page by its id, and for each page at about:blank what SURFACE told of it last.
+    const laid = () =>
+        main(`
+            const urls = Object.fromEntries(webkit.pages().map((id) => [id, webkit.state(id).url]));
+            const named = {};
+            const kept = (globalThis.deckitTestSurfaces ??= {});
+            for (const [id, url] of Object.entries(urls)) {
+                if (url !== 'about:blank') continue;
+                try {
+                    const late = new Promise((resolve) => setTimeout(resolve, 1000));
+                    const asked = webkit.evaluate(Number(id), ${JSON.stringify(SURFACE)}, 'page');
+                    const told = await Promise.race([asked, late]);
+                    if (typeof told === 'string') kept[id] = JSON.parse(told);
+                } catch {}
+                named[id] = kept[id] ?? null;
+            }
+            return { windows: webkit.windows().map((id) => ({ id, tree: webkit.tree(id) })), urls, named };`);
+    // The id of the page a press at `at` in the window `window` reaches, as the window hit tests it, or null.
+    const pageAt = (window, at) => main(`return webkit.pageAt(${window}, ${JSON.stringify(at)})`);
+    // A picture of `layers`, WebKit's module's capture's, `rect` of them at `scale` pixels a point: a PNG in base64.
+    const capture = (layers, options) =>
+        main(`return webkit.capture(${JSON.stringify(layers)}, ${JSON.stringify(options)})`);
+    // The pointer's `{ type, x, y }` at a point of the page `page`, `type` 'down', 'dragged' or 'up'.
+    const mouse = (page, event) => main(`return webkit.sendMouse(${page}, ${JSON.stringify(event)})`);
+    // The messages of the machine's boxes held unshown (inactive.js).
+    const boxes = () => main('return (globalThis.deckitTestBoxes ?? []).map(({ message }) => message)');
+    // The held box whose message is `message` answered with its button `button`.
+    const answer = (message, button) =>
+        main(`
+                const box = globalThis.deckitTestBoxes.find(({ message }) => message === ${JSON.stringify(message)});
+                box?.answer(box.buttons.indexOf(${JSON.stringify(button)}));
+            `);
+    // The material views of every window, each its line of the window's tree; with `during` ms, those lines every
+    // 4 ms for that long.
+    const materials = (during) =>
+        main(
+            during
+                ? `
+        const seen = [];
+        const end = Date.now() + ${during};
+        while (Date.now() < end) {
+            seen.push(${MATERIALS});
+            await new Promise((resolve) => setTimeout(resolve, 4));
+        }
+        return seen;`
+                : `return ${MATERIALS}`
+        );
+    // What `source`, a function body, returns in page `id`'s `world` as JSON; what failed as `{ error }`.
+    const evaluateBody = (id, source, world) =>
+        main(`return webkit.evaluate(${id}, ${JSON.stringify(source)}, ${JSON.stringify(world)})`);
+
     // The web page WebKit shows by the id deck knows it by, its element's `data-web-page`: `evaluate(expression)` in
     // the page's own world, and `state()`, what the module says of it.
     function webPage(id) {
@@ -250,7 +309,26 @@ function connect({ port, shots, module }) {
         );
     };
 
-    return { targets, page, pageById, pages, overlayOf, compose, main, webPage, thrown, close };
+    return {
+        targets,
+        page,
+        pageById,
+        pages,
+        overlayOf,
+        compose,
+        main,
+        webPage,
+        thrown,
+        close,
+        laid,
+        pageAt,
+        capture,
+        mouse,
+        boxes,
+        answer,
+        materials,
+        evaluateBody,
+    };
 }
 
 // A connection to a DevTools protocol target at `url`: `send(method, params)` resolves to the answer, or to an error

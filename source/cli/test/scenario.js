@@ -3721,12 +3721,12 @@ function areasFor(named = []) {
 // Runs the areas `named`, with those they need, on the app as it just started: all of them for none named. `endCore()`
 // kills the app's core, as a crash would. Answers the checks, `{ name, ok, detail }` each.
 async function run(app, named = []) {
-    const { page, main, pageById, compose, endCore, logged, home } = app;
+    const { page, main, pageById, compose, endCore, logged, home, evaluateBody, materials } = app;
     const chosen = areasFor(named);
     const runs = (name) => chosen.includes(name);
     const report = [];
     const check = (name, ok, detail = '') => report.push({ name, ok: !!ok, detail: String(detail ?? '') });
-    const local = seat({ main, pageById, compose, desktop: () => desktop });
+    const local = seat({ ...app, desktop: () => desktop });
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, open, desktopShot } = local;
     await sleep(9000);
     const desktop = await until(() => page('deckit://desktop'));
@@ -3780,6 +3780,7 @@ async function run(app, named = []) {
                 home,
                 logged,
                 main,
+                evaluateBody,
                 windowsNow,
                 desktopLaid,
                 idleTime: IDLE_TIME,
@@ -3809,21 +3810,21 @@ async function run(app, named = []) {
 
     if (runs('read'))
         try {
-            await READ.run({ check, main, open });
+            await READ.run({ check, main, evaluateBody, open });
         } catch (error) {
             check('read: a page was read', false, error.stack);
         }
 
     if (runs('kit'))
         try {
-            await KIT.run({ check, main, open, page, show });
+            await KIT.run({ check, evaluateBody, materials, open, page, show });
         } catch (error) {
             check("kit: the kit's parts were read", false, error.stack);
         }
 
     if (runs('kit'))
         try {
-            await VIEWS.run({ check, main, open, show, desktopLaid, pressIn: local.seatsView.pressIn });
+            await VIEWS.run({ check, evaluateBody, open, show, desktopLaid, pressIn: local.seatsView.pressIn });
         } catch (error) {
             check('views: the mods and the views were read', false, error.stack);
         }
