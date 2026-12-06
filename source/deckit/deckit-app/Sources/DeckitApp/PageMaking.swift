@@ -11,7 +11,7 @@ import DeckitSystem
 import DeckitWeb
 
 // Makes each mod's page with the app's script and reader, in its data store, in a window off the screen that is never
-// shown, until the shell lays it on its stage, its dialogs asked of `dialogs`.
+// shown, until the shell lays it on its stage, its dialogs asked of `dialogs`. `open` are those not gone.
 @MainActor
 final class PageMaking: PageMaker {
     // MARK: - Property
@@ -20,6 +20,10 @@ final class PageMaking: PageMaker {
     private let reader: String
     private let window: NSWindow
     private let dialogs: PageDialogs
+    private var pages: [ModPage] = []
+    var open: [ModPage] {
+        pages.filter { page in !page.isGone }
+    }
 
     // MARK: - Initializer
     init(storage: ModStorage, script: String, reader: String, dialogs: PageDialogs) {
@@ -41,6 +45,8 @@ final class PageMaking: PageMaker {
         let page = ModPage(mod: id, folder: mod.folder, store: storage.store(of: id), script: script, reader: reader)
         page.dialogs = dialogs
         window.contentView?.addSubview(page.view)
+        pages.removeAll { page in page.isGone }
+        pages.append(page)
 
         return page
     }

@@ -17,6 +17,7 @@ import DeckitShell
 // menu bar. Closing the host window leaves the app running; quitting ends every mod's run first.
 // With DECKIT_INACTIVE=1 the app never becomes the active one: no Dock icon or menu bar of its own, its host window
 // off every screen and never key, what its pages download in the data folder.
+// With DECKIT_DRIVER=<port> it answers a driver on that port of the loopback address (Driver).
 @main
 @MainActor
 final class DeckitApp: NSObject, NSApplicationDelegate {
@@ -25,15 +26,18 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
 
     private let configuration: Configuration
     private let inactive: Bool
+    private let driverPort: UInt16?
     private var window: HostWindow?
     private var deckit: Connected?
     private var shell: Attach?
+    private var driver: Driver?
     private var quitting = false
 
     // MARK: - Initializer
-    init(configuration: Configuration, inactive: Bool) {
+    init(configuration: Configuration, inactive: Bool, driverPort: UInt16?) {
         self.configuration = configuration
         self.inactive = inactive
+        self.driverPort = driverPort
     }
 
     // MARK: - Public
@@ -42,7 +46,8 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         let resources = Bundle.main.resourceURL ?? Bundle.main.bundleURL
         let app = DeckitApp(
             configuration: Configuration(environment: environment, resources: resources),
-            inactive: environment["DECKIT_INACTIVE"] == "1"
+            inactive: environment["DECKIT_INACTIVE"] == "1",
+            driverPort: environment["DECKIT_DRIVER"].flatMap { port in UInt16(port) }
         )
         running = app
         if app.inactive { NSApplication.shared.setActivationPolicy(.accessory) }
@@ -58,7 +63,10 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
             Task {
                 do {
                     try await deckit.whenStarted()
-                    if let shell, let web = try await deckit.web() { shell.bind(web) }
+                    if let web = try await deckit.web() {
+                        shell?.bind(web)
+                        driver?.web = web
+                    }
                 } catch {
                     NSLog("[deckit] did not start: \(error)")
                 }
@@ -112,6 +120,12 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         let stage = makeStage()
         let dialogs = PageDialogs()
         let attach = Attach(folders: machine, reveal: machine, floating: machine, keys: machine, stage: stage)
+        let maker = PageMaking(
+            storage: ModStorage(key: key, id: configuration.id),
+            script: script,
+            reader: reader,
+            dialogs: dialogs
+        )
 
         let deckit = Connected.connect(
             machine: Connected.Machine(
@@ -124,12 +138,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
                 dialogs: dialogs,
                 keeping: machine,
                 reaching: nil,
-                maker: PageMaking(
-                    storage: ModStorage(key: key, id: configuration.id),
-                    script: script,
-                    reader: reader,
-                    dialogs: dialogs
-                )
+                maker: maker
             ),
             config: Connected.Config(
                 id: configuration.id,
@@ -151,6 +160,11 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         attach.input.start()
         attach.onTitled = { [weak self] title in self?.window?.title = title }
         shell = attach
+        if let driverPort {
+            let driver = Driver(port: driverPort) { maker.open }
+            driver.start()
+            self.driver = driver
+        }
 
         return deckit
     }

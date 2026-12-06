@@ -258,7 +258,6 @@ public final class WebPages {
         Set(tabs.values.filter { tab in tab.embedder === page }.map(\.id))
     }
 
-    // The view of the web page `id`, while it is there.
     // The mod's page that shows web page `page`, or nil for a page no mod's page shows.
     public func pageFor(_ page: any Page) -> (any Page)? {
         tabs.values.first { tab in tab === page }?.embedder
@@ -271,6 +270,12 @@ public final class WebPages {
         return (over, place.frame)
     }
 
+    // The ids of the web pages open.
+    public var ids: [Int] {
+        tabs.keys.sorted()
+    }
+
+    // The view of the web page `id`, while it is there.
     public func view(of id: Int) -> WKWebView? {
         tabs[id]?.view
     }
