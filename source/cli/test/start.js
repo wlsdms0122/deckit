@@ -4,12 +4,14 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync, execSync } = require('child_process');
+const { execFileSync, execSync, spawn } = require('child_process');
 
 const root = path.join(__dirname, '..', '..', '..');
 const APP = require(path.join(root, 'source', 'cli', 'app.js'));
 const { launch } = require('./launch.js');
 const { connect } = require('./devtools.js');
+const driver = require('./driver.js');
+const native = require(path.join(root, 'source', 'cli', 'native.js'));
 const { electronApp } = require(path.join(root, 'source', 'cli', 'electron.js'));
 
 // The WebKit stores there before the first start: every other one is a start's.
@@ -28,8 +30,10 @@ function listing(folder) {
 // `seed({ data, files, app })` writes what the app finds as it starts; `shots` is where the client's pictures go, `log`
 // the app's log, `port` its main process's inspector's, and `limit` how long the process may run, in ms. What the app
 // was started with and the client's calls, with `endCore()`, which kills the app's core as a crash would, `logged()`,
-// the app's log so far, `home`, the app's folder, `id`, the id it runs under, and `stop()`.
-function start({ seed, shots, log, port, limit }) {
+// the app's log so far, `home`, the app's folder, `id`, the id it runs under, and `stop()`. `host` is the app's:
+// `electron`, or `swift`, the native app, driven through its driver socket (driver.js) on `port`.
+function start({ seed, shots, log, port, limit, host = 'electron' }) {
+    if (host === 'swift') return startNative({ seed, shots, log, port, limit });
     const archive = APP.builtArchive();
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'deckit-test-app-'));
     const data = fs.mkdtempSync(path.join(os.tmpdir(), 'deckit-test-data-'));
@@ -61,6 +65,44 @@ function start({ seed, shots, log, port, limit }) {
     const stop = () => {
         devtools.close();
         app.stop();
+    };
+    return { ...devtools, endCore, logged, home: path.join(data, 'deckit'), data, files, id, stop };
+}
+
+// The native app, made from the archive (native.js), started as a child that is never the active app, ended with
+// the test's process.
+function startNative({ seed, shots, log, port, limit }) {
+    const bundle = native.make();
+    const folder = path.join(bundle, 'Contents', 'Resources');
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'deckit-test-data-'));
+    const held = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'deckit-test-files-')));
+    const files = path.join(held, 'deckit-test-files');
+    fs.mkdirSync(files);
+    seed({ data, files, app: folder });
+    const devtools = driver.connect({ port, shots });
+    const output = fs.openSync(log, 'w');
+    const env = { ...process.env, DECKIT_DATA: data, DECKIT_INACTIVE: '1', DECKIT_DRIVER: String(port) };
+    const app = spawn(path.join(bundle, 'Contents', 'MacOS', 'Deckit'), [], { env, stdio: ['ignore', output, output] });
+    const stop = () => {
+        devtools.close();
+        if (app.exitCode !== null || app.signalCode !== null) return;
+        app.kill('SIGTERM');
+        spawn('sh', ['-c', `sleep 5; kill -9 ${app.pid} 2>/dev/null`], { detached: true, stdio: 'ignore' }).unref();
+    };
+    process.on('exit', () => {
+        stop();
+        for (const made of [data, held]) fs.rmSync(made, { recursive: true, force: true });
+    });
+    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
+    setTimeout(() => {
+        console.error(`[test] still running after ${limit} ms: ended`);
+        process.exit(1);
+    }, limit).unref();
+    const logged = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '');
+    process.env.DECKIT_DATA = data;
+    const { id } = require(path.join(folder, 'config', 'config.js')).config;
+    const endCore = () => {
+        throw new Error('endCore: not yet on the native app (5b2)');
     };
     return { ...devtools, endCore, logged, home: path.join(data, 'deckit'), data, files, id, stop };
 }

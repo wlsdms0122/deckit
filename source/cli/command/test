@@ -11,7 +11,8 @@
 // Mods mod's search, runs the core's tests, then drives Deckit.app, put together from the archive it builds first,
 // through the scenario, with data of its own that is thrown away. With areas named, only the unit files that go with
 // them and their checks of the scenario run, with the areas they need, in the scenario's order, on the app started
-// once; `--list` prints the areas. Exits 1 with a line for each check that failed. Screenshots and the app's log are
+// once; `--list` prints the areas. `--host swift` drives the native app instead, through its driver socket, without
+// the unit files or the core's tests. Exits 1 with a line for each check that failed. Screenshots and the app's log are
 // left in .build/test/.
 const fs = require('fs');
 const path = require('path');
@@ -24,7 +25,9 @@ const SCENARIO = require(path.join(root, 'source', 'cli', 'test', 'scenario.js')
 const OUT = path.join(root, '.build', 'test');
 const LIMIT = 300000;
 
-const USAGE = "usage: deckit test [--port <the main process's inspector port, default 9334>] [--list] [<area> ...]";
+const USAGE =
+    "usage: deckit test [--host electron|swift, default electron] [--port <the main process's inspector port, or with" +
+    " swift the driver's, default 9334>] [--list] [<area> ...]";
 const AREAS = SCENARIO.areas;
 // A unit file goes with the walk through the desktop unless it names the areas it goes with.
 const UNITS = {
@@ -42,10 +45,12 @@ const goesWith = (check) => UNITS[check] ?? ['desktop'];
 const args = process.argv.slice(2);
 const at = args.indexOf('--port');
 const port = at < 0 ? 9334 : Number(args.splice(at, 2)[1]);
+const hostAt = args.indexOf('--host');
+const host = hostAt < 0 ? 'electron' : args.splice(hostAt, 2)[1];
 const list = args.includes('--list');
 const named = args.filter((arg) => arg !== '--list');
 const unknown = named.filter((arg) => !AREAS.some(({ name }) => name === arg));
-if (unknown.length || !Number.isInteger(port) || port <= 0) {
+if (unknown.length || !Number.isInteger(port) || port <= 0 || !['electron', 'swift'].includes(host)) {
     console.error(USAGE);
     if (unknown.length)
         console.error(`no area ${unknown.join(', ')}: the areas are ${AREAS.map(({ name }) => name).join(', ')}`);
@@ -61,6 +66,8 @@ const runs = (name) => chosen.includes(name);
 const whole = chosen.length === AREAS.length;
 
 const main = async () => {
+    const native = host === 'swift';
+    if (native) console.log('[test] on the native app: no unit file and no test of the core run');
     execFileSync(path.join(__dirname, 'build'), { cwd: root, stdio: 'inherit' });
     const checks = [
         'channels.js',
@@ -113,20 +120,20 @@ const main = async () => {
         'activity.js',
         'all-mods.js',
     ];
-    for (const check of checks.filter((check) => goesWith(check).some(runs)))
+    for (const check of checks.filter((check) => !native && goesWith(check).some(runs)))
         execFileSync(process.execPath, ['--no-warnings', path.join(root, 'source', 'cli', 'test', check)], {
             stdio: 'inherit',
         });
     const core = path.join(root, 'source', 'deckit');
     const scratch = path.join(root, '.build', 'core-test');
-    if (runs('core'))
+    if (!native && runs('core'))
         execFileSync('swift', ['test', '--quiet', '--package-path', core, '--scratch-path', scratch], {
             stdio: 'inherit',
         });
     fs.rmSync(OUT, { recursive: true, force: true });
     fs.mkdirSync(OUT, { recursive: true });
     const log = path.join(OUT, 'log.txt');
-    const app = start({ seed: SCENARIO.seed, shots: OUT, log, port, limit: LIMIT });
+    const app = start({ seed: SCENARIO.seed, shots: OUT, log, port, limit: LIMIT, host });
     const report = await SCENARIO.run(app, chosen);
     app.stop();
     // The app quits with its core ended, as the core area left it, and is killed 5 s after it was asked to: the socket
