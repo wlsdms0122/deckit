@@ -1,5 +1,5 @@
-// The desktop of the app under test as its local seat sees it, read through WebKit's module: the windows and stages
-// laid, the pages on them, the Switcher's list, the Seats mod's item and view, and the desktop drawn as a person sees it.
+// The desktop of the app under test as its local seat sees it, read through a client's named calls: the windows
+// and panels laid, the Switcher's list, the Seats mod's item and view, and the desktop drawn as a person sees it.
 const fs = require('fs');
 const path = require('path');
 const { sleep, until } = require('./devtools.js');
@@ -20,39 +20,6 @@ const NAMES = Object.fromEntries(
 const ANSWERS = { allow: 'Allow', deny: 'Deny' };
 const ASKS = ' asks to sit';
 
-// A line of WebKit's module's `tree`, a view indented under its superview: its type, its frame in its superview,
-// whether it is hidden, whether it has its window's keyboard, the radius of the corners it cuts what is in it to, if
-// any, whether a layer transform draws it scaled, whether it is a material, its opacity, and the page it shows and the
-// rects of it that take the pointer, if one.
-function viewOf(line) {
-    const match = /^ *(\S+) \{\{([-\d.]+), ([-\d.]+)\}, \{([-\d.]+), ([-\d.]+)\}\}(.*)$/.exec(line);
-    if (!match) return null;
-    const [x, y, width, height] = match.slice(2, 6).map(Number);
-    const named = / page (\S+)/.exec(match[6])?.[1];
-    const page = named ? (/^\d+$/.test(named) ? Number(named) : named) : null;
-    const input = / input \[(.*?)\]/.exec(match[6])?.[1].split('|').filter(Boolean).map(rectOf) ?? null;
-    const responder = / responder/.test(match[6]);
-    const radius = Number(/ radius ([\d.]+)/.exec(match[6])?.[1]) || 0;
-    return {
-        type: match[1],
-        rect: { x, y, width, height },
-        hidden: / hidden/.test(match[6]),
-        responder,
-        radius,
-        scaled: / scaled/.test(match[6]),
-        material: / material \d+/.test(match[6]),
-        opacity: Number(/ alpha ([\d.]+)/.exec(match[6])?.[1] ?? 1),
-        page,
-        input,
-    };
-}
-
-// A rect as NSStringFromRect writes it, `{{x, y}, {width, height}}`.
-function rectOf(text) {
-    const [x, y, width, height] = text.match(/[-\d.]+/g).map(Number);
-    return { x, y, width, height };
-}
-
 // What a picture of a stage draws of `layers`, `desktopLaid`'s: from the backdrop up, each not hidden, whether it takes
 // the pointer or not, as the stage draws it.
 function drawn(layers) {
@@ -62,78 +29,20 @@ function drawn(layers) {
 
 // What reads the desktop through a client's (devtools.js, driver.js) calls, and `desktop()`, the session of the
 // desktop's page.
-function seat({ laid, pageAt: hit, capture, mouse, boxes, answer: box, pageById, compose, desktop }) {
-    // Every window of WebKit's module: its content's size, and its stages from the bottom, each whether it is shown
-    // and the pages on it, bottom to top, `{ id, width, height, stages: [{ shown, rect, pages: [{ id, url, name,
-    // opener, keyed, rect, clips, hidden, responder, input, scaled }] }] }`, a page's rect on its stage, through the
-    // clips it is drawn in, those clips' `{ rect, radius }` on the stage, outermost first, its name, opener and `keyed`
-    // those of a document a page opened beside itself (devtools.js's SURFACE), and `scaled` whether it or a clip it is in is drawn
-    // scaled. A page that waits on its dialog runs nothing: what it told last stands for it.
-    const laidNow = async () => {
-        const found = await laid();
-        return (found?.windows || []).map(({ id, tree }) => {
-            const lines = tree.split('\n');
-            const stages = [];
-            const origins = []; // by depth, each view's origin on the stage it is in
-            const cuts = []; // by depth, the views with rounded corners a view is in, and itself if it is one
-            const scaled = []; // by depth, whether a view or one it is in is drawn scaled
-            let first = null;
-            for (const line of lines) {
-                const view = viewOf(line);
-                if (!view) continue;
-                first ??= view;
-                const depth = (line.length - line.trimStart().length) / 2;
-                if (view.type === 'StageView') {
-                    stages.push({ shown: !view.hidden, rect: view.rect, pages: [], layers: [], depth });
-                    origins[depth] = { x: 0, y: 0 };
-                    continue;
-                }
-                const stage = stages.at(-1);
-                const inStage = stage && depth > stage.depth;
-                const parent = inStage ? origins[depth - 1] : null;
-                const at = parent ? { x: parent.x + view.rect.x, y: parent.y + view.rect.y } : null;
-                origins[depth] = at;
-                const around = (inStage && cuts[depth - 1]) || [];
-                cuts[depth] =
-                    view.radius && at ? [...around, { rect: { ...view.rect, ...at }, radius: view.radius }] : around;
-                scaled[depth] = view.scaled || (inStage && !!scaled[depth - 1]);
-                if (view.material && at && !view.hidden)
-                    stage.layers.push({
-                        material: true,
-                        rect: { ...view.rect, ...at },
-                        radius: view.radius,
-                        opacity: view.opacity,
-                    });
-                if (!view.page || !inStage) continue;
-                const [name, opener, keyed] = found.named[view.page] || ['', '', false];
-                stage.layers.push({
-                    id: view.page,
-                    url: found.urls[view.page] || '',
-                    name,
-                    opener,
-                    keyed,
-                    rect: { ...view.rect, ...at },
-                    clips: around,
-                    hidden: view.hidden,
-                    responder: view.responder,
-                    input: view.input,
-                    scaled: scaled[depth],
-                });
-                stage.pages.push(stage.layers.at(-1));
-            }
-            return { id, width: first?.rect.width, height: first?.rect.height, stages };
-        });
-    };
-    // The host window's desktop: its stage, `{ window, shown, rect, pages, layers, width, height }`, `window` the host
-    // window's id, its pages bottom to top, and `layers` them with the materials laid among them, each `{ material,
-    // rect, radius, opacity }`, or null.
-    const desktopLaid = async () => {
-        for (const window of await laidNow())
-            for (const stage of window.stages)
-                if (stage.pages.some(({ url }) => url.startsWith('deckit://desktop')))
-                    return { ...stage, window: window.id, width: window.width, height: window.height };
-        return null;
-    };
+function seat({
+    laidNow,
+    desktopLaid,
+    windows,
+    panels,
+    pageAt: hit,
+    capture,
+    mouse,
+    boxes,
+    answer: box,
+    pageById,
+    compose,
+    desktop,
+}) {
     // The id of the page a press at `point` on the desktop reaches, as the host window hit tests it, through the views
     // laid, their clips and the rects of each that take the pointer, or null where it reaches none.
     const pageAt = async ({ x, y }) => {
@@ -142,50 +51,22 @@ function seat({ laid, pageAt: hit, capture, mouse, boxes, answer: box, pageById,
         const at = { x: laid.rect.x + x, y: laid.rect.y + y };
         return hit(laid.window, at);
     };
-    // The windows on the desktop, back to front, as the local seat sees them: `{ id, mod, url, rect, key, content,
-    // scaled }` each, `mod` the mod whose page opened its content, `rect` its content's on the desktop, `key` whether
-    // its frame is drawn as the key window's, `content` the page its content is, and `scaled` whether it is drawn
-    // scaled.
-    const windowsNow = async () => {
-        const laid = (await desktopLaid())?.pages || [];
-        const windows = [];
-        laid.forEach((each, at) => {
-            const id = /^frame-(\d+)$/.exec(each.name)?.[1];
-            const content = laid[at + 1];
-            if (!id || !content || content.name === `buttons-${id}`) return;
-            const mod = /^deckit:\/\/([^./]+)\.mod/.exec(content.opener)?.[1] ?? null;
-            windows.push({
-                id: Number(id),
-                mod,
-                url: content.url,
-                rect: content.rect,
-                key: each.keyed,
-                content: content.id,
-                scaled: content.scaled,
-            });
-        });
-        return windows;
-    };
     // The mod of the local seat's key window, or null.
-    const keyMod = async () => (await windowsNow()).find(({ key }) => key)?.mod ?? null;
+    const keyMod = async () => (await windows()).find(({ key }) => key)?.mod ?? null;
     // The session of the content of mod `id`'s front window on the desktop, or null.
     const windowOf = async (id) => {
-        const front = (await windowsNow()).filter(({ mod }) => mod === id).at(-1);
+        const front = (await windows()).filter(({ mod }) => mod === id).at(-1);
         return front ? pageById(front.content) : null;
     };
     // The Switcher's list as it is laid on a screen of the local seat's, `{ id, rect }`, while it is open, its rows
     // drawn, or null. Its page stays laid once it opened, and draws no rows while the list is put away.
     const switcherLaid = async () => {
-        for (const window of await laidNow())
-            for (const stage of window.stages)
-                for (const page of stage.pages)
-                    if (page.name === 'deckit-overlay' && page.opener.startsWith('deckit://switcher.mod')) {
-                        const rows = await (
-                            await pageById(page.id)
-                        )?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
-                        return rows ? page : null;
-                    }
-        return null;
+        const page = (await panels()).find(({ mod, name }) => mod === 'switcher' && name === 'deckit-overlay');
+        if (!page) return null;
+        const rows = await (
+            await pageById(page.id)
+        )?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
+        return rows ? page : null;
     };
     // The Switcher's list put away by its key: it stays where no window of the test's app takes the keyboard from it.
     const switcherAway = async () => {
@@ -254,15 +135,9 @@ function seat({ laid, pageAt: hit, capture, mouse, boxes, answer: box, pageById,
         const data = await stagePicture(laid, rect, scale);
         if (typeof data === 'string') await compose(name, [{ session, data }], options);
     };
-    // The windows of the mod `mod` the host window lays over the desktop's page, the local seat's screen, as
-    // `desktopLaid` has each: one on another seat's screen alone lies under the backdrop and is left out.
-    const laidOf = async (mod) => {
-        const laid = (await desktopLaid())?.pages ?? [];
-        const over = laid.findIndex(({ url }) => /^deckit:\/\/desktop\//.test(url ?? ''));
-        return laid
-            .slice(over + 1)
-            .filter(({ opener, name }) => opener?.startsWith(`deckit://${mod}.mod`) && /^deckit-window-/.test(name));
-    };
+    // The panel windows of the mod `mod` on the local seat's screen, as `panels` has each.
+    const laidOf = async (mod) =>
+        (await panels()).filter((page) => page.mod === mod && /^deckit-window-/.test(page.name));
     // The machine's press in the middle of what `selector` finds in the laid page `page`, the local seat's: where
     // it pressed on the stage, or null where nothing is found there.
     const pressIn = (page, selector) => pressOn(page, `document.querySelector(${JSON.stringify(selector)})`);
@@ -372,7 +247,7 @@ function seat({ laid, pageAt: hit, capture, mouse, boxes, answer: box, pageById,
         laidNow,
         desktopLaid,
         pageAt,
-        windowsNow,
+        windowsNow: windows,
         keyMod,
         windowOf,
         switcherLaid,

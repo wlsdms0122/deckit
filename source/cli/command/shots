@@ -237,12 +237,7 @@ async function draw(app, look, shots, origin) {
         openFromMods,
         laidOf,
         pressIn,
-    } = seat({
-        main,
-        pageById,
-        compose,
-        desktop: () => desktop,
-    });
+    } = seat({ ...app, desktop: () => desktop });
     const missed = [];
     // `take(name)` draws surface `name`, which is missed if it threw or drew nothing.
     const surface = async (name, take) => {

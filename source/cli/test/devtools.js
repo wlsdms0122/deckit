@@ -34,6 +34,39 @@ async function until(probe, ms = 6000) {
 }
 
 // `port` is the main process's inspector's, and `module` the path of WebKit's module (deckit-web.node).
+// A line of WebKit's module's `tree`, a view indented under its superview: its type, its frame in its superview,
+// whether it is hidden, whether it has its window's keyboard, the radius of the corners it cuts what is in it to, if
+// any, whether a layer transform draws it scaled, whether it is a material, its opacity, and the page it shows and the
+// rects of it that take the pointer, if one.
+function viewOf(line) {
+    const match = /^ *(\S+) \{\{([-\d.]+), ([-\d.]+)\}, \{([-\d.]+), ([-\d.]+)\}\}(.*)$/.exec(line);
+    if (!match) return null;
+    const [x, y, width, height] = match.slice(2, 6).map(Number);
+    const named = / page (\S+)/.exec(match[6])?.[1];
+    const page = named ? (/^\d+$/.test(named) ? Number(named) : named) : null;
+    const input = / input \[(.*?)\]/.exec(match[6])?.[1].split('|').filter(Boolean).map(rectOf) ?? null;
+    const responder = / responder/.test(match[6]);
+    const radius = Number(/ radius ([\d.]+)/.exec(match[6])?.[1]) || 0;
+    return {
+        type: match[1],
+        rect: { x, y, width, height },
+        hidden: / hidden/.test(match[6]),
+        responder,
+        radius,
+        scaled: / scaled/.test(match[6]),
+        material: / material \d+/.test(match[6]),
+        opacity: Number(/ alpha ([\d.]+)/.exec(match[6])?.[1] ?? 1),
+        page,
+        input,
+    };
+}
+
+// A rect as NSStringFromRect writes it, `{{x, y}, {width, height}}`.
+function rectOf(text) {
+    const [x, y, width, height] = text.match(/[-\d.]+/g).map(Number);
+    return { x, y, width, height };
+}
+
 function connect({ port, shots, module }) {
     const sessions = new Map(); // page id -> session
     const thrown = [];
@@ -169,6 +202,113 @@ function connect({ port, shots, module }) {
             return { windows: webkit.windows().map((id) => ({ id, tree: webkit.tree(id) })), urls, named };`);
     // The id of the page a press at `at` in the window `window` reaches, as the window hit tests it, or null.
     const pageAt = (window, at) => main(`return webkit.pageAt(${window}, ${JSON.stringify(at)})`);
+    // Every window of WebKit's module: its content's size, and its stages from the bottom, each whether it is shown
+    // and the pages on it, bottom to top, `{ id, width, height, stages: [{ shown, rect, pages: [{ id, url, name,
+    // opener, keyed, rect, clips, hidden, responder, input, scaled }] }] }`, a page's rect on its stage, through the
+    // clips it is drawn in, those clips' `{ rect, radius }` on the stage, outermost first, its name, opener and `keyed`
+    // those of a document a page opened beside itself (SURFACE), and `scaled` whether it or a clip it is in is drawn
+    // scaled. A page that waits on its dialog runs nothing: what it told last stands for it.
+    const laidNow = async () => {
+        const found = await laid();
+        return (found?.windows || []).map(({ id, tree }) => {
+            const lines = tree.split('\n');
+            const stages = [];
+            const origins = []; // by depth, each view's origin on the stage it is in
+            const cuts = []; // by depth, the views with rounded corners a view is in, and itself if it is one
+            const scaled = []; // by depth, whether a view or one it is in is drawn scaled
+            let first = null;
+            for (const line of lines) {
+                const view = viewOf(line);
+                if (!view) continue;
+                first ??= view;
+                const depth = (line.length - line.trimStart().length) / 2;
+                if (view.type === 'StageView') {
+                    stages.push({ shown: !view.hidden, rect: view.rect, pages: [], layers: [], depth });
+                    origins[depth] = { x: 0, y: 0 };
+                    continue;
+                }
+                const stage = stages.at(-1);
+                const inStage = stage && depth > stage.depth;
+                const parent = inStage ? origins[depth - 1] : null;
+                const at = parent ? { x: parent.x + view.rect.x, y: parent.y + view.rect.y } : null;
+                origins[depth] = at;
+                const around = (inStage && cuts[depth - 1]) || [];
+                cuts[depth] =
+                    view.radius && at ? [...around, { rect: { ...view.rect, ...at }, radius: view.radius }] : around;
+                scaled[depth] = view.scaled || (inStage && !!scaled[depth - 1]);
+                if (view.material && at && !view.hidden)
+                    stage.layers.push({
+                        material: true,
+                        rect: { ...view.rect, ...at },
+                        radius: view.radius,
+                        opacity: view.opacity,
+                    });
+                if (!view.page || !inStage) continue;
+                const [name, opener, keyed] = found.named[view.page] || ['', '', false];
+                stage.layers.push({
+                    id: view.page,
+                    url: found.urls[view.page] || '',
+                    name,
+                    opener,
+                    keyed,
+                    rect: { ...view.rect, ...at },
+                    clips: around,
+                    hidden: view.hidden,
+                    responder: view.responder,
+                    input: view.input,
+                    scaled: scaled[depth],
+                });
+                stage.pages.push(stage.layers.at(-1));
+            }
+            return { id, width: first?.rect.width, height: first?.rect.height, stages };
+        });
+    };
+    // The host window's desktop: its stage, `{ window, shown, rect, pages, layers, width, height }`, `window` the host
+    // window's id, its pages bottom to top, and `layers` them with the materials laid among them, each `{ material,
+    // rect, radius, opacity }`, or null.
+    const desktopLaid = async () => {
+        for (const window of await laidNow())
+            for (const stage of window.stages)
+                if (stage.pages.some(({ url }) => url.startsWith('deckit://desktop')))
+                    return { ...stage, window: window.id, width: window.width, height: window.height };
+        return null;
+    };
+    // The windows on the desktop, back to front, as the local seat sees them: `{ id, mod, url, rect, key, content,
+    // scaled }` each, `mod` the mod whose page opened its content, `rect` its content's on the desktop, `key` whether
+    // its frame is drawn as the key window's, `content` the page its content is, and `scaled` whether it is drawn
+    // scaled.
+    const windows = async () => {
+        const laid = (await desktopLaid())?.pages || [];
+        const windows = [];
+        laid.forEach((each, at) => {
+            const id = /^frame-(\d+)$/.exec(each.name)?.[1];
+            const content = laid[at + 1];
+            if (!id || !content || content.name === `buttons-${id}`) return;
+            const mod = /^deckit:\/\/([^./]+)\.mod/.exec(content.opener)?.[1] ?? null;
+            windows.push({
+                id: Number(id),
+                mod,
+                url: content.url,
+                rect: content.rect,
+                key: each.keyed,
+                content: content.id,
+                scaled: content.scaled,
+            });
+        });
+        return windows;
+    };
+    // The panel windows the host window lays: each page a mod's page opened as a window over the desktop's page, the
+    // local seat's screen, or as the overlay on any stage, `{ mod, ...page }`, the page as `desktopLaid` has it.
+    const panels = async () => {
+        const modOf = (page) => /^deckit:\/\/([^./]+)\.mod/.exec(page.opener ?? '')?.[1];
+        const laid = (await desktopLaid())?.pages ?? [];
+        const over = laid.findIndex(({ url }) => /^deckit:\/\/desktop\//.test(url ?? ''));
+        const windowed = laid.slice(over + 1).filter((page) => modOf(page) && /^deckit-window-/.test(page.name));
+        const overlays = (await laidNow()).flatMap(({ stages }) =>
+            stages.flatMap(({ pages }) => pages.filter((page) => modOf(page) && page.name === 'deckit-overlay'))
+        );
+        return [...windowed, ...overlays].map((page) => ({ mod: modOf(page), ...page }));
+    };
     // A picture of `layers`, WebKit's module's capture's, `rect` of them at `scale` pixels a point: a PNG in base64.
     const capture = (layers, options) =>
         main(`return webkit.capture(${JSON.stringify(layers)}, ${JSON.stringify(options)})`);
@@ -321,6 +461,10 @@ function connect({ port, shots, module }) {
         thrown,
         close,
         laid,
+        laidNow,
+        desktopLaid,
+        windows,
+        panels,
         pageAt,
         capture,
         mouse,
