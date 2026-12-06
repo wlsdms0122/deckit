@@ -40,7 +40,18 @@ final class Fonts {
     // MARK: - Public
     func bind(_ channels: LayerChannels) throws {
         try channels.answer(Channels.ShellFonts.installed) { _, _ in
-            .array(NSFontManager.shared.availableFontFamilies.map(JSONValue.string))
+            let manager = NSFontManager.shared
+            let fixed = Set(
+                (manager.availableFontNames(with: .fixedPitchFontMask) ?? []).compactMap { name in
+                    NSFont(name: name, size: 0)?.familyName
+                }
+            )
+            let families = manager.availableFontFamilies
+
+            return .object([
+                "families": .array(families.map(JSONValue.string)),
+                "monospaced": .array(families.filter(fixed.contains).map(JSONValue.string))
+            ])
         }
         try channels.answer(Channels.ShellFonts.set) { [weak self] payload, _ in
             guard let self else { throw CallError("the shell has ended") }
