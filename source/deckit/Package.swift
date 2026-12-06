@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "DeckitKit", targets: ["DeckitKit"]),
         .library(name: "DeckitShell", targets: ["DeckitShell"]),
         .executable(name: "deckit", targets: ["DeckitServer"]),
+        .executable(name: "DeckitApp", targets: ["DeckitApp"]),
         .executable(name: "packages-Package", targets: ["PackagesPackage"])
     ],
     targets: [
@@ -132,6 +133,20 @@ let package = Package(
                 "DeckitKit"
             ],
             path: "mods/packages/native/Package"
+        ),
+        .executableTarget(
+            name: "DeckitApp",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitWire",
+                "DeckitSystem",
+                "DeckitWeb",
+                "DeckitNative",
+                "DeckitKit",
+                "DeckitShell"
+            ],
+            path: "deckit-app/Sources/DeckitApp"
         ),
         .executableTarget(
             name: "DeckitServer",
