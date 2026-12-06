@@ -61,7 +61,7 @@ function seat({
     // The Switcher's list as it is laid on a screen of the local seat's, `{ id, rect }`, while it is open, its rows
     // drawn, or null. Its page stays laid once it opened, and draws no rows while the list is put away.
     const switcherLaid = async () => {
-        const page = (await panels()).find(({ mod, name }) => mod === 'switcher' && name === 'deckit-overlay');
+        const page = (await panels()).find(({ mod, kind }) => mod === 'switcher' && kind === 'overlay');
         if (!page) return null;
         const rows = await (
             await pageById(page.id)
@@ -136,8 +136,7 @@ function seat({
         if (typeof data === 'string') await compose(name, [{ session, data }], options);
     };
     // The panel windows of the mod `mod` on the local seat's screen, as `panels` has each.
-    const laidOf = async (mod) =>
-        (await panels()).filter((page) => page.mod === mod && /^deckit-window-/.test(page.name));
+    const laidOf = async (mod) => (await panels()).filter((page) => page.mod === mod && page.kind === 'window');
     // The machine's press in the middle of what `selector` finds in the laid page `page`, the local seat's: where
     // it pressed on the stage, or null where nothing is found there.
     const pressIn = (page, selector) => pressOn(page, `document.querySelector(${JSON.stringify(selector)})`);

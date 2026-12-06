@@ -298,7 +298,8 @@ function connect({ port, shots, module }) {
         return windows;
     };
     // The panel windows the host window lays: each page a mod's page opened as a window over the desktop's page, the
-    // local seat's screen, or as the overlay on any stage, `{ mod, ...page }`, the page as `desktopLaid` has it.
+    // local seat's screen, or as the overlay on any stage, `{ kind, mod, ...page }`, `kind` `window` or `overlay`, the
+    // page as `desktopLaid` has it.
     const panels = async () => {
         const modOf = (page) => /^deckit:\/\/([^./]+)\.mod/.exec(page.opener ?? '')?.[1];
         const laid = (await desktopLaid())?.pages ?? [];
@@ -307,7 +308,10 @@ function connect({ port, shots, module }) {
         const overlays = (await laidNow()).flatMap(({ stages }) =>
             stages.flatMap(({ pages }) => pages.filter((page) => modOf(page) && page.name === 'deckit-overlay'))
         );
-        return [...windowed, ...overlays].map((page) => ({ mod: modOf(page), ...page }));
+        return [
+            ...windowed.map((page) => ({ kind: 'window', mod: modOf(page), ...page })),
+            ...overlays.map((page) => ({ kind: 'overlay', mod: modOf(page), ...page })),
+        ];
     };
     // A picture of `layers`, WebKit's module's capture's, `rect` of them at `scale` pixels a point: a PNG in base64.
     const capture = (layers, options) =>
