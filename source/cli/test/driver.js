@@ -2,7 +2,7 @@
 // connects to it, and each call is a JSON line `{ id, kind, ... }` answered `{ id, value }` or `{ id, error }`. Mod
 // pages go by their mod's id, web pages by their number.
 const net = require('net');
-const { sleep, until, parses, THROWN, GATHER, ALT, CTRL, META, SHIFT } = require('./devtools.js');
+const { sleep, until, parses, THROWN, GATHER, SURFACE, ALT, CTRL, META, SHIFT } = require('./devtools.js');
 
 const ANSWER = 15000;
 const MODIFIERS = [
@@ -158,6 +158,50 @@ function connect({ port }) {
         }
     }
 
+    // The named calls devtools.js has, each a driver kind or made of them.
+    // A page's id as the driver knows it, from its text: a web page's number, or its mod's id.
+    const idOf = (text) => (/^\d+$/.test(String(text)) ? Number(text) : String(text));
+    const valueOf = (answer) => ('error' in answer ? { error: answer.error } : answer.value);
+    const surfaces = {}; // page id -> what SURFACE told of it last
+    async function laid() {
+        const answer = await call('laid', {});
+        if ('error' in answer) return { error: answer.error };
+        const { windows, urls } = answer.value;
+        const named = {};
+        for (const [id, url] of Object.entries(urls)) {
+            if (url !== 'about:blank') continue;
+            const told = await Promise.race([evaluateIn(idOf(id), SURFACE), sleep(1000)]);
+            if (Array.isArray(told)) surfaces[id] = told;
+            named[id] = surfaces[id] ?? null;
+        }
+        return { windows, urls, named };
+    }
+    const pageAt = async (window, at) => valueOf(await call('pageAt', { window, ...at }));
+    const mouse = async (page, event) =>
+        valueOf(await call('mouse', { page: idOf(page), button: 0, clicks: 1, ...event }));
+    async function materialsNow() {
+        const found = await laid();
+        return (found.windows ?? [])
+            .flatMap(({ tree }) => tree.split('\n'))
+            .filter((line) => /^ *MaterialView /.test(line))
+            .map((line) => line.trim());
+    }
+    async function materials(during) {
+        if (!during) return materialsNow();
+        const seen = [];
+        const end = Date.now() + during;
+        while (Date.now() < end) {
+            seen.push(await materialsNow());
+            await sleep(4);
+        }
+        return seen;
+    }
+    async function evaluateBody(id, source, world = 'page') {
+        const expression = `(async () => {\n${source}\n})()`;
+        const answer = await call('evaluate', { page: idOf(id), expression, world });
+        return 'error' in answer ? { error: answer.error } : JSON.stringify(answer.value);
+    }
+
     const close = () => {
         clearInterval(gathering);
         socket?.destroy();
@@ -175,6 +219,14 @@ function connect({ port }) {
         webPage,
         thrown,
         close,
+        laid,
+        pageAt,
+        capture: notYet('capture'),
+        mouse,
+        boxes: notYet('boxes'),
+        answer: notYet('answer'),
+        materials,
+        evaluateBody,
     };
 }
 

@@ -28,7 +28,8 @@ function viewOf(line) {
     const match = /^ *(\S+) \{\{([-\d.]+), ([-\d.]+)\}, \{([-\d.]+), ([-\d.]+)\}\}(.*)$/.exec(line);
     if (!match) return null;
     const [x, y, width, height] = match.slice(2, 6).map(Number);
-    const page = Number(/ page (\d+)/.exec(match[6])?.[1]) || null;
+    const named = / page (\S+)/.exec(match[6])?.[1];
+    const page = named ? (/^\d+$/.test(named) ? Number(named) : named) : null;
     const input = / input \[(.*?)\]/.exec(match[6])?.[1].split('|').filter(Boolean).map(rectOf) ?? null;
     const responder = / responder/.test(match[6]);
     const radius = Number(/ radius ([\d.]+)/.exec(match[6])?.[1]) || 0;

@@ -19,7 +19,10 @@ import DeckitWeb
 // - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first;
 // - `mouse { page, type, x, y, button, clicks }`: `down`, `up`, `dragged` or `moved` at the point from the page's
 //   top left, a press giving the page the keyboard first;
-// - `kill { page }`: the page's web process ended.
+// - `kill { page }`: the page's web process ended;
+// - `laid`: `{ windows: [{ id, tree }], urls }`, every window's views a line each, as WebKit's module writes its
+//   tree, and every page's address by its id;
+// - `pageAt { window, x, y }`: the id of the page a press at the point of the window's content reaches, or null.
 // Input goes to the page's view alone, in the window it is in.
 @MainActor
 final class Driver {
@@ -90,6 +93,12 @@ final class Driver {
             try end(view(of: call["page"]))
             return .null
 
+        case "laid":
+            return laid()
+
+        case "pageAt":
+            return try pageAt(call)
+
         default:
             throw Failure("no call \(call["kind"] ?? .null)")
         }
@@ -104,6 +113,60 @@ final class Driver {
         }
 
         return mods + webs
+    }
+
+    private func laid() -> JSONValue {
+        let open = pages()
+        let windows = NSApp.windows.compactMap { window in
+            window.contentView.map { content in
+                JSONValue.object([
+                    "id": .number(Double(window.windowNumber)),
+                    "tree": .string(tree(of: content, pages: open))
+                ])
+            }
+        }
+        let urls = Dictionary(open.map { page in
+            (JSONName(Self.name(page.id)), JSONValue.string(page.view.url?.absoluteString ?? ""))
+        }) { first, _ in first }
+
+        return .object(["windows": .array(windows), "urls": .object(urls)])
+    }
+
+    private func tree(of view: NSView, pages open: [(id: JSONValue, view: WKWebView)], depth: Int = 0) -> String {
+        let page = open.first { $0.view === view }
+        let region = modPages().first { $0.view === view }?.inputRegion
+        let effect = view as? NSVisualEffectView
+            ?? (Self.isMaterial(view) ? view.subviews.lazy.compactMap { $0 as? NSVisualEffectView }.first : nil)
+        let cut = view.layer.flatMap { $0.masksToBounds && $0.cornerRadius > 0 ? $0.cornerRadius : nil }
+        let line = String(repeating: "  ", count: depth)
+            + "\(type(of: view)) \(NSStringFromRect(view.frame))\(view.isHidden ? " hidden" : "")"
+            + "\(view.isFlipped ? " flipped" : "")"
+            + "\(view.window?.firstResponder === view ? " responder" : "")"
+            + (cut.map { " radius \($0)" } ?? "")
+            + (view.layer.map { CATransform3DIsIdentity($0.transform) ? "" : " scaled" } ?? "")
+            + (effect.map { " material \($0.material.rawValue)" } ?? "")
+            + (view.alphaValue < 1 ? " alpha \(view.alphaValue)" : "")
+            + (page.map { " page \(Self.name($0.id))" } ?? "")
+            + (region.map { " input [\($0.map(NSStringFromRect).joined(separator: "|"))]" } ?? "")
+        let inside = Self.isMaterial(view) ? [] : view.subviews
+
+        return ([line] + inside.map { tree(of: $0, pages: open, depth: depth + 1) }).joined(separator: "\n")
+    }
+
+    // As the window finds the view a press goes to, from its content's top left.
+    private func pageAt(_ call: [JSONName: JSONValue]) throws -> JSONValue {
+        let number = Self.number(call["window"])
+        guard let content = NSApp.windows.first(where: { Double($0.windowNumber) == number })?.contentView else {
+            throw Failure("no window \(call["window"] ?? .null)")
+        }
+        let x = Self.number(call["x"]) ?? 0
+        let y = Self.number(call["y"]) ?? 0
+        let local = CGPoint(x: x, y: content.isFlipped ? y : content.bounds.height - y)
+        guard let hit = content.hitTest(content.superview.map { content.convert(local, to: $0) } ?? local) else {
+            return .null
+        }
+
+        return pages().first { hit.isDescendant(of: $0.view) }?.id ?? .null
     }
 
     private func view(of page: JSONValue?) throws -> WKWebView {
@@ -236,6 +299,20 @@ final class Driver {
     private static func flags(_ value: JSONValue?) -> NSEvent.ModifierFlags {
         guard case let .array(names) = value else { return [] }
         return names.reduce(into: []) { flags, name in flags.formUnion(modifiers[text(name) ?? ""] ?? []) }
+    }
+
+    // A page's id as text: a mod's id, or a web page's number.
+    private static func name(_ id: JSONValue) -> String {
+        switch id {
+        case let .string(text): text
+        case let .number(number): String(Int(number))
+        default: ""
+        }
+    }
+
+    // DeckitShell's material view, whose glass is its visual effect view.
+    private static func isMaterial(_ view: NSView) -> Bool {
+        String(describing: type(of: view)) == "MaterialView"
     }
 
     private static func text(_ value: JSONValue?) -> String? {

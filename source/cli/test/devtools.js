@@ -376,4 +376,4 @@ async function evaluate(send, expression) {
     return result.result?.result?.value;
 }
 
-module.exports = { connect, until, sleep, parses, THROWN, GATHER, ALT, CTRL, META, SHIFT };
+module.exports = { connect, until, sleep, parses, THROWN, GATHER, SURFACE, ALT, CTRL, META, SHIFT };
