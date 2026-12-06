@@ -161,7 +161,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         attach.onTitled = { [weak self] title in self?.window?.title = title }
         shell = attach
         if let driverPort {
-            let driver = Driver(port: driverPort) { maker.open }
+            let driver = Driver(port: driverPort, desktop: attach.desktop) { maker.open }
             driver.start()
             self.driver = driver
         }

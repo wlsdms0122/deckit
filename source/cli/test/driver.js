@@ -177,6 +177,8 @@ function connect({ port }) {
         return { windows, urls, named };
     }
     const pageAt = async (window, at) => valueOf(await call('pageAt', { window, ...at }));
+    const windows = async () => valueOf(await call('windows', {}));
+    const panels = async () => valueOf(await call('panels', {}));
     const mouse = async (page, event) =>
         valueOf(await call('mouse', { page: idOf(page), button: 0, clicks: 1, ...event }));
     async function materialsNow() {
@@ -222,8 +224,8 @@ function connect({ port }) {
         laid,
         laidNow: notYet('laidNow'),
         desktopLaid: notYet('desktopLaid'),
-        windows: notYet('windows'),
-        panels: notYet('panels'),
+        windows,
+        panels,
         pageAt,
         capture: notYet('capture'),
         mouse,

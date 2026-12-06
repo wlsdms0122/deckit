@@ -22,7 +22,11 @@ import DeckitWeb
 // - `kill { page }`: the page's web process ended;
 // - `laid`: `{ windows: [{ id, tree }], urls }`, every window's views a line each, as WebKit's module writes its
 //   tree, and every page's address by its id;
-// - `pageAt { window, x, y }`: the id of the page a press at the point of the window's content reaches, or null.
+// - `pageAt { window, x, y }`: the id of the page a press at the point of the window's content reaches, or null;
+// - `windows`: `[{ id, mod, url, rect, key, content, scaled }]`, the local seat's normal windows not minimized, back
+//   to front, `key` whether it is the seat's key window and `content` its content page's id;
+// - `panels`: `[{ kind, mod, id, url, rect }]`, the local seat's panel windows, `kind` `window`, then the overlays
+//   laid over its windows' pages, `kind` `overlay`, `id` the page's id or null where `pages` has none.
 // Input goes to the page's view alone, in the window it is in.
 @MainActor
 final class Driver {
@@ -43,11 +47,13 @@ final class Driver {
     private static let characters = ["Enter": "\r", "Tab": "\t", "Backspace": "\u{7F}", "Escape": "\u{1B}"]
 
     var web: WebPages?
+    private let desktop: Desktop
     private let modPages: @MainActor () -> [ModPage]
     private var socket: DriverSocket?
 
     // MARK: - Initializer
-    init(port: UInt16, modPages: @escaping @MainActor () -> [ModPage]) {
+    init(port: UInt16, desktop: Desktop, modPages: @escaping @MainActor () -> [ModPage]) {
+        self.desktop = desktop
         self.modPages = modPages
         socket = DriverSocket(port: port, heard: { [weak self] message in self?.answer(message) }, closed: {})
     }
@@ -99,6 +105,12 @@ final class Driver {
         case "pageAt":
             return try pageAt(call)
 
+        case "windows":
+            return .array(windows())
+
+        case "panels":
+            return .array(panels())
+
         default:
             throw Failure("no call \(call["kind"] ?? .null)")
         }
@@ -113,6 +125,41 @@ final class Driver {
         }
 
         return mods + webs
+    }
+
+    private func windows() -> [JSONValue] {
+        desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }.map { fact in
+            let content = desktop.pagesRead(fact.id).first { $0.part == "content" }
+            return .object([
+                "id": .number(Double(fact.id)),
+                "mod": .string(fact.mod),
+                "url": Self.address(content?.page),
+                "rect": Self.rect(fact.frame),
+                "key": .bool(fact.key.contains(Desktop.local)),
+                "content": .string(fact.mod),
+                "scaled": .bool(false)
+            ])
+        }
+    }
+
+    private func panels() -> [JSONValue] {
+        let open = pages()
+        let windows = desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }
+        let panels = desktop.panelsRead(Desktop.local)
+        let laid = { (kind: String, fact: Desktop.WindowFact, part: String) in
+            self.desktop.pagesRead(fact.id).filter { $0.part == part }.map { page in
+                JSONValue.object([
+                    "kind": .string(kind),
+                    "mod": .string(fact.mod),
+                    "id": open.first { $0.view === page.page.view }?.id ?? .null,
+                    "url": Self.address(page.page),
+                    "rect": Self.rect(page.rect)
+                ])
+            }
+        }
+
+        return panels.flatMap { laid("window", $0, "content") }
+            + (windows + panels).flatMap { laid("overlay", $0, "overlay") }
     }
 
     private func laid() -> JSONValue {
@@ -311,6 +358,16 @@ final class Driver {
     }
 
     // DeckitShell's material view, whose glass is its visual effect view.
+    private static func address(_ page: (any StagePage)?) -> JSONValue {
+        .string((page?.view as? WKWebView)?.url?.absoluteString ?? "")
+    }
+
+    private static func rect(_ rect: Rect) -> JSONValue {
+        .object([
+            "x": .number(rect.x), "y": .number(rect.y), "width": .number(rect.width), "height": .number(rect.height)
+        ])
+    }
+
     private static func isMaterial(_ view: NSView) -> Bool {
         String(describing: type(of: view)) == "MaterialView"
     }

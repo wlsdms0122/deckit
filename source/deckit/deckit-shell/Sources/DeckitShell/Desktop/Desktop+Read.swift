@@ -22,14 +22,14 @@ extension Desktop {
 
     // A window or a panel window as it is read: `edge` a panel window's in the bar, `key` the seats whose keyboard it
     // holds in the order they sat, and `bar` and `title` a normal window's.
-    struct WindowFact {
-        let id: Int
+    public struct WindowFact {
+        public let id: Int
         let panel: Bool
-        let mod: String
+        public let mod: String
         let edge: String?
-        let frame: Rect
-        let key: [String]
-        let minimized: Bool
+        public let frame: Rect
+        public let key: [String]
+        public let minimized: Bool
         let zoomed: Bool
         let tile: String?
         let bar: Layout.Bar?
@@ -38,11 +38,11 @@ extension Desktop {
 
     // A page a window shows: the part of the window it is, a child's mod, where it lies on the desktop, and the seats
     // whose keys go to it, in the order they sat.
-    struct PageFact {
-        let page: any StagePage
-        let part: String
+    public struct PageFact {
+        public let page: any StagePage
+        public let part: String
         let name: String?
-        let rect: Rect
+        public let rect: Rect
         let typing: [String]
     }
 
@@ -64,7 +64,7 @@ extension Desktop {
     }
 
     // The panel windows on `seat`'s screen.
-    func panelsRead(_ seat: String) -> [WindowFact] {
+    public func panelsRead(_ seat: String) -> [WindowFact] {
         panelsStanding(seat).map { panel, frame in
             WindowFact(
                 id: panel.id,
@@ -84,7 +84,7 @@ extension Desktop {
 
     // MARK: - Public
     // The normal windows in the order of `seat`, front to back, those it minimized too.
-    func windowsRead(_ seat: String) -> [WindowFact] {
+    public func windowsRead(_ seat: String) -> [WindowFact] {
         manager.orderOf(seat).reversed().compactMap { id in windowRead(id, for: seat) }
     }
 
@@ -114,7 +114,7 @@ extension Desktop {
     // The pages the normal window or panel window `id` shows: its content, the children its mod's regions lay in it,
     // each named by its mod, then the overlays over them: of its mod's page where it is the page's front window, laid
     // at its frame, or over the stage for a panel window, then of each child.
-    func pagesRead(_ id: Int) -> [PageFact] {
+    public func pagesRead(_ id: Int) -> [PageFact] {
         let panel = panelsStanding().first { $0.panel.id == id }
         let window = windows[id]
         guard let mod = window?.mod ?? panel?.panel.mod,
