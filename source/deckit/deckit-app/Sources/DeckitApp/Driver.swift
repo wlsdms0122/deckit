@@ -23,6 +23,8 @@ import DeckitWeb
 // - `kill { page }`: the page's web process ended;
 // - `laid`: `{ windows: [{ id, tree }], urls }`, every window's views a line each, as WebKit's module writes its
 //   tree, and every page's address by its id;
+// - `putInput { page, event }`: the event put into a principal's page for the seat its `source` names, as the shell
+//   puts a seat's input;
 // - `pageAt { window, x, y }`: the id of the page a press at the point of the window's content reaches, or null;
 // - `windows`: `[{ id, mod, url, rect, key, content, scaled }]`, the local seat's normal windows not minimized, back
 //   to front, `key` whether it is the seat's key window and `content` its content page's id;
@@ -105,6 +107,11 @@ final class Driver {
 
         case "pageAt":
             return try pageAt(call)
+
+        case "putInput":
+            guard case let .object(event)? = call["event"] else { throw Failure("an event is put") }
+            try desktop.put(try stagePage(of: call["page"]), event)
+            return .null
 
         case "windows":
             return .array(windows())
@@ -222,6 +229,17 @@ final class Driver {
         }
 
         return pages().first { hit.isDescendant(of: $0.view) }?.id ?? .null
+    }
+
+    private func stagePage(of page: JSONValue?) throws -> any StagePage {
+        let open = modPages().flatMap { mod in
+            [(JSONValue.string(mod.mod), mod as any StagePage)] + mod.surfaces.map { name, surface in
+                (JSONValue.string("\(mod.mod)/\(name)"), surface as any StagePage)
+            }
+        }
+        guard let found = open.first(where: { id, _ in id == page }) else { throw Failure("no page \(page ?? .null)") }
+
+        return found.1
     }
 
     private func view(of page: JSONValue?) throws -> WKWebView {

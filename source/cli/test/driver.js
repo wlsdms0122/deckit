@@ -2,7 +2,7 @@
 // connects to it, and each call is a JSON line `{ id, kind, ... }` answered `{ id, value }` or `{ id, error }`. Mod
 // pages go by their mod's id, web pages by their number.
 const net = require('net');
-const { sleep, until, parses, THROWN, GATHER, SURFACE, ALT, CTRL, META, SHIFT } = require('./devtools.js');
+const { laidOf, sleep, until, parses, THROWN, GATHER, SURFACE, ALT, CTRL, META, SHIFT } = require('./devtools.js');
 
 const ANSWER = 15000;
 const MODIFIERS = [
@@ -177,7 +177,9 @@ function connect({ port }) {
         }
         return { windows, urls, named };
     }
+    const laidNow = async () => laidOf(await laid());
     const pageAt = async (window, at) => valueOf(await call('pageAt', { window, ...at }));
+    const putInput = async (page, event) => valueOf(await call('putInput', { page: idOf(page), event }));
     // The answer's value, or its error thrown.
     const valued = (answer) => {
         if ('error' in answer) throw new Error(answer.error);
@@ -228,11 +230,12 @@ function connect({ port }) {
         thrown,
         close,
         laid,
-        laidNow: notYet('laidNow'),
+        laidNow,
         desktopLaid: notYet('desktopLaid'),
         windows,
         panels,
         pageAt,
+        putInput,
         capture: notYet('capture'),
         mouse,
         boxes: notYet('boxes'),

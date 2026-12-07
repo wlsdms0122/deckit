@@ -35,13 +35,13 @@ const UNWATCH = `(() => {
     return true;
 })()`;
 
-async function run({ check, main, laidNow, desktopLaid, windowsNow, open }) {
+async function run({ check, main, putInput, laidNow, desktopLaid, windowsNow, open }) {
     const a = await open('mods');
     const b = await open('editor');
     if (!a || !b) return check('input: two windows are open to put input into', false, `${!!a} ${!!b}`);
     for (const page of [a, b]) await page.evaluate(WATCH);
     const put = async (page, event, source = SEAT) => {
-        const answer = await main(`return webkit.putInput(${page.id}, ${JSON.stringify({ ...event, source })})`);
+        const answer = await putInput(page.id, { ...event, source });
         await sleep(60);
         return answer;
     };
