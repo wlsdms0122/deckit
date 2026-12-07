@@ -69,9 +69,9 @@ final class Driver {
         Task {
             do {
                 let value = try await run(call)
-                socket?.say(.object(["id": id, "value": value]))
+                try socket?.say(.object(["id": id, "value": value]))
             } catch {
-                socket?.say(.object(["id": id, "error": .string("\(error)")]))
+                try? socket?.say(.object(["id": id, "error": .string("\(error)")]))
             }
         }
     }

@@ -47,8 +47,8 @@ final class DriverSocket {
         receive()
     }
 
-    func say(_ message: JSONValue) {
-        guard var line = try? JSONWriter().write(message) else { return }
+    func say(_ message: JSONValue) throws {
+        var line = try JSONWriter().write(message)
         line.append(0x0A)
         connection.send(content: line, completion: .contentProcessed { _ in })
     }
