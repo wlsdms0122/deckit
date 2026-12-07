@@ -80,7 +80,7 @@ class Editor {
             console.warn(`[editor] ${url} did not open: deckit/urls is not connected`);
             return false;
         };
-        const fileSystem = await mainProcess.start('main-process/file-system.js');
+        const fileSystem = await mainProcess.start('native/FileSystem');
 
         const workspaces = workspaceModel({
             fileSystem,
