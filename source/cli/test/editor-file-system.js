@@ -114,9 +114,11 @@ async function main() {
     check('rename', renamed === at('b.txt') && fs.existsSync(renamed), renamed);
     const moved = await call('move', renamed, folderMade);
     check('move', moved === at('untitled folder', 'b.txt') && fs.existsSync(moved), moved);
-    const trashed = await call('trash', made);
-    check('trash', trashed === true && !fs.existsSync(made), trashed);
-    const gone = await rejection(call('move', made, root));
+    // Nothing is put in the person's trash: what is trashed is a path that names nothing, which is refused.
+    const nowhere = at('nothing here');
+    const trashed = await rejection(call('trash', nowhere));
+    check('a trash of what is not there is refused', !!trashed, trashed);
+    const gone = await rejection(call('move', nowhere, root));
     check('a move of what is gone is GONE', gone?.kind === 'GONE', gone);
 
     const listed = await call('list', at('src'));
@@ -174,6 +176,8 @@ async function main() {
     const watched = await call('watch', [at('src')]);
     check('watch answers the folders', json(watched) === json([at('src')]), watched);
     await new Promise((resolve) => setTimeout(resolve, 300));
+    // What the disk tells late of the writes before the watch is not this write's.
+    events.length = 0;
     fs.writeFileSync(at('src', 'file9.txt'), 'plum');
     await new Promise((resolve) => setTimeout(resolve, 1200));
     check('a write in a watched folder is heard', json(events) === json([['changed', at('src')]]), events);
