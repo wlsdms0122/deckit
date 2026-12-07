@@ -147,15 +147,18 @@ public final class Desktop {
         let name: String?
         var frame: Rect
         let stage: any DesktopStage
+        weak var page: (any StagePage)?
         var content: (any StagePage)?
+        var laid: [Stage.Layer] = [] // what its stage lays under the overlays
         var told: State?
 
-        init(id: Int, mod: String, name: String?, frame: Rect, stage: any DesktopStage) {
+        init(id: Int, mod: String, name: String?, frame: Rect, stage: any DesktopStage, page: (any StagePage)?) {
             self.id = id
             self.mod = mod
             self.name = name
             self.frame = frame
             self.stage = stage
+            self.page = page
         }
     }
 
@@ -207,6 +210,10 @@ public final class Desktop {
     public var onChildren: (Set<ObjectIdentifier>) -> Void = { _ in }
     // The height of the bar the host lays over the stage's top, which the desktop lies under.
     public var bar: Double = 0 {
+        didSet { resized() }
+    }
+    // The width the host's own controls take from the bar's left edge, which the panels in the bar lie after.
+    public var controls: Double = 0 {
         didSet { resized() }
     }
     // What the person set a double click on a title bar to do: zoom, minimize, or nothing.
@@ -360,8 +367,15 @@ public final class Desktop {
 
     // The overlay window `id` of `mod`, `size` big, floating at the frame a window of its name was left at as an
     // overlay window where that lies on a display, or else centred across the main display a fifth down it, given the
-    // keyboard unless `activates` is false, where its mod may activate.
-    public func openFloating(_ id: Int, mod: String, name: String?, size: Size, activates: Bool) {
+    // keyboard unless `activates` is false, where its mod may activate. `page` is the page of its mod.
+    public func openFloating(
+        _ id: Int,
+        mod: String,
+        name: String?,
+        page: (any StagePage)? = nil,
+        size: Size,
+        activates: Bool
+    ) {
         let main = machine.areas.first ?? Rect(x: 0, y: 0, width: 0, height: 0)
         let left = name.flatMap { name in leftAt(mod, name, level: Self.floatingLevel) }
             .map { left in Rect(x: left.x, y: left.y, size: size) }
@@ -377,7 +391,8 @@ public final class Desktop {
             size: size
         )
         let frame = lies ? left ?? centred : centred
-        floating.append(Floating(id: id, mod: mod, name: name, frame: frame, stage: machine.float(id, at: frame)))
+        let stage = machine.float(id, at: frame)
+        floating.append(Floating(id: id, mod: mod, name: name, frame: frame, stage: stage, page: page))
         orderFront(id, activates: activates)
     }
 
@@ -588,8 +603,7 @@ public final class Desktop {
         }
         if case let (panel, frame)? = panelsPlaced().first(where: { $0.panel.id == id }) {
             let atEdge = panels.filter { !$0.isView }
-            // The host's bar has no controls of its own.
-            let rooms = Layout.roomsIn(atEdge.map(\.size), width: stage.size.width, bar: bar, controls: 0)
+            let rooms = Layout.roomsIn(atEdge.map(\.size), width: stage.size.width, bar: bar, controls: controls)
             let room = atEdge.firstIndex { $0.id == id }.map { rooms[$0] }
             let shown = !panel.isView || showing.isShown(id)
             return State(
@@ -975,10 +989,16 @@ public final class Desktop {
         let elsewhere = panelsStanding().filter { !local.contains($0.panel.id) }.compactMap { panel, frame in
             panel.content.map { Stage.Layer.page($0, rect: frame, input: [], opacity: 0) }
         }
+        // The page of an overlay window's mod is laid in the first of them where the mod has no other window and no
+        // other stage shows it as a child's view.
         let over = floating.map { one in
             let full = Rect(x: 0, y: 0, size: one.frame.size)
+            let held = one.page.flatMap { page in
+                holderOf(page) === one && !childPages.contains(ObjectIdentifier(page)) ? page : nil
+            }
             let children = laid(one.mod, one.id, one.name, full, full, 0, Point(x: one.frame.x, y: one.frame.y))
-            return (one, (one.content.map { [Stage.Layer.page($0, rect: full)] } ?? []) + children)
+            return (one, (held.map { [Stage.Layer.page($0, rect: full, input: [])] } ?? [])
+                + (one.content.map { [Stage.Layer.page($0, rect: full)] } ?? []) + children)
         }
         var fronts: [ObjectIdentifier: (page: any StagePage, frame: Rect, window: Int)] = [:]
         var pages: [ObjectIdentifier] = []
@@ -1017,6 +1037,7 @@ public final class Desktop {
         seatCursors.cursors = self.cursors
         stage.lay(laidLayers)
         for (one, layers) in over {
+            one.laid = layers
             one.stage.lay(overlay.withOverlays(layers))
         }
         onChildren(childPages)
@@ -1074,6 +1095,22 @@ public final class Desktop {
 
     private func floatingOf(_ id: Int) -> Floating? {
         floating.first { $0.id == id }
+    }
+
+    // The page the floating window `id` shows and the window's frame, or nil.
+    // The overlay window that holds `page`: none while a normal or panel window has it, else the first opened.
+    private func holderOf(_ page: any StagePage) -> Floating? {
+        let other = windows.values.contains { $0.page === page } || panels.contains { $0.page === page }
+        return other ? nil : floating.filter { $0.page === page }.min { $0.id < $1.id }
+    }
+
+    // What overlay window `id`'s stage lays under the overlays.
+    func floatingLaid(_ id: Int) -> [Stage.Layer] {
+        floatingOf(id)?.laid ?? []
+    }
+
+    func floatingPage(_ id: Int) -> (page: any StagePage, frame: Rect)? {
+        floatingOf(id).flatMap { one in one.content.map { page in (page, one.frame) } }
     }
 
     // A window as it is drawn (layered): its frame ringed in the colour of each seat whose key window it is while

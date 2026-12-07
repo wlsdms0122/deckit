@@ -13,7 +13,8 @@ import DeckitWeb
 
 // Answers a driver on the loopback port `port`, a call `{ id, kind, ... }` a line, with `{ id, value }` or
 // `{ id, error }`:
-// - `pages`: `[{ id, url }]`, every page open, a mod's page by its mod's id and a web page by its number;
+// - `pages`: `[{ id, url }]`, every page open, a mod's page by its mod's id, a surface it opened by `<mod>/<name>`
+//   and a web page by its number;
 // - `evaluate { page, expression, world }`: the expression's value as JSON, in the page's world or, for `deckit`,
 //   in deckit's;
 // - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first;
@@ -69,9 +70,9 @@ final class Driver {
         Task {
             do {
                 let value = try await run(call)
-                socket?.say(.object(["id": id, "value": value]))
+                try socket?.say(.object(["id": id, "value": value]))
             } catch {
-                socket?.say(.object(["id": id, "error": .string("\(error)")]))
+                try? socket?.say(.object(["id": id, "error": .string("\(error)")]))
             }
         }
     }
@@ -117,8 +118,13 @@ final class Driver {
     }
 
     private func pages() -> [(id: JSONValue, view: WKWebView)] {
-        let mods = modPages().compactMap { page in
-            (page.view as? WKWebView).map { view in (JSONValue.string(page.mod), view) }
+        let mods = modPages().flatMap { page in
+            let surfaces = page.surfaces.sorted { $0.key < $1.key }.map { name, surface in
+                ("\(page.mod)/\(name)", surface.view)
+            }
+            return ([(page.mod, page.view)] + surfaces).compactMap { id, view in
+                (view as? WKWebView).map { view in (JSONValue.string(id), view) }
+            }
         }
         let webs = (web?.ids ?? []).compactMap { id in
             web?.view(of: id).map { view in (JSONValue.number(Double(id)), view) }
@@ -128,7 +134,8 @@ final class Driver {
     }
 
     private func windows() -> [JSONValue] {
-        desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }.map { fact in
+        let open = pages()
+        return desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }.map { fact in
             let content = desktop.pagesRead(fact.id).first { $0.part == "content" }
             return .object([
                 "id": .number(Double(fact.id)),
@@ -136,7 +143,7 @@ final class Driver {
                 "url": Self.address(content?.page),
                 "rect": Self.rect(fact.frame),
                 "key": .bool(fact.key.contains(Desktop.local)),
-                "content": .string(fact.mod),
+                "content": open.first { $0.view === content?.page.view }?.id ?? .null,
                 "scaled": .bool(false)
             ])
         }
@@ -146,11 +153,11 @@ final class Driver {
         let open = pages()
         let windows = desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }
         let panels = desktop.panelsRead(Desktop.local)
-        let laid = { (kind: String, fact: Desktop.WindowFact, part: String) in
-            self.desktop.pagesRead(fact.id).filter { $0.part == part }.map { page in
+        let laid = { (kind: String, id: Int, mod: String, part: String) in
+            self.desktop.pagesRead(id).filter { $0.part == part }.map { page in
                 JSONValue.object([
                     "kind": .string(kind),
-                    "mod": .string(fact.mod),
+                    "mod": .string(mod),
                     "id": open.first { $0.view === page.page.view }?.id ?? .null,
                     "url": Self.address(page.page),
                     "rect": Self.rect(page.rect)
@@ -158,8 +165,9 @@ final class Driver {
             }
         }
 
-        return panels.flatMap { laid("window", $0, "content") }
-            + (windows + panels).flatMap { laid("overlay", $0, "overlay") }
+        return panels.flatMap { laid("window", $0.id, $0.mod, "content") }
+            + (windows + panels).flatMap { laid("overlay", $0.id, $0.mod, "overlay") }
+            + desktop.floatingNow().flatMap { laid("overlay", $0.id, $0.mod, "overlay") }
     }
 
     private func laid() -> JSONValue {

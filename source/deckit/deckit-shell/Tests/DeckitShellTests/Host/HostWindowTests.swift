@@ -64,10 +64,28 @@ struct HostWindowTests {
         )
     }
 
+    @Test("a floating host is clear, with no bar or buttons, its content all of it, and stands where it is put")
+    func floating() {
+        // Given
+        let sut = Self.host(.floating)
+        defer { sut.close() }
+
+        // When
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+            .compactMap { sut.window.standardWindowButton($0) }
+
+        // Then
+        #expect(
+            buttons.isEmpty && !sut.window.isOpaque && !sut.window.hasShadow && sut.window is NSPanel
+                && sut.frame == CGRect(x: -10000, y: -10000, width: 400, height: 300),
+            "a floating host is clear, with no bar or buttons, its content all of it, and stands where it is put"
+        )
+    }
+
     // MARK: - Private
-    private static func host() -> HostWindow {
+    private static func host(_ kind: HostWindow.Kind = .titled) -> HostWindow {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        let host = HostWindow(size: CGSize(width: 400, height: 300), title: "Host", activates: false)
+        let host = HostWindow(kind: kind, size: CGSize(width: 400, height: 300), title: "Host", activates: false)
         host.frame = CGRect(origin: CGPoint(x: -10000, y: -10000), size: host.frame.size)
         host.hide()
 

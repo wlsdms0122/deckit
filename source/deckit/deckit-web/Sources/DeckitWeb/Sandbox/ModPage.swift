@@ -45,7 +45,7 @@ public final class ModPage: Page {
     private let ui: PageUI
     private var allowed: [String: (SurfacePage) -> Void] = [:] // a name -> who is told of the surface it opens
     private var target: String? // the name the page's window.open under way targets, as the page tells it
-    private var surfaces: [String: SurfacePage] = [:] // a name -> the surface open by it
+    public private(set) var surfaces: [String: SurfacePage] = [:] // a name -> the surface open by it
     private let reader: String?
     private var closed = false
 
@@ -222,9 +222,11 @@ public final class ModPage: Page {
     }
 
     // What the pages of `store` kept, taken. Refused while a page of it is open; WebKit refuses it too ("in use") until
-    // a moment after every page of it is closed and let go.
+    // a moment after every page of it is closed and let go. WebKit's removal crashes in a process that has made no
+    // data store yet, so one is made first.
     public static func remove(store: UUID) async throws {
         if open[store] != nil { throw StoreInUse(store: store) }
+        _ = WKWebsiteDataStore(forIdentifier: store)
         try await WKWebsiteDataStore.remove(forIdentifier: store)
     }
 
@@ -252,23 +254,4 @@ public final class ModPage: Page {
         let page: (any Page)? = view === web ? self : surfaces.values.first { $0.web === view }
         if let page { onReader(page, key, count) }
     }
-}
-
-// What a mod's page tells and asks on a carrier that is not deckit's own: what the app around the page hears.
-@MainActor
-public protocol PageEnvironment: AnyObject {
-    func page(_ page: ModPage, told body: JSONValue, on carrier: String)
-    func page(_ page: ModPage, asked body: JSONValue, on carrier: String) async throws -> JSONValue
-}
-
-// An ask of a page no delegate hears.
-public struct Unheard: Error, CustomStringConvertible {
-    public let channel: String
-    public var description: String { "no \(channel)" }
-}
-
-// A data store asked to be removed while a page of it is open.
-public struct StoreInUse: Error, CustomStringConvertible {
-    public let store: UUID
-    public var description: String { "a page of the data store \(store) is open" }
 }

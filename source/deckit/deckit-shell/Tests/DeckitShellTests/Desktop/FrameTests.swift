@@ -112,7 +112,7 @@ struct FrameTests {
     func dragged() throws {
         // Given
         let stage = Stage()
-        let host = HostWindow(size: CGSize(width: 1280, height: 800), title: "Host", activates: false)
+        let host = HostWindow(kind: .titled, size: CGSize(width: 1280, height: 800), title: "Host", activates: false)
         host.frame = CGRect(origin: CGPoint(x: -10000, y: -10000), size: host.frame.size)
         host.hide()
         stage.place(in: host)

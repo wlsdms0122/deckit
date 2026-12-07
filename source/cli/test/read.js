@@ -55,7 +55,7 @@ async function asked(evaluateBody) {
     };
     const read = async (method, id, ...rest) => {
         try {
-            return await reader[method](pageOf(Number(id)), ...rest);
+            return await reader[method](pageOf(id), ...rest);
         } catch (error) {
             return { refused: error.code ?? String(error) };
         }

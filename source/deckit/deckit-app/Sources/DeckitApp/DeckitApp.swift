@@ -120,6 +120,8 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         let stage = makeStage()
         let dialogs = PageDialogs()
         let attach = Attach(folders: machine, reveal: machine, floating: machine, keys: machine, stage: stage)
+        attach.desktop.controls = HostWindow.bar.controlsWidth
+        attach.desktop.bar = HostWindow.bar.height
         let maker = PageMaking(
             storage: ModStorage(key: key, id: configuration.id),
             script: script,
@@ -148,7 +150,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
                 version: version,
                 source: described["source"].flatMap(Self.text) ?? ""
             ),
-            folders: Connected.Folders(home: configuration.home, ship: configuration.ship, downloads: downloads),
+            folders: Connected.Folders(home: configuration.home, ship: try configuration.ship, downloads: downloads),
             web: true,
             mainProcess: true,
             layers: [attach.layer],
@@ -172,7 +174,12 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
     // A stage that fills the host window. Inactive, the window is off every screen, in front and never key, so that
     // the pages laid in it draw and run their animation frames.
     private func makeStage() -> Stage {
-        let window = HostWindow(size: CGSize(width: 1280, height: 800), title: "Deckit", activates: !inactive)
+        let window = HostWindow(
+            kind: .titled,
+            size: CGSize(width: 1280, height: 800),
+            title: "Deckit",
+            activates: !inactive
+        )
         if inactive {
             window.frame = CGRect(origin: CGPoint(x: -40000, y: -38000), size: window.frame.size)
             window.window.orderFrontRegardless()

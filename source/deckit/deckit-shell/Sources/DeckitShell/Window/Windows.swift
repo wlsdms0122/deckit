@@ -229,7 +229,14 @@ public final class Windows {
             return Self.answer(id)
         }
         if level == "overlay" {
-            desktop.openFloating(id, mod: mod, name: name, size: size, activates: activates)
+            desktop.openFloating(
+                id,
+                mod: mod,
+                name: name,
+                page: page as? any StagePage,
+                size: size,
+                activates: activates
+            )
             return Self.answer(id)
         }
         desktop.open(

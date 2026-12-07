@@ -2,29 +2,7 @@
 const path = require('path');
 
 // The mods Deckit ships, in the order they take until the person changes it. Each is a system mod.
-const SHIPS = [
-    'editor',
-    'finder',
-    'note',
-    'browser',
-    'calendar',
-    'forge',
-    'bot',
-    'mods',
-    'settings',
-    'deckit',
-    'switcher',
-    'status-bar',
-    'notifications',
-    'clock',
-    'seats',
-    'spaces',
-    'commands',
-    'keymap',
-    'urls',
-    'configuration',
-    'packages',
-];
+const SHIPS = require('./ships.json');
 // Run unpackaged, its data is in the folder DECKIT_DATA names (../main.js), and its id is that folder's own, so what
 // WebKit keeps of its pages, which is kept for the app that runs it, is that folder's alone too.
 const data = process.env.DECKIT_DATA;

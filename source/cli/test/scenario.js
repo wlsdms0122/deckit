@@ -62,7 +62,7 @@ function seed({ data, files, app }) {
     fs.cpSync(path.join(__dirname, 'mods'), mods, { recursive: true });
     fs.rmSync(path.join(mods, PROBE), { recursive: true });
     fs.renameSync(path.join(mods, JOINS), path.join(data, JOINS));
-    shipProbe({ data, app });
+    shipProbe({ app });
     const next = path.join(data, NEXT_CHILD);
     fs.cpSync(path.join(__dirname, 'mods', 'region-child'), next, { recursive: true });
     fs.appendFileSync(path.join(next, 'main.js'), '// The next revision.\n');
@@ -132,22 +132,13 @@ function seed({ data, files, app }) {
     }
 }
 
-// The window probe, put beside the data, shipped with the app assembled in `app` after the mods it ships, a system mod:
-// what it asks for is granted only to one. The app's configuration is kept under another name and handed on with it.
-function shipProbe({ data, app }) {
-    const folder = path.join(data, PROBE);
-    fs.cpSync(path.join(__dirname, 'mods', PROBE), folder, { recursive: true });
-    const config = path.join(app, 'config', 'config.js');
-    fs.renameSync(config, path.join(app, 'config', 'shipped.js'));
-    fs.writeFileSync(
-        config,
-        [
-            "const shipped = require('./shipped.js');",
-            `const probe = { folder: ${JSON.stringify(folder)}, system: true };`,
-            'module.exports = { ...shipped, folders: { ...shipped.folders, ship: [...shipped.folders.ship, probe] } };',
-            '',
-        ].join('\n')
-    );
+// The window probe, shipped with the app assembled in `app` after the mods it ships, a system mod: what it asks for is
+// granted only to one.
+function shipProbe({ app }) {
+    fs.cpSync(path.join(__dirname, 'mods', PROBE), path.join(app, 'deckit', 'mods', PROBE), { recursive: true });
+    const listed = path.join(app, 'config', 'ships.json');
+    const ships = JSON.parse(fs.readFileSync(listed, 'utf8'));
+    fs.writeFileSync(listed, JSON.stringify([...ships, PROBE], null, 4) + '\n');
 }
 
 // The data store WebKit keeps the session `partition` spells in, for the app whose data folder is `data`: a UUID made

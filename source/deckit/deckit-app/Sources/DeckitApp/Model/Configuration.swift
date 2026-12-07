@@ -12,31 +12,6 @@ import Deckit
 // Deckit.app's configuration of deckit: the mods it ships, from the bundle's resources, and its data folder.
 struct Configuration {
     // MARK: - Property
-    // The mods Deckit ships, in the order they take until the person changes it. Each is a system mod.
-    static let ships = [
-        "editor",
-        "finder",
-        "note",
-        "browser",
-        "calendar",
-        "forge",
-        "bot",
-        "mods",
-        "settings",
-        "deckit",
-        "switcher",
-        "status-bar",
-        "notifications",
-        "clock",
-        "seats",
-        "spaces",
-        "commands",
-        "keymap",
-        "urls",
-        "configuration",
-        "packages"
-    ]
-
     // `data` is the folder DECKIT_DATA names, else the app's own in Application Support; `id`, which names what deckit
     // and WebKit keep, is that folder's own where DECKIT_DATA names it, and `home` deckit's folder in it.
     let data: URL
@@ -45,10 +20,17 @@ struct Configuration {
     // The built library (`deckit/`) and the page scripts beside it.
     let resources: URL
 
+    // The mods Deckit ships, `config/ships.json` in the resources, in the order they take until the person changes it.
+    // Each is a system mod.
     var ship: [ShippedMod] {
-        let mods = resources.appending(path: "deckit/mods", directoryHint: .isDirectory)
-        return Self.ships.map { id in
-            ShippedMod(folder: mods.appending(path: id, directoryHint: .isDirectory), system: true)
+        get throws {
+            let listed = resources.appending(path: "config/ships.json", directoryHint: .notDirectory)
+            let ids = try JSONDecoder().decode([String].self, from: Data(contentsOf: listed))
+            let mods = resources.appending(path: "deckit/mods", directoryHint: .isDirectory)
+
+            return ids.map { id in
+                ShippedMod(folder: mods.appending(path: id, directoryHint: .isDirectory), system: true)
+            }
         }
     }
 

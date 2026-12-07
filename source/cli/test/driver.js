@@ -45,6 +45,7 @@ function connect({ port }) {
 
     async function call(kind, fields = {}) {
         const to = await connected;
+        if (to.destroyed) return { error: 'the app has gone' };
         const id = ++last;
         return new Promise((resolve) => {
             const timer = setTimeout(() => waiting.get(id)?.({ error: `${kind} answered nothing` }), ANSWER);
