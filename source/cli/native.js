@@ -19,7 +19,7 @@ function make() {
     fs.rmSync(app, { recursive: true, force: true });
     const contents = path.join(app, 'Contents');
     const resources = assemble(archive, path.join(contents, 'Resources'));
-    fs.copyFileSync(READER, path.join(resources, 'reader.js'));
+    fs.writeFileSync(path.join(resources, 'reader.js'), require(READER).READER);
     fs.mkdirSync(path.join(contents, 'MacOS'));
     fs.copyFileSync(path.join(bin.trim(), 'DeckitApp'), path.join(contents, 'MacOS', 'Deckit'));
     const { version } = JSON.parse(fs.readFileSync(path.join(resources, 'deckit', 'deckit.json'), 'utf8'));
