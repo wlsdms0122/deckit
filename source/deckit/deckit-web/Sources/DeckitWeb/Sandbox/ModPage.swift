@@ -255,22 +255,3 @@ public final class ModPage: Page {
         if let page { onReader(page, key, count) }
     }
 }
-
-// What a mod's page tells and asks on a carrier that is not deckit's own: what the app around the page hears.
-@MainActor
-public protocol PageEnvironment: AnyObject {
-    func page(_ page: ModPage, told body: JSONValue, on carrier: String)
-    func page(_ page: ModPage, asked body: JSONValue, on carrier: String) async throws -> JSONValue
-}
-
-// An ask of a page no delegate hears.
-public struct Unheard: Error, CustomStringConvertible {
-    public let channel: String
-    public var description: String { "no \(channel)" }
-}
-
-// A data store asked to be removed while a page of it is open.
-public struct StoreInUse: Error, CustomStringConvertible {
-    public let store: UUID
-    public var description: String { "a page of the data store \(store) is open" }
-}
