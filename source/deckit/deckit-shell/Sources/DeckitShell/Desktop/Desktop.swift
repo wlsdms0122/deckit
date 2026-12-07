@@ -209,6 +209,10 @@ public final class Desktop {
     public var bar: Double = 0 {
         didSet { resized() }
     }
+    // The width the host's own controls take from the bar's left edge, which the panels in the bar lie after.
+    public var controls: Double = 0 {
+        didSet { resized() }
+    }
     // What the person set a double click on a title bar to do: zoom, minimize, or nothing.
     public var actionOnDoubleClick: () -> Layout.Button? = { .zoom }
     // Whether the system asks for reduced motion, or nil until it is told: each window is there at once until it is.
@@ -588,8 +592,7 @@ public final class Desktop {
         }
         if case let (panel, frame)? = panelsPlaced().first(where: { $0.panel.id == id }) {
             let atEdge = panels.filter { !$0.isView }
-            // The host's bar has no controls of its own.
-            let rooms = Layout.roomsIn(atEdge.map(\.size), width: stage.size.width, bar: bar, controls: 0)
+            let rooms = Layout.roomsIn(atEdge.map(\.size), width: stage.size.width, bar: bar, controls: controls)
             let room = atEdge.firstIndex { $0.id == id }.map { rooms[$0] }
             let shown = !panel.isView || showing.isShown(id)
             return State(

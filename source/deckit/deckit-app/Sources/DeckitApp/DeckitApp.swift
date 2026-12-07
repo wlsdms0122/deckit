@@ -120,6 +120,8 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         let stage = makeStage()
         let dialogs = PageDialogs()
         let attach = Attach(folders: machine, reveal: machine, floating: machine, keys: machine, stage: stage)
+        attach.desktop.controls = HostWindow.bar.controlsWidth
+        attach.desktop.bar = HostWindow.bar.height
         let maker = PageMaking(
             storage: ModStorage(key: key, id: configuration.id),
             script: script,

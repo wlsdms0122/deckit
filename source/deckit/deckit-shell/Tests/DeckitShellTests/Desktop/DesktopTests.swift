@@ -222,6 +222,23 @@ struct DesktopTests {
         )
     }
 
+    @Test("a panel window in a bar the host tells stands no higher than the bar, its room after the host's controls")
+    func panelInToldBar() {
+        // Given
+        var rooms: [String] = []
+        desktop.onState = { _, state in
+            rooms.append(state.room.map { "\(Int($0.width))x\(Int($0.height))" } ?? "none")
+        }
+        // When
+        desktop.controls = 92
+        desktop.bar = 28
+        desktop.openPanel(1, mod: "mod-a", name: "p", size: Size(width: 120, height: 40))
+        desktop.setContent(1, Page())
+        // Then
+        #expect(desktop.panelsNow().map(\.frame) == [Rect(x: 1152, y: 0, width: 120, height: 28)])
+        #expect(rooms.last == "1172x28")
+    }
+
     @Test("a view stands at its place over the panel windows in the bar, listed after them, never key, with no room")
     func viewAtPlace() {
         // Given
