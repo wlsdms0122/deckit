@@ -18,7 +18,8 @@ let package = Package(
         .library(name: "DeckitShell", targets: ["DeckitShell"]),
         .executable(name: "deckit", targets: ["DeckitServer"]),
         .executable(name: "DeckitApp", targets: ["DeckitApp"]),
-        .executable(name: "packages-Package", targets: ["PackagesPackage"])
+        .executable(name: "packages-Package", targets: ["PackagesPackage"]),
+        .executable(name: "editor-FileSystem", targets: ["EditorFileSystem"])
     ],
     targets: [
         .target(
@@ -133,6 +134,15 @@ let package = Package(
                 "DeckitKit"
             ],
             path: "mods/packages/native/Package"
+        ),
+        // The Editor's module, which deckit build places in that mod's folder as native/FileSystem.
+        .executableTarget(
+            name: "EditorFileSystem",
+            dependencies: [
+                "Deckit",
+                "DeckitKit"
+            ],
+            path: "mods/editor/native/FileSystem"
         ),
         .executableTarget(
             name: "DeckitApp",

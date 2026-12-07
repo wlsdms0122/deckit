@@ -113,6 +113,7 @@ const main = async () => {
         'keymap-mod.js',
         'configuration.js',
         'packages.js',
+        'editor-file-system.js',
         'switcher.js',
         'browser-game.js',
         'browser-history.js',
