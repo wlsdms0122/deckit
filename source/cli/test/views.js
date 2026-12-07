@@ -118,9 +118,9 @@ const holds = (text, golden) => {
 
 // How a run reads a page by role and name alone: `reading(id, { deepest, items })` answers `{ text, items }`, the
 // lines `deepest` levels deep, with what a list holds only where `items` says so, and how many items it lists.
-async function reader(main) {
+async function reader(evaluateBody) {
     const { elementLine } = await import(MODEL);
-    const read = await asked(main);
+    const read = await asked(evaluateBody);
     return async (id, { deepest = DEEPEST, items = false } = {}) => {
         const { lines = [] } = await read('outline', id);
         const kept = [];
@@ -140,8 +140,8 @@ const laidOf = async (desktopLaid, mod) =>
         ({ opener, name }) => opener?.startsWith(`deckit://${mod}.mod`) && /^deckit-window-/.test(name)
     );
 
-async function run({ check, main, open, show, desktopLaid, pressIn }) {
-    const reading = await reader(main);
+async function run({ check, evaluateBody, open, show, desktopLaid, pressIn }) {
+    const reading = await reader(evaluateBody);
     for (const [mod, golden] of Object.entries(MODS)) {
         const shown = await open(mod);
         await show(mod);
@@ -182,8 +182,8 @@ async function run({ check, main, open, show, desktopLaid, pressIn }) {
 
 // A view of the mod `mod` as it stands now, on any seat's screen, read whole: `check` is told whether one of the
 // mod's windows reads as STANDING has the view `named`, under the name of the area that has it stand.
-async function standing({ check, main, desktopLaid, area }, mod, named) {
-    const reading = await reader(main);
+async function standing({ check, evaluateBody, desktopLaid, area }, mod, named) {
+    const reading = await reader(evaluateBody);
     const texts = [];
     for (const { id } of await laidOf(desktopLaid, mod))
         texts.push((await reading(id, { deepest: 4, items: true })).text);

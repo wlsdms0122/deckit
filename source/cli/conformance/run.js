@@ -29,10 +29,10 @@ const BODILESS = new Set([204, 304]);
 // The permission whose mods the host app runs main process modules for, with the framework that defines it.
 const MAIN_PROCESS = 'system.main-process';
 
-// Runs `theCase` in `folder`, made afresh, on the host app in `hostApp` that Electron at `electron` runs. Comes to
-// `{ outcome }`: 'passed'; 'failed', with `step`, `came` and `expected` for its first step that did not match; or
-// 'not laid out', with `why`, and nothing of it runs.
-async function run(theCase, { folder, hostApp, electron }) {
+// Runs `theCase` in `folder`, made afresh, on the host app in `hostApp` that `launch` starts: a program, its arguments.
+// Comes to `{ outcome }`: 'passed'; 'failed', with `step`, `came` and `expected` for its first step that did not match;
+// or 'not laid out', with `why`, and nothing of it runs.
+async function run(theCase, { folder, hostApp, launch }) {
     const { host, bundles, sites } = theCase;
     fs.rmSync(folder, { recursive: true, force: true });
     const home = path.join(folder, 'home');
@@ -97,6 +97,7 @@ async function run(theCase, { folder, hostApp, electron }) {
                 base: host.base,
                 api: host.api,
                 preload: 'preload.js',
+                reader: 'reader.js',
                 home,
                 electron: path.join(folder, 'electron'),
                 downloads: path.join(folder, 'downloads'),
@@ -123,7 +124,7 @@ async function run(theCase, { folder, hostApp, electron }) {
         )
     );
     const log = fs.openSync(path.join(folder, 'host.log'), 'a');
-    const app = createApp({ server, electron, hostApp, setupFile, log });
+    const app = createApp({ server, launch, setupFile, log });
     const served = await serve(sites);
     const downloads = folderOf(path.join(folder, 'downloads'));
     const parties = createParties({ host, core: path.join(hostApp, 'deckit', builtOf(hostApp).core), home, app });
@@ -584,7 +585,7 @@ function partOf(came, part) {
 }
 
 // The host app, started and quit as the steps say: each start a process of its own, on the run's folders.
-function createApp({ server, electron, hostApp, setupFile, log }) {
+function createApp({ server, launch, setupFile, log }) {
     let child = null;
     let socket = null;
     let asked = 0;
@@ -623,8 +624,7 @@ function createApp({ server, electron, hostApp, setupFile, log }) {
     function start() {
         const env = { ...process.env, DECKIT_CONFORMANCE_SETUP: setupFile };
         delete env.ELECTRON_RUN_AS_NODE;
-        // A run the runner ended leaves no window state for the next launch to restore.
-        child = spawn(electron, [hostApp, '-ApplePersistenceIgnoreState', 'YES'], { env, stdio: ['ignore', log, log] });
+        child = spawn(launch[0], launch.slice(1), { env, stdio: ['ignore', log, log] });
         child.once('exit', () => {
             child = null;
             socket = null;

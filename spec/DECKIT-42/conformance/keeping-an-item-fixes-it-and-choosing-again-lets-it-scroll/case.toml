@@ -53,12 +53,6 @@ params = { event = "pointer", type = "down", ref = "2.2", button = 0 }
 [[step]]
 input = "ask"
 party = "p"
-method = "seat/input"
-params = { event = "pointer", type = "up", ref = "2.2", button = 0 }
-
-[[step]]
-input = "ask"
-party = "p"
 method = "seat/read"
 params = { of = "window", window = "w1" }
 
@@ -95,12 +89,6 @@ input = "ask"
 party = "p"
 method = "seat/input"
 params = { event = "pointer", type = "down", ref = "2.4", button = 0 }
-
-[[step]]
-input = "ask"
-party = "p"
-method = "seat/input"
-params = { event = "pointer", type = "up", ref = "2.4", button = 0 }
 
 [[step]]
 input = "ask"

@@ -13,7 +13,7 @@ extension JSONValue {
     // MARK: - Initializer
     // `value` as JSON writes it: a table as an object of the keys it holds, each named by its key's text, and an
     // integer as a number.
-    init(_ value: TOMLValue) {
+    public init(_ value: TOMLValue) {
         switch value {
         case let .string(text):
             self = .string(text)

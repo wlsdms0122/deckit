@@ -34,9 +34,9 @@ const TAKE = `(() => {
     return true;
 })()`;
 
-// The environment's module over the app's pages, each asked through the app's main process: `read(method, id, ...rest)`
-// answers what the reader of the page `id` does, or `{ refused }` with the code it refused with.
-async function asked(main) {
+// The environment's module over the app's pages, each asked through a client's `evaluateBody`: `read(method, id,
+// ...rest)` answers what the reader of the page `id` does, or `{ refused }` with the code it refused with.
+async function asked(evaluateBody) {
     const { createRead } = await import(READ);
     const reader = createRead({ LOG: console });
     const pages = new Map();
@@ -46,9 +46,7 @@ async function asked(main) {
                 id,
                 isDestroyed: () => false,
                 evaluate: async (source, world) => {
-                    const json = await main(
-                        `return webkit.evaluate(${id}, ${JSON.stringify(source)}, ${JSON.stringify(world)})`
-                    );
+                    const json = await evaluateBody(id, source, world);
                     if (typeof json !== 'string') throw new Error(String(json?.error));
                     return JSON.parse(json);
                 },
@@ -65,8 +63,8 @@ async function asked(main) {
     return read;
 }
 
-async function run({ check, main, open }) {
-    const read = await asked(main);
+async function run({ check, main, evaluateBody, open }) {
+    const read = await asked(evaluateBody);
     const put = async (page, event) => {
         const answer = await main(`return webkit.putInput(${page.id}, ${JSON.stringify({ ...event, source: SEAT })})`);
         await sleep(80);

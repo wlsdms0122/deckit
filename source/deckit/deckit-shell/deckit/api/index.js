@@ -1,4 +1,5 @@
 import * as OPEN_PERMISSION from '../../../deckit-sdk/deckit/open/model/permission.js';
+import * as CHANNEL from '../../../deckit-sdk/deckit/channel/index.js';
 import * as REFUSAL from '../../../deckit-sdk/deckit/request/index.js';
 import * as LIFECYCLE from '../runner/model/lifecycle.js';
 import * as IPC from '../ipc/main.js';
@@ -116,7 +117,7 @@ export function createApi({
                 // address picks, system.file-handlers, refused NOT_PERMITTED otherwise, and what is no such address
                 // refused UNSUPPORTED_URL. Answers nothing once it is handed on.
                 openExternal: async (id, url, { activates } = {}) => {
-                    const permission = OPEN_PERMISSION.permissionOf({ url });
+                    const permission = CHANNEL.permissionOf(OPEN_PERMISSION.PICKER, { url });
                     if (permission && !RUNNER.runOf(id)?.mod.granted.includes(permission))
                         throw REFUSAL.refusal(
                             'call',

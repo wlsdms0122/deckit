@@ -195,6 +195,27 @@ function reach(entry) {
     return seen;
 }
 
+// What every page deckit makes runs in deckit's world as each of its documents starts, from the built library folder
+// `folder`: the renderer bundles deckit-app/bundle.js names, in its order, then what the environment gives the page,
+// handed to the shell's start with the main process modules' layer, in a function of its own, so what the bundles
+// declare stays in it.
+function pageScript(folder) {
+    const built = JSON.parse(fs.readFileSync(path.join(folder, 'deckit.json'), 'utf8'));
+    const read = (bundle) => fs.readFileSync(path.join(folder, built.bundles[bundle].file), 'utf8');
+    const renderer = built.bundles.renderer.global;
+    return (
+        [
+            '(() => {',
+            // The page's globals before the bundles run, so boot can take away every one they added.
+            'const before = new Set(Object.keys(globalThis));',
+            ...require(path.join(APP, 'bundle.js')).preload.map(read),
+            `const environment = ${renderer}.boot({ before });`,
+            `if (environment) ${built.bundles['shell-renderer'].global}.start(environment, { layers: ${renderer}.LAYERS });`,
+            '})();',
+        ].join('\n;\n') + '\n'
+    );
+}
+
 module.exports = {
     DECKIT,
     PACKAGES,
@@ -210,4 +231,5 @@ module.exports = {
     files,
     importsOf,
     reach,
+    pageScript,
 };

@@ -15,7 +15,7 @@ import CNodeAPI
 // `failed` ({ code, description, url }), `gone`, `focus`, `close`, `mouse` ({ type }), `message` ({ body, origin, main,
 // evaluate, answer }), what deckit's own scripts post in a frame (received), `external` ({ url, origin }), an address
 // of an app's the page asked to go to, and `clipboard` ({ text, source }), the text of a copy or cut key put for
-// `source` (copied). Asked, answered at once: `navigate` ({ url }), "load" to let it; `open`
+// `source` (WebPageView.edit). Asked, answered at once: `navigate` ({ url }), "load" to let it; `open`
 // ({ url, ownWindow, background, width, height, origin }), `{ listener, scripts }` for the page given for the window,
 // `listener` a function to hear it and `scripts` those its documents start with, as `run` takes them, or nothing for
 // none, each `origin` the frame's that asks (origin(of:)); `download` ({ url }), a function to hear the
@@ -33,59 +33,10 @@ final class WebPage: NSObject {
     // The world deckit's own scripts run in, apart from the page's, which sees none of them.
     static let deckitWorld = WKContentWorld.world(name: "deckit")
     private static let messages = "deckit"
-    private static let unsupported = "unsupported"
-    // The message of the alert shown in place of what WebKit would show of a page outside its view.
-    private static let unsupportedMessage = "This control is not supported yet."
     // What a page may go to itself, beside a scheme of its own; any other scheme is an app's.
     private static let webSchemes: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
     // WebKit's code for a load its navigation's policy turned into something else, a download.
     private static let interruptedByPolicy = (domain: "WebKitErrorDomain", code: 102)
-    // The options of a clipboard event a seat's copy, cut or paste makes, carrying the transfer `data`.
-    private static let clipboardEvent = "{ clipboardData: data, bubbles: true, cancelable: true, composed: true }"
-    // WebKit opens a menu of its own on a press whose `contextmenu` the page did not prevent, and on a press of the
-    // main button or Space on a `select` that shows one option at a time; and a window of its own on a click of the
-    // main button or Space on an `input` of type `date`, `datetime-local` or `color` that is not read-only. Only the
-    // machine's screen would show them. Every frame prevents those before any listener hears them, so none opens; the
-    // event tells each world only what that world's listeners did to it, and goes on to them as before. An element is
-    // told by its tag, not its class: one made in another document, as a window's content is, keeps that document's.
-    // In deckit's world each press or key held but `contextmenu` posts `unsupported`, for the alert shown in place of
-    // what it would open. `showPicker()` of such an `input`, which opens its window whatever is prevented, throws.
-    private static func menuless(posts: Bool) -> String {
-        """
-        (() => {
-            const prevent = Event.prototype.preventDefault;
-            const take = (event) => {
-                let prevented = false;
-                Object.defineProperties(event, {
-                    preventDefault: { value() { prevented ||= event.cancelable; } },
-                    defaultPrevented: { get: () => prevented },
-                    returnValue: { get: () => !prevented, set(value) { if (!value) event.preventDefault(); } }
-                });
-                prevent.call(event);
-            };
-            const windowed = ['date', 'datetime-local', 'color'];
-            const opens = ({ type, target, button, key }) =>
-                (type === 'keydown' ? key === ' ' :
-                    button === 0 && type === (target.localName === 'select' ? 'mousedown' : 'click')) &&
-                (target.localName === 'select' ? !target.multiple && target.size <= 1 :
-                    target.localName === 'input' && !target.readOnly && windowed.includes(target.type));
-            const { showPicker } = HTMLInputElement.prototype;
-            HTMLInputElement.prototype.showPicker = function () {
-                if (windowed.includes(this.type)) throw new DOMException('Not supported', 'NotSupportedError');
-                return showPicker.call(this);
-            };
-            addEventListener('contextmenu', (event) => event.isTrusted && take(event), true);
-            for (const type of ['mousedown', 'click', 'keydown']) {
-                addEventListener(type, (event) => {
-                    if (!event.isTrusted || !opens(event)) return;
-                    take(event);
-                    \(posts ? "webkit.messageHandlers.\(unsupported).postMessage('');" : "")
-                }, true);
-            }
-        })();
-        """
-    }
-
     let id: Int
     let view: WebPageView
     private let emitter: Emitter
@@ -139,7 +90,7 @@ final class WebPage: NSObject {
         configuration.userContentController.addScriptMessageHandler(
             MessageRelay(to: self),
             contentWorld: Self.deckitWorld,
-            name: Self.unsupported
+            name: Menuless.handler
         )
         view.navigationDelegate = self
         view.uiDelegate = self
@@ -357,7 +308,7 @@ final class WebPage: NSObject {
         from frame: WKFrameInfo,
         reply: @escaping @MainActor @Sendable (Any?, String?) -> Void
     ) {
-        if name == Self.unsupported {
+        if name == Menuless.handler {
             reply(nil, nil)
             return alertUnsupported(from: frame)
         }
@@ -402,77 +353,10 @@ final class WebPage: NSObject {
         return "\(origin.protocol)://\(origin.host)\(port)"
     }
 
-    // What the app's menu does for `event` had it been the machine's key, done on this page's view for `source`: the
-    // action of the menu's item whose key equivalent it is, sent to the view, where the view takes that action. One the
-    // view does not take, as the app's own are, is done nowhere, and nothing goes to what has the window's keyboard. A
-    // copy, a cut and a paste reach no clipboard of the machine's: a copy or a cut is heard by the page (copied), and a
-    // paste is done nowhere, `source` pasting only by the event (paste(_:)).
+    // What the app's menu would do for `event`, done on this page's view for `source`: a copy or a cut is told for
+    // `source` (`clipboard`).
     private func edit(_ event: NSEvent, source: String) {
-        guard event.type == .keyDown,
-              let item = NSApp.mainMenu.flatMap({ Self.item(of: event, in: $0) }),
-              let action = item.action,
-              view.responds(to: action) else { return }
-        switch action {
-        case #selector(NSText.copy(_:)): copied("copy", source: source)
-        case #selector(NSText.cut(_:)): copied("cut", source: source)
-        case #selector(NSText.paste(_:)), #selector(NSTextView.pasteAsPlainText(_:)): return
-        default: NSApp.sendAction(action, to: view, from: item)
-        }
-    }
-
-    // A copy or a cut, `kind`, heard by the page's focused element as the machine's: the text, what the page set for it
-    // where it prevented the event or else what is selected, is told for `source` (`clipboard`), and a cut the page did
-    // not prevent deletes what is selected, an edit the view's undo takes back.
-    private func copied(_ kind: String, source: String) {
-        let script = """
-            const data = new DataTransfer();
-            const event = new ClipboardEvent('\(kind)', \(Self.clipboardEvent));
-            (document.activeElement ?? document).dispatchEvent(event);
-            if (event.defaultPrevented) return data.getData('text/plain');
-            const text = getSelection().toString();
-            if (event.type === 'cut') document.execCommand('delete');
-            return text;
-            """
-        evaluate(script, in: .deckit) { [weak self] result in
-            guard let json = try? result.get(), let text = try? JSONDecoder().decode(String.self, from: Data(json.utf8))
-            else { return }
-            self?.emitter.emit("clipboard", ["text": text, "source": source])
-        }
-    }
-
-    // `text` pasted for a seat: the page's focused element hears a paste of it as the machine's, and where the page
-    // does not prevent it the text goes in at the selection, an edit the view's undo takes back. An empty one does
-    // nothing.
-    func paste(_ text: String) {
-        guard !text.isEmpty, let json = try? JSONEncoder().encode(text), let given = String(data: json, encoding: .utf8)
-        else { return }
-        let script = """
-            const text = \(given);
-            const data = new DataTransfer();
-            data.setData('text/plain', text);
-            const event = new ClipboardEvent('paste', \(Self.clipboardEvent));
-            (document.activeElement ?? document).dispatchEvent(event);
-            if (!event.defaultPrevented) document.execCommand('insertText', false, text);
-            """
-        evaluate(script, in: .deckit) { _ in }
-    }
-
-    // The item of `menu` or of a menu under it whose key equivalent `event` is.
-    private static func item(of event: NSEvent, in menu: NSMenu) -> NSMenuItem? {
-        let held: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
-        let typed = (event.charactersIgnoringModifiers ?? "").lowercased()
-        guard !typed.isEmpty else { return nil }
-        for item in menu.items {
-            if let found = item.submenu.flatMap({ Self.item(of: event, in: $0) }) { return found }
-            let equivalent = item.keyEquivalent
-            guard !equivalent.isEmpty, equivalent.lowercased() == typed else { continue }
-            // An equivalent written in capitals holds shift, whatever its mask says.
-            var mask = item.keyEquivalentModifierMask.intersection(held)
-            if equivalent != equivalent.lowercased() { mask.insert(.shift) }
-            if mask == event.modifierFlags.intersection(held) { return item }
-        }
-
-        return nil
+        view.edit(event) { [weak self] text in self?.emitter.emit("clipboard", ["text": text, "source": source]) }
     }
 
     private static func keystroke(of event: NSEvent) -> [String: Any?] {
@@ -521,10 +405,12 @@ final class WebPage: NSObject {
         emitter.emit("stopped")
     }
 
+    // Each frame starts menuless in both worlds; in deckit's, each press or key it prevents posts `unsupported`, for
+    // the alert shown in place of what it would open. Then `scripts`.
     private static func add(_ scripts: [UserScript], to controller: WKUserContentController) {
         for world in [WKContentWorld.page, deckitWorld] {
             controller.addUserScript(WKUserScript(
-                source: menuless(posts: world == deckitWorld),
+                source: Menuless.script(posting: world == deckitWorld ? Menuless.handler : nil),
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: false,
                 in: world
@@ -835,7 +721,7 @@ extension WebPage {
     private func alertUnsupported(from frame: WKFrameInfo) {
         emitter.emit("dialog", [
             "kind": "alert",
-            "message": Self.unsupportedMessage,
+            "message": Menuless.unsupported,
             "value": "",
             "origin": Self.serialized(frame.securityOrigin),
             "reply": Reply { _, _ in }

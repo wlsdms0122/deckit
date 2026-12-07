@@ -22,7 +22,7 @@ A requirement is one or more comparators separated by commas, all of which a ver
 | `>=1.2.3`         | it and every one above it                                                                                                                                                                                               |
 | `<1.2.3`          | every one below it                                                                                                                                                                                                      |
 
-A folder with no package file depends on nothing. The file is read as TOML by a reader of the mod's own, the one its manifest is written in.
+A folder with no package file depends on nothing. The file is read as TOML by deckit's own reader, the one a manifest is read with.
 
 ## Providing `deckit/packages`
 

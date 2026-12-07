@@ -1,5 +1,3 @@
-import * as CHANNEL from '../../../deckit/channel/index.js';
-
 // MARK: - Property
 // The permissions a chord a mod takes works by, as a person reads them before installing: in every page of the app, or
 // in every app too. The shell's key checks them as a mod takes a chord.
@@ -30,16 +28,12 @@ const PERMISSIONS = Object.freeze([
 
 // Where a chord a mod takes works, by the permission it holds for it: in every page of the app, or in every app too.
 const SCOPES = Object.freeze({ app: APP_KEYS, global: GLOBAL_KEYS });
+// The picker (channel/: pageToMain) a chord taken (key/protocol.js: take) is guarded by: its scope's permission, and
+// for a scope that names none the scope `app`'s.
+const PICKER = Object.freeze({ field: 'scope', by: SCOPES, otherwise: APP_KEYS });
 
 // MARK: - Initializer
 // MARK: - Public
-// The permission a chord taken with `payload` (key/protocol.js: take) is guarded by: its scope's, and for a scope that
-// names none the scope `app`'s.
-function permissionOf(payload) {
-    const scope = CHANNEL.fieldOf(payload, 'scope');
-    return typeof scope === 'string' && Object.hasOwn(SCOPES, scope) ? SCOPES[scope] : APP_KEYS;
-}
-
 // MARK: - Private
 
-export { APP_KEYS, GLOBAL_KEYS, SHELL_KEYS, PERMISSIONS, SCOPES, permissionOf };
+export { APP_KEYS, GLOBAL_KEYS, SHELL_KEYS, PERMISSIONS, SCOPES, PICKER };

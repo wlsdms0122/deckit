@@ -1,0 +1,257 @@
+// swift-tools-version: 6.3
+
+import PackageDescription
+
+let package = Package(
+    name: "Deckit",
+    platforms: [
+        .macOS(.v14)
+    ],
+    products: [
+        .library(name: "Deck", targets: ["Deck"]),
+        .library(name: "Deckit", targets: ["Deckit"]),
+        .library(name: "DeckitWire", targets: ["DeckitWire"]),
+        .library(name: "DeckitSystem", targets: ["DeckitSystem"]),
+        .library(name: "DeckitWeb", targets: ["DeckitWeb"]),
+        .library(name: "DeckitNative", targets: ["DeckitNative"]),
+        .library(name: "DeckitKit", targets: ["DeckitKit"]),
+        .library(name: "DeckitShell", targets: ["DeckitShell"]),
+        .executable(name: "deckit", targets: ["DeckitServer"]),
+        .executable(name: "DeckitApp", targets: ["DeckitApp"]),
+        .executable(name: "packages-Package", targets: ["PackagesPackage"])
+    ],
+    targets: [
+        .target(
+            name: "Deck",
+            path: "deckit/Sources/Deck"
+        ),
+        .target(
+            name: "Deckit",
+            dependencies: [
+                "Deck"
+            ],
+            path: "deckit/Sources/Deckit"
+        ),
+        .target(
+            name: "DeckitWire",
+            dependencies: [
+                "Deck"
+            ],
+            path: "deckit-wire/Sources/DeckitWire"
+        ),
+        .target(
+            name: "DeckitSystem",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitWire"
+            ],
+            path: "deckit-system/Sources/DeckitSystem"
+        ),
+        // The folder of deckit-web's own package, a module Node loads: what of it runs without Node.
+        .target(
+            name: "DeckitWeb",
+            dependencies: [
+                "Deck",
+                "DeckitSystem",
+                "DeckitNative"
+            ],
+            path: "deckit-web/Sources/DeckitWeb",
+            sources: [
+                "Connect",
+                "Engine",
+                "Messages",
+                "Sandbox",
+                "SchemeAnswer.swift",
+                "CookieKeeper.swift",
+                "WebPageView.swift",
+                "WebPageView+Drop.swift",
+                "WebPageView+Put.swift",
+                "Model/Put.swift",
+                "Model/Extension",
+                "Model/KeyCode.swift",
+                "HeldButtons.swift",
+                "Drag.swift",
+                "OffScreen.swift",
+                "PutError.swift",
+                "Menuless.swift",
+                "PointerRelay.swift"
+            ]
+        ),
+        .target(
+            name: "DeckitNative",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitWire",
+                "DeckitSystem"
+            ],
+            path: "deckit-native/Sources/DeckitNative"
+        ),
+        // The shell's Swift side, beside the scripts of deckit-shell's package.
+        .target(
+            name: "DeckitShell",
+            dependencies: [
+                "Deck",
+                "DeckitWire",
+                "DeckitSystem",
+                "DeckitWeb",
+                "DeckitNative"
+            ],
+            path: "deckit-shell/Sources/DeckitShell"
+        ),
+        .target(
+            name: "DeckitKit",
+            dependencies: [
+                "Deck",
+                "DeckitWire"
+            ],
+            path: "deckit-kit/Sources/DeckitKit"
+        ),
+        // A module the tests of both sides of the wire start.
+        .executableTarget(
+            name: "DeckitKitFixture",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "deckit-kit/Tests/DeckitKitFixture"
+        ),
+        // A native mod the tests of a native run launch.
+        .executableTarget(
+            name: "DeckitKitModFixture",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "deckit-kit/Tests/DeckitKitModFixture"
+        ),
+        // Packages' module, which deckit build places in that mod's folder as native/Package.
+        .executableTarget(
+            name: "PackagesPackage",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitKit"
+            ],
+            path: "mods/packages/native/Package"
+        ),
+        .executableTarget(
+            name: "DeckitApp",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitWire",
+                "DeckitSystem",
+                "DeckitWeb",
+                "DeckitNative",
+                "DeckitKit",
+                "DeckitShell"
+            ],
+            path: "deckit-app/Sources/DeckitApp"
+        ),
+        .executableTarget(
+            name: "DeckitServer",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitSystem"
+            ],
+            path: "deckit/Sources/DeckitServer"
+        ),
+        .testTarget(
+            name: "DeckTests",
+            dependencies: [
+                "Deck"
+            ],
+            path: "deckit/Tests/DeckTests"
+        ),
+        .testTarget(
+            name: "DeckitTests",
+            dependencies: [
+                "Deck",
+                "Deckit"
+            ],
+            path: "deckit/Tests/DeckitTests"
+        ),
+        .testTarget(
+            name: "DeckitWireTests",
+            dependencies: [
+                "Deck",
+                "DeckitWire"
+            ],
+            path: "deckit-wire/Tests/DeckitWireTests"
+        ),
+        .testTarget(
+            name: "DeckitSystemTests",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitWire",
+                "DeckitSystem"
+            ],
+            path: "deckit-system/Tests/DeckitSystemTests"
+        ),
+        .testTarget(
+            name: "DeckitWebTests",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitWire",
+                "DeckitSystem",
+                "DeckitWeb"
+            ],
+            path: "deckit-web/Tests/DeckitWebTests"
+        ),
+        .testTarget(
+            name: "DeckitNativeTests",
+            dependencies: [
+                "Deck",
+                "Deckit",
+                "DeckitWire",
+                "DeckitSystem",
+                "DeckitWeb",
+                "DeckitNative",
+                "DeckitKitFixture",
+                "DeckitKitModFixture"
+            ],
+            path: "deckit-native/Tests/DeckitNativeTests",
+            resources: [
+                .copy("Fixture/fixture.sh"),
+                .copy("Fixture/mod.sh")
+            ]
+        ),
+        .testTarget(
+            name: "DeckitShellTests",
+            dependencies: [
+                "Deck",
+                "DeckitWeb",
+                "DeckitShell"
+            ],
+            path: "deckit-shell/Tests/DeckitShellTests"
+        ),
+        .testTarget(
+            name: "DeckitKitTests",
+            dependencies: [
+                "Deck",
+                "DeckitWire",
+                "DeckitKit",
+                "DeckitNative",
+                "DeckitKitFixture"
+            ],
+            path: "deckit-kit/Tests/DeckitKitTests",
+            resources: [
+                .copy("Exchange")
+            ]
+        ),
+        .testTarget(
+            name: "DeckitServerTests",
+            dependencies: [
+                "DeckitServer"
+            ],
+            path: "deckit/Tests/DeckitServerTests",
+            resources: [
+                .copy("Golden")
+            ]
+        )
+    ],
+    swiftLanguageModes: [.v6]
+)

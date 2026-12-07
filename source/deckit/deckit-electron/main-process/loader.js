@@ -1,9 +1,10 @@
 import * as FILES from '../files/index.js';
 import { createWindow } from './window.js';
+import { spawnModule } from './native.js';
 
-// A mod's main process modules, run in Electron's main process as Node runs them: which mod may start them, and when,
-// is what attach (main.js) puts on deckit. A mod is `{ id, folder, data, pageOf() }`: its folder, its data folder, and
-// the page it runs in now, or null.
+// A mod's main process modules: a JS file run in Electron's main process as Node runs it, or an executable run as a
+// process of its own (native.js). Which mod may start them, and when, is what attach (main.js) puts on deckit. A mod is
+// `{ id, folder, data, pageOf() }`: its folder, its data folder, and the page it runs in now, or null.
 export function createLoader({ LOG, FOLDER, windowShowing }) {
     // MARK: - Property
     const WINDOW = createWindow({ LOG });
@@ -16,7 +17,9 @@ export function createLoader({ LOG, FOLDER, windowShowing }) {
     // mod id -> { folder, root, code }: its folder when its first module started, that folder's real path, and each
     // file its modules required from it, by its path, with its contents' hash: the code that runs.
     const loaded = new Map();
-    const live = new Set(); // mod ids with a module that started
+    const live = new Set(); // mod ids with a JS module that started
+    const natives = new Map(); // `${mod id}\0${path}` -> the process of an executable module, from its launch
+    const running = new Set(); // the keys of the executable modules that started
     const failures = new Map(); // mod id -> Map of module path -> why it did not start
     // What only a restart can finish: a module with no dispose stays in the process, and one whose dispose failed
     // may have left what it made.
@@ -45,7 +48,11 @@ export function createLoader({ LOG, FOLDER, windowShowing }) {
     // Whether a module of the mod's runs, and why those that did not start did not, or null.
     function statusOf(modId) {
         const failed = [...(failures.get(modId)?.values() || [])];
-        return { running: live.has(modId), failure: failed.length ? failed.join('; ') : null };
+        const own = (key) => key.startsWith(modId + '\0');
+        return {
+            running: live.has(modId) || [...running].some(own),
+            failure: failed.length ? failed.join('; ') : null,
+        };
     }
 
     function restartPending() {
@@ -73,20 +80,28 @@ export function createLoader({ LOG, FOLDER, windowShowing }) {
         });
     }
 
-    // A run's modules end with it, each by its dispose, the last started first, and the next run requires them anew.
-    // Only when every one of them has a dispose: one with none stays while the app runs, and with it the files
-    // they share in the cache. One still starting past the limit is let go, and may leave what it makes. Its windows
-    // close first, while the module that opened them is there to hear it. A failed dispose leaves the mod pending
-    // until the app restarts. `within` is the limit, in ms, a module has to finish starting, and each dispose.
+    // A run's modules end with it, each by its dispose, the last started first, and the next run starts them anew.
+    // A JS module ends so only when every JS module of the run has a dispose: one with none stays while the app runs,
+    // and with it the files they share in the cache. One still starting past the limit is let go, and may leave what
+    // it makes. Their windows close first, while the module that opened them is there to hear it. A failed dispose
+    // leaves the mod pending until the app restarts. An executable module's process ends after its dispose, with its
+    // group, whatever its dispose did. `within` is the limit, in ms, a module has to finish starting, each dispose,
+    // and each process to end by SIGTERM before SIGKILL.
     function ended(mod, { within }) {
         const keys = keysOf(mod.id);
         if (!keys.length) return Promise.resolve();
+        const started = keys.map((key) => ({ key, native: natives.get(key), made: modules.get(key) }));
+        for (const { key, native } of started)
+            if (native) {
+                forgetNative(key);
+                modules.delete(key);
+            }
         const ending = (async () => {
             // Each module as it is by the limit: made, failed, or still starting (null).
             const results = await Promise.all(
-                keys.map((key) =>
+                started.map(({ made }) =>
                     withinLimit(
-                        modules.get(key).then(
+                        made.then(
                             (made) => ({ made }),
                             () => ({ made: null })
                         ),
@@ -94,14 +109,25 @@ export function createLoader({ LOG, FOLDER, windowShowing }) {
                     )
                 )
             );
-            const made = results.filter((result) => result?.made).map((result) => result.made);
-            const starting = results.some((result) => !result);
-            if (made.some(({ dispose }) => !dispose)) return starting && setPending(mod.id, 'leftover');
-            for (const key of windows.get(mod.id) || []) WINDOW.close(key);
-            windows.delete(mod.id);
+            const js = results.filter((_result, at) => !started[at].native);
+            const made = js.filter((result) => result?.made).map((result) => result.made);
+            const starting = js.some((result) => !result);
+            const stays = made.some(({ dispose }) => !dispose);
+            if (!stays) {
+                for (const key of windows.get(mod.id) || []) WINDOW.close(key);
+                windows.delete(mod.id);
+            }
             let clean = true;
-            for (const { relative, dispose } of made.reverse())
-                clean = (await disposed(mod, relative, dispose, within)) && clean;
+            for (let at = started.length - 1; at >= 0; at--) {
+                const { key, native } = started[at];
+                const made = results[at]?.made;
+                if (native) await endNative(mod, key.split('\0')[1], native, within);
+                else if (made && !stays) clean = (await disposed(mod, made.relative, made.dispose, within)) && clean;
+            }
+            if (stays) {
+                tell();
+                return starting && setPending(mod.id, 'leftover');
+            }
             // One still starting is let go: the next run starts its own rather than wait on one that may never be
             // done.
             for (const key of keys) modules.delete(key);
@@ -130,7 +156,9 @@ export function createLoader({ LOG, FOLDER, windowShowing }) {
         const { file, relative } = locate(mod.folder, given);
         const key = `${mod.id}\0${relative}`;
         if (!modules.has(key)) {
-            const made = make(mod, file, relative, handed);
+            const made = executable(file)
+                ? makeNative(mod, key, file, relative, handed(relative))
+                : make(mod, file, relative, handed);
             modules.set(key, made);
             made.catch(() => modules.get(key) === made && modules.delete(key));
         }
@@ -208,10 +236,7 @@ export function createLoader({ LOG, FOLDER, windowShowing }) {
             tell();
             return { relative, methods, paths, dispose };
         } catch (error) {
-            LOG.error(`${mod.id} ${relative} failed to start`, error);
-            const why = String(error.message || error);
-            if (!failures.has(mod.id)) failures.set(mod.id, new Map());
-            failures.get(mod.id).set(relative, why.startsWith(relative) ? why : `${relative}: ${why}`);
+            failed(mod.id, relative, error);
             // Nothing of a mod none of whose modules started is running: all it required goes, and a fixed copy is
             // no update. Otherwise what this one required goes, and what the others share stays.
             if (live.has(mod.id)) forget(root, own);
@@ -219,9 +244,96 @@ export function createLoader({ LOG, FOLDER, windowShowing }) {
                 forget(root, Object.keys(require.cache));
                 loaded.delete(mod.id);
             }
-            tell();
             throw error;
         }
+    }
+
+    // An executable module: its process launched once, the start asked of it with the mod's id and data folder, and
+    // its methods those it answers. What it emits reaches the page as `handed.emit` sends it, and of what it asks of
+    // the window its mod's page is in, only `isClosed` is answered. A process that ends unasked is forgotten, so the
+    // next start launches it again.
+    async function makeNative(mod, key, file, relative, handed) {
+        const native = spawnModule(file, {
+            log: (line) => LOG.info(`${mod.id} ${relative}: ${line}`),
+            emit: (name, args) => handed.emit(name, ...args),
+            page: (member) => {
+                if (member !== 'isClosed') throw new Error(`this host shows no ${member} for a module`);
+                const page = mod.pageOf();
+                const shown = page && windowShowing(page);
+                return shown ? shown.isClosed() : true;
+            },
+            ended: () => {
+                if (natives.get(key) !== native) return;
+                forgetNative(key);
+                modules.delete(key);
+                native.end(1000);
+                tell();
+            },
+        });
+        natives.set(key, native);
+        try {
+            const answer = await native.start({ id: mod.id, data: mod.data });
+            const paths = answer?.methods;
+            if (!Array.isArray(paths)) throw new Error(`${relative} answered no methods`);
+            const methods = new Map(
+                paths.map((method) => [JSON.stringify(method), (...args) => native.call(method, args)])
+            );
+            if (natives.get(key) === native) {
+                running.add(key);
+                failures.get(mod.id)?.delete(relative);
+                tell();
+            }
+            LOG.info(`${mod.id} ${relative}: ${paths.map((path) => path.join('.')).join(', ') || 'no methods'}`);
+            return { relative, methods, paths, dispose: () => native.dispose() };
+        } catch (error) {
+            if (natives.get(key) === native) {
+                forgetNative(key);
+                native.close();
+                native.end(1000);
+                failed(mod.id, relative, error);
+            }
+            throw error;
+        }
+    }
+
+    // The executable module asked to dispose, within the limit, then its process ended with its group, SIGKILL after
+    // the limit: answers once it has ended.
+    async function endNative(mod, relative, native, within) {
+        const asked = await withinLimit(
+            native.dispose().then(
+                () => true,
+                (error) => LOG.error(`${mod.id} ${relative}: dispose failed`, error) ?? true
+            ),
+            within
+        );
+        if (!asked) LOG.error(`${mod.id} ${relative}: dispose did not end in ${within} ms`);
+        native.close();
+        native.end(within);
+        await native.exited;
+    }
+
+    function forgetNative(key) {
+        natives.delete(key);
+        running.delete(key);
+    }
+
+    // Whether `file` runs as a process of its own: an executable that is no JS file.
+    function executable(file) {
+        if (file.endsWith('.js')) return false;
+        try {
+            fs.accessSync(file, fs.constants.X_OK);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function failed(modId, relative, error) {
+        LOG.error(`${modId} ${relative} failed to start`, error);
+        const why = String(error.message || error);
+        if (!failures.has(modId)) failures.set(modId, new Map());
+        failures.get(modId).set(relative, why.startsWith(relative) ? why : `${relative}: ${why}`);
+        tell();
     }
 
     // What a module is handed: what deck hands it, and windows of Electron's own. The id is part of a window's key, so

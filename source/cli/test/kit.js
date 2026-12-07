@@ -12,9 +12,6 @@ const MODEL = pathToFileURL(
 ).href;
 const PROBE = 'window-probe';
 
-// The material views of every window of the app's, each line of WebKit's module's tree, in the main process.
-const MATERIALS = `webkit.windows().flatMap((id) => webkit.tree(id).split('\\n')).filter((line) => /^ *MaterialView /.test(line)).map((line) => line.trim())`;
-
 // The parts in the order the probe draws them, under what the probe's window always shows, without their refs.
 const PARTS = `button "Install"
 list "Plain" (2 items, 2 in view)
@@ -50,12 +47,12 @@ navigation "Path"
   button "Here" [current=page]
 toolbar "Bar"`;
 
-async function run({ check, main, open, page, show }) {
+async function run({ check, evaluateBody, materials, open, page, show }) {
     const shown = await open(PROBE);
     await show(PROBE);
     const probe = await page(`deckit://${PROBE}.mod`);
     const { elementLine } = await import(MODEL);
-    const read = await asked(main);
+    const read = await asked(evaluateBody);
     const draw = (on) => probe.evaluate(`document.dispatchEvent(new CustomEvent('test-kit', { detail: ${on} }))`);
     await draw(true);
     await sleep(500);
@@ -65,22 +62,15 @@ async function run({ check, main, open, page, show }) {
         .map((line) => '  '.repeat(line.depth) + elementLine(line).replace(/ \d+\.\d+$/, ''))
         .join('\n');
     check('kit: each part reads as its role, its name and its states', text === PARTS, text || JSON.stringify(outline));
-    await glassChecks({ check, main, probe });
+    await glassChecks({ check, materials, probe });
 }
 
 // The popover's material: glass comes and goes at once, so its material is laid at all of it from the first frame it
 // is drawn, and is gone with it.
-async function glassChecks({ check, main, probe }) {
+async function glassChecks({ check, materials, probe }) {
     const glass = (on) => probe.evaluate(`document.dispatchEvent(new CustomEvent('test-glass', { detail: ${on} }))`);
-    const before = new Set(await main(`return ${MATERIALS}`));
-    const watched = main(`
-        const seen = [];
-        const end = Date.now() + 2500;
-        while (Date.now() < end) {
-            seen.push(${MATERIALS});
-            await new Promise((resolve) => setTimeout(resolve, 4));
-        }
-        return seen;`);
+    const before = new Set(await materials());
+    const watched = materials(2500);
     await sleep(300);
     await glass(true);
     await sleep(1000);

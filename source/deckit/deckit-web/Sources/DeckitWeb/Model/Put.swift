@@ -7,9 +7,9 @@
 
 import AppKit
 
-// An event put into a page for a seat that is not the machine's hardware (WebPage+Input), as UI Events names its
+// An event put into a page for a seat that is not the machine's hardware (WebPageView+Put), as UI Events names its
 // parts: a button 0 (main), 1 (middle) or 2 (secondary), a key by its code.
-enum Put {
+public enum Put {
     case pointer(Pointer)
     case key(Key)
     case text(Text)
@@ -19,7 +19,7 @@ enum Put {
     // The pointer moved to, pressed, let go or scrolled at `point`, from the page's top left: `button` the one
     // pressed or let go, `buttons` those held once it is, the seat's own as the page was put them where none is given,
     // `count` the click count of a press, `delta` how far a scroll goes, down and to the right.
-    struct Pointer {
+    public struct Pointer {
         enum Kind: String {
             case move
             case down
@@ -37,7 +37,7 @@ enum Put {
     }
 
     // A key pressed or let go, typing `key`, with `modifiers` held.
-    struct Key {
+    public struct Key {
         let isDown: Bool
         let code: KeyCode
         let key: String
@@ -46,7 +46,7 @@ enum Put {
     }
 
     // Text committed, the composition as it is now, and the composition committed as it is or given up.
-    enum Text {
+    public enum Text {
         case insert(String)
         case compose(String)
         case commit

@@ -21,3 +21,10 @@ export const recordKeys = CHANNEL.pageToMain(
     {},
     { reply: true, sync: true, guard: CHANNEL.GUARD.MOD }
 );
+// The values of a mod that runs no page, kept by main in the storage its pages keep them in: `member` is `get`,
+// answered the value under `key` or null for none, `set`, keeping `value` under it, or `remove`.
+export const values = CHANNEL.pageToMain(
+    'deckit-shell:record-values',
+    { member: 'string', key: 'string', value: 'any?' },
+    { reply: true, sync: true, guard: CHANNEL.GUARD.MOD }
+);

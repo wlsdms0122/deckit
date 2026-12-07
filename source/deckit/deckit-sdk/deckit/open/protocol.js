@@ -5,5 +5,5 @@ import * as OPEN_PERMISSION from './model/permission.js';
 export const open = CHANNEL.pageToMain(
     'deckit-shell:open',
     { url: 'string', activates: 'boolean' },
-    { reply: true, guard: OPEN_PERMISSION.permissionOf }
+    { reply: true, guard: OPEN_PERMISSION.PICKER }
 );

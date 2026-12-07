@@ -29,6 +29,29 @@ function conformanceLayer({ channels }) {
         handed = args[0];
     };
     let changed = 0; // when a page the layer shows last told a change
+    // Each window the page opened, its overlay and its windows' content among them, while it is open.
+    const opened = new Set();
+    const open = window.open;
+    window.open = (...args) => {
+        const one = open.apply(window, args);
+        if (one) opened.add(one);
+        return one;
+    };
+    // Resolves once no animation of finite iterations runs in the page's document nor in a window it opened, or after
+    // STILL ms. Each child a region shows runs in a page of its own, which settles as it is asked.
+    const still = async () => {
+        const moving = () =>
+            [window, ...opened].some((one) => {
+                if (one.closed) return !opened.delete(one);
+                return one.document
+                    .getAnimations()
+                    .some(
+                        (each) => each.playState === 'running' && each.effect?.getComputedTiming().endTime !== Infinity
+                    );
+            });
+        const until = Date.now() + STILL;
+        while (moving() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 10));
+    };
     const downloading = new Set(); // the id of each download of the run under way, on the base web
     // Resolves once no page the layer shows is loading, nor has told a change for QUIET ms since `asked`, when what it
     // waits on was asked: a page asked to load tells that it is loading only after it was asked; and once no download
@@ -80,10 +103,12 @@ function conformanceLayer({ channels }) {
                 })
             );
         });
-    // Once the pages the layer shows are quiet since main asked, as after a press main handed one, and, where the page
-    // is drawn, once it has drawn two frames.
+    // Once the pages the layer shows are quiet since main asked, as after a press main handed one, once what the page
+    // draws is still and what that told main is heard, and, where the page is drawn, once it has drawn two frames.
     channels.bind({ channel: 'conformance/quiet', to: 'page', reply: true }).handle(async () => {
         await quiet(Date.now());
+        await still();
+        settle();
         if (document.visibilityState === 'visible') await frames();
         return {};
     });
@@ -178,6 +203,8 @@ function conformanceLayer({ channels }) {
 
 // How long a page the layer shows tells no change before what it was asked is taken as done.
 const QUIET = 300;
+// How long the layer waits at most for the animations in the page's documents to end.
+const STILL = 2000;
 // What stands for a value that holds a function where a step cannot leave it out.
 const FUNCTION = Symbol('function');
 

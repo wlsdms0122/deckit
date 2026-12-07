@@ -5,8 +5,10 @@
 // fraction that a number holds exactly: what counts or numbers something.
 const KINDS = Object.freeze(['string', 'number', 'integer', 'boolean', 'object', 'array', 'any']);
 // Who may send on a channel a page sends main, besides a permission's id or a picker (pageToMain): ANY, any page, what
-// it may ask judged by what answers it; MOD, a mod's page.
-const GUARD = Object.freeze({ ANY: Symbol.for('deckit.guard.any-page'), MOD: Symbol.for('deckit.guard.mod-page') });
+// it may ask judged by what answers it; MOD, a mod's page. A permission's id has a dot, so it is neither.
+const GUARD = Object.freeze({ ANY: 'any', MOD: 'mod' });
+// What a picker reads of its field besides the value itself: the scheme of the URL it holds.
+const PARTS = Object.freeze(['scheme']);
 // A field that lets every key the other fields do not name pass, of any kind: what answers the channel holds them.
 const REST = '...';
 
@@ -15,8 +17,9 @@ const REST = '...';
 // What a page asks or tells main. `fields` is what it may send, each one of KINDS, optional when it ends in `?`, and
 // REST beside them where what answers holds the rest. A page runs code main does not trust, so main holds what
 // arrives to them; nothing else checks. `guard` is who may send it: GUARD.ANY, GUARD.MOD, a permission's id, a mod's
-// page granted it, or a picker, a function of the payload as sent that answers the id of the permission guarding that
-// call, or null for none, a mod's page. A picker answers for any value it is handed and never throws.
+// page granted it, or a picker, `{ field, part, by, otherwise }`: the id of the permission guarding a call is `by`'s
+// under the value of the payload's `field` (or its `part`, one of PARTS), and `otherwise` where `by` names none of it,
+// a permission's id or null for none, a mod's page.
 function pageToMain(channel, fields, { reply = false, sync = false, guard } = {}) {
     return Object.freeze({ channel, to: 'main', fields: Object.freeze({ ...fields }), reply, sync, guard });
 }
@@ -28,8 +31,11 @@ function mainToPage(channel, { reply = false } = {}) {
 
 // The id of the permission `guard` holds a call with `payload` to, or null for none.
 function permissionOf(guard, payload) {
-    if (typeof guard === 'function') return guard(payload);
-    return typeof guard === 'string' ? guard : null;
+    if (guard === GUARD.ANY || guard === GUARD.MOD) return null;
+    if (typeof guard === 'string') return guard;
+    if (kindOf(guard) !== 'object') return null;
+    const value = partOf(fieldOf(payload, guard.field), guard.part);
+    return typeof value === 'string' && Object.hasOwn(guard.by, value) ? guard.by[value] : guard.otherwise;
 }
 
 // What `payload` holds under `key` as its own, or undefined for anything else: what a picker reads.
@@ -71,12 +77,8 @@ function declarationProblem(declared) {
     for (const [key, written] of Object.entries(fields))
         if (typeof written !== 'string' || !KINDS.includes(written.replace(/\?$/, '')))
             return `${channel}'s ${key} is none of ${KINDS.join(', ')}`;
-    const guarded =
-        guard === GUARD.ANY ||
-        guard === GUARD.MOD ||
-        (typeof guard === 'string' && guard !== '') ||
-        typeof guard === 'function';
-    if (!guarded) return `${channel} is declared with its guard`;
+    if (!(typeof guard === 'string' && guard !== '') && !isPicker(guard))
+        return `${channel} is declared with its guard`;
     return '';
 }
 
@@ -95,5 +97,18 @@ function kindOf(value) {
 }
 
 // MARK: - Private
+// Whether `guard` is a picker as pageToMain says.
+function isPicker(guard) {
+    if (kindOf(guard) !== 'object' || typeof guard.field !== 'string' || kindOf(guard.by) !== 'object') return false;
+    if (guard.part !== undefined && !PARTS.includes(guard.part)) return false;
+    const permission = (id) => typeof id === 'string' && id !== '';
+    return Object.values(guard.by).every(permission) && (guard.otherwise === null || permission(guard.otherwise));
+}
+
+// `part` of `value`, or `value` itself for none: the scheme of a URL, without its colon and in lower case.
+function partOf(value, part) {
+    if (part !== 'scheme') return value;
+    return typeof value === 'string' && URL.canParse(value) ? new URL(value).protocol.slice(0, -1) : undefined;
+}
 
 export { GUARD, REST, pageToMain, mainToPage, permissionOf, fieldOf, problemOf, declarationProblem, bindAll, kindOf };

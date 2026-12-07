@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 
 const LIBRARY = require(path.join(__dirname, '..', 'library.js'));
+const WIRE = require(path.join(__dirname, '..', 'wire.js'));
+const TOKEN = require(path.join(__dirname, '..', 'token.js'));
 
 if (process.argv.length > 2) {
     console.error('usage: deckit check (it takes no arguments)');
@@ -47,6 +49,9 @@ const DECLARES = '\\b\\w+\\.(?:pageToMain|mainToPage)\\(';
 const ROOT_FILES = ['main.js', 'renderer.js', 'package.json'];
 // What the SDK's root holds beside its concept folders: its package.json, which says its entries.
 const SDK_ROOT_FILES = ['package.json'];
+// What a package's root may hold beside its scripts: a Swift target's folders, Sources/ and Tests/, which hold no
+// script.
+const SWIFT_FOLDERS = ['Sources', 'Tests'];
 // The entry a mod's manifest names.
 const TOML_MAIN = /^main\s*=\s*"([^"]+)"/m;
 // The files the shell's main bundle carries.
@@ -102,13 +107,34 @@ checkSiblings(imports, packageOf);
 checkPlaces();
 checkFolders();
 checkMods();
+Promise.all([checkWire(), checkToken()]).then(() => {
+    if (problems.length) {
+        for (const line of problems) console.error(line);
+        console.error(`${problems.length} problem${problems.length === 1 ? '' : 's'}`);
+        process.exit(1);
+    }
+    console.log(`ok: ${files.length} modules, each in its package, importing what it uses`);
+});
 
-if (problems.length) {
-    for (const line of problems) console.error(line);
-    console.error(`${problems.length} problem${problems.length === 1 ? '' : 's'}`);
-    process.exit(1);
+// DeckitWire's channels are what every protocol.js declares now (wire.js).
+async function checkWire() {
+    const written = fs.existsSync(WIRE.OUT) ? fs.readFileSync(WIRE.OUT, 'utf8') : '';
+    if (written !== (await WIRE.swiftOf()))
+        say(
+            path.relative(LIBRARY.DECKIT, WIRE.OUT),
+            'differs from what the protocol.js files declare (node source/cli/wire.js)'
+        );
 }
-console.log(`ok: ${files.length} modules, each in its package, importing what it uses`);
+
+// DeckitShell's token table is what the kit's token and the host app's looks give now (token.js).
+async function checkToken() {
+    const written = fs.existsSync(TOKEN.OUT) ? fs.readFileSync(TOKEN.OUT, 'utf8') : '';
+    if (written !== (await TOKEN.swiftOf()))
+        say(
+            path.relative(LIBRARY.DECKIT, TOKEN.OUT),
+            "differs from what the token and the host app's looks give (node source/cli/token.js)"
+        );
+}
 
 function say(file, what) {
     problems.push(`deckit/${file}: ${what}`);
@@ -334,7 +360,8 @@ function checkPlaces() {
 }
 
 // A folder is a module (its files, and model/ for what supports them) or a group (folders only). A package's root
-// is a group that also holds its package.json and what puts the package together on each side: main.js and renderer.js.
+// is a group that also holds its package.json and what puts the package together on each side: main.js and renderer.js,
+// and may hold a Swift target's SWIFT_FOLDERS.
 function checkFolders() {
     for (const name of LIBRARY.PACKAGES)
         checkFolder(name, name === SDK ? SDK_ROOT_FILES : ROOT_FILES, { scripts: true });
@@ -346,9 +373,11 @@ function checkFolder(folder, rootFiles, { scripts }) {
     const entries = fs
         .readdirSync(path.join(LIBRARY.DECKIT, folder), { withFileTypes: true })
         .filter(({ name }) => name !== '.DS_Store');
-    const folders = entries.filter((entry) => entry.isDirectory()).map(({ name }) => name);
-    const below = folders.filter((name) => name !== 'model');
     const root = rootFiles !== null;
+    const folders = entries
+        .filter((entry) => entry.isDirectory() && !(root && scripts && SWIFT_FOLDERS.includes(entry.name)))
+        .map(({ name }) => name);
+    const below = folders.filter((name) => name !== 'model');
     const held = entries.filter((entry) => entry.isFile() && !(root && rootFiles.includes(entry.name)));
     if (scripts)
         for (const { name } of held)

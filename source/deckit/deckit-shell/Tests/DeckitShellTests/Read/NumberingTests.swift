@@ -1,0 +1,176 @@
+//
+//  NumberingTests.swift
+//  DeckitShellTests
+//
+//  Created by JSilver on 12/5/26.
+//
+
+import AppKit
+import Foundation
+import Testing
+import Deck
+import DeckitWire
+import DeckitSystem
+@testable import DeckitShell
+
+// How the documents a seat reads are numbered: in the order a reading first lists them, whichever page was heard or
+// answered first.
+@Suite("Numbering")
+@MainActor
+struct NumberingTests {
+    // A window's content or an overlay whose reader answers its outline of one line, after `delay`.
+    private final class Content: OverlaySurface, ReadPage {
+        let view = NSView()
+        var inputRegion: [CGRect]?
+        var isClosed = false
+        let delay: Duration
+
+        init(delay: Duration = .zero) {
+            self.delay = delay
+        }
+
+        func close() {
+            isClosed = true
+        }
+
+        func reader(_ call: String) async -> JSONValue? {
+            try? await Task.sleep(for: delay)
+            let line: JSONValue = .object([
+                "depth": .number(0),
+                "role": .string("textbox"),
+                "name": .string("Line"),
+                "states": .array([]),
+                "number": .number(2)
+            ])
+            return .object([
+                "key": .string("k"),
+                "count": .number(1),
+                "width": .number(200),
+                "height": .number(172),
+                "lines": .array([line]),
+                "line": line,
+                "rect": .object(["x": .number(4), "y": .number(2), "width": .number(20), "height": .number(10)])
+            ])
+        }
+    }
+
+    // MARK: - Test
+    @Test(
+        "a document is numbered as a reading first lists it, whichever page was heard or answered first, and keeps it",
+        arguments: [true, false]
+    )
+    func listed(_ first: Bool) async throws {
+        // Given
+        let desktop = Desktop(
+            stage: RecordingStage(),
+            machine: RecordingMachine(),
+            overlay: Overlay { _, _, _ in false },
+            state: KeptState(folder: "shell")
+        )
+        let pages = PageRead()
+        let read = Read(desktop: desktop, pages: pages, shown: { _ in false }) { [:] }
+        let contents = [Content(delay: .milliseconds(20)), Content()]
+        for (at, content) in contents.enumerated() {
+            open(desktop, at + 1)
+            desktop.setContent(at + 1, content)
+        }
+        for content in first ? contents : contents.reversed() { pages.told(content, key: "k", count: 1) }
+        // When
+        async let two = documentsOf(read, "w2")
+        async let one = documentsOf(read, "w1")
+        let both = try await [two, one]
+        let again = try await documentsOf(read, "w2")
+        // Then
+        #expect(both == ["1 1.2", "2 2.2"])
+        #expect(again == "1 1.2")
+    }
+
+    @Test("an element of a panel window's page is read where the panel window lies")
+    func panel() async throws {
+        // Given
+        let desktop = Desktop(
+            stage: RecordingStage(),
+            machine: RecordingMachine(),
+            overlay: Overlay { _, _, _ in false },
+            state: KeptState(folder: "shell")
+        )
+        let pages = PageRead()
+        let read = Read(desktop: desktop, pages: pages, shown: { page in desktop.shows(page) }) { [:] }
+        desktop.openPanel(1, mod: "mod-a", name: "p", size: Size(width: 120, height: 32))
+        desktop.setContent(1, Content())
+        let frame = try #require(desktop.panelsNow().first?.frame)
+        // When
+        let documents = try await documentsOf(read, "w1")
+        let query: [JSONName: JSONValue] = ["of": .string("node"), "ref": .string("1.2"), "format": .string("json")]
+        let answer = try await read.answer(Desktop.local, query)
+        // Then
+        #expect(documents == "1 1.2")
+        #expect(answer["data"]?["rect"] == .object([
+            "x": .number(frame.x + 4), "y": .number(frame.y + 2), "width": .number(20), "height": .number(10)
+        ]))
+    }
+
+    @Test("the overlay of a mod's page is listed after the content of the window the page is laid at")
+    func overlay() async throws {
+        // Given
+        let folder = FileManager.default.temporaryDirectory.appending(path: "numbering-tests-\(UUID().uuidString)")
+        let identity = Identity()
+        let passage = Passage(identity: identity, log: Log(folder: folder, name: "test"))
+        let page = ModPage()
+        page.listener = passage
+        identity.add(page, mod: PageMod(id: "mod-a", granted: []))
+        let surface = Content()
+        let overlay = Overlay { _, name, onOpen in
+            if name == "deckit-overlay" { onOpen(surface) }
+            return true
+        }
+        try overlay.bind(passage.layerChannels)
+        let desktop = Desktop(
+            stage: RecordingStage(),
+            machine: RecordingMachine(),
+            overlay: overlay,
+            state: KeptState(folder: "shell")
+        )
+        let read = Read(desktop: desktop, pages: PageRead(), shown: { page in desktop.shows(page) }) { [:] }
+        open(desktop, 1, page: page)
+        desktop.setContent(1, Content())
+        _ = await page.ask(Channels.ShellOverlay.open.name, sync: true)
+        let state = JSONValue.object([
+            "shows": .bool(true), "focused": .bool(false), "regions": .array([]), "materials": .array([])
+        ])
+        passage.page(page, told: .object(["channel": .string(Channels.ShellOverlay.state.name), "payload": state]))
+        await Task.yield()
+        // When
+        let documents = try await documentsOf(read, "w1")
+        // Then
+        #expect(documents == "1 1.2,2 2.2")
+    }
+
+    // MARK: - Private
+    // Each document `window` reads, as its number and the ref of its first line.
+    private func documentsOf(_ read: Read, _ window: String) async throws -> String {
+        let query: [JSONName: JSONValue] = [
+            "of": .string("window"), "window": .string(window), "format": .string("json")
+        ]
+        let answer = try await read.answer(Desktop.local, query)
+        let documents = answer["data"]?["documents"]?.array ?? []
+        return documents.map { document in
+            let number = Int(document["document"]?.finite ?? -1)
+            return "\(number) \(document["lines"]?.array?.first?["ref"]?.string ?? "")"
+        }.joined(separator: ",")
+    }
+
+    private func open(_ desktop: Desktop, _ id: Int, page: (any StagePage)? = nil) {
+        desktop.open(
+            id,
+            mod: "mod-a",
+            name: "w\(id)",
+            page: page,
+            size: Size(width: 200, height: 200),
+            minimum: Size(width: 0, height: 0),
+            bar: Layout.Bar(),
+            title: "w\(id)",
+            activates: true
+        )
+    }
+}

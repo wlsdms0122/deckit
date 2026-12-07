@@ -13,12 +13,12 @@ struct DeckitServer {
     // MARK: - Property
     // MARK: - Initializer
     // MARK: - Public
-    static func main() {
+    static func main() async {
         let transport = Transport()
         transport.log("started, pid \(getpid())")
         let server = Server()
         while let message = transport.receive() {
-            guard let response = server.respond(to: message) else { continue }
+            guard let response = await server.respond(to: message) else { continue }
             transport.send(response)
         }
     }

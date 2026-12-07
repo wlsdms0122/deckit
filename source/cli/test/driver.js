@@ -1,0 +1,244 @@
+// A client of the native app's driver, with the shape of devtools.js's: it listens on 127.0.0.1 at `port`, the app
+// connects to it, and each call is a JSON line `{ id, kind, ... }` answered `{ id, value }` or `{ id, error }`. Mod
+// pages go by their mod's id, web pages by their number.
+const net = require('net');
+const { sleep, until, parses, THROWN, GATHER, SURFACE, ALT, CTRL, META, SHIFT } = require('./devtools.js');
+
+const ANSWER = 15000;
+const MODIFIERS = [
+    [ALT, 'alt'],
+    [CTRL, 'control'],
+    [META, 'meta'],
+    [SHIFT, 'shift'],
+];
+
+const notYet = (name) => async () => {
+    throw new Error(`${name}: not yet on the native app (5b2)`);
+};
+
+function connect({ port }) {
+    const sessions = new Map(); // page id -> session
+    const thrown = [];
+    const waiting = new Map(); // call id -> its answer's resolve
+    let last = 0;
+    let socket = null;
+    let arrived;
+    const connected = new Promise((resolve) => (arrived = resolve));
+    const server = net.createServer((made) => {
+        socket = made;
+        made.setEncoding('utf8');
+        let buffered = '';
+        made.on('data', (data) => {
+            buffered += data;
+            for (let end; (end = buffered.indexOf('\n')) >= 0; buffered = buffered.slice(end + 1)) {
+                const answer = JSON.parse(buffered.slice(0, end));
+                waiting.get(answer.id)?.(answer);
+            }
+        });
+        made.on('close', () => {
+            for (const resolve of waiting.values()) resolve({ error: 'the app has gone' });
+        });
+        arrived(made);
+    });
+    server.listen(port, '127.0.0.1');
+    const gathering = setInterval(gather, GATHER);
+
+    async function call(kind, fields = {}) {
+        const to = await connected;
+        const id = ++last;
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => waiting.get(id)?.({ error: `${kind} answered nothing` }), ANSWER);
+            waiting.set(id, (answer) => {
+                clearTimeout(timer);
+                waiting.delete(id);
+                resolve(answer);
+            });
+            to.write(JSON.stringify({ id, kind, ...fields }) + '\n');
+        });
+    }
+
+    // Every page open: { id, url }.
+    async function targets() {
+        const { value } = await call('pages');
+        return Array.isArray(value) ? value : [];
+    }
+
+    // The session of the first page whose address starts with `match`, or null.
+    async function page(match) {
+        const target = (await targets()).find((candidate) => candidate.url.startsWith(match));
+        return target ? sessionOf(target) : null;
+    }
+
+    // The session of the page the driver knows by `id`, or null.
+    async function pageById(id) {
+        const target = (await targets()).find((candidate) => String(candidate.id) === String(id));
+        return target ? sessionOf(target) : null;
+    }
+
+    // The sessions of every page whose address starts with `match`.
+    async function pages(match) {
+        return Promise.all((await targets()).filter((candidate) => candidate.url.startsWith(match)).map(sessionOf));
+    }
+
+    // What `expression` comes to in page `id`'s `world`, its own (`page`) or deckit's (`deckit`), awaited, by value;
+    // what it threw as `{ error }`. Statements that are no expression are run, and come to nothing.
+    async function evaluateIn(id, expression, world = 'page') {
+        const returned = `return await (\n${expression}\n)`;
+        const body = parses(returned) ? returned : expression;
+        const source = `(async () => {\ntry {\n${body}\n} catch (error) {\nreturn { error: String(error) };\n}\n})()`;
+        const answer = await call('evaluate', { page: id, expression: source, world });
+        return 'error' in answer ? { error: answer.error } : answer.value;
+    }
+
+    function webPage(id) {
+        return { evaluate: (expression) => evaluateIn(Number(id), expression), state: notYet('webPage.state') };
+    }
+
+    async function sessionOf({ id, url }) {
+        if (sessions.has(id)) return sessions.get(id);
+        // A page is listed before its document loads, and what is evaluated before runs in about:blank.
+        const loaded = `location.href === ${JSON.stringify(url)} && document.readyState === 'complete'`;
+        await until(async () => (await evaluateIn(id, loaded)) === true, 10000);
+        const send = async (kind, fields) => {
+            const answer = await call(kind, { page: id, ...fields });
+            if (answer.error) console.error(`[test] ${kind} in ${url}: ${answer.error}`);
+            return answer;
+        };
+        const mouse = (type, { x, y }) => send('mouse', { type, x, y, button: 0, clicks: 1 });
+        const session = {
+            id,
+            url,
+            evaluate: (expression, world) => evaluateIn(id, expression, world),
+            async key(key, code, modifiers = 0) {
+                const names = MODIFIERS.filter(([bit]) => modifiers & bit).map(([, name]) => name);
+                await send('key', { key, code, modifiers: names });
+            },
+            // Typed into what has the keyboard in the page, as an input method enters text.
+            async type(text) {
+                await this.evaluate(`document.execCommand('insertText', false, ${JSON.stringify(text)})`);
+            },
+            // A click at the middle of what `selector` finds.
+            async press(selector) {
+                const at = await this.evaluate(
+                    `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`
+                );
+                await mouse('down', at);
+                await sleep(16);
+                await mouse('up', at);
+            },
+            // The page's content process ended, as a crash ends it.
+            crash: () => send('kill'),
+            drag: notYet('drag'),
+            reload: notYet('reload'),
+            capture: notYet('capture'),
+            shot: notYet('shot'),
+        };
+        sessions.set(id, session);
+        await watch(session);
+        return session;
+    }
+
+    // What the page throws from now on, kept in it until it is gathered; again after it loads anew.
+    function watch(session) {
+        return session.evaluate(`(() => {
+            const kept = globalThis[${THROWN}] ??= [];
+            if (kept.watched) return true;
+            kept.watched = true;
+            addEventListener('error', (event) => kept.push(String(event.error?.stack || event.message)));
+            addEventListener('unhandledrejection', (event) => kept.push(String(event.reason?.stack || event.reason)));
+            return true;
+        })()`);
+    }
+
+    async function gather() {
+        for (const session of sessions.values()) {
+            const taken = await session.evaluate(`globalThis[${THROWN}]?.splice(0) ?? null`);
+            if (Array.isArray(taken)) for (const text of taken) thrown.push(`${session.url} ${text}`.slice(0, 400));
+            if (taken === null) await watch(session);
+        }
+    }
+
+    // The named calls devtools.js has, each a driver kind or made of them.
+    // A page's id as the driver knows it, from its text: a web page's number, or its mod's id.
+    const idOf = (text) => (/^\d+$/.test(String(text)) ? Number(text) : String(text));
+    const valueOf = (answer) => ('error' in answer ? { error: answer.error } : answer.value);
+    const surfaces = {}; // page id -> what SURFACE told of it last
+    async function laid() {
+        const answer = await call('laid', {});
+        if ('error' in answer) return { error: answer.error };
+        const { windows, urls } = answer.value;
+        const named = {};
+        for (const [id, url] of Object.entries(urls)) {
+            if (url !== 'about:blank') continue;
+            const told = await Promise.race([evaluateIn(idOf(id), SURFACE), sleep(1000)]);
+            if (Array.isArray(told)) surfaces[id] = told;
+            named[id] = surfaces[id] ?? null;
+        }
+        return { windows, urls, named };
+    }
+    const pageAt = async (window, at) => valueOf(await call('pageAt', { window, ...at }));
+    // The answer's value, or its error thrown.
+    const valued = (answer) => {
+        if ('error' in answer) throw new Error(answer.error);
+        return answer.value;
+    };
+    const windows = async () => valued(await call('windows', {}));
+    const panels = async () => valued(await call('panels', {}));
+    const mouse = async (page, event) =>
+        valueOf(await call('mouse', { page: idOf(page), button: 0, clicks: 1, ...event }));
+    async function materialsNow() {
+        const found = await laid();
+        return (found.windows ?? [])
+            .flatMap(({ tree }) => tree.split('\n'))
+            .filter((line) => /^ *MaterialView /.test(line))
+            .map((line) => line.trim());
+    }
+    async function materials(during) {
+        if (!during) return materialsNow();
+        const seen = [];
+        const end = Date.now() + during;
+        while (Date.now() < end) {
+            seen.push(await materialsNow());
+            await sleep(4);
+        }
+        return seen;
+    }
+    async function evaluateBody(id, source, world = 'page') {
+        const expression = `(async () => {\n${source}\n})()`;
+        const answer = await call('evaluate', { page: idOf(id), expression, world });
+        return 'error' in answer ? { error: answer.error } : JSON.stringify(answer.value);
+    }
+
+    const close = () => {
+        clearInterval(gathering);
+        socket?.destroy();
+        server.close();
+    };
+
+    return {
+        targets,
+        page,
+        pageById,
+        pages,
+        overlayOf: notYet('overlayOf'),
+        compose: notYet('compose'),
+        main: notYet('main'),
+        webPage,
+        thrown,
+        close,
+        laid,
+        laidNow: notYet('laidNow'),
+        desktopLaid: notYet('desktopLaid'),
+        windows,
+        panels,
+        pageAt,
+        capture: notYet('capture'),
+        mouse,
+        boxes: notYet('boxes'),
+        answer: notYet('answer'),
+        materials,
+        evaluateBody,
+    };
+}
+
+module.exports = { connect };

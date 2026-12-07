@@ -1,0 +1,109 @@
+//
+//  HeldMachine.swift
+//  DeckitApp
+//
+//  Created by JSilver on 12/6/26.
+//
+
+import AppKit
+import Foundation
+import Deck
+import Deckit
+import DeckitSystem
+import DeckitWeb
+import DeckitShell
+
+// The machine as Deckit.app gives it while it asks nothing of the person: it reads and writes no clipboard, shows no
+// notification, opens nothing, holds no chord, chooses no folder and reveals no path, answers no to an ask to sit, and
+// floats each overlay window in a window off every screen, never shown. What the web engine keeps is kept in a file of
+// the data folder.
+@MainActor
+final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening, MachineApp, MachineSitting,
+    WebKeeping, MachineFolders, MachineReveal, MachineScreen, MachineFloating, MachineKeys {
+    // MARK: - Property
+    let app: (name: String, version: String)
+    let engines: [Engine] = []
+    let areas = [Rect(x: 0, y: 0, width: 1280, height: 800)]
+    var pointerArea: Rect { areas[0] }
+    let dark = false
+    let inFront = false
+    let reducedMotion = false
+
+    private let keptFile: URL
+    private var kept: [String: JSONValue]
+    private var floating: [Int: (window: HostWindow, stage: Stage)] = [:]
+
+    // MARK: - Initializer
+    init(app: (name: String, version: String), data: URL) {
+        self.app = app
+        keptFile = data.appending(path: "web.json")
+        kept = (try? JSONDecoder().decode([String: JSONValue].self, from: Data(contentsOf: keptFile))) ?? [:]
+    }
+
+    // MARK: - Public
+    func readText() -> String { "" }
+
+    func writeText(_ text: String) {}
+
+    func show(_ notification: MachineNotification, pressed: @escaping @MainActor () -> Void) async throws -> Bool {
+        false
+    }
+
+    func open(web address: String, activates: Bool) async throws {}
+
+    func open(file path: String, activates: Bool) async throws {}
+
+    func app(for address: String) -> String { "" }
+
+    func open(app address: String) async throws {}
+
+    func restart() {}
+
+    func ask(toSit user: User) async throws -> Bool { false }
+
+    func read(_ key: String) -> JSONValue? {
+        kept[key]
+    }
+
+    func write(_ key: String, _ value: JSONValue) {
+        kept[key] = value
+        if let data = try? JSONEncoder().encode(kept) { try? data.write(to: keptFile, options: .atomic) }
+    }
+
+    func chooseFolders(title: String, button: String, message: String, multiple: Bool) async -> [String] { [] }
+
+    func reveal(_ path: String) {}
+
+    func appearance(_ changed: @escaping @MainActor () -> Void) {}
+
+    func float(_ id: Int, at frame: Rect) -> any DesktopStage {
+        let window = HostWindow(size: CGSize(width: frame.width, height: frame.height), title: "", activates: false)
+        window.hide()
+        let stage = Stage()
+        stage.place(in: window)
+        floating[id] = (window, stage)
+        place(id, at: frame)
+
+        return stage
+    }
+
+    func place(_ id: Int, at frame: Rect) {
+        guard let window = floating[id]?.window else { return }
+        window.setContentSize(CGSize(width: frame.width, height: frame.height))
+        window.frame = CGRect(origin: CGPoint(x: -40000 + frame.x, y: -38000 + frame.y), size: window.frame.size)
+    }
+
+    func focus(_ id: Int) {}
+
+    func sink(_ id: Int) {
+        guard let held = floating.removeValue(forKey: id) else { return }
+        held.stage.close()
+        held.window.close()
+    }
+
+    func hold(_ keystroke: Chord.Keystroke, pressed: @escaping @MainActor () -> Void) -> (@MainActor () -> Void)? {
+        nil
+    }
+
+    // MARK: - Private
+}

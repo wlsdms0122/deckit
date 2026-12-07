@@ -12,7 +12,7 @@ import Deck
 // keys, bare and quoted keys, strings, integers, booleans, arrays and inline tables. Anything else is refused by line.
 // The text is read as Unicode scalar values, not as the characters they make up. White space is each scalar value of
 // the property White_Space but LF, which ends a line, and between the values of an array or an inline table LF too.
-struct TOMLParser {
+public struct TOMLParser {
     // MARK: - Property
     private let escapes: [Unicode.Scalar: Unicode.Scalar] = [
         "n": "\n",
@@ -35,9 +35,11 @@ struct TOMLParser {
     private let depthLimit = 32
 
     // MARK: - Initializer
+    public init() {}
+
     // MARK: - Public
-    func parse(_ text: String) throws(TOMLError) -> [TOMLKey: TOMLValue] {
-        var root: [TOMLKey: TOMLValue] = [:]
+    public func parse(_ text: String) throws(TOMLError) -> TOMLTable {
+        var root: TOMLTable = [:]
         // The keys of the table the lines below the last header set, from the root.
         var table: [TOMLKey] = []
         // The tables a header named, and the arrays of tables, by their keys from the root.
@@ -145,10 +147,10 @@ struct TOMLParser {
     // `change` made to the table `path` names inside `values`, each table on the way made where it is not there: a
     // key that holds an array of tables goes on in its last.
     private func change(
-        _ values: inout [TOMLKey: TOMLValue],
+        _ values: inout TOMLTable,
         at path: ArraySlice<TOMLKey>,
         line: Int,
-        _ change: (inout [TOMLKey: TOMLValue]) throws(TOMLError) -> Void
+        _ change: (inout TOMLTable) throws(TOMLError) -> Void
     ) throws(TOMLError) {
         guard let key = path.first else {
             try change(&values)
@@ -157,7 +159,7 @@ struct TOMLParser {
 
         switch values[key] {
         case .none:
-            var table: [TOMLKey: TOMLValue] = [:]
+            var table: TOMLTable = [:]
             try self.change(&table, at: path.dropFirst(), line: line, change)
             values[key] = .table(table)
 
@@ -233,7 +235,7 @@ struct TOMLParser {
 
     // `{ key = value, … }`, with no , before its }.
     private func inlineTable(in source: inout Substring, depth: Int, line: Int) throws(TOMLError) -> TOMLValue {
-        var values: [TOMLKey: TOMLValue] = [:]
+        var values: TOMLTable = [:]
         source = dropping(afterFirst(source), while: isSpaceOrLineFeed)
         while !starts(source, with: "}") {
             guard let match = source.prefixMatch(of: quotedKey) ?? source.prefixMatch(of: bareKey) else {

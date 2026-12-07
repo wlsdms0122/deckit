@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const ELECTRON = require('./electron.js');
+const LIBRARY = require('./library.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const APP = path.join(__dirname, '..', 'deckit', 'deckit-app');
@@ -15,9 +16,8 @@ function builtArchive() {
     return path.join(out, found[0]);
 }
 
-// The archive unpacked into `to`/deckit, the app's own files beside it, and the preload every deckit page loads with:
-// the renderer bundles, then what Electron gives the page, handed to the shell's start with the main process modules'
-// layer, in a function of its own, so what the bundles declare stays in it.
+// The archive unpacked into `to`/deckit, the app's own files beside it, and the preload every deckit page loads with
+// (library.js: pageScript).
 function assemble(archive, to) {
     const order = require(path.join(APP, 'bundle.js'));
     fs.rmSync(to, { recursive: true, force: true });
@@ -29,19 +29,7 @@ function assemble(archive, to) {
         fs.mkdirSync(path.dirname(path.join(to, file)), { recursive: true });
         fs.copyFileSync(path.join(APP, file), path.join(to, file));
     }
-    // The page's globals before the bundles run, so boot can take away every one they added.
-    const read = (bundle) => fs.readFileSync(path.join(library, built.bundles[bundle].file), 'utf8');
-    fs.writeFileSync(
-        path.join(to, 'preload.js'),
-        [
-            '(() => {',
-            'const before = new Set(Object.keys(globalThis));',
-            ...order.preload.map(read),
-            `const environment = ${built.bundles.renderer.global}.boot({ before });`,
-            `if (environment) ${built.bundles['shell-renderer'].global}.start(environment, { layers: ${built.bundles.renderer.global}.LAYERS });`,
-            '})();',
-        ].join('\n;\n') + '\n'
-    );
+    fs.writeFileSync(path.join(to, 'preload.js'), LIBRARY.pageScript(library));
     fs.writeFileSync(
         path.join(to, 'package.json'),
         JSON.stringify({ name: 'deckit', productName: 'Deckit', version: built.version, main: order.entry }, null, 4) +

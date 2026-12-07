@@ -32,7 +32,7 @@ export const open = CHANNEL.pageToMain(
         resizable: 'boolean?',
         title: 'string?',
     },
-    { reply: true, sync: true, guard: WINDOW_PERMISSION.permissionOf }
+    { reply: true, sync: true, guard: WINDOW_PERMISSION.PICKER }
 );
 export const close = CHANNEL.pageToMain('deckit-shell:window-close', { id: 'number' }, { guard: CHANNEL.GUARD.ANY });
 export const minimize = CHANNEL.pageToMain(

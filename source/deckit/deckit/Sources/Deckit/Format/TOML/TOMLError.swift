@@ -9,12 +9,12 @@ import Foundation
 import Deck
 
 // What a text is refused with, by the line it is on.
-struct TOMLError: Error, Equatable {
+public struct TOMLError: Error, Equatable {
     // MARK: - Property
-    let line: Int
-    let reason: String
+    public let line: Int
+    public let reason: String
 
-    var message: String {
+    public var message: String {
         "line \(line): \(reason)"
     }
 
