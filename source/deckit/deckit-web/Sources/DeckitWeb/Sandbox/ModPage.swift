@@ -222,9 +222,11 @@ public final class ModPage: Page {
     }
 
     // What the pages of `store` kept, taken. Refused while a page of it is open; WebKit refuses it too ("in use") until
-    // a moment after every page of it is closed and let go.
+    // a moment after every page of it is closed and let go. WebKit's removal crashes in a process that has made no
+    // data store yet, so one is made first.
     public static func remove(store: UUID) async throws {
         if open[store] != nil { throw StoreInUse(store: store) }
+        _ = WKWebsiteDataStore(forIdentifier: store)
         try await WKWebsiteDataStore.remove(forIdentifier: store)
     }
 
