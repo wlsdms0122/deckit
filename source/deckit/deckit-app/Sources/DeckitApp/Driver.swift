@@ -166,7 +166,7 @@ final class Driver {
 
         return panels.flatMap { laid("window", $0.id, $0.mod, "content") }
             + (windows + panels).flatMap { laid("overlay", $0.id, $0.mod, "overlay") }
-            + desktop.floatingNow().flatMap { laid("overlay", $0.id, $0.mod, "content") }
+            + desktop.floatingNow().flatMap { laid("overlay", $0.id, $0.mod, "overlay") }
     }
 
     private func laid() -> JSONValue {

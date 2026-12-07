@@ -146,6 +146,44 @@ struct NumberingTests {
         #expect(documents == "1 1.2,2 2.2")
     }
 
+    @Test("a floating window shows its content, then the overlay over it, each at its frame")
+    func floating() async throws {
+        // Given
+        let folder = FileManager.default.temporaryDirectory.appending(path: "numbering-tests-\(UUID().uuidString)")
+        let identity = Identity()
+        let passage = Passage(identity: identity, log: Log(folder: folder, name: "test"))
+        let page = ModPage()
+        page.listener = passage
+        identity.add(page, mod: PageMod(id: "mod-a", granted: []))
+        let surface = Content()
+        let overlay = Overlay { _, name, onOpen in
+            if name == "deckit-overlay" { onOpen(surface) }
+            return true
+        }
+        try overlay.bind(passage.layerChannels)
+        let desktop = Desktop(
+            stage: RecordingStage(),
+            machine: RecordingMachine(),
+            overlay: overlay,
+            state: KeptState(folder: "shell")
+        )
+        desktop.openFloating(2, mod: "mod-a", name: "f", size: Size(width: 200, height: 100), activates: false)
+        desktop.setContent(2, page)
+        _ = await page.ask(Channels.ShellOverlay.open.name, sync: true)
+        let state = JSONValue.object([
+            "shows": .bool(true), "focused": .bool(false), "regions": .array([]), "materials": .array([])
+        ])
+        passage.page(page, told: .object(["channel": .string(Channels.ShellOverlay.state.name), "payload": state]))
+        await Task.yield()
+        // When
+        let read = desktop.pagesRead(2)
+        // Then
+        let frame = try #require(desktop.floatingNow().first).frame
+        #expect(read.map(\.part) == ["content", "overlay"])
+        #expect(read.first?.page === page && read.last?.page === surface, "its content, then the overlay over it")
+        #expect(read.allSatisfy { $0.rect == frame }, "each at its frame")
+    }
+
     // MARK: - Private
     // Each document `window` reads, as its number and the ref of its first line.
     private func documentsOf(_ read: Read, _ window: String) async throws -> String {
