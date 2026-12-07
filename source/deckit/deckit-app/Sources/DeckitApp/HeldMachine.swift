@@ -77,7 +77,12 @@ final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening,
     func appearance(_ changed: @escaping @MainActor () -> Void) {}
 
     func float(_ id: Int, at frame: Rect) -> any DesktopStage {
-        let window = HostWindow(size: CGSize(width: frame.width, height: frame.height), title: "", activates: false)
+        let window = HostWindow(
+            kind: .floating,
+            size: CGSize(width: frame.width, height: frame.height),
+            title: "",
+            activates: false
+        )
         window.hide()
         let stage = Stage()
         stage.place(in: window)

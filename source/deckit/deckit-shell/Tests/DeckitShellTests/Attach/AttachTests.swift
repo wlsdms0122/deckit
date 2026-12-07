@@ -35,7 +35,7 @@ struct AttachTests {
     func keyInput() throws {
         // Given
         let stage = Stage()
-        let host = HostWindow(size: CGSize(width: 1280, height: 800), title: "", activates: false)
+        let host = HostWindow(kind: .titled, size: CGSize(width: 1280, height: 800), title: "", activates: false)
         stage.place(in: host)
         let attach = Attach(
             folders: RecordingMachine(),

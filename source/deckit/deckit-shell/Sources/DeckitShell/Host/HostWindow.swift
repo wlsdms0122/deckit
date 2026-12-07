@@ -7,13 +7,20 @@
 
 import AppKit
 
-// The host window: the app's own window the shell lays its pages in, its content the whole window at a size given,
-// under a transparent bar across its top that holds the window's buttons and draws no title. Its frame is from the
-// top left of the main display, in points, and it stands where it is put, on a display or off every one.
+// A window of the app's the shell lays its pages in, its content the whole window at a size given. Its frame is from
+// the top left of the main display, in points, and it stands where it is put, on a display or off every one.
 @MainActor
 public final class HostWindow: NSObject {
-    // The bar over the content's top: its height, and the width its buttons take from the window's left edge, with as
-    // much room after them as before.
+    // `titled`: under a transparent bar across its top that holds the window's buttons and draws no title.
+    // `floating`: clear, with no bar, edge or shadow, over every app, on every workspace and over one in full screen,
+    // taking the keyboard without bringing the app forward.
+    public enum Kind: Sendable {
+        case titled
+        case floating
+    }
+
+    // The bar over a titled window's content: its height, and the width its buttons take from the window's left
+    // edge, with as much room after them as before.
     public struct Bar: Equatable, Sendable {
         public let height: CGFloat
         public let controlsWidth: CGFloat
@@ -53,19 +60,39 @@ public final class HostWindow: NSObject {
     }
 
     // MARK: - Initializer
-    public init(size: CGSize, title: String, activates: Bool) {
-        window = PlacedWindow(
-            contentRect: CGRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
+    public init(kind: Kind, size: CGSize, title: String, activates: Bool) {
+        let rect = CGRect(origin: .zero, size: size)
+        switch kind {
+        case .titled:
+            window = PlacedWindow(
+                contentRect: rect,
+                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                backing: .buffered,
+                defer: false
+            )
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+
+        case .floating:
+            let panel = PlacedPanel(
+                contentRect: rect,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.level = .floating
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            panel.hidesOnDeactivate = false
+            panel.becomesKeyOnlyIfNeeded = false
+            window = panel
+        }
         self.activates = activates
         super.init()
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
         window.title = title
         window.center()
         window.delegate = self
@@ -73,11 +100,12 @@ public final class HostWindow: NSObject {
     }
 
     // MARK: - Public
-    // Brought forward, given the keyboard and the app brought forward with it where it `activates`.
+    // Brought forward and given the keyboard where it `activates`: a titled window brings the app forward with it, a
+    // floating one does not.
     public func show() {
         guard activates else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }
-        NSApp.activate(ignoringOtherApps: true)
+        if !(window is NSPanel) { NSApp.activate(ignoringOtherApps: true) }
         window.makeKeyAndOrderFront(nil)
         layButtons()
     }

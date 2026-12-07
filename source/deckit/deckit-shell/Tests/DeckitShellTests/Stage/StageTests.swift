@@ -177,7 +177,7 @@ struct StageTests {
 
     private static func host() -> HostWindow {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        let host = HostWindow(size: CGSize(width: 400, height: 300), title: "Host", activates: false)
+        let host = HostWindow(kind: .titled, size: CGSize(width: 400, height: 300), title: "Host", activates: false)
         host.frame = CGRect(origin: CGPoint(x: -10000, y: -10000), size: host.frame.size)
         host.hide()
 

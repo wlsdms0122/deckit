@@ -220,7 +220,7 @@ struct KeysTests {
     // mod `a`'s page.
     private func overlay() -> HostWindow {
         let content = Content()
-        let host = HostWindow(size: CGSize(width: 200, height: 100), title: "", activates: false)
+        let host = HostWindow(kind: .titled, size: CGSize(width: 200, height: 100), title: "", activates: false)
         host.window.contentView?.addSubview(content.view)
         desktop.openFloating(1, mod: "a", name: "f", size: Size(width: 200, height: 100), activates: true)
         desktop.setContent(1, content)

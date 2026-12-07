@@ -174,7 +174,12 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
     // A stage that fills the host window. Inactive, the window is off every screen, in front and never key, so that
     // the pages laid in it draw and run their animation frames.
     private func makeStage() -> Stage {
-        let window = HostWindow(size: CGSize(width: 1280, height: 800), title: "Deckit", activates: !inactive)
+        let window = HostWindow(
+            kind: .titled,
+            size: CGSize(width: 1280, height: 800),
+            title: "Deckit",
+            activates: !inactive
+        )
         if inactive {
             window.frame = CGRect(origin: CGPoint(x: -40000, y: -38000), size: window.frame.size)
             window.window.orderFrontRegardless()
