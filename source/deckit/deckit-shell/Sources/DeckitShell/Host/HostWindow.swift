@@ -42,10 +42,10 @@ public final class HostWindow: NSObject {
         set { window.setFrame(Self.flipped(newValue), display: true) }
     }
 
-    // Whether a view may take its keyboard (PlacedWindow); nil, any.
+    // Whether a view may take its keyboard (KeyGated); nil, any.
     var mayTake: ((NSView, NSView?) -> Bool)? {
-        get { (window as? PlacedWindow)?.mayTake }
-        set { (window as? PlacedWindow)?.mayTake = newValue }
+        get { (window as? any KeyGated)?.mayTake }
+        set { (window as? any KeyGated)?.mayTake = newValue }
     }
 
     public var contentSize: CGSize {
