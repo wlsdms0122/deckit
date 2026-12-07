@@ -32,10 +32,10 @@ final class FileSystemModule: NativeModule {
             "read": { [unowned self] args in try await read(absolute(args, 0)) },
             "stat": { [unowned self] args in try stat(absolute(args, 0)) },
             "write": { [unowned self] args in
-                try await write(absolute(args, 0), args[safe: 1]?.string ?? "", args[safe: 2]?.number)
+                try await write(absolute(args, 0), argument(args, 1)?.string ?? "", argument(args, 2)?.number)
             },
             "pick": { [unowned self] args in
-                try await pick(args[safe: 0]?.string ?? "file", args[safe: 1]?.string ?? "")
+                try await pick(argument(args, 0)?.string ?? "file", argument(args, 1)?.string ?? "")
             },
             "create": { [unowned self] args in
                 let folder = try absolute(args, 0)
@@ -50,7 +50,7 @@ final class FileSystemModule: NativeModule {
                 })
             },
             "rename": { [unowned self] args in
-                try .string(context.files.rename(absolute(args, 0), args[safe: 1]?.string ?? ""))
+                try .string(context.files.rename(absolute(args, 0), argument(args, 1)?.string ?? ""))
             },
             "move": { [unowned self] args in
                 try .string(context.files.move(absolute(args, 0), absolute(args, 1)))
@@ -61,14 +61,14 @@ final class FileSystemModule: NativeModule {
             },
             "list": { [unowned self] args in try await list(absolute(args, 0)) },
             "files": { [unowned self] args in
-                try await files(absolute(args, 0), fresh: args[safe: 1]?.member("fresh") == .bool(true))
+                try await files(absolute(args, 0), fresh: argument(args, 1)?.member("fresh") == .bool(true))
             },
             "watch": { [unowned self] args in
-                guard case let .array(folders)? = args[safe: 0] else { return try watch([]) }
+                guard case let .array(folders)? = argument(args, 0) else { return try watch([]) }
                 return try watch(folders.map { try absolute([$0], 0) })
             },
             "search": { [unowned self] args in
-                try await search(absolute(args, 0), args[safe: 1]?.string ?? "", args[safe: 2])
+                try await search(absolute(args, 0), argument(args, 1)?.string ?? "", argument(args, 2))
             }
         ]
     }
@@ -303,8 +303,12 @@ final class FileSystemModule: NativeModule {
         return (tops, gone.isEmpty ? "" : goneMessage)
     }
 
+    private func argument(_ args: [Value], _ index: Int) -> Value? {
+        args.indices.contains(index) ? args[index] : nil
+    }
+
     private func absolute(_ args: [Value], _ index: Int) throws -> String {
-        let text = args[safe: index]?.string ?? ""
+        let text = argument(args, index)?.string ?? ""
         guard text.hasPrefix("/") else { throw ModuleError("not an absolute path: \(text)") }
         return text
     }

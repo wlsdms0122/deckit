@@ -68,9 +68,26 @@ public enum Value: Equatable, Sendable {
         }
     }
 
+    // Its text, its number, none where it is of another kind.
+    public var string: String? {
+        guard case let .string(string) = self else { return nil }
+        return string
+    }
+
+    public var number: Double? {
+        guard case let .number(number) = self else { return nil }
+        return number
+    }
+
     // MARK: - Public
-    // Why it is no value to hand over where values alone go, or nil: it is none, or holds a number that is not finite or
-    // a function.
+    // Its member `name`, none where it is no object or has no such member.
+    public func member(_ name: String) -> Value? {
+        guard case let .object(members) = self else { return nil }
+        return members[name]
+    }
+
+    // Why it is no value to hand over where values alone go, or nil: it is none, or holds a number that is not finite
+    // or a function.
     var problem: String? {
         self == .null ? "it is none" : inner
     }
