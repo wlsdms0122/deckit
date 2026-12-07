@@ -150,7 +150,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
                 version: version,
                 source: described["source"].flatMap(Self.text) ?? ""
             ),
-            folders: Connected.Folders(home: configuration.home, ship: configuration.ship, downloads: downloads),
+            folders: Connected.Folders(home: configuration.home, ship: try configuration.ship, downloads: downloads),
             web: true,
             mainProcess: true,
             layers: [attach.layer],
