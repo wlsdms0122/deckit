@@ -115,7 +115,6 @@ public final class Connected {
         let runner: Runner
         let mods: Mods
         let seats: Seats
-        let web: WebPages?
         let mainProcess: MainProcess?
         let native: NativeMaking?
         let services: [any Sendable]
@@ -162,6 +161,7 @@ public final class Connected {
     private let setup: Setup
     private let dialog: Dialogs
     private let webDialogs: WebDialogs
+    private var webPages: WebPages? // the web pages mods' pages show, made as deckit starts
     private lazy var started = Task { try await start() }
     private lazy var launched = Task { try await started.value.runner.start() }
 
@@ -298,7 +298,8 @@ public final class Connected {
 
     // The web pages mods' pages show, nil where the web engine is not on deckit.
     public func web() async throws -> WebPages? {
-        try await started.value.web
+        _ = try await started.value
+        return webPages
     }
 
     // What shows the pages' dialogs, once (`Dialogs.serve`).
@@ -363,6 +364,7 @@ public final class Connected {
                 dialogs: webDialogs
             )
             : nil
+        webPages = web
         let maker = web.map { web in WebMaking(maker: machine.maker, web: web) } ?? machine.maker
         let native = self.mainProcess
             ? NativeMaking(maker: maker, passage: passage, log: { name, line in log.info(line, from: name) })
@@ -437,7 +439,6 @@ public final class Connected {
             runner: runner,
             mods: mods,
             seats: seats,
-            web: web,
             mainProcess: mainProcess,
             native: native,
             services: services
@@ -452,8 +453,8 @@ public final class Connected {
             name: "web",
             setup: { mod in .object(["sessions": .string("persist:\(id):\(mod):")]) },
             keeps: Layer.Keeps(
-                kept: { [weak self] mod in (try? await self?.started.value.web)??.kept(mod) ?? false },
-                erase: { [weak self] mod in await (try? await self?.started.value.web)??.erase(mod) }
+                kept: { [weak self] mod in self?.webPages?.kept(mod) ?? false },
+                erase: { [weak self] mod in await self?.webPages?.erase(mod) }
             )
         )
     }
