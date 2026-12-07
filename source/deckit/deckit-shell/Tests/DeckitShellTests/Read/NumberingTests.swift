@@ -184,7 +184,80 @@ struct NumberingTests {
         #expect(read.allSatisfy { $0.rect == frame }, "each at its frame")
     }
 
+    @Test("a floating window holds its mod's page where the mod has no other window: the page's overlay is read")
+    func floatingHolds() async throws {
+        // Given
+        let (desktop, surface) = try await floatingOverPage(normal: false)
+        // When
+        let read = desktop.pagesRead(2)
+        // Then
+        #expect(read.map(\.part) == ["content", "overlay"])
+        #expect(read.last?.page === surface, "the overlay of its mod's page")
+    }
+
+    @Test("a floating window does not hold its mod's page while the mod has a normal window")
+    func floatingYields() async throws {
+        // Given
+        let (desktop, _) = try await floatingOverPage(normal: true)
+        // When
+        let read = desktop.pagesRead(2)
+        // Then
+        #expect(read.map(\.part) == ["content"])
+    }
+
     // MARK: - Private
+    // A desktop with floating window 2 of mod-a, its content a page of its own, over mod-a's page, which draws an
+    // overlay (the surface), and with mod-a's normal window 1 too where `normal`.
+    private func floatingOverPage(normal: Bool) async throws -> (Desktop, Content) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "numbering-tests-\(UUID().uuidString)")
+        let identity = Identity()
+        let passage = Passage(identity: identity, log: Log(folder: folder, name: "test"))
+        let page = ModPage()
+        page.listener = passage
+        identity.add(page, mod: PageMod(id: "mod-a", granted: []))
+        let surface = Content()
+        let overlay = Overlay { _, name, onOpen in
+            if name == "deckit-overlay" { onOpen(surface) }
+            return true
+        }
+        try overlay.bind(passage.layerChannels)
+        let desktop = Desktop(
+            stage: RecordingStage(),
+            machine: RecordingMachine(),
+            overlay: overlay,
+            state: KeptState(folder: "shell")
+        )
+        if normal {
+            desktop.open(
+                1,
+                mod: "mod-a",
+                name: "main",
+                page: page,
+                size: Size(width: 300, height: 200),
+                minimum: Size(width: 0, height: 0),
+                bar: Layout.Bar(),
+                title: "",
+                activates: false
+            )
+        }
+        desktop.openFloating(
+            2,
+            mod: "mod-a",
+            name: "f",
+            page: page,
+            size: Size(width: 200, height: 100),
+            activates: false
+        )
+        desktop.setContent(2, Content())
+        _ = await page.ask(Channels.ShellOverlay.open.name, sync: true)
+        let state = JSONValue.object([
+            "shows": .bool(true), "focused": .bool(false), "regions": .array([]), "materials": .array([])
+        ])
+        passage.page(page, told: .object(["channel": .string(Channels.ShellOverlay.state.name), "payload": state]))
+        await Task.yield()
+        return (desktop, surface)
+    }
+
     // Each document `window` reads, as its number and the ref of its first line.
     private func documentsOf(_ read: Read, _ window: String) async throws -> String {
         let query: [JSONName: JSONValue] = [

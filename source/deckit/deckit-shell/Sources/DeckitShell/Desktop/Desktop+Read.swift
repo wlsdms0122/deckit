@@ -114,7 +114,7 @@ extension Desktop {
     // The pages the normal window or panel window `id` shows: its content, the children its mod's regions lay in it,
     // each named by its mod, then the overlays over them: of its mod's page where it is the page's front window, laid
     // at its frame, or over the stage for a panel window, then of each child. A floating window shows its content,
-    // then the overlay over it, laid at its frame.
+    // then the overlay of each page its stage lays, at its frame.
     public func pagesRead(_ id: Int) -> [PageFact] {
         if let floating = floatingPage(id) {
             let content = PageFact(
@@ -124,10 +124,13 @@ extension Desktop {
                 rect: floating.frame,
                 typing: typingIn(floating.page, of: id)
             )
-            let over = overlay.surfaceOver(floating.page).map { one in
-                PageFact(page: one, part: "overlay", name: nil, rect: floating.frame, typing: [])
+            let over = floatingLaid(id).compactMap { layer -> PageFact? in
+                guard case let .page(page, _, _, _, _, _) = layer, let one = overlay.surfaceOver(page) else {
+                    return nil
+                }
+                return PageFact(page: one, part: "overlay", name: nil, rect: floating.frame, typing: [])
             }
-            return [content] + [over].compactMap { $0 }
+            return [content] + over
         }
         let panel = panelsStanding().first { $0.panel.id == id }
         let window = windows[id]
