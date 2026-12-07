@@ -1079,6 +1079,11 @@ public final class Desktop {
         floating.first { $0.id == id }
     }
 
+    // The page the floating window `id` shows and the window's frame, or nil.
+    func floatingPage(_ id: Int) -> (page: any StagePage, frame: Rect)? {
+        floatingOf(id).flatMap { one in one.content.map { page in (page, one.frame) } }
+    }
+
     // A window as it is drawn (layered): its frame ringed in the colour of each seat whose key window it is while
     // seats are told apart (Marks.apart), its buttons, and its dialogs.
     private func framed(_ window: Window, as drawn: Drawing<Int>.Drawn, key: Bool, children: [Stage.Layer])

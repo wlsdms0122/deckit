@@ -152,11 +152,11 @@ final class Driver {
         let open = pages()
         let windows = desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }
         let panels = desktop.panelsRead(Desktop.local)
-        let laid = { (kind: String, fact: Desktop.WindowFact, part: String) in
-            self.desktop.pagesRead(fact.id).filter { $0.part == part }.map { page in
+        let laid = { (kind: String, id: Int, mod: String, part: String) in
+            self.desktop.pagesRead(id).filter { $0.part == part }.map { page in
                 JSONValue.object([
                     "kind": .string(kind),
-                    "mod": .string(fact.mod),
+                    "mod": .string(mod),
                     "id": open.first { $0.view === page.page.view }?.id ?? .null,
                     "url": Self.address(page.page),
                     "rect": Self.rect(page.rect)
@@ -164,8 +164,9 @@ final class Driver {
             }
         }
 
-        return panels.flatMap { laid("window", $0, "content") }
-            + (windows + panels).flatMap { laid("overlay", $0, "overlay") }
+        return panels.flatMap { laid("window", $0.id, $0.mod, "content") }
+            + (windows + panels).flatMap { laid("overlay", $0.id, $0.mod, "overlay") }
+            + desktop.floatingNow().flatMap { laid("overlay", $0.id, $0.mod, "content") }
     }
 
     private func laid() -> JSONValue {
