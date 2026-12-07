@@ -134,7 +134,8 @@ final class Driver {
     }
 
     private func windows() -> [JSONValue] {
-        desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }.map { fact in
+        let open = pages()
+        return desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }.map { fact in
             let content = desktop.pagesRead(fact.id).first { $0.part == "content" }
             return .object([
                 "id": .number(Double(fact.id)),
@@ -142,7 +143,7 @@ final class Driver {
                 "url": Self.address(content?.page),
                 "rect": Self.rect(fact.frame),
                 "key": .bool(fact.key.contains(Desktop.local)),
-                "content": .string(fact.mod),
+                "content": open.first { $0.view === content?.page.view }?.id ?? .null,
                 "scaled": .bool(false)
             ])
         }
