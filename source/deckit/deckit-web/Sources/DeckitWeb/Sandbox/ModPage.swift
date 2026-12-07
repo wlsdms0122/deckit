@@ -45,7 +45,7 @@ public final class ModPage: Page {
     private let ui: PageUI
     private var allowed: [String: (SurfacePage) -> Void] = [:] // a name -> who is told of the surface it opens
     private var target: String? // the name the page's window.open under way targets, as the page tells it
-    private var surfaces: [String: SurfacePage] = [:] // a name -> the surface open by it
+    public private(set) var surfaces: [String: SurfacePage] = [:] // a name -> the surface open by it
     private let reader: String?
     private var closed = false
 

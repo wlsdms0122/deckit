@@ -13,7 +13,8 @@ import DeckitWeb
 
 // Answers a driver on the loopback port `port`, a call `{ id, kind, ... }` a line, with `{ id, value }` or
 // `{ id, error }`:
-// - `pages`: `[{ id, url }]`, every page open, a mod's page by its mod's id and a web page by its number;
+// - `pages`: `[{ id, url }]`, every page open, a mod's page by its mod's id, a surface it opened by `<mod>/<name>`
+//   and a web page by its number;
 // - `evaluate { page, expression, world }`: the expression's value as JSON, in the page's world or, for `deckit`,
 //   in deckit's;
 // - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first;
@@ -117,8 +118,13 @@ final class Driver {
     }
 
     private func pages() -> [(id: JSONValue, view: WKWebView)] {
-        let mods = modPages().compactMap { page in
-            (page.view as? WKWebView).map { view in (JSONValue.string(page.mod), view) }
+        let mods = modPages().flatMap { page in
+            let surfaces = page.surfaces.sorted { $0.key < $1.key }.map { name, surface in
+                ("\(page.mod)/\(name)", surface.view)
+            }
+            return ([(page.mod, page.view)] + surfaces).compactMap { id, view in
+                (view as? WKWebView).map { view in (JSONValue.string(id), view) }
+            }
         }
         let webs = (web?.ids ?? []).compactMap { id in
             web?.view(of: id).map { view in (JSONValue.number(Double(id)), view) }
