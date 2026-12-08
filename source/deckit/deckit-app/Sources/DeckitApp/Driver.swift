@@ -33,6 +33,8 @@ import DeckitWeb
 //   to front, `key` whether it is the seat's key window and `content` its content page's id;
 // - `panels`: `[{ kind, mod, id, url, rect }]`, the local seat's panel windows, `kind` `window`, then the overlays
 //   laid over its windows' pages, `kind` `overlay`, `id` the page's id or null where `pages` has none;
+// - `capture { layers, rect, scale }`: a picture of `layers`, each `{ page, frame }` from the bottom, `rect` of them
+//   at `scale` pixels a point, a PNG in base64;
 // - `inputTold`: `[{ event, type, page, key, buttons, x }]`, the machine's keys and pointer told since the last call,
 //   none at the first, which starts the telling.
 // Input goes to the page's view alone, in the window it is in.
@@ -141,6 +143,9 @@ final class Driver {
 
         case "panels":
             return .array(panels())
+
+        case "capture":
+            return try await capture(call)
 
         default:
             throw Failure("no call \(call["kind"] ?? .null)")
@@ -267,6 +272,26 @@ final class Driver {
         guard let found = open.first(where: { id, _ in id == page }) else { throw Failure("no page \(page ?? .null)") }
 
         return found.1
+    }
+
+    private func capture(_ call: [JSONName: JSONValue]) async throws -> JSONValue {
+        guard case let .array(given)? = call["layers"], case let .object(rect)? = call["rect"] else {
+            throw Failure("a picture is of layers and a rect")
+        }
+        let layers = try given.map { layer in
+            guard case let .object(fields) = layer, case let .object(frame)? = fields["frame"] else {
+                throw Failure("a layer is a page at a frame")
+            }
+
+            return Stage.Layer.page(try stagePage(of: fields["page"]), rect: Self.rect(of: frame))
+        }
+        let png = try await desktop.stage.capture(
+            layers,
+            rect: Self.rect(of: rect),
+            scale: Self.number(call["scale"]) ?? 1
+        )
+
+        return .string(png.base64EncodedString())
     }
 
     private func view(of page: JSONValue?) throws -> WKWebView {
@@ -505,6 +530,15 @@ final class Driver {
         .object([
             "x": .number(rect.x), "y": .number(rect.y), "width": .number(rect.width), "height": .number(rect.height)
         ])
+    }
+
+    private static func rect(of fields: [JSONName: JSONValue]) -> Rect {
+        Rect(
+            x: number(fields["x"]) ?? 0,
+            y: number(fields["y"]) ?? 0,
+            width: number(fields["width"]) ?? 0,
+            height: number(fields["height"]) ?? 0
+        )
     }
 
     private static func isMaterial(_ view: NSView) -> Bool {

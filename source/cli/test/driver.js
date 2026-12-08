@@ -187,6 +187,9 @@ function connect({ port }) {
     };
     const pageAt = async (window, at) => valueOf(await call('pageAt', { window, ...at }));
     const putInput = async (page, event) => valueOf(await call('putInput', { page: idOf(page), event }));
+    // A picture of `layers`, each `{ page, frame }` from the bottom, `rect` of them at `scale` pixels a point: a PNG in
+    // base64.
+    const capture = async (layers, { rect, scale }) => valueOf(await call('capture', { layers, rect, scale }));
     // The answer's value, or its error thrown.
     const valued = (answer) => {
         if ('error' in answer) throw new Error(answer.error);
@@ -250,7 +253,7 @@ function connect({ port }) {
         panels,
         pageAt,
         putInput,
-        capture: notYet('capture'),
+        capture,
         mouse,
         mouseAt,
         inputTold,
