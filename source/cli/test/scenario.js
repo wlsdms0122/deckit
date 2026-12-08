@@ -3812,7 +3812,14 @@ async function run(app, named = []) {
 
     if (runs('read'))
         try {
-            await READ.run({ check, main, evaluateBody, open });
+            await READ.run({
+                check,
+                targets: app.targets,
+                putInput: app.putInput,
+                evaluateBody,
+                capture: app.capture,
+                open,
+            });
         } catch (error) {
             check('read: a page was read', false, error.stack);
         }
