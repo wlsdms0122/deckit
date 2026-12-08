@@ -23,8 +23,8 @@ import DeckitWeb
 // - `kill { page }`: the page's web process ended;
 // - `laid`: `{ windows: [{ id, tree }], urls }`, every window's views a line each, as WebKit's module writes its
 //   tree, and every page's address by its id;
-// - `putInput { page, event }`: the event put into a principal's page for the seat its `source` names, as the shell
-//   puts a seat's input;
+// - `putInput { page, event }`: the event put into a principal's page by its `source`, as the shell puts a seat's
+//   input;
 // - `pageAt { window, x, y }`: the id of the page a press at the point of the window's content reaches, or null;
 // - `windows`: `[{ id, mod, url, rect, key, content, scaled }]`, the local seat's normal windows not minimized, back
 //   to front, `key` whether it is the seat's key window and `content` its content page's id;
@@ -111,10 +111,8 @@ final class Driver {
             return try pageAt(call)
 
         case "putInput":
-            guard case let .object(event)? = call["event"], case let .string(source)? = event["source"] else {
-                throw Failure("an event is put with its source")
-            }
-            try put(try Put(event), source: source, into: try stagePage(of: call["page"]))
+            guard case let .object(event)? = call["event"] else { throw Failure("an event is put") }
+            try desktop.put(try stagePage(of: call["page"]), event)
             return .null
 
         case "windows":
@@ -233,16 +231,6 @@ final class Driver {
         }
 
         return pages().first { hit.isDescendant(of: $0.view) }?.id ?? .null
-    }
-
-    // `event` put into `page` for `source` as the machine's own input, no seat looked up: each key down made for it
-    // goes to the page alone.
-    private func put(_ event: Put, source: String, into page: any StagePage) throws {
-        switch page {
-        case let page as ModPage: try page.put(event, source: source) { _ in }
-        case let page as SurfacePage: try page.put(event, source: source) { _ in }
-        default: throw Failure("no page to put into")
-        }
     }
 
     private func stagePage(of page: JSONValue?) throws -> any StagePage {
