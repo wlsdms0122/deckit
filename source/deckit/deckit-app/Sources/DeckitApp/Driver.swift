@@ -21,8 +21,8 @@ import DeckitWeb
 // - `mouse { page, type, x, y, button, clicks }`: `down`, `up`, `dragged` or `moved` at the point from the page's
 //   top left, a press pressing the window or panel that holds the page, then giving the page the keyboard;
 // - `mouseAt { type, x, y, button, clicks }`: `{ active, key }`, the machine's pointer at the point of the host
-//   window's content from its top left, handed to the app as the machine's is, so the window's hit test finds the
-//   view there, and whether the app is active and the host window key after it;
+//   window's content from its top left, handed to the view the window's hit test finds there, or to the view its
+//   press reached until the let go, and whether the app is active and the host window key after it;
 // - `kill { page }`: the page's web process ended;
 // - `laid`: `{ windows: [{ id, tree }], urls, host }`, every window's views a line each, as WebKit's module writes
 //   its tree, every page's address by its id, and the id of the window the desktop is drawn in, or null;
@@ -63,6 +63,8 @@ final class Driver {
     private var socket: DriverSocket?
     // The machine's input told since `inputTold` was last called, nil until it first is.
     private var told: [JSONValue]?
+    // The view `mouseAt`'s last press reached, which takes the pointer until its let go.
+    private weak var pressed: NSView?
 
     // MARK: - Initializer
     init(port: UInt16, desktop: Desktop, input: InputMonitor, modPages: @escaping @MainActor () -> [ModPage]) {
@@ -321,20 +323,24 @@ final class Driver {
         let window = try Self.window(of: view)
         let event = try Self.mouseEvent(call, at: Self.point(call, in: view), in: window)
         guard !input.took(event) else { return }
+        hand(event, to: view, in: window)
+    }
+
+    // `event` handed to `view` of `window`, a press pressing the window or panel that holds it where it is a page.
+    private func hand(_ event: NSEvent, to view: NSView, in window: NSWindow) {
+        let downs: [NSEvent.EventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        if downs.contains(event.type) {
+            if let page = view as? WKWebView { press(page) }
+            window.makeFirstResponder(view)
+        }
         switch event.type {
         case .leftMouseDown:
-            press(view)
-            window.makeFirstResponder(view)
             view.mouseDown(with: event)
 
         case .rightMouseDown:
-            press(view)
-            window.makeFirstResponder(view)
             view.rightMouseDown(with: event)
 
         case .otherMouseDown:
-            press(view)
-            window.makeFirstResponder(view)
             view.otherMouseDown(with: event)
 
         case .leftMouseUp:
@@ -362,8 +368,14 @@ final class Driver {
 
     private func mouseAt(_ call: [JSONName: JSONValue]) throws -> JSONValue {
         guard let host, let content = host.contentView else { throw Failure("no host window") }
-        let event = try Self.mouseEvent(call, at: Self.point(call, in: content), in: host)
-        if !input.took(event) { NSApp.sendEvent(event) }
+        let location = Self.point(call, in: content)
+        let event = try Self.mouseEvent(call, at: location, in: host)
+        if !input.took(event) {
+            let hit = content.hitTest(content.superview?.convert(location, from: nil) ?? location)
+            let down = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type)
+            if down { pressed = hit }
+            if let view = (down ? hit : pressed ?? hit) { hand(event, to: view, in: host) }
+        }
 
         return .object(["active": .bool(NSApp.isActive), "key": .bool(host.isKeyWindow)])
     }
