@@ -15,7 +15,7 @@ import DeckitSystem
 // pointer only inside its `inputRegion` while it has one. It is closed with its opener. As a page, it asks its dialogs
 // of the opener's `dialogs`, and loads and is told nothing of deckit's.
 @MainActor
-public final class SurfacePage: Page {
+public final class SurfacePage: Page, ReadPage {
     // MARK: - Property
     public let name: String
     public var view: NSView { web }

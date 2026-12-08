@@ -19,7 +19,7 @@ import DeckitSystem
 // none. Given a `reader`, every document of its main frame and of its surfaces' starts with it in deckit's world.
 // It and its surfaces run at full speed off screen.
 @MainActor
-public final class ModPage: Page {
+public final class ModPage: Page, ReadPage {
     // MARK: - Property
     // How many pages of each data store are open: a store is removed only once none is.
     private static var open: [UUID: Int] = [:]
