@@ -3762,6 +3762,7 @@ async function run(app, named = []) {
                 putInput: app.putInput,
                 pageAt: app.pageAt,
                 mouse: app.mouse,
+                mouseAt: app.mouseAt,
                 inputTold: app.inputTold,
                 laidNow,
                 desktopLaid,

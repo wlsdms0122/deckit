@@ -35,7 +35,7 @@ const UNWATCH = `(() => {
     return true;
 })()`;
 
-async function run({ check, putInput, pageAt, mouse, inputTold, laidNow, desktopLaid, windowsNow, open }) {
+async function run({ check, putInput, pageAt, mouse, mouseAt, inputTold, laidNow, desktopLaid, windowsNow, open }) {
     const a = await open('mods');
     const b = await open('editor');
     if (!a || !b) return check('input: two windows are open to put input into', false, `${!!a} ${!!b}`);
@@ -254,35 +254,40 @@ async function run({ check, putInput, pageAt, mouse, inputTold, laidNow, desktop
     );
     for (const page of [a, b]) await page.evaluate(UNWATCH);
 
-    // A drag of a window's edge put in the desktop's page, in the frame it draws for the key window: the page tells
-    // what the pointer does and main recognizes the drag, as it does for every seat.
+    // A drag of the key window's edge by the machine's pointer at points of the desktop, the edge 2 out of its
+    // content: the host finds the frame there and resizes the window.
     const keyNow = async () => (await windowsNow()).find((window) => window.key);
     const sized = await keyNow();
-    const surface = (await desktopLaid()).pages.find(({ name }) => name === `frame-${sized?.id}`);
-    if (sized && surface) {
+    if (sized) {
         const edge = {
-            x: sized.rect.x - surface.rect.x + sized.rect.width + 2,
-            y: sized.rect.y - surface.rect.y + Math.round(sized.rect.height / 2),
+            x: sized.rect.x + sized.rect.width + 2,
+            y: sized.rect.y + Math.round(sized.rect.height / 2),
         };
-        const pointer = (type, dx, more) =>
-            put(surface, { event: 'pointer', type, x: edge.x + dx, y: edge.y, ...more });
+        const told = [];
+        const pointer = async (type, dx) => told.push(await mouseAt(type, { x: edge.x + dx, y: edge.y }));
         const widthIs = (width) => until(async () => (await keyNow())?.rect.width === width, 3000);
-        await pointer('down', 0, { button: 0, buttons: [0], count: 1 });
-        await pointer('move', 30, { buttons: [0] });
+        await pointer('down', 0);
+        await pointer('dragged', 30);
         // The edge lands 30 out, or on an edge it meets near there.
         const wider = await until(async () => (await keyNow())?.rect.width > sized.rect.width + 20, 3000);
-        await pointer('up', 30, { button: 0, buttons: [] });
+        await pointer('up', 30);
         const grown = (await keyNow()).rect.width - sized.rect.width;
-        await pointer('down', grown, { button: 0, buttons: [0], count: 1 });
-        await pointer('move', 0, { buttons: [0] });
-        await pointer('up', 0, { button: 0, buttons: [] });
+        await pointer('down', grown);
+        await pointer('dragged', 0);
+        await pointer('up', 0);
         const back = await widthIs(sized.rect.width);
         check(
-            "input: a drag of a window's edge in the desktop's page resizes the window, and back",
+            "input: a drag of a window's edge resizes the window, and back",
             wider && back,
             JSON.stringify({ from: sized.rect, now: (await keyNow())?.rect })
         );
-    } else check("input: the key window's frame is laid", false, JSON.stringify({ sized, surface }));
+        // The native host answers whether the app is active and its window key after each.
+        check(
+            "input: the machine's press leaves the app inactive and its window not key",
+            told.every((each) => !each?.active && !each?.key),
+            JSON.stringify(told)
+        );
+    } else check('input: a key window is on the desktop', false, JSON.stringify(await windowsNow()));
 
     // The page a press reaches, read from the layers, is the one the host window finds.
     const { hitIn } = await import(HIT);
