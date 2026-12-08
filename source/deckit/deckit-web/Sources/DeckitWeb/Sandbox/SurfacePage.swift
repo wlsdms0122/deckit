@@ -56,6 +56,7 @@ public final class SurfacePage: Page, ReadPage {
             content.add(MessageHandler(nil, heard: heard), contentWorld: Messages.world, name: Messages.handler)
         }
         web = WebPageView(frame: .zero, configuration: configuration)
+        web.runWhileCovered()
         web.uiDelegate = ui
         ui.asking = { [weak self] dialog in
             guard let self else { return nil }
