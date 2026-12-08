@@ -74,6 +74,7 @@ let package = Package(
                 "HeldButtons.swift",
                 "Drag.swift",
                 "OffScreen.swift",
+                "WKPreferences+OffScreen.swift",
                 "PutError.swift",
                 "Menuless.swift",
                 "PointerRelay.swift"
