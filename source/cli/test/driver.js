@@ -196,6 +196,12 @@ function connect({ port }) {
     const panels = async () => valued(await call('panels', {}));
     const mouse = async (page, event) =>
         valueOf(await call('mouse', { page: idOf(page), button: 0, clicks: 1, ...event }));
+    // The machine's `type` at a point `at` of the desktop, handed to the host window at that point of its content,
+    // where the desktop's stage lies, and hit tested there.
+    const mouseAt = async (type, { x, y }) => {
+        const { rect } = await desktopLaid();
+        return valueOf(await call('mouseAt', { type, x: rect.x + x, y: rect.y + y, button: 0, clicks: 1 }));
+    };
     const inputTold = async () => valued(await call('inputTold', {}));
     async function materialsNow() {
         const found = await laid();
@@ -246,6 +252,7 @@ function connect({ port }) {
         putInput,
         capture: notYet('capture'),
         mouse,
+        mouseAt,
         inputTold,
         boxes: notYet('boxes'),
         answer: notYet('answer'),

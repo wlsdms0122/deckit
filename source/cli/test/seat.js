@@ -37,6 +37,7 @@ function seat({
     pageAt: hit,
     capture,
     mouse,
+    mouseAt,
     boxes,
     answer: box,
     pageById,
@@ -217,13 +218,10 @@ function seat({
     // Whether the machine asks of the user named `name` within `within` ms.
     const answerOf = (name, word, within) =>
         until(async () => (await asksNow()).includes(name) && { name, word }, within);
-    // The machine's press at a point of the desktop's page, the local seat's.
+    // The machine's press at a point of the desktop, the local seat's.
     const pressAt = async (at) => {
-        for (const type of ['down', 'up']) await mouse(desktop().id, { type, ...at });
+        for (const type of ['down', 'up']) await mouseAt(type, at);
     };
-    // What the machine's pointer does at a point of the desktop's page, the local seat's: `type` 'down', 'dragged',
-    // a move with the button held, or 'up'.
-    const mouseAt = (type, at) => mouse(desktop().id, { type, ...at });
     // What `script` answers in the desktop's page.
     const inDesktop = (script) => desktop()?.evaluate(script);
     // The answer, 'allow' or 'deny', of whoever is at the machine to the user named `name`, pressed on the machine's
