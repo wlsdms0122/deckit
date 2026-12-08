@@ -85,20 +85,21 @@ async function run({ check, targets, putInput, evaluateBody, capture, open }) {
     const editor = await open('editor');
     if (!settings || !mods || !editor) return check('read: three windows are open to read', false, '');
 
-    // The reader is in every page, in deckit's world alone.
-    const ids = (await targets()).map((target) => target.id);
-    const worlds = [];
-    for (const id of ids) {
+    // The reader is in every page, in deckit's world alone; the detail names each page that differs.
+    const pages = await targets();
+    const differing = [];
+    for (const { id, url } of pages) {
         const inWorld = async (world) => {
             const answer = await evaluateBody(id, 'return typeof globalThis.deckitReader', world).catch(() => null);
             return typeof answer === 'string' ? JSON.parse(answer) : 'none';
         };
-        worlds.push(`${await inWorld('deckit')}/${await inWorld('page')}`);
+        const worlds = `${await inWorld('deckit')}/${await inWorld('page')}`;
+        if (worlds !== 'object/undefined') differing.push(`${id} ${url}: ${worlds}`);
     }
     check(
-        `read: every page's document has the reader, in a world its own scripts do not see, ${ids.length} pages`,
-        ids.length > 3 && worlds.every((world) => world === 'object/undefined'),
-        worlds.join(' ')
+        `read: every page's document has the reader, in a world its own scripts do not see, ${pages.length} pages`,
+        pages.length > 3 && differing.length === 0,
+        differing.join(' ')
     );
 
     // S0's sizes and times as bounds.
