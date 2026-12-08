@@ -267,9 +267,9 @@ async function run({ check, putInput, pageAt, mouse, mouseAt, inputTold, laidNow
         const widthIs = (width) => until(async () => (await keyNow())?.rect.width === width, 3000);
         await pointer('down', 0);
         await pointer('dragged', 30);
-        // The edge lands 30 out, or on an edge it meets near there.
-        const wider = await until(async () => (await keyNow())?.rect.width > sized.rect.width + 20, 3000);
         await pointer('up', 30);
+        // The edge lands 30 out at the let go, or on an edge it meets near there.
+        const wider = await until(async () => (await keyNow())?.rect.width > sized.rect.width + 20, 3000);
         const grown = (await keyNow()).rect.width - sized.rect.width;
         await pointer('down', grown);
         await pointer('dragged', 0);
