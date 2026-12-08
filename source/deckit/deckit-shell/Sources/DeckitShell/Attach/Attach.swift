@@ -190,6 +190,7 @@ public final class Attach {
         self.keys = keys
         input = InputMonitor { [weak keys] _ in keys }
         input.listeners.append { [weak desktop, weak keys] event, page in
+            guard [.keyDown, .keyUp, .flagsChanged].contains(event.type) else { return }
             keys?.heard(event, in: page)
             guard event.type == .keyDown, let desktop else { return }
             desktop.input((event.window?.firstResponder as? NSView).flatMap(desktop.modOf))
