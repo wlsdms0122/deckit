@@ -20,6 +20,9 @@ import DeckitWeb
 // - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first;
 // - `mouse { page, type, x, y, button, clicks }`: `down`, `up`, `dragged` or `moved` at the point from the page's
 //   top left, a press pressing the window or panel that holds the page, then giving the page the keyboard;
+// - `mouseAt { type, x, y, button, clicks }`: `{ active, key }`, the machine's pointer at the point of the host
+//   window's content from its top left, handed to the app as the machine's is, so the window's hit test finds the
+//   view there, and whether the app is active and the host window key after it;
 // - `kill { page }`: the page's web process ended;
 // - `laid`: `{ windows: [{ id, tree }], urls, host }`, every window's views a line each, as WebKit's module writes
 //   its tree, every page's address by its id, and the id of the window the desktop is drawn in, or null;
@@ -105,6 +108,9 @@ final class Driver {
         case "mouse":
             try mouse(call, into: view(of: call["page"]))
             return .null
+
+        case "mouseAt":
+            return try mouseAt(call)
 
         case "inputTold":
             if told == nil { input.listeners.append { [weak self] event, _ in self?.tell(event) } }
@@ -313,32 +319,9 @@ final class Driver {
 
     private func mouse(_ call: [JSONName: JSONValue], into view: WKWebView) throws {
         let window = try Self.window(of: view)
-        let x = Self.number(call["x"]) ?? 0
-        let y = Self.number(call["y"]) ?? 0
-        let point = CGPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y)
-        let button = Int(Self.number(call["button"]) ?? 0)
-        let types: [String: [NSEvent.EventType]] = [
-            "down": [.leftMouseDown, .otherMouseDown, .rightMouseDown],
-            "up": [.leftMouseUp, .otherMouseUp, .rightMouseUp],
-            "dragged": [.leftMouseDragged, .otherMouseDragged, .rightMouseDragged],
-            "moved": [.mouseMoved, .mouseMoved, .mouseMoved]
-        ]
-        guard let type = types[Self.text(call["type"]) ?? ""]?[min(max(button, 0), 2)],
-              let event = NSEvent.mouseEvent(
-                with: type,
-                location: view.convert(point, to: nil),
-                modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber,
-                context: nil,
-                eventNumber: 0,
-                clickCount: Int(Self.number(call["clicks"]) ?? 1),
-                pressure: [.leftMouseUp, .otherMouseUp, .rightMouseUp, .mouseMoved].contains(type) ? 0 : 1
-              ) else {
-            throw Failure("no mouse event \(call["type"] ?? .null)")
-        }
+        let event = try Self.mouseEvent(call, at: Self.point(call, in: view), in: window)
         guard !input.took(event) else { return }
-        switch type {
+        switch event.type {
         case .leftMouseDown:
             press(view)
             window.makeFirstResponder(view)
@@ -375,6 +358,14 @@ final class Driver {
         default:
             view.mouseMoved(with: event)
         }
+    }
+
+    private func mouseAt(_ call: [JSONName: JSONValue]) throws -> JSONValue {
+        guard let host, let content = host.contentView else { throw Failure("no host window") }
+        let event = try Self.mouseEvent(call, at: Self.point(call, in: content), in: host)
+        if !input.took(event) { NSApp.sendEvent(event) }
+
+        return .object(["active": .bool(NSApp.isActive), "key": .bool(host.isKeyWindow)])
     }
 
     // A press in `view` is a press on the local seat's window or panel that holds it, as a page's own press is.
@@ -434,6 +425,45 @@ final class Driver {
         }
 
         kill(process, SIGKILL)
+    }
+
+    // The point `{ x, y }` of `call` from the top left of `view`, in its window's.
+    private static func point(_ call: [JSONName: JSONValue], in view: NSView) -> CGPoint {
+        let x = number(call["x"]) ?? 0
+        let y = number(call["y"]) ?? 0
+
+        return view.convert(CGPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y), to: nil)
+    }
+
+    // The machine's mouse event of `call`'s `type`, `button` and `clicks` at `location` of `window`.
+    private static func mouseEvent(
+        _ call: [JSONName: JSONValue],
+        at location: CGPoint,
+        in window: NSWindow
+    ) throws -> NSEvent {
+        let button = Int(number(call["button"]) ?? 0)
+        let types: [String: [NSEvent.EventType]] = [
+            "down": [.leftMouseDown, .otherMouseDown, .rightMouseDown],
+            "up": [.leftMouseUp, .otherMouseUp, .rightMouseUp],
+            "dragged": [.leftMouseDragged, .otherMouseDragged, .rightMouseDragged],
+            "moved": [.mouseMoved, .mouseMoved, .mouseMoved]
+        ]
+        guard let type = types[text(call["type"]) ?? ""]?[min(max(button, 0), 2)],
+              let event = NSEvent.mouseEvent(
+                with: type,
+                location: location,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: Int(number(call["clicks"]) ?? 1),
+                pressure: [.leftMouseUp, .otherMouseUp, .rightMouseUp, .mouseMoved].contains(type) ? 0 : 1
+              ) else {
+            throw Failure("no mouse event \(call["type"] ?? .null)")
+        }
+
+        return event
     }
 
     private static func window(of view: WKWebView) throws -> NSWindow {
