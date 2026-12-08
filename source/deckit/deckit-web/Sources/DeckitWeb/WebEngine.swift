@@ -509,7 +509,7 @@ final class WebEngine {
             }
         )
         if clear || clearWhileBlank { Self.drawNoBackground(page.view) }
-        if fullSpeed { Self.runWhileCovered(page.view) }
+        if fullSpeed { page.view.runWhileCovered() }
         page.view.clearWhileBlank = clearWhileBlank && !clear
         page.view.takesKeyboard = takesKeyboard
         pages[page.id] = page
@@ -730,15 +730,6 @@ final class WebEngine {
 
     private static func plain(_ rect: CGRect) -> [String: Any?] {
         ["x": Double(rect.minX), "y": Double(rect.minY), "width": Double(rect.width), "height": Double(rect.height)]
-    }
-
-    // WebKit's setting that keeps a page seen, its animation frames running, while other windows cover its window,
-    // where it has it.
-    private static func runWhileCovered(_ view: WKWebView) {
-        let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
-        guard view.responds(to: selector) else { return }
-        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
-        unsafeBitCast(view.method(for: selector), to: Setter.self)(view, selector, false)
     }
 
     // Clear where the document draws nothing, where WebKit lets a page be.

@@ -75,6 +75,7 @@ let package = Package(
                 "Drag.swift",
                 "OffScreen.swift",
                 "WKPreferences+OffScreen.swift",
+                "WKWebView+Covered.swift",
                 "PutError.swift",
                 "Menuless.swift",
                 "PointerRelay.swift"
