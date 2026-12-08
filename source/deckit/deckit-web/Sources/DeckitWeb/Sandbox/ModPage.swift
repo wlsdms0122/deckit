@@ -37,6 +37,7 @@ public final class ModPage: Page, ReadPage {
     public weak var environment: (any PageEnvironment)?
     public weak var dialogs: PageDialogs?
     public var isGone: Bool { closed || navigation.ended }
+    public var isClosed: Bool { isGone }
     // Each count a reader seals, as it posts it: `onReader(page, key, count)`, `page` this one or the surface whose
     // view posted it.
     public var onReader: @MainActor (any Page, String, Int) -> Void = { _, _, _ in }
