@@ -302,6 +302,7 @@ final class Driver {
             ) else {
                 throw Failure("no key event \(key)")
             }
+            guard !input.took(event) else { continue }
             if type == .keyDown { view.keyDown(with: event) } else { view.keyUp(with: event) }
         }
     }
@@ -332,6 +333,7 @@ final class Driver {
               ) else {
             throw Failure("no mouse event \(call["type"] ?? .null)")
         }
+        guard !input.took(event) else { return }
         switch type {
         case .leftMouseDown:
             window.makeFirstResponder(view)
