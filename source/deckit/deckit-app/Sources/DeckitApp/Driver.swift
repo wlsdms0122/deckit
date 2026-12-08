@@ -21,8 +21,8 @@ import DeckitWeb
 // - `mouse { page, type, x, y, button, clicks }`: `down`, `up`, `dragged` or `moved` at the point from the page's
 //   top left, a press pressing the window or panel that holds the page, then giving the page the keyboard;
 // - `kill { page }`: the page's web process ended;
-// - `laid`: `{ windows: [{ id, tree }], urls }`, every window's views a line each, as WebKit's module writes its
-//   tree, and every page's address by its id;
+// - `laid`: `{ windows: [{ id, tree }], urls, host }`, every window's views a line each, as WebKit's module writes
+//   its tree, every page's address by its id, and the id of the window the desktop is drawn in, or null;
 // - `putInput { page, event }`: the event put into a principal's page by its `source`, as the shell puts a seat's
 //   input;
 // - `pageAt { window, x, y }`: the id of the page a press at the point of the window's content reaches, or null;
@@ -52,6 +52,8 @@ final class Driver {
     private static let characters = ["Enter": "\r", "Tab": "\t", "Backspace": "\u{7F}", "Escape": "\u{1B}"]
 
     var web: WebPages?
+    // The window the desktop is drawn in.
+    weak var host: NSWindow?
     private let desktop: Desktop
     private let input: InputMonitor
     private let modPages: @MainActor () -> [ModPage]
@@ -203,7 +205,11 @@ final class Driver {
             (JSONName(Self.name(page.id)), JSONValue.string(page.view.url?.absoluteString ?? ""))
         }) { first, _ in first }
 
-        return .object(["windows": .array(windows), "urls": .object(urls)])
+        return .object([
+            "windows": .array(windows),
+            "urls": .object(urls),
+            "host": host.map { .number(Double($0.windowNumber)) } ?? .null
+        ])
     }
 
     private func tree(of view: NSView, pages open: [(id: JSONValue, view: WKWebView)], depth: Int = 0) -> String {

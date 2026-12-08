@@ -175,9 +175,16 @@ function connect({ port }) {
             if (Array.isArray(told)) surfaces[id] = told;
             named[id] = surfaces[id] ?? null;
         }
-        return { windows, urls, named };
+        return { windows, urls, named, host: answer.value.host };
     }
     const laidNow = async () => laidOf(await laid());
+    // The host window's desktop, as devtools.js has it: the first stage of the window the desktop is drawn in.
+    const desktopLaid = async () => {
+        const found = await laid();
+        const window = laidOf(found).find(({ id }) => id === found.host);
+        const stage = window?.stages[0];
+        return stage ? { ...stage, window: window.id, width: window.width, height: window.height } : null;
+    };
     const pageAt = async (window, at) => valueOf(await call('pageAt', { window, ...at }));
     const putInput = async (page, event) => valueOf(await call('putInput', { page: idOf(page), event }));
     // The answer's value, or its error thrown.
@@ -232,7 +239,7 @@ function connect({ port }) {
         close,
         laid,
         laidNow,
-        desktopLaid: notYet('desktopLaid'),
+        desktopLaid,
         windows,
         panels,
         pageAt,
