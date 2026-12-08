@@ -17,6 +17,7 @@ import DeckitSystem
 // `deck-ask-sync` to its listener, and on any other carrier to its environment. It takes the pointer only inside its
 // `inputRegion` while it has one. Its dialogs, and its surfaces', are asked of `dialogs`, and refused where it has
 // none. Given a `reader`, every document of its main frame and of its surfaces' starts with it in deckit's world.
+// It and its surfaces run at full speed off screen.
 @MainActor
 public final class ModPage: Page {
     // MARK: - Property
@@ -59,6 +60,7 @@ public final class ModPage: Page {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: store)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        configuration.preferences.runOffScreen()
         configuration.setURLSchemeHandler(
             ModScheme(folder: folder) { [messages] body, reply in messages.requested(body, reply: reply) },
             forURLScheme: ModScheme.name
