@@ -51,12 +51,14 @@ final class Driver {
 
     var web: WebPages?
     private let desktop: Desktop
+    private let input: InputMonitor
     private let modPages: @MainActor () -> [ModPage]
     private var socket: DriverSocket?
 
     // MARK: - Initializer
-    init(port: UInt16, desktop: Desktop, modPages: @escaping @MainActor () -> [ModPage]) {
+    init(port: UInt16, desktop: Desktop, input: InputMonitor, modPages: @escaping @MainActor () -> [ModPage]) {
         self.desktop = desktop
+        self.input = input
         self.modPages = modPages
         socket = DriverSocket(port: port, heard: { [weak self] message in self?.answer(message) }, closed: {})
     }
@@ -109,8 +111,10 @@ final class Driver {
             return try pageAt(call)
 
         case "putInput":
-            guard case let .object(event)? = call["event"] else { throw Failure("an event is put") }
-            try desktop.put(try stagePage(of: call["page"]), event)
+            guard case let .object(event)? = call["event"], case let .string(source)? = event["source"] else {
+                throw Failure("an event is put with its source")
+            }
+            try put(try Put(event), source: source, into: try stagePage(of: call["page"]))
             return .null
 
         case "windows":
@@ -229,6 +233,16 @@ final class Driver {
         }
 
         return pages().first { hit.isDescendant(of: $0.view) }?.id ?? .null
+    }
+
+    // `event` put into `page` for `source` as the machine's own input, no seat looked up: each key down made for it
+    // goes to the page alone.
+    private func put(_ event: Put, source: String, into page: any StagePage) throws {
+        switch page {
+        case let page as ModPage: try page.put(event, source: source) { _ in }
+        case let page as SurfacePage: try page.put(event, source: source) { _ in }
+        default: throw Failure("no page to put into")
+        }
     }
 
     private func stagePage(of page: JSONValue?) throws -> any StagePage {
