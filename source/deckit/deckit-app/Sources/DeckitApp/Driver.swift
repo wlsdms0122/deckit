@@ -19,7 +19,7 @@ import DeckitWeb
 //   in deckit's;
 // - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first;
 // - `mouse { page, type, x, y, button, clicks }`: `down`, `up`, `dragged` or `moved` at the point from the page's
-//   top left, a press giving the page the keyboard first;
+//   top left, a press pressing the window or panel that holds the page, then giving the page the keyboard;
 // - `kill { page }`: the page's web process ended;
 // - `laid`: `{ windows: [{ id, tree }], urls }`, every window's views a line each, as WebKit's module writes its
 //   tree, and every page's address by its id;
@@ -334,14 +334,17 @@ final class Driver {
         guard !input.took(event) else { return }
         switch type {
         case .leftMouseDown:
+            press(view)
             window.makeFirstResponder(view)
             view.mouseDown(with: event)
 
         case .rightMouseDown:
+            press(view)
             window.makeFirstResponder(view)
             view.rightMouseDown(with: event)
 
         case .otherMouseDown:
+            press(view)
             window.makeFirstResponder(view)
             view.otherMouseDown(with: event)
 
@@ -365,6 +368,16 @@ final class Driver {
 
         default:
             view.mouseMoved(with: event)
+        }
+    }
+
+    // A press in `view` is a press on the local seat's window or panel that holds it, as a page's own press is.
+    private func press(_ view: WKWebView) {
+        let holds = { (id: Int) in self.desktop.pagesRead(id).contains { $0.page.view === view } }
+        if let window = desktop.windowsRead(Desktop.local).first(where: { holds($0.id) }) {
+            desktop.press(window.id)
+        } else if let panel = desktop.panelsRead(Desktop.local).first(where: { holds($0.id) }) {
+            desktop.pressPanel(panel.id)
         }
     }
 
