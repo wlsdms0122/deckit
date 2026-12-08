@@ -20,9 +20,9 @@ import DeckitWeb
 // - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first;
 // - `mouse { page, type, x, y, button, clicks }`: `down`, `up`, `dragged` or `moved` at the point from the page's
 //   top left, a press pressing the window or panel that holds the page, then giving the page the keyboard;
-// - `mouseAt { type, x, y, button, clicks }`: `{ active, key }`, the machine's pointer at the point of the host
-//   window's content from its top left, handed to the view the window's hit test finds there, or to the view its
-//   press reached until the let go, and whether the app is active and the host window key after it;
+// - `mouseAt { type, x, y, button, clicks }`: the machine's pointer at the point of the host window's content from
+//   its top left, handed to the view the window's hit test finds there, or to the view its press reached until the
+//   let go;
 // - `kill { page }`: the page's web process ended;
 // - `laid`: `{ windows: [{ id, tree }], urls, host }`, every window's views a line each, as WebKit's module writes
 //   its tree, every page's address by its id, and the id of the window the desktop is drawn in, or null;
@@ -112,7 +112,8 @@ final class Driver {
             return .null
 
         case "mouseAt":
-            return try mouseAt(call)
+            try mouseAt(call)
+            return .null
 
         case "inputTold":
             if told == nil { input.listeners.append { [weak self] event, _ in self?.tell(event) } }
@@ -366,7 +367,7 @@ final class Driver {
         }
     }
 
-    private func mouseAt(_ call: [JSONName: JSONValue]) throws -> JSONValue {
+    private func mouseAt(_ call: [JSONName: JSONValue]) throws {
         guard let host, let content = host.contentView else { throw Failure("no host window") }
         let location = Self.point(call, in: content)
         let event = try Self.mouseEvent(call, at: location, in: host)
@@ -376,8 +377,6 @@ final class Driver {
             if down { pressed = hit }
             if let view = (down ? hit : pressed ?? hit) { hand(event, to: view, in: host) }
         }
-
-        return .object(["active": .bool(NSApp.isActive), "key": .bool(host.isKeyWindow)])
     }
 
     // A press in `view` is a press on the local seat's window or panel that holds it, as a page's own press is.

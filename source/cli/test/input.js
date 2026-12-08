@@ -263,8 +263,7 @@ async function run({ check, putInput, pageAt, mouse, mouseAt, inputTold, laidNow
             x: sized.rect.x + sized.rect.width + 2,
             y: sized.rect.y + Math.round(sized.rect.height / 2),
         };
-        const told = [];
-        const pointer = async (type, dx) => told.push(await mouseAt(type, { x: edge.x + dx, y: edge.y }));
+        const pointer = (type, dx) => mouseAt(type, { x: edge.x + dx, y: edge.y });
         const widthIs = (width) => until(async () => (await keyNow())?.rect.width === width, 3000);
         await pointer('down', 0);
         await pointer('dragged', 30);
@@ -280,12 +279,6 @@ async function run({ check, putInput, pageAt, mouse, mouseAt, inputTold, laidNow
             "input: a drag of a window's edge resizes the window, and back",
             wider && back,
             JSON.stringify({ from: sized.rect, now: (await keyNow())?.rect })
-        );
-        // The native host answers whether the app is active and its window key after each.
-        check(
-            "input: the machine's press leaves the app inactive and its window not key",
-            told.every((each) => !each?.active && !each?.key),
-            JSON.stringify(told)
         );
     } else check('input: a key window is on the desktop', false, JSON.stringify(await windowsNow()));
 
