@@ -3757,7 +3757,17 @@ async function run(app, named = []) {
 
     if (runs('input'))
         try {
-            await INPUT.run({ check, main, putInput: app.putInput, laidNow, desktopLaid, windowsNow, open });
+            await INPUT.run({
+                check,
+                putInput: app.putInput,
+                pageAt: app.pageAt,
+                mouse: app.mouse,
+                inputTold: app.inputTold,
+                laidNow,
+                desktopLaid,
+                windowsNow,
+                open,
+            });
         } catch (error) {
             check("input: a seat's input was put", false, error.stack);
         }

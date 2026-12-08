@@ -29,7 +29,9 @@ import DeckitWeb
 // - `windows`: `[{ id, mod, url, rect, key, content, scaled }]`, the local seat's normal windows not minimized, back
 //   to front, `key` whether it is the seat's key window and `content` its content page's id;
 // - `panels`: `[{ kind, mod, id, url, rect }]`, the local seat's panel windows, `kind` `window`, then the overlays
-//   laid over its windows' pages, `kind` `overlay`, `id` the page's id or null where `pages` has none.
+//   laid over its windows' pages, `kind` `overlay`, `id` the page's id or null where `pages` has none;
+// - `inputTold`: `[{ event, type, page, key, buttons, x }]`, the machine's keys and pointer told since the last call,
+//   none at the first, which starts the telling.
 // Input goes to the page's view alone, in the window it is in.
 @MainActor
 final class Driver {
@@ -54,6 +56,8 @@ final class Driver {
     private let input: InputMonitor
     private let modPages: @MainActor () -> [ModPage]
     private var socket: DriverSocket?
+    // The machine's input told since `inputTold` was last called, nil until it first is.
+    private var told: [JSONValue]?
 
     // MARK: - Initializer
     init(port: UInt16, desktop: Desktop, input: InputMonitor, modPages: @escaping @MainActor () -> [ModPage]) {
@@ -99,6 +103,12 @@ final class Driver {
         case "mouse":
             try mouse(call, into: view(of: call["page"]))
             return .null
+
+        case "inputTold":
+            if told == nil { input.listeners.append { [weak self] event, _ in self?.tell(event) } }
+            defer { told = [] }
+
+            return .array(told ?? [])
 
         case "kill":
             try end(view(of: call["page"]))
@@ -355,6 +365,45 @@ final class Driver {
 
         default:
             view.mouseMoved(with: event)
+        }
+    }
+
+    // `event` of the machine's input told as the Electron engine tells it: `{ event, type, page, key, buttons, x }`,
+    // a key's page the one with the keyboard and the pointer's the one under it.
+    private func tell(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown, .keyUp:
+            let characters = event.characters ?? ""
+            let holder = event.window?.firstResponder as? NSView
+            told?.append(.object([
+                "event": .string("key"),
+                "type": .string(event.type == .keyDown ? "down" : "up"),
+                "page": holder.flatMap { holder in pages().first { $0.view === holder }?.id } ?? .null,
+                "key": .string(Self.characters.first { $0.value == characters }?.key ?? characters)
+            ]))
+
+        case .flagsChanged, .scrollWheel:
+            return
+
+        default:
+            let downs: [NSEvent.EventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            let ups: [NSEvent.EventType] = [.leftMouseUp, .rightMouseUp, .otherMouseUp]
+            let frame = event.window?.contentView?.superview
+            let hit = frame.flatMap { $0.hitTest($0.convert(event.locationInWindow, from: nil)) }
+            let page = hit.flatMap { hit in pages().first { hit.isDescendant(of: $0.view) } }
+            // A web button's bit in the system's pressed buttons: left 0, middle 2, right 1.
+            let bits = [0, 2, 1]
+            let button = bits[min(event.buttonNumber, 2)]
+            var held = [0, 1, 2].filter { NSEvent.pressedMouseButtons & (1 << bits[$0]) != 0 }
+            if ups.contains(event.type) { held.removeAll { $0 == button } }
+            if event.type != .mouseMoved, !ups.contains(event.type), !held.contains(button) { held.append(button) }
+            told?.append(.object([
+                "event": .string("pointer"),
+                "type": .string(downs.contains(event.type) ? "down" : ups.contains(event.type) ? "up" : "move"),
+                "page": page?.id ?? .null,
+                "buttons": .array(held.sorted().map { .number(Double($0)) }),
+                "x": page.map { .number(Double($0.view.convert(event.locationInWindow, from: nil).x)) } ?? .null
+            ]))
         }
     }
 

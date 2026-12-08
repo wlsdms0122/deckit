@@ -35,7 +35,7 @@ const UNWATCH = `(() => {
     return true;
 })()`;
 
-async function run({ check, main, putInput, laidNow, desktopLaid, windowsNow, open }) {
+async function run({ check, putInput, pageAt, mouse, inputTold, laidNow, desktopLaid, windowsNow, open }) {
     const a = await open('mods');
     const b = await open('editor');
     if (!a || !b) return check('input: two windows are open to put input into', false, `${!!a} ${!!b}`);
@@ -230,17 +230,13 @@ async function run({ check, main, putInput, laidNow, desktopLaid, windowsNow, op
     );
 
     // The machine's input as it is told, and none of what was put.
-    await main(
-        `globalThis.deckitTestInput = []; webkit.listenInput((name, event) => globalThis.deckitTestInput.push(event));`
-    );
+    await inputTold();
     const spot = await middle(a, 'field');
     await a.key('q', 'KeyQ');
-    await main(
-        `for (const type of ['down', 'dragged', 'up']) webkit.sendMouse(${a.id}, { type, x: ${spot.x}, y: ${spot.y} })`
-    );
+    for (const type of ['down', 'dragged', 'up']) await mouse(a.id, { type, ...spot });
     await key(b, 'k', 'KeyK');
     await click(b, rich);
-    const told = (await main(`return globalThis.deckitTestInput.splice(0)`)) || [];
+    const told = (await inputTold()) || [];
     const words = told.map((event) =>
         [event.event, event.type, event.page, event.key ?? event.buttons?.join('+'), event.x ?? ''].join(':')
     );
@@ -301,7 +297,8 @@ async function run({ check, main, putInput, laidNow, desktopLaid, windowsNow, op
     for (let x = 3; x < laid.rect.width; x += Math.floor(laid.rect.width / 24))
         for (let y = 3; y < laid.rect.height; y += Math.floor(laid.rect.height / 16)) points.push({ x, y });
     const at = points.map(({ x, y }) => ({ x: laid.rect.x + x, y: laid.rect.y + y }));
-    const found = await main(`return ${JSON.stringify(at)}.map((point) => webkit.pageAt(${laid.window}, point))`);
+    const found = [];
+    for (const point of at) found.push(await pageAt(laid.window, point));
     const differing = points.flatMap((point, index) => {
         const read = hitIn(layers, point)?.page ?? null;
         return read === (found[index] ?? null) ? [] : [`${point.x},${point.y}: ${read} != ${found[index]}`];

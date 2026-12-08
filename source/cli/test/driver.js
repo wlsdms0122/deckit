@@ -189,6 +189,7 @@ function connect({ port }) {
     const panels = async () => valued(await call('panels', {}));
     const mouse = async (page, event) =>
         valueOf(await call('mouse', { page: idOf(page), button: 0, clicks: 1, ...event }));
+    const inputTold = async () => valued(await call('inputTold', {}));
     async function materialsNow() {
         const found = await laid();
         return (found.windows ?? [])
@@ -238,6 +239,7 @@ function connect({ port }) {
         putInput,
         capture: notYet('capture'),
         mouse,
+        inputTold,
         boxes: notYet('boxes'),
         answer: notYet('answer'),
         materials,

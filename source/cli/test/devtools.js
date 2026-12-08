@@ -323,6 +323,16 @@ function connect({ port, shots, module }) {
         main(`return webkit.capture(${JSON.stringify(layers)}, ${JSON.stringify(options)})`);
     // The pointer's `{ type, x, y }` at a point of the page `page`, `type` 'down', 'dragged' or 'up'.
     const mouse = (page, event) => main(`return webkit.sendMouse(${page}, ${JSON.stringify(event)})`);
+    // The machine's input told since the last call, none at the first, which starts the telling.
+    let telling = false;
+    async function inputTold() {
+        if (telling) return main(`return globalThis.deckitTestInput.splice(0)`);
+        telling = true;
+        await main(
+            `globalThis.deckitTestInput = []; webkit.listenInput((name, event) => globalThis.deckitTestInput.push(event));`
+        );
+        return [];
+    }
     // The messages of the machine's boxes held unshown (inactive.js).
     const boxes = () => main('return (globalThis.deckitTestBoxes ?? []).map(({ message }) => message)');
     // The held box whose message is `message` answered with its button `button`.
@@ -478,6 +488,7 @@ function connect({ port, shots, module }) {
         putInput,
         capture,
         mouse,
+        inputTold,
         boxes,
         answer,
         materials,
