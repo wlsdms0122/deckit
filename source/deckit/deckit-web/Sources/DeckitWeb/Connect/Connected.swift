@@ -153,6 +153,7 @@ public final class Connected {
     private let permissions: [Permission]
     private let fields: [String]
     private let web: Bool
+    private let reader: String?
     private let mainProcess: Bool
     private let system: DeckitSystem
     private let identity = Identity()
@@ -174,6 +175,7 @@ public final class Connected {
         config: Config,
         folders: Folders,
         web: Bool,
+        reader: String?,
         mainProcess: Bool,
         layers: [Layer],
         permissions: [Permission],
@@ -186,6 +188,7 @@ public final class Connected {
             + (web ? WebPages.permissions : []) + permissions
         self.fields = (mainProcess ? [NativeMaking.field] : []) + fields
         self.web = web
+        self.reader = reader
         self.mainProcess = mainProcess
         id = config.id
         name = config.name
@@ -204,11 +207,13 @@ public final class Connected {
     // set and the web engine where `web` is, their layers stacked first, then `layers` over deckit on each mod's page;
     // `permissions` and `fields` are those the layers define after deckit's own, the native layer's and the web
     // engine's, and the manifest fields they name. What each layer keeps between runs is read before any mod starts.
+    // Every document of a web page starts with `reader` where given.
     public static func connect(
         machine: Machine,
         config: Config,
         folders: Folders,
         web: Bool = false,
+        reader: String? = nil,
         mainProcess: Bool = false,
         layers: [Layer] = [],
         permissions: [Permission] = [],
@@ -219,6 +224,7 @@ public final class Connected {
             config: config,
             folders: folders,
             web: web,
+            reader: reader,
             mainProcess: mainProcess,
             layers: layers,
             permissions: permissions,
@@ -361,7 +367,8 @@ public final class Connected {
                 opening: opening,
                 clipboard: machine.clipboard,
                 reaching: machine.reaching,
-                dialogs: webDialogs
+                dialogs: webDialogs,
+                reader: reader
             )
             : nil
         webPages = web

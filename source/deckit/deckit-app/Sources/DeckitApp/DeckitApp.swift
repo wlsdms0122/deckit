@@ -152,6 +152,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
             ),
             folders: Connected.Folders(home: configuration.home, ship: try configuration.ship, downloads: downloads),
             web: true,
+            reader: reader,
             mainProcess: true,
             layers: [attach.layer],
             permissions: Attach.permissions,

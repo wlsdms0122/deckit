@@ -17,7 +17,7 @@ import DeckitSystem
 // document takes the web pages it showed with it as it ends. What they download is written to `downloads` and kept
 // in `keeping`; a download, and an app's address a site goes to, is opened by `opening`; a site's clipboard is
 // `clipboard`. The sessions a mod used are kept in `keeping` too, so their data goes with the mod. A request fetched
-// through a session goes where `reaching` lets it.
+// through a session goes where `reaching` lets it. Every document of a web page starts with `reader` where given.
 @MainActor
 public final class WebPages {
     // MARK: - Property
@@ -122,6 +122,7 @@ public final class WebPages {
     private let opening: Opening
     private let clipboard: any MachineClipboard
     private let dialogs: WebDialogs?
+    private let reader: String?
 
     // MARK: - Initializer
     public init(
@@ -134,10 +135,12 @@ public final class WebPages {
         opening: Opening,
         clipboard: any MachineClipboard,
         reaching: (any WebReaching)? = nil,
-        dialogs: WebDialogs? = nil
+        dialogs: WebDialogs? = nil,
+        reader: String? = nil
     ) {
         self.passage = passage
         self.dialogs = dialogs
+        self.reader = reader
         self.reaching = reaching
         self.identity = identity
         self.key = key
@@ -367,7 +370,8 @@ public final class WebPages {
                 session: session.name,
                 inPage: inPage,
                 embedder: page,
-                store: store(of: session)
+                store: store(of: session),
+                reader: reader
             ),
             in: page
         )
@@ -486,6 +490,7 @@ public final class WebPages {
                 inPage: true,
                 embedder: page,
                 store: store(of: session),
+                reader: reader,
                 configuration: configuration
             ),
             in: page
