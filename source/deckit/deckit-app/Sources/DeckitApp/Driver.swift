@@ -47,6 +47,8 @@ import DeckitWeb
 // - `drop { page, files, x, y }`: the files at their paths dropped on the page at the point from its top left;
 // - `keyWindow`: the id `laid` gives the app's key window, or null where the app has none;
 // - `menuRoles`: the main menu's items by their actions, as Electron's role names, lower case;
+// - `boxes`: the messages of the machine's boxes held unshown, in the order they were raised;
+// - `answer { message, button }`: the held box whose message is `message` answered with its button `button`;
 // - `inputTold`: `[{ event, type, page, key, buttons, x }]`, the machine's keys and pointer told since the last call,
 //   none at the first, which starts the telling.
 // Input goes to the page's view alone, in the window it is in.
@@ -94,6 +96,7 @@ final class Driver {
     weak var host: NSWindow?
     private let desktop: Desktop
     private let input: InputMonitor
+    private let machine: HeldMachine
     private let modPages: @MainActor () -> [ModPage]
     private var socket: DriverSocket?
     // The machine's input told since `inputTold` was last called, nil until it first is.
@@ -102,9 +105,16 @@ final class Driver {
     private weak var pressed: NSView?
 
     // MARK: - Initializer
-    init(port: UInt16, desktop: Desktop, input: InputMonitor, modPages: @escaping @MainActor () -> [ModPage]) {
+    init(
+        port: UInt16,
+        desktop: Desktop,
+        input: InputMonitor,
+        machine: HeldMachine,
+        modPages: @escaping @MainActor () -> [ModPage]
+    ) {
         self.desktop = desktop
         self.input = input
+        self.machine = machine
         self.modPages = modPages
         socket = DriverSocket(port: port, heard: { [weak self] message in self?.answer(message) }, closed: {})
     }
@@ -158,6 +168,13 @@ final class Driver {
 
         case "menuRoles":
             return .array(menuRoles())
+
+        case "boxes":
+            return .array(machine.boxes.map { .string($0.message) })
+
+        case "answer":
+            machine.answer(Self.text(call["message"]) ?? "", with: Self.text(call["button"]) ?? "")
+            return .null
 
         case "mouse":
             try mouse(call, into: view(of: call["page"]))
