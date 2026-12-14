@@ -21,15 +21,20 @@ public final class Commands {
     }
 
     // MARK: - Public
-    // Runs `command`, a name found on the PATH or a full path, and answers what it wrote to standard output. Throws a
-    // `CommandFailure`: `program` names the command in one that could not start.
+    // Runs `command`, a name found on the PATH or a full path, in the login shell's environment with `changes` over it
+    // (a nil value removes the name), and answers what it wrote to standard output. Throws a `CommandFailure`:
+    // `program` names the command in one that could not start.
     public func run(
         program: String,
         command: String,
         arguments: [String],
+        changes: [String: String?] = [:],
         timeout: Duration = .seconds(15)
     ) async throws -> String {
-        let environment = await shell.environment()
+        var environment = await shell.environment()
+        for (name, value) in changes {
+            environment[name] = value
+        }
         guard !ended else { throw CommandFailure.failed(line: Self.failure(command, arguments), status: nil) }
         guard let executable = Self.executable(command, environment["PATH"] ?? "") else {
             throw CommandFailure.notStarted(program: program, reason: "\(command) is not found on the PATH")
@@ -60,8 +65,8 @@ public final class Commands {
         }
     }
 
-    // MARK: - Private
-    private static func executable(_ command: String, _ path: String) -> URL? {
+    // `command` as a file: a full path as it is, a name the first executable of that name on `path`.
+    public static func executable(_ command: String, _ path: String) -> URL? {
         if command.contains("/") {
             return URL(fileURLWithPath: command)
         }
@@ -70,6 +75,7 @@ public final class Commands {
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
+    // MARK: - Private
     private static func failure(_ command: String, _ arguments: [String]) -> String {
         firstLine((["Command failed:", command] + arguments).joined(separator: " "))
     }

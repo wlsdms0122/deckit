@@ -22,7 +22,8 @@ let package = Package(
         .executable(name: "editor-FileSystem", targets: ["EditorFileSystem"]),
         .executable(name: "finder-Disk", targets: ["FinderDisk"]),
         .executable(name: "note-NotesFolder", targets: ["NoteNotesFolder"]),
-        .executable(name: "bot-Bot", targets: ["BotBot"])
+        .executable(name: "bot-Bot", targets: ["BotBot"]),
+        .executable(name: "forge-Forge", targets: ["ForgeForge"])
     ],
     targets: [
         .target(
@@ -175,6 +176,15 @@ let package = Package(
                 "DeckitKit"
             ],
             path: "mods/bot/native/Bot"
+        ),
+        // The Forge's module, which deckit build places in that mod's folder as native/Forge.
+        .executableTarget(
+            name: "ForgeForge",
+            dependencies: [
+                "Deck",
+                "DeckitKit"
+            ],
+            path: "mods/forge/native/Forge"
         ),
         .executableTarget(
             name: "DeckitApp",
