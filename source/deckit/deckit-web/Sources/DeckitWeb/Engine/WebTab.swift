@@ -26,6 +26,12 @@ final class WebTab: NSObject, Page, ReadPage {
     // MARK: - Property
     // What a page goes to itself; any other scheme is an app's.
     private static let shown: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
+    // What WebKit adds to its user agent, as Safari does, the WebKit it shows pages on being Safari's.
+    private static let agentName: String = {
+        let version = Bundle(path: "/Applications/Safari.app")?
+            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        return version.map { version in "Version/\(version) Safari/605.1.15" } ?? ""
+    }()
 
     let id: Int
     let mod: String
@@ -117,6 +123,7 @@ final class WebTab: NSObject, Page, ReadPage {
         configuration.userContentController = WKUserContentController()
         // A page opens a window only just after a key or mouse press in it, as a browser blocks a popup otherwise.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.applicationNameForUserAgent = Self.agentName
         Self.addScripts(to: configuration.userContentController, held: "{}", reader: reader)
         let view = TabView(frame: .zero, configuration: configuration)
         self.view = view
