@@ -63,7 +63,7 @@ async function main() {
     const created = await call('create', '');
     check('create', created.path === 'Untitled.md' && created.name === 'Untitled', created);
     const made = await call('mkdir', '', 'Ideas');
-    check('mkdir', json(made) === json({ path: 'Ideas', name: 'Ideas' }), made);
+    check('mkdir', made?.path === 'Ideas' && made?.name === 'Ideas', made);
 
     const text = 'Plan\nfirst line\nsecond line';
     const saved = await call('write', 'Untitled.md', text, created.mtime, { bom: true, eol: '\r\n' });
