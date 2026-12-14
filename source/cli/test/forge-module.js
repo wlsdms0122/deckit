@@ -119,7 +119,7 @@ async function main() {
     const ended = (id) =>
         new Promise((resolve) => {
             const listener = (run) => {
-                if (run.run_id !== id || run.status === 'running') return;
+                if (run.id !== id || run.status === 'running') return;
                 listeners.delete(listener);
                 resolve(run);
             };
@@ -223,7 +223,7 @@ async function main() {
         check('the dispatch sends the token', sent === 'token-default\n', sent);
         seen = await taken;
         check('a run ends as forge says', seen?.status === 'ok' && seen.output?.verdict === 'ok', seen);
-        const ofRun = heard.filter((run) => run.run_id === 'wf-1');
+        const ofRun = heard.filter((run) => run.id === 'wf-1');
         check(
             'a step the run starts is its step, split as it may be',
             ofRun.some((run) => run.step === '검'),
