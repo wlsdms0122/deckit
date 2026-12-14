@@ -114,6 +114,7 @@ const main = async () => {
         'configuration.js',
         'packages.js',
         'editor-file-system.js',
+        'finder-disk.js',
         'switcher.js',
         'browser-game.js',
         'browser-history.js',
