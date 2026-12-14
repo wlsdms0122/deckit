@@ -604,8 +604,14 @@ struct WebPagesTests {
         let run = { (script: String) async throws -> Any? in
             try await view.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
         }
+        // Said as deckit's world says what the site's says.
         let show = { (fields: String) in
-            try await run("return await window.webkit.messageHandlers.deckit.postMessage({ op: 'show', \(fields) })")
+            try await view.callAsyncJavaScript(
+                "return await window.webkit.messageHandlers.site.postMessage({ op: 'show', \(fields) })",
+                arguments: [:],
+                in: nil,
+                contentWorld: WebTabScript.world
+            )
         }
         let title = String(repeating: "x", count: 300)
         let permit = { (question: [JSONName: JSONValue], allow: Bool) in
@@ -659,6 +665,42 @@ struct WebPagesTests {
         #expect(readQuestion["origin"] == .string(server.address))
         #expect(text == "copied" && machine.text == "written")
         #expect(refusal == "NotAllowedError")
+    }
+
+    @Test("a site is told the Safari it runs on, and its own world has no way to deckit", .timeLimit(.minutes(1)))
+    func siteWorld() async throws {
+        // Given
+        let (web, files, _) = try make(granted: ["system.site-permissions"])
+        defer { withExtendedLifetime(web) {} }
+        let server = try await Server.start()
+        defer { server.stop() }
+        let id = try web.show(in: files, session: "main")
+        let url = server.address + "/page"
+        files.tell(Channels.WebEngine.load.name, ["id": .number(Double(id)), "url": .string(url)])
+        _ = try await files.state(of: id) { state in !loading(state) && state["url"] == .string(url) }
+        let view = try #require(web.view(of: id))
+        let safari = Bundle(path: "/Applications/Safari.app")?
+            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+
+        // When
+        let agent = try await view.evaluateJavaScript("navigator.userAgent", in: nil, contentWorld: .page) as? String
+        let webkit = try await view.evaluateJavaScript("typeof window.webkit", in: nil, contentWorld: .page) as? String
+        let permission = Task {
+            try await view.callAsyncJavaScript(
+                "return await Notification.requestPermission()",
+                arguments: [:],
+                in: nil,
+                contentWorld: .page
+            ) as? String
+        }
+        let question = try await files.asked(1)
+        files.tell(Channels.WebEngine.permit.name, ["ask": question["ask"] ?? .null, "allow": .bool(false)])
+
+        // Then
+        #expect(agent?.hasSuffix(safari.map { safari in "Version/\(safari) Safari/605.1.15" } ?? "Gecko)") == true)
+        #expect(webkit == "undefined")
+        #expect(question["permissions"] == .array([.string("notifications")]))
+        #expect(try await permission.value == "denied", "a site's word reaches deckit through deckit's world")
     }
 
     @Test(

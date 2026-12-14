@@ -12,7 +12,10 @@ import WebKit
 // media silent while it is muted (`__deckit.mute(on)`), counts a text's matches (`__deckit.count(text, matchCase)`)
 // and drops the selection (`__deckit.unselect()`). In the page's own world, in every frame and in each frame a page
 // reaches by its element, `site` is the page's Notification, clipboard, clipboard commands and taking of the screen,
-// each call a word to the handler `deckit` there, answered in that frame. What a document has as it starts is `held`:
+// each call a word said as an event under `channel` on the document the script started in. In deckit's world, in
+// every frame, `relay` takes each and hands it the handler `site`, whose answer it says back under
+// `${channel}:answer`; what is said before it listens is said again as it says `${channel}:relay`. The page's world
+// has no handler of deckit's. What a document has as it starts is `held`:
 // for each name, true where every site has it, else the origins that have it. A document's `permission` starts
 // `granted` where it has `notifications`; one that starts `default` waits for its site to be let have them
 // (`{ op: "news" }`, true once it is). The commands `copy` and `cut` answer false where it has no `clipboard-write`,
@@ -24,14 +27,43 @@ import WebKit
 // null where refused) and written (`{ op: "write", text }`, whether it was).
 @MainActor
 enum WebTabScript {
-    // MARK: - Property
     static let world = WKContentWorld.world(name: "deckit")
     static let handler = "deckit"
+    static let siteHandler = "site"
+    private static let channel = "deckit-" + UUID().uuidString
 
     static func site(held: String) -> String {
         """
         (() => {
             const held = \(held);
+            const apply = Reflect.apply;
+            const dispatch = EventTarget.prototype.dispatchEvent;
+            const listen = EventTarget.prototype.addEventListener;
+            const Custom = CustomEvent;
+            const Pending = Promise;
+            const parse = JSON.parse;
+            const write = JSON.stringify;
+            const channel = '\(channel)';
+            const unheard = [];
+            const waiting = new Map();
+            let count = 0;
+            const say = (word) => {
+                if (apply(dispatch, document, [new Custom(channel, { detail: word, cancelable: true })]))
+                    unheard.push(word);
+            };
+            apply(listen, document, [`${channel}:relay`, () => unheard.splice(0).forEach(say)]);
+            apply(listen, document, [`${channel}:answer`, (event) => {
+                const { id, answer } = parse(event.detail);
+                const take = waiting.get(id);
+                if (!take) return;
+                waiting.delete(id);
+                take(answer);
+            }]);
+            const ask = (word) => new Pending((take) => {
+                const id = ++count;
+                waiting.set(id, take);
+                say(write({ ...word, id }));
+            });
             const install = (window) => {
                 try {
                     if (window.__deckitSite) return;
@@ -64,9 +96,6 @@ enum WebTabScript {
                         });
                     }
                 }
-                const handler = window.webkit?.messageHandlers?.deckit;
-                if (!handler) return;
-                const ask = handler.postMessage.bind(handler);
                 let permission = has('notifications') ? 'granted' : 'default';
                 const fire = (target, type) => {
                     const event = new Event(type);
@@ -190,6 +219,25 @@ enum WebTabScript {
         """
     }
 
+    static let relay = """
+        (() => {
+            if (window.__deckitRelay) return;
+            Object.defineProperty(window, '__deckitRelay', { value: true });
+            const channel = '\(channel)';
+            const site = window.webkit.messageHandlers.\(siteHandler);
+            document.addEventListener(channel, (event) => {
+                if (typeof event.detail !== 'string') return;
+                event.preventDefault();
+                const { id, ...word } = JSON.parse(event.detail);
+                const back = (answer) => document.dispatchEvent(
+                    new CustomEvent(`${channel}:answer`, { detail: JSON.stringify({ id, answer }) })
+                );
+                site.postMessage(word).then(back, () => {});
+            });
+            document.dispatchEvent(new CustomEvent(`${channel}:relay`));
+        })();
+        """
+
     static let source = """
         (() => {
             if (window.__deckit) return;
@@ -256,50 +304,4 @@ enum WebTabScript {
             };
         })();
         """
-}
-
-// The words of the site's script, `site`, answered as `answer` answers them, to a web page held weakly. A frame's word
-// is its own origin's.
-@MainActor
-final class WebTabSiteHandler: NSObject, WKScriptMessageHandlerWithReply {
-    // MARK: - Property
-    private let answer: @MainActor (_ origin: String, _ body: [String: Any]) async -> Any?
-
-    // MARK: - Initializer
-    init(answer: @escaping @MainActor (_ origin: String, _ body: [String: Any]) async -> Any?) {
-        self.answer = answer
-    }
-
-    // MARK: - Public
-    func userContentController(
-        _ controller: WKUserContentController,
-        didReceive message: WKScriptMessage,
-        replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
-    ) {
-        guard let body = message.body as? [String: Any] else { return replyHandler(nil, nil) }
-        let origin = message.frameInfo.securityOrigin
-        let port = origin.port == 0 ? "" : ":\(origin.port)"
-        let site = Site.origin(of: "\(origin.protocol)://\(origin.host)\(port)")
-        Task { @MainActor in
-            replyHandler(await answer(site, body) ?? NSNull(), nil)
-        }
-    }
-}
-
-// The script's words, to a web page held weakly, as the content controller holds its handler.
-@MainActor
-final class WebTabScriptHandler: NSObject, WKScriptMessageHandler {
-    // MARK: - Property
-    private let heard: @MainActor ([String: Any]) -> Void
-
-    // MARK: - Initializer
-    init(heard: @escaping @MainActor ([String: Any]) -> Void) {
-        self.heard = heard
-    }
-
-    // MARK: - Public
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
-        heard(body)
-    }
 }

@@ -135,8 +135,8 @@ final class WebTab: NSObject, Page, ReadPage {
         let answer = WebTabSiteHandler { [weak self] origin, body in await self?.answer(origin, body) }
         configuration.userContentController.addScriptMessageHandler(
             answer,
-            contentWorld: .page,
-            name: WebTabScript.handler
+            contentWorld: WebTabScript.world,
+            name: WebTabScript.siteHandler
         )
         view.navigationDelegate = self
         view.uiDelegate = self
@@ -365,6 +365,13 @@ final class WebTab: NSObject, Page, ReadPage {
             in: WebTabScript.world
         )
         controller.addUserScript(script)
+        let relay = WKUserScript(
+            source: WebTabScript.relay,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false,
+            in: WebTabScript.world
+        )
+        controller.addUserScript(relay)
         let site = WKUserScript(
             source: WebTabScript.site(held: held),
             injectionTime: .atDocumentStart,
