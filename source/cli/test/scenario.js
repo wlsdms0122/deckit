@@ -12,8 +12,8 @@ const VIEWS = require('./views.js');
 const OUTSIDE = require('./outside.js');
 
 // A user `id` named `name` sat from a terminal at the app whose folder is `home`, unasked, as outside.js's seats sit:
-// `{ as, leaves }`, `as(...words)` what `deckit seat <words> --as <id>` prints, and `leaves()` the seat detached, the
-// host asking again as it did before.
+// `{ as, leaves }`, `as(...words)` what `deckit seat <words> --as <id>` prints, and `leaves()` the seat detached and
+// the user removed, the host asking again as it did before.
 async function sitting(home, id, name) {
     const command = path.join(__dirname, '..', 'deckit');
     const cli = (...args) =>
@@ -36,6 +36,7 @@ async function sitting(home, id, name) {
     const leaves = async () => {
         as('detach');
         await Promise.race([gone, sleep(3000)]);
+        cli('user', 'remove', id);
         cli('seat', 'asking', asked);
     };
     return { as, leaves };
@@ -3687,51 +3688,51 @@ async function walk({
                 await until(once, 4000),
                 JSON.stringify(await surfacesOpen())
             );
-        } else console.log("[test] left out: a crashed desktop's page (the client ends no desktop page)");
-        // Under and over the windows: the backdrop under them, the desktop's page over them.
-        const surfacesLaid = async () => {
-            const names = namesOf(await stackNow());
-            const first = names.findIndex((name) => /^frame-/.test(name));
-            const desktopAt = names.findIndex((name) => name.startsWith('deckit://desktop'));
-            return (
-                first > 0 &&
-                names.indexOf('backdrop') < first &&
-                desktopAt > names.findLastIndex((name) => /^buttons-/.test(name))
+            // Under and over the windows: the backdrop under them, the desktop's page over them.
+            const surfacesLaid = async () => {
+                const names = namesOf(await stackNow());
+                const first = names.findIndex((name) => /^frame-/.test(name));
+                const desktopAt = names.findIndex((name) => name.startsWith('deckit://desktop'));
+                return (
+                    first > 0 &&
+                    names.indexOf('backdrop') < first &&
+                    desktopAt > names.findLastIndex((name) => /^buttons-/.test(name))
+                );
+            };
+            check(
+                "a crashed desktop's page lays its backdrop under the windows and itself over them",
+                await until(surfacesLaid, 4000),
+                JSON.stringify(namesOf(await stackNow()))
             );
-        };
-        check(
-            "a crashed desktop's page lays its backdrop under the windows and itself over them",
-            await until(surfacesLaid, 4000),
-            JSON.stringify(namesOf(await stackNow()))
-        );
-        // Loaded again from main, as a host app may: the new document lays its surfaces as the first did, drawn anew.
-        const backdropDrawn = async () => {
-            for (const surface of await pages('about:blank'))
-                if ((await surface.evaluate('window.name')) === 'backdrop')
-                    return surface.evaluate('document.head.children.length + ":" + document.body.innerHTML.length');
-        };
-        const drawnBefore = await backdropDrawn();
-        const beforeReload = await desktopNow();
-        await (await page('deckit://desktop'))?.reload();
-        const reloadedAgain = await until(async () => {
-            const now = await desktopNow();
-            return typeof now === 'string' && now !== beforeReload;
-        }, 8000);
-        check("a desktop's page loaded again from main is a new document", reloadedAgain, beforeReload);
-        check(
-            "a desktop's page loaded again lays its backdrop and the windows' frames again",
-            (await until(surfacesLaid, 4000)) && (await until(once, 4000)),
-            JSON.stringify(namesOf(await stackNow()))
-        );
-        const drawnAgain = await until(async () => (await backdropDrawn()) === drawnBefore, 3000);
-        check(
-            "a desktop's page loaded again draws its backdrop once, as before",
-            drawnAgain,
-            `${drawnBefore} -> ${await backdropDrawn()}`
-        );
-        await (await page('deckit://desktop'))?.evaluate(`console.error('desktop-probe')`, 'deckit');
-        const named = await until(() => /desktop: desktop-probe/.test(logged()), 3000);
-        check("a shell page's console errors are logged under its name", named, '');
+            // Loaded again from main, as a host app may: the new document lays its surfaces as the first did, drawn anew.
+            const backdropDrawn = async () => {
+                for (const surface of await pages('about:blank'))
+                    if ((await surface.evaluate('window.name')) === 'backdrop')
+                        return surface.evaluate('document.head.children.length + ":" + document.body.innerHTML.length');
+            };
+            const drawnBefore = await backdropDrawn();
+            const beforeReload = await desktopNow();
+            await (await page('deckit://desktop'))?.reload();
+            const reloadedAgain = await until(async () => {
+                const now = await desktopNow();
+                return typeof now === 'string' && now !== beforeReload;
+            }, 8000);
+            check("a desktop's page loaded again from main is a new document", reloadedAgain, beforeReload);
+            check(
+                "a desktop's page loaded again lays its backdrop and the windows' frames again",
+                (await until(surfacesLaid, 4000)) && (await until(once, 4000)),
+                JSON.stringify(namesOf(await stackNow()))
+            );
+            const drawnAgain = await until(async () => (await backdropDrawn()) === drawnBefore, 3000);
+            check(
+                "a desktop's page loaded again draws its backdrop once, as before",
+                drawnAgain,
+                `${drawnBefore} -> ${await backdropDrawn()}`
+            );
+            await (await page('deckit://desktop'))?.evaluate(`console.error('desktop-probe')`, 'deckit');
+            const named = await until(() => /desktop: desktop-probe/.test(logged()), 3000);
+            check("a shell page's console errors are logged under its name", named, '');
+        } else console.log("[test] left out: the desktop's page (the client ends no desktop page)");
         check(
             'the log says which deckit runs, and that its core started',
             /deckit \d+\.\d+\.\d+ \(sources [0-9a-f]+\)/.test(logged()) && /core: started, pid \d+/.test(logged()),
