@@ -36,7 +36,8 @@ import DeckitWeb
 //   input;
 // - `pageAt { window, x, y }`: the id of the page a press at the point of the window's content reaches, or null;
 // - `windows`: `[{ id, mod, url, rect, key, content, scaled }]`, the local seat's normal windows not minimized, back
-//   to front, `key` whether it is the seat's key window and `content` its content page's id;
+//   to front, `rect` its content's on the desktop, `key` whether it is the seat's key window and `content` its
+//   content page's id;
 // - `panels`: `[{ kind, mod, id, url, rect }]`, the local seat's panel windows, `kind` `window`, then the overlays
 //   laid over its windows' pages, `kind` `overlay`, `id` the page's id or null where `pages` has none;
 // - `capture { layers, rect, scale }`: a picture of `layers`, each `{ page, frame }` from the bottom, `rect` of them
@@ -247,15 +248,16 @@ final class Driver {
 
     private func windows() -> [JSONValue] {
         let open = pages()
-        return desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }.map { fact in
-            let content = desktop.pagesRead(fact.id).first { $0.part == "content" }
+        return desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }.compactMap { fact -> JSONValue? in
+            guard let content = desktop.pagesRead(fact.id).first(where: { $0.part == "content" }) else { return nil }
+
             return .object([
                 "id": .number(Double(fact.id)),
                 "mod": .string(fact.mod),
-                "url": Self.address(content?.page),
-                "rect": Self.rect(fact.frame),
+                "url": Self.address(content.page),
+                "rect": Self.rect(content.rect),
                 "key": .bool(fact.key.contains(Desktop.local)),
-                "content": open.first { $0.view === content?.page.view }?.id ?? .null,
+                "content": open.first { $0.view === content.page.view }?.id ?? .null,
                 "scaled": .bool(false)
             ])
         }
