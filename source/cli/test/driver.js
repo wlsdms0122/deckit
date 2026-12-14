@@ -143,7 +143,10 @@ function connect({ port, shots }) {
     }
 
     function webPage(id) {
-        return { evaluate: (expression) => evaluateIn(Number(id), expression), state: notYet('webPage.state') };
+        return {
+            evaluate: (expression) => evaluateIn(Number(id), expression),
+            state: async () => valueOf(await call('state', { page: Number(id) })),
+        };
     }
 
     async function sessionOf({ id, url }) {
@@ -201,8 +204,12 @@ function connect({ port, shots }) {
                 }
                 await mouse('up', { x: start.x, y });
             },
-            reload: notYet('reload'),
-            capture: notYet('capture'),
+            reload: () => send('reload'),
+            // What the page draws, clear where it draws nothing, a PNG in base64.
+            async capture() {
+                const { value } = await send('snapshot');
+                return typeof value === 'string' ? value : '';
+            },
             async shot(name) {
                 const png = await this.capture();
                 if (png) fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(png, 'base64'));

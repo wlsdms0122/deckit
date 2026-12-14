@@ -25,6 +25,11 @@ import DeckitWeb
 //   its top left, handed to the view the window's hit test finds there, or to the view its press reached until the
 //   let go;
 // - `kill { page }`: the page's web process ended;
+// - `snapshot { page }`: what the page draws, clear where it draws nothing, a PNG in base64;
+// - `reload { page }`: the page loaded again;
+// - `state { page }`: `{ url, title, loading, canGoBack, canGoForward, blank, camera, microphone, store }`, the page's
+//   address and title, whether it loads, can go back or forward, has loaded nothing and captures the camera or the
+//   microphone, and the id of its data store, lower case, or null where it keeps the default;
 // - `laid`: `{ windows: [{ id, tree }], urls, host }`, every window's views a line each, as WebKit's module writes
 //   its tree, every page's address by its id, and the id of the window the desktop is drawn in, or null;
 // - `putInput { page, event }`: the event put into a principal's page by its `source`, as the shell puts a seat's
@@ -171,6 +176,16 @@ final class Driver {
         case "kill":
             try end(view(of: call["page"]))
             return .null
+
+        case "snapshot":
+            return try await snapshot(view(of: call["page"]))
+
+        case "reload":
+            try view(of: call["page"]).reload()
+            return .null
+
+        case "state":
+            return try state(of: view(of: call["page"]))
 
         case "laid":
             return laid()
@@ -529,6 +544,31 @@ final class Driver {
                 "x": page.map { .number(Double($0.view.convert(event.locationInWindow, from: nil).x)) } ?? .null
             ]))
         }
+    }
+
+    private func snapshot(_ view: WKWebView) async throws -> JSONValue {
+        let image = try await view.takeSnapshot(configuration: nil)
+        guard let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else {
+            throw Failure("the page drew nothing to take")
+        }
+
+        return .string(png.base64EncodedString())
+    }
+
+    private func state(of view: WKWebView) -> JSONValue {
+        let store = view.configuration.websiteDataStore.identifier?.uuidString.lowercased()
+        return .object([
+            "url": .string(view.url?.absoluteString ?? ""),
+            "title": .string(view.title ?? ""),
+            "loading": .bool(view.isLoading),
+            "canGoBack": .bool(view.canGoBack),
+            "canGoForward": .bool(view.canGoForward),
+            "blank": .bool(view.backForwardList.currentItem == nil),
+            "camera": .bool(view.cameraCaptureState == .active),
+            "microphone": .bool(view.microphoneCaptureState == .active),
+            "store": store.map(JSONValue.string) ?? .null
+        ])
     }
 
     private func end(_ view: WKWebView) throws {
