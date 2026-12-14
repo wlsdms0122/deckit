@@ -40,8 +40,7 @@ import DeckitWeb
 //   alone, so its text is empty;
 // - `load { page, url }`: the page loading the address, the load under way stopped first;
 // - `drop { page, files, x, y }`: the files at their paths dropped on the page at the point from its top left;
-// - `keyWindow`: the id `laid` gives the app's key window, or the host window's where the app has none, as a run's app
-//   is never active, or null;
+// - `keyWindow`: the id `laid` gives the app's key window, or null where the app has none;
 // - `menuRoles`: the main menu's items by their actions, as Electron's role names, lower case;
 // - `inputTold`: `[{ event, type, page, key, buttons, x }]`, the machine's keys and pointer told since the last call,
 //   none at the first, which starts the telling.
@@ -150,7 +149,7 @@ final class Driver {
             return .null
 
         case "keyWindow":
-            return (NSApp.keyWindow ?? host).map { .number(Double($0.windowNumber)) } ?? .null
+            return NSApp.keyWindow.map { .number(Double($0.windowNumber)) } ?? .null
 
         case "menuRoles":
             return .array(menuRoles())
