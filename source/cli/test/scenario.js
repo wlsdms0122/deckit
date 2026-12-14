@@ -2,6 +2,7 @@
 // it held, and what was seen.
 const fs = require('fs');
 const path = require('path');
+const { execFileSync, spawn } = require('child_process');
 const { until, sleep, ALT, CTRL, META, SHIFT } = require('./devtools.js');
 const { seat } = require('./seat.js');
 const INPUT = require('./input.js');
@@ -9,6 +10,36 @@ const READ = require('./read.js');
 const KIT = require('./kit.js');
 const VIEWS = require('./views.js');
 const OUTSIDE = require('./outside.js');
+
+// A user `id` named `name` sat from a terminal at the app whose folder is `home`, unasked, as outside.js's seats sit:
+// `{ as, leaves }`, `as(...words)` what `deckit seat <words> --as <id>` prints, and `leaves()` the seat detached, the
+// host asking again as it did before.
+async function sitting(home, id, name) {
+    const command = path.join(__dirname, '..', 'deckit');
+    const cli = (...args) =>
+        execFileSync(command, [...args, '--home', home], { encoding: 'utf8', stdio: 'pipe', timeout: 30000 });
+    const asked = cli('seat', 'asking').trim();
+    cli('seat', 'asking', 'off');
+    cli('user', 'add', id, '--name', name, '--key', path.join(home, '..', `${id}.key`));
+    const sits = spawn(command, ['seat', 'attach', id, '--key', path.join(home, '..', `${id}.key`), '--home', home]);
+    let told = '';
+    sits.stdout.on('data', (chunk) => (told += chunk));
+    const gone = new Promise((resolve) => sits.once('exit', resolve));
+    await until(() => new RegExp(`^attached as ${id}, seat s\\d+$`, 'm').test(told), 10000);
+    const as = (...args) => {
+        try {
+            return cli('seat', ...args, '--as', id).trim();
+        } catch (error) {
+            return String(error.stderr).trim();
+        }
+    };
+    const leaves = async () => {
+        as('detach');
+        await Promise.race([gone, sleep(3000)]);
+        cli('seat', 'asking', asked);
+    };
+    return { as, leaves };
+}
 
 // The mods Deckit.app ships that are apps, each opened as a person opens it at the start: every one but the
 // accessories, such as Deckit, the Switcher and Notifications.
@@ -1608,22 +1639,23 @@ async function walk({
                 5000
             );
             // A dialog the browser's content asks, or the site laid in it, is drawn in the browser's window and
-            // answered by a press on its part there; while the site's waits, the rest of the window takes a press. Each
-            // is started so the call that asks it returns at once, as a page that waits runs nothing.
+            // answered by a press on its part there; while the site's waits, the rest of the window takes a press. A
+            // seat reads it by its refs in the window's reading, presses its parts and types into its field, as
+            // reading.js's seat does. Each is started so the call that asks it returns at once, as a page that waits
+            // runs nothing.
             {
                 const own = (await windowsNow()).filter(({ mod }) => mod === 'browser').at(-1);
-                const surface = async () =>
-                    pageById((await stackNow()).find(({ name }) => name === `dialog-${own?.id}`)?.id);
-                const drawn = async (kind) => {
-                    const page = await surface();
-                    const shows = `!!document.querySelector('[data-dialog-part="dialog-ok"]') &&
-                        ${kind === 'prompt'} === !!document.querySelector('[data-dialog-part="dialog-field"]')`;
-                    return (await until(async () => (await page?.evaluate(shows)) === true, 4000)) ? page : null;
-                };
+                const reader = await sitting(home, 'dialog-reader', 'Dialog Reader');
+                const at = `w${own?.id}.dialog`;
+                const up = (kind) =>
+                    until(() => {
+                        const read = reader.as('read', 'window', `w${own?.id}`);
+                        return read.includes(` ${at}.ok`) && (kind === 'prompt') === read.includes(` ${at}.field`);
+                    }, 4000);
                 const asks = (call) => browser?.evaluate(`setTimeout(() => (window.deckitAnswer = ${call})), true`);
                 const answer = () => until(async () => (await browser?.evaluate('window.deckitAnswer')) ?? null, 4000);
                 await asks(`confirm('Keep the tabs?')`);
-                await (await drawn('confirm'))?.press('[data-dialog-part="dialog-ok"]');
+                if (await up('confirm')) reader.as('press', `${at}.ok`);
                 const confirmAnswer = await answer();
                 check(
                     "a window's content's confirm is drawn in its window and answered true by a press on OK",
@@ -1632,11 +1664,12 @@ async function walk({
                 );
                 await browser?.evaluate('delete window.deckitAnswer');
                 await asks(`prompt('Name the tab', '')`);
-                const promptPage = await drawn('prompt');
-                await promptPage?.press('[data-dialog-part="dialog-field"]');
-                await promptPage?.type('Reading');
-                await sleep(300);
-                await promptPage?.press('[data-dialog-part="dialog-ok"]');
+                if (await up('prompt')) {
+                    reader.as('press', `${at}.field`);
+                    reader.as('type', 'Reading');
+                    await sleep(300);
+                    reader.as('press', `${at}.ok`);
+                }
                 const promptAnswer = await answer();
                 check(
                     "a window's content's prompt is answered by the text typed in its field",
@@ -1647,19 +1680,20 @@ async function walk({
                     addEventListener('pointerdown', () => window.deckitPressed++, { capture: true })`);
                 const site = webPage(openerId);
                 await site.evaluate(`setTimeout(() => (alert('Saved'), (window.deckitAlerted = true))), true`);
-                const alertPage = await drawn('alert');
+                const alertUp = await up('alert');
                 await browser?.press('.browser-toolbar');
                 const pressedBeside = await until(
                     async () => (await browser?.evaluate('window.deckitPressed')) > 0,
                     3000
                 );
                 const waits = await Promise.race([site.evaluate('1'), sleep(1500).then(() => 'waits')]);
-                await alertPage?.press('[data-dialog-part="dialog-ok"]');
+                reader.as('press', `${at}.ok`);
                 const alerted = await until(async () => (await site.evaluate('window.deckitAlerted')) === true, 4000);
+                await reader.leaves();
                 check(
                     "a laid page's alert waits in its window while the rest of the window takes a press, until OK",
-                    !!alertPage && !!pressedBeside && waits === 'waits' && !!alerted,
-                    JSON.stringify({ drawn: !!alertPage, pressedBeside, waits, alerted })
+                    !!alertUp && !!pressedBeside && waits === 'waits' && !!alerted,
+                    JSON.stringify({ drawn: !!alertUp, pressedBeside, waits, alerted })
                 );
             }
             const press = async () => {
