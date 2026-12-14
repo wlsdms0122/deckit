@@ -70,7 +70,7 @@ class Finder {
         };
         // Every folder, icon and file change goes through this module, so a Finder whose module cannot start shows
         // nothing.
-        const disk = await mainProcess.start('main-process/disk.js');
+        const disk = await mainProcess.start('native/Disk');
         const STYLE = `
             .finder-content {
                 position: relative;
