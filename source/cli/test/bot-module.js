@@ -17,6 +17,18 @@ const NOT_SERVING = 'Bot is not serving the brain: its settings are not read yet
 globalThis.require = require;
 
 const json = (value) => JSON.stringify(value);
+// The same value, an object's keys in any order: the module's objects come with their keys sorted.
+const sorted = (value) =>
+    Array.isArray(value)
+        ? value.map(sorted)
+        : value && typeof value === 'object'
+          ? Object.fromEntries(
+                Object.keys(value)
+                    .sort()
+                    .map((key) => [key, sorted(value[key])])
+            )
+          : value;
+const same = (first, second) => json(sorted(first)) === json(sorted(second));
 
 // A stand-in llmemory at `file`: it records its arguments, a line each, in `record` and prints by its second one.
 function standIn(file, record) {
@@ -123,12 +135,12 @@ async function main() {
             { name: 'home', count: 1 },
         ],
     };
-    check('axes answers the total and each axis', json(seen) === json(axes), seen);
+    check('axes answers the total and each axis', same(seen, axes), seen);
     seen = ranWith();
     check('axes runs stats', json(seen) === json(['query', 'stats', ...tail]), seen);
 
     seen = await call('brain.get', 'a');
-    check('get answers the note', json(seen) === json({ id: 'a', body: 'x' }), seen);
+    check('get answers the note', same(seen, { id: 'a', body: 'x' }), seen);
     seen = ranWith();
     check('get runs with the id', json(seen) === json(['query', 'get', '--verbose', ...tail, 'a']), seen);
 
