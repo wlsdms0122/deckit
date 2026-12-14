@@ -1618,7 +1618,7 @@ async function walk({
                     const page = await surface();
                     const shows = `!!document.querySelector('[data-dialog-part="dialog-ok"]') &&
                         ${kind === 'prompt'} === !!document.querySelector('[data-dialog-part="dialog-field"]')`;
-                    return (await until(async () => (await page?.evaluate(shows)) === true, 4000)) && page;
+                    return (await until(async () => (await page?.evaluate(shows)) === true, 4000)) ? page : null;
                 };
                 const asks = (call) => browser?.evaluate(`setTimeout(() => (window.deckitAnswer = ${call})), true`);
                 const answer = () => until(async () => (await browser?.evaluate('window.deckitAnswer')) ?? null, 4000);
