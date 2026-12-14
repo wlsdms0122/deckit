@@ -208,6 +208,8 @@ public final class Desktop {
     // rect in that window's content; `onChildren(pages)`: the children's pages laid on screen, once each layout.
     public var children: (String) -> [(child: String, page: any StagePage, window: Int, rect: Rect)] = { _ in [] }
     public var onChildren: (Set<ObjectIdentifier>) -> Void = { _ in }
+    // Whether a view is a web page's laid in a page, which takes the keyboard of its own (KeyboardGate).
+    public var isLaid: (NSView) -> Bool = { _ in false }
     // The height of the bar the host lays over the stage's top, which the desktop lies under.
     public var bar: Double = 0 {
         didSet { resized() }
@@ -283,6 +285,7 @@ public final class Desktop {
     // before overlays
     private var laidParts = Laid(under: [], windows: [:], over: [], panels: [:], spreads: [:], fronts: [:])
     private weak var focused: NSView? // the key window's content, given the keyboard last
+    private weak var handed: NSView? // a web page laid in a page, while the keyboard is handed to it
 
     // Where the normal windows show: the stage under the host's bar.
     var area: Rect {
@@ -491,6 +494,13 @@ public final class Desktop {
             let responder = window.dialog.window?.firstResponder as? NSView, responder.isDescendant(of: window.dialog)
         else { return }
         content.window?.makeFirstResponder(content)
+    }
+
+    // The keyboard handed to `view`, a web page laid in a page, as its page or a seat gives it.
+    public func hand(_ view: NSView) {
+        handed = view
+        view.window?.makeFirstResponder(view)
+        handed = nil
     }
 
     // A page shows somewhere else now: each dialog stands where its page shows.
@@ -939,7 +949,13 @@ public final class Desktop {
 
     // Whether `view`, on the stage, may have the keyboard of the host app's window (KeyboardGate).
     private func mayTake(_ view: NSView, _ pressed: NSView?) -> Bool {
-        KeyboardGate.mayTake(view, given: focused, pressed: pressed) { view in view.superview }
+        KeyboardGate.mayTake(
+            view,
+            given: handed ?? focused,
+            pressed: pressed,
+            parent: { view in view.superview },
+            isLaid: isLaid
+        )
     }
 
     // The windows as Drawing draws them, the next frame laid once it is due while a motion runs.

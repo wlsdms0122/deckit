@@ -15,9 +15,6 @@ extension WKWebView {
         case let page as WebPageView:
             page.take()
 
-        case let tab as TabView:
-            tab.take()
-
         default:
             window?.makeFirstResponder(self)
         }

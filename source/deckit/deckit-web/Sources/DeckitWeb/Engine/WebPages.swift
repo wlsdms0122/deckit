@@ -97,6 +97,8 @@ public final class WebPages {
     // Who is told of a web page laid in a mod's page as it is placed (`placeOf`) or pressed in.
     public var placed: ((any Page) -> Void)?
     public var pressed: ((any Page) -> Void)?
+    // Who hands a web page laid in a page the keyboard, as its window's gate lets it; nil, it is taken as any view's.
+    public var handKeyboard: ((NSView) -> Void)?
     // Where each web page laid in a mod's page shows, by id: the page its element is in and its frame there.
     private var places: [Int: Place] = [:]
     // The web page whose element holds the focus of the document it is laid in, by that document's view.
@@ -273,6 +275,17 @@ public final class WebPages {
     public func placeOf(_ page: any Page) -> (over: AnyObject, frame: CGRect)? {
         guard let tab = page as? WebTab, let place = places[tab.id], let over = place.over else { return nil }
         return (over, place.frame)
+    }
+
+    // Whether `view` is the view of a web page laid in a mod's page.
+    public func isLaid(_ view: NSView) -> Bool {
+        tabs.values.contains { tab in tab.view === view && tab.embedder != nil && aparts[tab.id] == nil }
+    }
+
+    // The keyboard handed to `view`: a web page's laid in a page by `handKeyboard`, any other as it takes it.
+    public func hand(_ view: WKWebView) {
+        guard isLaid(view), let handKeyboard else { return view.takeKeyboard() }
+        handKeyboard(view)
     }
 
     // The ids of the web pages open.
@@ -822,7 +835,7 @@ extension WebPages: PageEnvironment {
             place(tab, over: over, frame: rect, visible: payload["visible"] == .bool(true))
 
         case "web-focus":
-            tab.view.takeKeyboard()
+            hand(tab.view)
 
         case "web-unfocus":
             unhold(tab)
@@ -897,7 +910,7 @@ extension WebPages: PageEnvironment {
         }
         Task { @MainActor [weak web, weak tab] in
             guard let web, let tab, web.window?.firstResponder === web else { return }
-            tab.view.takeKeyboard()
+            hand(tab.view)
         }
     }
 

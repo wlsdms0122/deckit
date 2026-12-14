@@ -409,7 +409,7 @@ final class Driver {
         }
         let key = Self.text(call["key"]) ?? ""
         let characters = Self.characters[key] ?? key
-        view?.takeKeyboard()
+        if let view { web?.hand(view) ?? view.takeKeyboard() }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
                 with: type,
@@ -476,7 +476,7 @@ final class Driver {
         if downs.contains(event.type) {
             if let page = view as? WKWebView {
                 press(page)
-                page.takeKeyboard()
+                web?.hand(page) ?? page.takeKeyboard()
             } else {
                 window.makeFirstResponder(view)
             }

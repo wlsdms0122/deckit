@@ -255,6 +255,8 @@ public final class Attach {
         web.pressed = { [weak self] page in self?.windows.pressed(page) }
         web.placed = { [weak self] _ in self?.desktop.pagePlaced() }
         passedKeys.web = web
+        desktop.isLaid = { [weak web] view in web?.isLaid(view) ?? false }
+        web.handKeyboard = { [weak self] view in self?.desktop.hand(view) }
         windows.pageFor = { [weak web] page in web?.pageFor(page) }
         windows.placeOf = { [weak web] page in
             web?.placeOf(page).map { place in
