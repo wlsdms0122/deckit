@@ -27,8 +27,7 @@ function drawn(layers) {
     return from < 0 ? [] : layers.slice(from).filter(({ hidden }) => !hidden);
 }
 
-// What reads the desktop through a client's (devtools.js, driver.js) calls, and `desktop()`, the session of the
-// desktop's page.
+// What reads the desktop through a client's (devtools.js, driver.js) calls.
 function seat({
     laidNow,
     desktopLaid,
@@ -42,7 +41,6 @@ function seat({
     answer: box,
     pageById,
     compose,
-    desktop,
 }) {
     // The id of the page a press at `point` on the desktop reaches, as the host window hit tests it, through the views
     // laid, their clips and the rects of each that take the pointer, or null where it reaches none.
@@ -222,8 +220,6 @@ function seat({
     const pressAt = async (at) => {
         for (const type of ['down', 'up']) await mouseAt(type, at);
     };
-    // What `script` answers in the desktop's page.
-    const inDesktop = (script) => desktop()?.evaluate(script);
     // The answer, 'allow' or 'deny', of whoever is at the machine to the user named `name`, pressed on the machine's
     // box that asks of it: the users that asked as it did, by name, or null where the user did not ask in time.
     const answer = async (name, word, within = 10000) => {
@@ -259,7 +255,6 @@ function seat({
         answerOf,
         pressAt,
         mouseAt,
-        inDesktop,
         answer,
         allowed,
         laidOf,

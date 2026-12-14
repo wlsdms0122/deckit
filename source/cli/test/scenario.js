@@ -258,7 +258,9 @@ async function walk({
     id: appId,
     check,
     local,
-    desktop,
+    strip,
+    desktopKey,
+    endDesktop,
 }) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
     const { stagePicture } = local;
@@ -271,7 +273,7 @@ async function walk({
     };
     const asksAttention = async (id) => !!(await appsNow()).find((item) => item.id === id)?.attention;
     // What the strip over the desktop holds: nothing but the host's controls.
-    const stripText = () => desktop.evaluate(`document.querySelector('.deckit-desktop-strip')?.textContent ?? null`);
+    const stripText = async () => (await strip())?.text ?? null;
     // The host's stage, bottom to top, `{ id, url, name, opener, rect }` each; and whether the window probe's main
     // process module finds the window its page is shown in.
     const stackNow = async () =>
@@ -2627,15 +2629,15 @@ async function walk({
             const front = await atRest(async () => (await userWindows()).at(-1));
             const buttons = await pageById((await stackNow()).find(({ name }) => name === `buttons-${front?.id}`)?.id);
             const area = await desktopLaid();
-            const strip = await desktop.evaluate(`document.querySelector('.deckit-desktop-strip').offsetHeight`);
+            const stripHeight = (await strip())?.height;
             const sizeName = 'size' + (front?.id === one?.id ? 'one' : 'two');
             const framesBefore = Number(await mark(windowed, 'frames'));
             await buttons?.press('[data-button="zoom"]');
             const zoomedIn = underBar({
                 x: 8,
-                y: strip + 8,
+                y: stripHeight + 8,
                 width: area?.rect.width - 16,
-                height: area?.rect.height - strip - 16,
+                height: area?.rect.height - stripHeight - 16,
             });
             const zoomed = await until(async () => near((await userWindows()).at(-1)?.rect, zoomedIn), 3000);
             const seen = await until(
@@ -2705,7 +2707,7 @@ async function walk({
             // Opening, drawn scaled up from a little smaller, the window takes no press, even at its middle, until it
             // rests: read scaled before and after the press is asked of the host, so it was all along.
             const opening = [];
-            for (const end = Date.now() + 2000; Date.now() < end;) {
+            for (const end = Date.now() + 2000; Date.now() < end; ) {
                 const [found] = await userWindows();
                 if (!found) continue;
                 const middle = {
@@ -2820,7 +2822,7 @@ async function walk({
         if (dragFrom) {
             await show('browser');
             const laid = await desktopLaid();
-            const top = await desktop.evaluate(`document.querySelector('.deckit-desktop-strip').offsetHeight`);
+            const top = (await strip())?.height;
             const tileArea = { x: 8, y: top + 8, width: laid?.rect.width - 16, height: laid?.rect.height - top - 16 };
             const leftHalf = { ...tileArea, width: Math.round((tileArea.width - 8) / 2) };
             const before = await atRest(browserFrame);
@@ -3395,7 +3397,7 @@ async function walk({
                 async () => !(await mapNow()) && (await spacesSays()) === `Spaces, ${added}`,
                 3000
             );
-            await desktop.key('ArrowLeft', 'ArrowLeft', CTRL, 37);
+            await desktopKey('ArrowLeft', 'ArrowLeft', CTRL);
             const back = await until(async () => (await spacesSays()) === first, 3000);
             check(
                 'the map of spaces adds one, a press on its miniature goes there and the item names it, the key comes back',
@@ -3598,41 +3600,43 @@ async function walk({
         }, 4000);
         check('the desktop lays the new page in its region', relaid, `${await keyMod()} key`);
 
-        // The desktop's page is loaded again once its renderer crashes, and what its console says as an error is
-        // logged under its name.
-        // The desktop's document, by when it began.
-        const desktopNow = async () => {
-            const origin = await (await page('deckit://desktop'))?.evaluate('String(performance.timeOrigin)');
-            return typeof origin === 'string' ? origin : null;
-        };
-        const crashed = await desktopNow();
-        await desktop.crash();
-        const reloaded = await until(async () => {
-            const now = await desktopNow();
-            return typeof now === 'string' && now !== crashed;
-        }, 8000);
-        check("a crashed desktop's page is loaded again", reloaded, crashed);
-        // Its backdrop and each window's frame and buttons are opened again, once: the crashed page's are closed.
-        const surfacesOpen = async () => {
-            const names = [];
-            for (const surface of await pages('about:blank')) names.push(await surface.evaluate('window.name'));
-            return names.filter((name) => /^(backdrop|frame-\d+|buttons-\d+)$/.test(name));
-        };
-        const once = async () => {
-            const names = await surfacesOpen();
-            const windows = (await windowsNow()).length;
-            return (
-                windows > 3 &&
-                new Set(names).size === names.length &&
-                names.includes('backdrop') &&
-                names.filter((name) => name.startsWith('frame-')).length === windows
+        if (endDesktop) {
+            // The desktop's page is loaded again once its renderer crashes, and what its console says as an error is
+            // logged under its name.
+            // The desktop's document, by when it began.
+            const desktopNow = async () => {
+                const origin = await (await page('deckit://desktop'))?.evaluate('String(performance.timeOrigin)');
+                return typeof origin === 'string' ? origin : null;
+            };
+            const crashed = await desktopNow();
+            await endDesktop();
+            const reloaded = await until(async () => {
+                const now = await desktopNow();
+                return typeof now === 'string' && now !== crashed;
+            }, 8000);
+            check("a crashed desktop's page is loaded again", reloaded, crashed);
+            // Its backdrop and each window's frame and buttons are opened again, once: the crashed page's are closed.
+            const surfacesOpen = async () => {
+                const names = [];
+                for (const surface of await pages('about:blank')) names.push(await surface.evaluate('window.name'));
+                return names.filter((name) => /^(backdrop|frame-\d+|buttons-\d+)$/.test(name));
+            };
+            const once = async () => {
+                const names = await surfacesOpen();
+                const windows = (await windowsNow()).length;
+                return (
+                    windows > 3 &&
+                    new Set(names).size === names.length &&
+                    names.includes('backdrop') &&
+                    names.filter((name) => name.startsWith('frame-')).length === windows
+                );
+            };
+            check(
+                "a crashed desktop's page opens its backdrop and each window's frame and buttons again, once",
+                await until(once, 4000),
+                JSON.stringify(await surfacesOpen())
             );
-        };
-        check(
-            "a crashed desktop's page opens its backdrop and each window's frame and buttons again, once",
-            await until(once, 4000),
-            JSON.stringify(await surfacesOpen())
-        );
+        } else console.log("[test] left out: a crashed desktop's page (the client ends no desktop page)");
         // Under and over the windows: the backdrop under them, the desktop's page over them.
         const surfacesLaid = async () => {
             const names = namesOf(await stackNow());
@@ -3709,18 +3713,17 @@ function areasFor(named = []) {
     return AREAS.map(({ name }) => name).filter((name) => !named.length || wanted.has(name));
 }
 
-// Runs the areas `named`, with those they need, on the app as it just started: all of them for none named. `endCore()`
-// kills the app's core, as a crash would. Answers the checks, `{ name, ok, detail }` each.
+// Runs the areas `named`, with those they need, on the app as it just started: all of them for none named.
+// `endCore()`, where the client offers it, kills the app's core, as a crash would. Answers the checks, `{ name, ok, detail }` each.
 async function run(app, named = []) {
     const { page, main, pageById, compose, endCore, logged, home, evaluateBody, materials } = app;
     const chosen = areasFor(named);
     const runs = (name) => chosen.includes(name);
     const report = [];
     const check = (name, ok, detail = '') => report.push({ name, ok: !!ok, detail: String(detail ?? '') });
-    const local = seat({ ...app, desktop: () => desktop });
+    const local = seat(app);
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, open, desktopShot } = local;
     await sleep(9000);
-    const desktop = await until(() => page('deckit://desktop'));
     // The windows the seats sit at: one whose content is its only page, the region parent's, and the Editor's last, the
     // local seat's key window where it has none or the region parent's, which a seat from outside is to press. A seat
     // that sits sees the windows in the order they opened, so the region parent's opens after every window the walk
@@ -3753,7 +3756,7 @@ async function run(app, named = []) {
         return until(() => page(address), 8000);
     };
 
-    if (runs('desktop')) await walk({ ...app, check, local, desktop });
+    if (runs('desktop')) await walk({ ...app, check, local });
 
     if (runs('input'))
         try {
@@ -3839,7 +3842,8 @@ async function run(app, named = []) {
         }
 
     // A core that ends is not started again: what it ended of is told, asking for the app to be restarted.
-    if (runs('core'))
+    if (runs('core') && !endCore) console.log('[test] left out: the core ending (the client ends no core)');
+    else if (runs('core'))
         try {
             endCore();
             const told = await until(() => /deckit's core ended \(.+\): restart the app/.test(logged()), 5000);
