@@ -307,7 +307,7 @@ final class Driver {
 
     private func tree(of view: NSView, pages open: [(id: JSONValue, view: WKWebView)], depth: Int = 0) -> String {
         let page = open.first { $0.view === view }
-        let region = modPages().first { $0.view === view }?.inputRegion
+        let region = stagePages().first { _, page in page.view === view }?.page.inputRegion
         let effect = view as? NSVisualEffectView
             ?? (Self.isMaterial(view) ? view.subviews.lazy.compactMap { $0 as? NSVisualEffectView }.first : nil)
         let cut = view.layer.flatMap { $0.masksToBounds && $0.cornerRadius > 0 ? $0.cornerRadius : nil }
@@ -342,15 +342,21 @@ final class Driver {
         return pages().first { hit.isDescendant(of: $0.view) }?.id ?? .null
     }
 
-    private func stagePage(of page: JSONValue?) throws -> any StagePage {
-        let open = modPages().flatMap { mod in
+    // Every mod's page by its mod's id and every surface it opened by `<mod>/<name>`.
+    private func stagePages() -> [(id: JSONValue, page: any StagePage)] {
+        modPages().flatMap { mod in
             [(JSONValue.string(mod.mod), mod as any StagePage)] + mod.surfaces.map { name, surface in
                 (JSONValue.string("\(mod.mod)/\(name)"), surface as any StagePage)
             }
         }
-        guard let found = open.first(where: { id, _ in id == page }) else { throw Failure("no page \(page ?? .null)") }
+    }
 
-        return found.1
+    private func stagePage(of page: JSONValue?) throws -> any StagePage {
+        guard let found = stagePages().first(where: { id, _ in id == page }) else {
+            throw Failure("no page \(page ?? .null)")
+        }
+
+        return found.page
     }
 
     private func capture(_ call: [JSONName: JSONValue]) async throws -> JSONValue {
