@@ -1,6 +1,6 @@
 //
 //  FolderWatch.swift
-//  FileSystem
+//  DeckitKit
 //
 //  Created by JSilver on 12/7/26.
 //
@@ -11,11 +11,11 @@ import CoreServices
 // A folder heard through the file system's events: `changed` a moment after the last of a burst of changes to it or
 // to what is directly in it, and at once, its watch ended, when the folder itself goes.
 @MainActor
-final class FolderWatch {
+public final class FolderWatch {
     // MARK: - Property
     private static let settle: Duration = .milliseconds(250)
 
-    let folder: String
+    public let folder: String
     private let real: String
     private let changed: @MainActor (FolderWatch, _ ended: Bool) -> Void
     private var stream: FSEventStreamRef?
@@ -23,8 +23,10 @@ final class FolderWatch {
 
     // MARK: - Initializer
     // None for a folder that is not there.
-    init?(_ folder: String, changed: @escaping @MainActor (FolderWatch, _ ended: Bool) -> Void) {
-        guard WorkspaceText.isFolder(folder), let resolved = realpath(folder, nil) else { return nil }
+    public init?(_ folder: String, changed: @escaping @MainActor (FolderWatch, _ ended: Bool) -> Void) {
+        var status = stat()
+        guard stat(folder, &status) == 0, status.st_mode & S_IFMT == S_IFDIR,
+              let resolved = realpath(folder, nil) else { return nil }
         self.folder = folder
         real = String(cString: resolved)
         free(resolved)
@@ -53,7 +55,7 @@ final class FolderWatch {
     }
 
     // MARK: - Public
-    func stop() {
+    public func stop() {
         timer?.cancel()
         timer = nil
         guard let stream else { return }
