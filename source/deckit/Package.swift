@@ -70,7 +70,7 @@ let package = Package(
                 "SchemeAnswer.swift",
                 "CookieKeeper.swift",
                 "WebPageView.swift",
-                "WebPageView+Drop.swift",
+                "WKWebView+Drop.swift",
                 "WebPageView+Put.swift",
                 "Model/Put.swift",
                 "Model/Extension",

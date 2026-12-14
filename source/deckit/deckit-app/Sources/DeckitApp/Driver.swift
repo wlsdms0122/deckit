@@ -412,7 +412,7 @@ final class Driver {
     private func drop(_ call: [JSONName: JSONValue]) async throws {
         guard case let .array(files)? = call["files"] else { throw Failure("a drop is { page, files, x, y }") }
         try await view(of: call["page"]).sendDrop(
-            files.compactMap(Self.text).map { URL(fileURLWithPath: $0) },
+            files.compactMap { Self.text($0) }.map { URL(fileURLWithPath: $0) },
             at: CGPoint(x: Self.number(call["x"]) ?? 0, y: Self.number(call["y"]) ?? 0)
         )
     }
