@@ -2525,6 +2525,23 @@ async function walk({
         // zoom fills the tile area and the page sees its content resized, ⌘W closes the key window, and the mod runs on
         // with none until the app opened calls its open(), which finds the window where it was left.
         {
+            const reader = await sitting(home, 'window-reader', 'Window Reader');
+            // A part of a window's title bar, `w<id>.<part>`, as the seat reads it: `{ line, rect }`, its line in the
+            // window's reading and its place on the desktop, or null.
+            const partOf = (id, part) => {
+                const ref = `w${id}.${part}`;
+                const line = reader
+                    .as('read', 'window', `w${id}`)
+                    .split('\n')
+                    .find((each) => each.endsWith(` ${ref}`));
+                try {
+                    return line
+                        ? { line: line.trim(), rect: JSON.parse(reader.as('read', 'node', ref, '--json')).rect }
+                        : null;
+                } catch {
+                    return null;
+                }
+            };
             const send = (type, detail) =>
                 windowed?.evaluate(
                     `document.dispatchEvent(new CustomEvent('${type}', { detail: ${JSON.stringify(detail)} }))`
@@ -2535,14 +2552,12 @@ async function walk({
             const underBar = (frame) => ({ ...frame, y: frame.y + BAR, height: frame.height - BAR });
             const toldNow = async () => (await mark(windowed, 'told')) || '';
             const keyContent = async () => pageById((await windowsNow()).find(({ key }) => key)?.content);
-            // The pages a window on the desktop is laid in, its frame's to its buttons', and those a press reaches at
-            // the middle and the corners of `rect`, 6 in.
-            const pagesOfWindow = async (id) => {
-                const stack = await stackNow();
-                const from = stack.findIndex(({ name }) => name === `frame-${id}`);
-                const to = stack.findIndex(({ name }) => name === `buttons-${id}`);
-                return from < 0 || to < from ? [] : stack.slice(from, to + 1).map((laid) => laid.id);
-            };
+            // The pages of a window on the desktop, its content's, and those a press reaches at the middle and the
+            // corners of `rect`, 6 in.
+            const pagesOfWindow = async (id) =>
+                (await windowsNow())
+                    .filter((window) => window.id === id && window.content)
+                    .map(({ content }) => content);
             const reachedIn = async ({ x, y, width, height }) => {
                 const reached = [];
                 for (const [across, down] of [
@@ -2659,7 +2674,7 @@ async function walk({
             const afterIn = goingIn ? await reachedIn(goingIn.rect) : [];
             check(
                 'a window minimized takes no press where it stood',
-                minimized && goingPages.length >= 3 && afterIn.length && !afterIn.some((id) => goingPages.includes(id)),
+                minimized && goingPages.length > 0 && afterIn.length && !afterIn.some((id) => goingPages.includes(id)),
                 JSON.stringify({ goingPages, afterIn })
             );
             check(
@@ -2680,12 +2695,11 @@ async function walk({
             // The zoom button fills the tile area, the desktop but 8 along each side, and the page's ResizeObserver
             // sees the content so; pressed again it gives the window its frame back.
             const front = await atRest(async () => (await userWindows()).at(-1));
-            const buttons = await pageById((await stackNow()).find(({ name }) => name === `buttons-${front?.id}`)?.id);
             const area = await desktopLaid();
             const stripHeight = (await strip())?.height;
             const sizeName = 'size' + (front?.id === one?.id ? 'one' : 'two');
             const framesBefore = Number(await mark(windowed, 'frames'));
-            await buttons?.press('[data-button="zoom"]');
+            reader.as('press', `w${front?.id}.zoom`);
             const zoomedIn = underBar({
                 x: 8,
                 y: stripHeight + 8,
@@ -2707,7 +2721,7 @@ async function walk({
                 seen && Number(await mark(windowed, 'frames')) > framesBefore + 5,
                 `${await mark(windowed, sizeName)} ${framesBefore} -> ${await mark(windowed, 'frames')}`
             );
-            await buttons?.press('[data-button="zoom"]');
+            reader.as('press', `w${front?.id}.zoom`);
             const unzoomed = await until(async () => near((await userWindows()).at(-1)?.rect, front?.rect), 3000);
             check(
                 'zoomed again, a window has its frame back',
@@ -2792,10 +2806,7 @@ async function walk({
                 near(windowOpened?.rect, resized?.rect),
                 JSON.stringify({ left: resized?.rect, opened: windowOpened?.rect })
             );
-            const closing = await pageById(
-                (await stackNow()).find(({ name }) => name === `buttons-${windowOpened?.id}`)?.id
-            );
-            await closing?.press('[data-button="close"]');
+            reader.as('press', `w${windowOpened?.id}.close`);
             check(
                 'the close button closes its window',
                 await until(async () => !(await userWindows()).length, 3000),
@@ -2814,25 +2825,22 @@ async function walk({
                         return [document.documentElement.hasAttribute('data-deckit-title-bar'), read('title-bar-area-height'), read('title-bar-area-x'), ...insets].join(' ');
                     })()`)
                 );
-            const frameOf = async (window) => (await stackNow()).find(({ name }) => name === `frame-${window?.id}`);
             await send('test-window-open', { name: 'titled', titleBar: 'titled', title: 'Titled' });
             const titled = await atRest(async () => (await userWindows()).at(-1), 3000);
             await send('test-window-title', { name: 'titled', title: 'Retitled' });
-            const barText = async () =>
-                (await pageById((await frameOf(titled))?.id))?.evaluate(
-                    `document.querySelector('.deckit-window-title:not([hidden])')?.textContent`
-                );
+            const barText = async () => /^titlebar "(.*)" w\d+\.bar$/.exec(partOf(titled?.id, 'bar')?.line ?? '')?.[1];
             const retitled = await until(async () => (await barText()) === 'Retitled', 3000);
-            const titledFrame = await atRest(() => frameOf(titled));
+            const titledBar = partOf(titled?.id, 'bar')?.rect;
             check(
                 'a titled window draws its bar with the title it is set, its content below it told no bar',
                 retitled &&
-                    titled.rect.y === titledFrame?.rect.y + 48 + 48 &&
+                    titledBar?.height === 48 &&
+                    titled.rect.y === titledBar.y + titledBar.height &&
                     (await guideOf(titled)) === 'false 0px 0px 0px 0px 0px 0px',
                 JSON.stringify({
                     title: await barText(),
                     content: titled?.rect,
-                    frame: titledFrame?.rect,
+                    bar: titledBar,
                     guide: await guideOf(titled),
                 })
             );
@@ -2847,13 +2855,16 @@ async function walk({
             };
             await send('test-window-open', { name: 'tall', ...style });
             const tall = await atRest(async () => (await userWindows()).at(-1), 3000);
-            const tallButtons = await pageById(
-                (await stackNow()).find(({ name }) => name === `buttons-${tall?.id}`)?.id
-            );
-            const drawn = await tallButtons?.evaluate(
-                `[...document.querySelectorAll('.deckit-window-button')].map((button) => button.dataset.button + ' ' + button.style.left + ' ' + button.style.top + ' ' + button.disabled).join(', ')`
-            );
-            await tallButtons?.press('[data-button="zoom"]');
+            // Each button as the seat reads it: its name, its place in the window's frame and whether it is off.
+            const tallBar = partOf(tall?.id, 'bar')?.rect;
+            const drawn = ['close', 'minimize', 'zoom']
+                .map((name) => {
+                    const button = partOf(tall?.id, name);
+                    const off = /\bdisabled\b/.test(button?.line ?? '');
+                    return `${name} ${button?.rect.x - tallBar?.x}px ${button?.rect.y - tallBar?.y}px ${off}`;
+                })
+                .join(', ');
+            reader.as('press', `w${tall?.id}.zoom`);
             await sleep(300);
             check(
                 'a taller bar with its buttons moved and two off tells its content its height and area, and takes no zoom',
@@ -2869,6 +2880,7 @@ async function walk({
             );
             await send('test-window-close', 'tall');
             await until(async () => !(await userWindows()).length, 3000);
+            await reader.leaves();
         }
         // The Browser's window dragged by its toolbar with the pointer to the tile area's left side and let go there
         // takes the left half of it; the shell key that restores gives it back the size it had.
@@ -3114,6 +3126,22 @@ async function walk({
             `(() => { const r = document.getElementById('region-slot').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`
         );
         const parentFrame = (await windowsNow()).find(({ id }) => id === parentId)?.rect;
+        // What a press reaches at the middle of each of the parent's window's buttons, as a seat reads their places.
+        const regionReader = await sitting(home, 'region-reader', 'Region Reader');
+        const buttonsReached = [];
+        for (const name of ['close', 'minimize', 'zoom']) {
+            let rect = null;
+            try {
+                rect = JSON.parse(regionReader.as('read', 'node', `w${parentId}.${name}`, '--json')).rect;
+            } catch {
+                rect = null;
+            }
+            if (rect)
+                buttonsReached.push(
+                    await pageAt({ x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) })
+                );
+        }
+        await regionReader.leaves();
         check(
             "a child shown in a region is over its parent's window's content and under its buttons, where the region is",
             childAt >
@@ -3121,12 +3149,19 @@ async function walk({
                     ({ opener, name }) =>
                         opener.startsWith('deckit://region-parent.mod') && /^deckit-window-/.test(name)
                 ) &&
-                childAt < at(({ name }) => name === `buttons-${parentId}`) &&
+                buttonsReached.length === 3 &&
+                !buttonsReached.includes(regionStack[childAt]?.id) &&
                 near(
                     regionStack[childAt]?.rect,
                     slotAt && parentFrame && { ...slotAt, x: parentFrame.x + slotAt.x, y: parentFrame.y + slotAt.y }
                 ),
-            JSON.stringify({ stack: namesOf(regionStack), child: regionStack[childAt]?.rect, slotAt, parentFrame })
+            JSON.stringify({
+                stack: namesOf(regionStack),
+                child: regionStack[childAt]?.rect,
+                slotAt,
+                parentFrame,
+                buttonsReached,
+            })
         );
         await parentWindow?.key('m', 'KeyM', META, 77);
         const gone = await until(async () => (await child.evaluate(seen)) === 'hidden', 3000);
