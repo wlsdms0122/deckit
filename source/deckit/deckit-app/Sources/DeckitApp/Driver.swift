@@ -409,7 +409,7 @@ final class Driver {
         }
         let key = Self.text(call["key"]) ?? ""
         let characters = Self.characters[key] ?? key
-        if let view { window.makeFirstResponder(view) }
+        view?.takeKeyboard()
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
                 with: type,
@@ -474,8 +474,12 @@ final class Driver {
     private func hand(_ event: NSEvent, to view: NSView, in window: NSWindow) {
         let downs: [NSEvent.EventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         if downs.contains(event.type) {
-            if let page = view as? WKWebView { press(page) }
-            window.makeFirstResponder(view)
+            if let page = view as? WKWebView {
+                press(page)
+                page.takeKeyboard()
+            } else {
+                window.makeFirstResponder(view)
+            }
         }
         switch event.type {
         case .leftMouseDown:

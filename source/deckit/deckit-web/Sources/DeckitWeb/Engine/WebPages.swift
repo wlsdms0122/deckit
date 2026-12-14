@@ -818,7 +818,7 @@ extension WebPages: PageEnvironment {
             place(tab, over: over, frame: rect, visible: payload["visible"] == .bool(true))
 
         case "web-focus":
-            tab.view.window?.makeFirstResponder(tab.view)
+            tab.view.takeKeyboard()
 
         case "web-unfocus":
             tab.view.window?.makeFirstResponder(page.view)

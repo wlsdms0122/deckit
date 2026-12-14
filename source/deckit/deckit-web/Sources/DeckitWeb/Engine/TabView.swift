@@ -8,12 +8,16 @@
 import WebKit
 
 // A web page's view, telling of the mouse's button pressed in it and of the keyboard it takes, and holding whether
-// its last press or key has opened a window.
+// its last press or key has opened a window. It takes the keyboard only as it is given it or pressed: a site focusing
+// its own element does not take it from the page the view is laid in.
 final class TabView: WKWebView {
+    // MARK: - Property
     var pressed: () -> Void = {}
     var focused: () -> Void = {}
     private var unspent = false
+    private var given = false // whether the keyboard is being handed to it
 
+    // MARK: - Lifecycle
     override func mouseDown(with event: NSEvent) {
         unspent = true
         pressed()
@@ -25,16 +29,39 @@ final class TabView: WKWebView {
         super.keyDown(with: event)
     }
 
+    override func becomeFirstResponder() -> Bool {
+        guard given || isPressed() else { return false }
+        let became = super.becomeFirstResponder()
+        if became { focused() }
+
+        return became
+    }
+
+    // MARK: - Public
     // Whether a window may open: once for each press or key.
     func spend() -> Bool {
         defer { unspent = false }
         return unspent
     }
 
-    override func becomeFirstResponder() -> Bool {
-        let became = super.becomeFirstResponder()
-        if became { focused() }
+    // The keyboard handed to it, in its window.
+    func take() {
+        given = true
+        window?.makeFirstResponder(self)
+        given = false
+    }
 
-        return became
+    // MARK: - Private
+    // Whether the event under way is a press of the mouse in it.
+    private func isPressed() -> Bool {
+        guard let event = NSApp.currentEvent, event.window === window,
+            [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type),
+            let content = window?.contentView,
+            let hit = content.hitTest(content.convert(event.locationInWindow, from: nil))
+        else {
+            return false
+        }
+
+        return hit.isDescendant(of: self)
     }
 }
