@@ -323,11 +323,18 @@ function connect({ port, shots, module }) {
         main(`return webkit.capture(${JSON.stringify(layers)}, ${JSON.stringify(options)})`);
     // The pointer's `{ type, x, y }` at a point of the page `page`, `type` 'down', 'dragged' or 'up'.
     const mouse = (page, event) => main(`return webkit.sendMouse(${page}, ${JSON.stringify(event)})`);
-    // The machine's `{ type, x, y }` at a point of the desktop, `type` 'down', 'dragged' or 'up': a press into the
-    // desktop's page at that point.
-    const mouseAt = async (type, at) => {
-        const page = (await desktopLaid())?.pages.find(({ url }) => url.startsWith('deckit://desktop'));
-        return mouse(page.id, { type, ...at });
+    // The machine's `{ type, x, y }` at a point of the desktop, `type` 'down', 'dragged' or 'up': into the page the
+    // host window finds at that point, and from a down to its up into the page the down went to.
+    let pressed = null;
+    const mouseAt = async (type, { x, y }) => {
+        const laid = await desktopLaid();
+        const id =
+            type !== 'down' && pressed != null
+                ? pressed
+                : await pageAt(laid.window, { x: laid.rect.x + x, y: laid.rect.y + y });
+        pressed = type === 'up' ? null : id;
+        const page = laid.pages.find((each) => each.id === id);
+        return mouse(id, { type, x: x - page.rect.x, y: y - page.rect.y });
     };
     // The machine's input told since the last call, none at the first, which starts the telling.
     let telling = false;
