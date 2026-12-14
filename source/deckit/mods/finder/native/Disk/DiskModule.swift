@@ -140,7 +140,7 @@ final class DiskModule: NativeModule {
         return .object(answer)
     }
 
-    // Drawn in the file's own shape, at most `size` on a side.
+    // Drawn in the file's own shape, at most `size` on a side; the kind's icon where none is drawn.
     private func thumbnail(_ file: String, _ size: Value?) async -> Value {
         let asked = size?.number ?? Double(size?.string ?? "") ?? 0
         let side = max(16, min(1024, asked.isNaN ? 0 : (asked + 0.5).rounded(.down)))
@@ -148,7 +148,7 @@ final class DiskModule: NativeModule {
             fileAt: URL(fileURLWithPath: file),
             size: CGSize(width: side, height: side),
             scale: 1,
-            representationTypes: .thumbnail
+            representationTypes: .all
         )
         let key = ObjectIdentifier(request)
         drawing[key] = request
