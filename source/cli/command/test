@@ -115,6 +115,7 @@ const main = async () => {
         'packages.js',
         'editor-file-system.js',
         'finder-disk.js',
+        'bot-module.js',
         'note-notes-folder.js',
         'switcher.js',
         'browser-game.js',
