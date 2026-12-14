@@ -3711,13 +3711,18 @@ function areasFor(named = []) {
 }
 
 // Runs the areas `named`, with those they need, on the app as it just started: all of them for none named.
-// `endCore()`, where the client offers it, kills the app's core, as a crash would. Answers the checks, `{ name, ok, detail }` each.
+// `endCore()`, where the client offers it, kills the app's core, as a crash would; `told(check)`, where given, hears
+// each check as it is made. Answers the checks, `{ name, ok, detail }` each.
 async function run(app, named = []) {
-    const { page, pageById, compose, endCore, logged, home, evaluateBody, materials, systemNotifications } = app;
+    const { page, pageById, compose, endCore, logged, home, evaluateBody, materials, systemNotifications, told } = app;
     const chosen = areasFor(named);
     const runs = (name) => chosen.includes(name);
     const report = [];
-    const check = (name, ok, detail = '') => report.push({ name, ok: !!ok, detail: String(detail ?? '') });
+    const check = (name, ok, detail = '') => {
+        const made = { name, ok: !!ok, detail: String(detail ?? '') };
+        report.push(made);
+        told?.(made);
+    };
     const local = seat(app);
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, open, desktopShot } = local;
     await sleep(9000);
