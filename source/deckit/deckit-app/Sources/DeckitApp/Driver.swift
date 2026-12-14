@@ -17,7 +17,8 @@ import DeckitWeb
 //   and a web page by its number;
 // - `evaluate { page, expression, world }`: the expression's value as JSON, in the page's world or, for `deckit`,
 //   in deckit's;
-// - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first;
+// - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first,
+//   or with no `page` handed to the host window, as a key to the desktop;
 // - `mouse { page, type, x, y, button, clicks }`: `down`, `up`, `dragged` or `moved` at the point from the page's
 //   top left, a press pressing the window or panel that holds the page, then giving the page the keyboard;
 // - `mouseAt { type, x, y, button, clicks }`: the machine's pointer at the point of the host window's content from
@@ -35,6 +36,13 @@ import DeckitWeb
 //   laid over its windows' pages, `kind` `overlay`, `id` the page's id or null where `pages` has none;
 // - `capture { layers, rect, scale }`: a picture of `layers`, each `{ page, frame }` from the bottom, `rect` of them
 //   at `scale` pixels a point, a PNG in base64;
+// - `strip`: `{ text, height }`, the strip over the desktop, the bar the desktop is told, holding the window's controls
+//   alone, so its text is empty;
+// - `load { page, url }`: the page loading the address, the load under way stopped first;
+// - `drop { page, files, x, y }`: the files at their paths dropped on the page at the point from its top left;
+// - `keyWindow`: the id `laid` gives the app's key window, or the host window's where the app has none, as a run's app
+//   is never active, or null;
+// - `menuRoles`: the main menu's items by their actions, as Electron's role names, lower case;
 // - `inputTold`: `[{ event, type, page, key, buttons, x }]`, the machine's keys and pointer told since the last call,
 //   none at the first, which starts the telling.
 // Input goes to the page's view alone, in the window it is in.
@@ -54,6 +62,27 @@ final class Driver {
         "alt": .option, "control": .control, "meta": .command, "shift": .shift
     ]
     // What a key the web names types, where its name is not the text.
+    // Electron's menu roles, lower case, by the actions of the items they make.
+    private static let roles = [
+        "orderFrontStandardAboutPanel:": "about",
+        "hide:": "hide",
+        "hideOtherApplications:": "hideothers",
+        "unhideAllApplications:": "unhide",
+        "terminate:": "quit",
+        "undo:": "undo",
+        "redo:": "redo",
+        "cut:": "cut",
+        "copy:": "copy",
+        "paste:": "paste",
+        "pasteAsPlainText:": "pasteandmatchstyle",
+        "delete:": "delete",
+        "selectAll:": "selectall",
+        "performClose:": "close",
+        "performMiniaturize:": "minimize",
+        "performZoom:": "zoom",
+        "arrangeInFront:": "front",
+        "toggleFullScreen:": "togglefullscreen"
+    ]
     private static let characters = ["Enter": "\r", "Tab": "\t", "Backspace": "\u{7F}", "Escape": "\u{1B}"]
 
     var web: WebPages?
@@ -106,8 +135,25 @@ final class Driver {
             return try await evaluate(Self.text(call["expression"]) ?? "", in: view(of: call["page"]), world: world)
 
         case "key":
-            try key(call, into: view(of: call["page"]))
+            try key(call, into: call["page"].map { try view(of: $0) })
             return .null
+
+        case "strip":
+            return .object(["text": .string(""), "height": .number(desktop.bar)])
+
+        case "load":
+            try load(call)
+            return .null
+
+        case "drop":
+            try await drop(call)
+            return .null
+
+        case "keyWindow":
+            return (NSApp.keyWindow ?? host).map { .number(Double($0.windowNumber)) } ?? .null
+
+        case "menuRoles":
+            return .array(menuRoles())
 
         case "mouse":
             try mouse(call, into: view(of: call["page"]))
@@ -317,14 +363,14 @@ final class Driver {
         return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
 
-    private func key(_ call: [JSONName: JSONValue], into view: WKWebView) throws {
-        let window = try Self.window(of: view)
+    private func key(_ call: [JSONName: JSONValue], into view: WKWebView?) throws {
+        let window = try view.map(Self.window(of:)) ?? hostWindow()
         guard let code = KeyCode(name: Self.text(call["code"]) ?? "") else {
             throw Failure("no key code \(call["code"] ?? .null)")
         }
         let key = Self.text(call["key"]) ?? ""
         let characters = Self.characters[key] ?? key
-        window.makeFirstResponder(view)
+        if let view { window.makeFirstResponder(view) }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
                 with: type,
@@ -341,7 +387,40 @@ final class Driver {
                 throw Failure("no key event \(key)")
             }
             guard !input.took(event) else { continue }
+            guard let view else {
+                window.sendEvent(event)
+                continue
+            }
             if type == .keyDown { view.keyDown(with: event) } else { view.keyUp(with: event) }
+        }
+    }
+
+    private func hostWindow() throws -> NSWindow {
+        guard let host else { throw Failure("no host window") }
+        return host
+    }
+
+    private func load(_ call: [JSONName: JSONValue]) throws {
+        guard let url = Self.text(call["url"]).flatMap(URL.init(string:)) else {
+            throw Failure("no address \(call["url"] ?? .null)")
+        }
+        let view = try view(of: call["page"])
+        view.stopLoading()
+        view.load(URLRequest(url: url))
+    }
+
+    private func drop(_ call: [JSONName: JSONValue]) async throws {
+        guard case let .array(files)? = call["files"] else { throw Failure("a drop is { page, files, x, y }") }
+        try await view(of: call["page"]).sendDrop(
+            files.compactMap(Self.text).map { URL(fileURLWithPath: $0) },
+            at: CGPoint(x: Self.number(call["x"]) ?? 0, y: Self.number(call["y"]) ?? 0)
+        )
+    }
+
+    private func menuRoles() -> [JSONValue] {
+        let items = (NSApp.mainMenu?.items ?? []).flatMap { $0.submenu?.items ?? [] }
+        return items.compactMap { item in
+            item.action.flatMap { Self.roles[NSStringFromSelector($0)] }.map(JSONValue.string)
         }
     }
 
