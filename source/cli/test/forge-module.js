@@ -63,7 +63,7 @@ function standIn(file, root) {
         '    taken.yaml)',
         `        echo '{"id":"fc-1","result":{"run_id":"wf-1","path":"taken.yaml","status":"streaming"}}'`,
         '        sleep 0.3',
-        `        printf '{"kind":"workflow.event","event":"step.started","run_id":"wf-1","step":"\\354'`,
+        `        printf '{"kind":"workflow.event","event":"step.started","run_id":"wf-1","step":"\\352'`,
         '        sleep 0.3',
         `        printf '\\262\\200"}\\n'`,
         `        echo '{"kind":"workflow.event","event":"step.started","run_id":"wf-2","step":"inside"}'`,
