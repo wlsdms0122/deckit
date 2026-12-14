@@ -3481,19 +3481,19 @@ async function walk({
             `(() => { const box = document.getElementById('drop').getBoundingClientRect(); return { x: box.left + 10, y: box.top + 10 }; })()`
         );
         await drop(probeId, { files: droppedFiles, ...zone });
-        const drop = await until(
+        const droppedAt = await until(
             async () => (await probe.evaluate('document.documentElement.dataset.dropped')) || false,
             4000
         );
         check(
             'files dropped from outside the app reach a drop destination by their paths',
             (() => {
-                const { paths, at } = JSON.parse(drop || '{}');
+                const { paths, at } = JSON.parse(droppedAt || '{}');
                 // The point lands on a whole pixel of the window, the zone's corner wherever its layout puts it.
                 const near = (value) => Math.abs(value - 10) < 1;
                 return JSON.stringify(paths) === JSON.stringify(droppedFiles) && near(at?.x) && near(at?.y);
             })(),
-            drop
+            droppedAt
         );
         const targeted = await probe.evaluate('document.documentElement.dataset.targeted');
         check('a drop destination hears a drag of files come over it and go', targeted === 'on off ', targeted);
