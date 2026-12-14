@@ -29,8 +29,12 @@ final class TabView: WKWebView {
         super.keyDown(with: event)
     }
 
+    // Asked before the view with the keyboard gives it up: one refused here leaves the keyboard where it is.
+    override var acceptsFirstResponder: Bool {
+        (given || isPressed()) && super.acceptsFirstResponder
+    }
+
     override func becomeFirstResponder() -> Bool {
-        guard given || isPressed() else { return false }
         let became = super.becomeFirstResponder()
         if became { focused() }
 

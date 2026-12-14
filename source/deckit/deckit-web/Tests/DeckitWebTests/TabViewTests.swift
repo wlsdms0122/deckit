@@ -31,6 +31,7 @@ struct TabViewTests {
         window.contentView?.addSubview(holder)
         window.contentView?.addSubview(tab)
         window.makeFirstResponder(holder)
+        #expect(window.firstResponder === holder, "the view beside it has the keyboard first")
 
         tab.loadHTMLString("<input autofocus><script>document.querySelector('input').focus()</script>", baseURL: nil)
         try await Task.sleep(for: .milliseconds(1500))

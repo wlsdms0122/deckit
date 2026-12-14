@@ -80,7 +80,6 @@ let package = Package(
                 "OffScreen.swift",
                 "WKPreferences+OffScreen.swift",
                 "WKWebView+Covered.swift",
-                "WKWebView+Keyboard.swift",
                 "PutError.swift",
                 "Menuless.swift",
                 "PointerRelay.swift"
