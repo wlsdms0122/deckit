@@ -2525,7 +2525,6 @@ async function walk({
         // zoom fills the tile area and the page sees its content resized, ⌘W closes the key window, and the mod runs on
         // with none until the app opened calls its open(), which finds the window where it was left.
         {
-            const reader = await sitting(home, 'window-reader', 'Window Reader');
             // A part of a window's title bar, `w<id>.<part>`, as the seat reads it: `{ line, rect }`, its line in the
             // window's reading and its place on the desktop, or null.
             const partOf = (id, part) => {
@@ -2692,6 +2691,8 @@ async function walk({
                 !!restored,
                 JSON.stringify(await userWindows())
             );
+            // A seat sits once every window of the mod is back, so the ones minimized above were minimized for all.
+            const reader = await sitting(home, 'window-reader', 'Window Reader');
             // The zoom button fills the tile area, the desktop but 8 along each side, and the page's ResizeObserver
             // sees the content so; pressed again it gives the window its frame back.
             const front = await atRest(async () => (await userWindows()).at(-1));
