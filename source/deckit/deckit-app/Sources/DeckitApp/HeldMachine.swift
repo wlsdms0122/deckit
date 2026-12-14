@@ -14,9 +14,9 @@ import DeckitWeb
 import DeckitShell
 
 // The machine as Deckit.app gives it while it asks nothing of the person: it reads and writes no clipboard, shows no
-// notification, opens nothing, holds no chord, chooses no folder and reveals no path, answers no to an ask to sit, and
-// floats each overlay window in a window off every screen, never shown. What the web engine keeps is kept in a file of
-// the data folder.
+// notification, opens nothing, holds no chord, chooses no folder and reveals no path, holds each ask to sit as a box
+// until it is answered (`answer`) or the ask is cancelled, and floats each overlay window in a window off every screen,
+// never shown. What the web engine keeps is kept in a file of the data folder.
 @MainActor
 final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening, MachineApp, MachineSitting,
     WebKeeping, MachineFolders, MachineReveal, MachineScreen, MachineFloating, MachineKeys {
@@ -28,10 +28,13 @@ final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening,
     let dark = false
     let inFront = false
     let reducedMotion = false
+    // The boxes held, in the order they were raised.
+    private(set) var boxes: [HeldBox] = []
 
     private let keptFile: URL
     private var kept: [String: JSONValue]
     private var floating: [Int: (window: HostWindow, stage: Stage)] = [:]
+    private var answering: [UUID: CheckedContinuation<Int, Never>] = [:]
 
     // MARK: - Initializer
     init(app: (name: String, version: String), data: URL) {
@@ -59,7 +62,21 @@ final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening,
 
     func restart() {}
 
-    func ask(toSit user: User) async throws -> Bool { false }
+    // Allow answers yes, and Deny, or the box put away, no.
+    func ask(toSit user: User) async throws -> Bool {
+        let box = HeldBox(message: "\(user.name) asks to sit", buttons: ["Deny", "Allow"], cancel: 0)
+        let button = await hold(box)
+
+        return box.buttons[button] == "Allow" && !Task.isCancelled
+    }
+
+    // The held box whose message is `message` answered with its button `button`, where it has one.
+    func answer(_ message: String, with button: String) {
+        guard let box = boxes.first(where: { $0.message == message }),
+            let index = box.buttons.firstIndex(of: button)
+        else { return }
+        answered(box.id, with: index)
+    }
 
     func read(_ key: String) -> JSONValue? {
         kept[key]
@@ -111,4 +128,21 @@ final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening,
     }
 
     // MARK: - Private
+    // The index of the button `box` is answered with, the box held until then.
+    private func hold(_ box: HeldBox) async -> Int {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                boxes.append(box)
+                answering[box.id] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor in self.answered(box.id, with: box.cancel) }
+        }
+    }
+
+    private func answered(_ id: UUID, with button: Int) {
+        guard let continuation = answering.removeValue(forKey: id) else { return }
+        boxes.removeAll { $0.id == id }
+        continuation.resume(returning: button)
+    }
 }
