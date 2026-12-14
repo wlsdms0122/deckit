@@ -15,7 +15,7 @@ import DeckitSystem
 // pointer only inside its `inputRegion` while it has one. It is closed with its opener. As a page, it asks its dialogs
 // of the opener's `dialogs`, and loads and is told nothing of deckit's.
 @MainActor
-public final class SurfacePage: Page {
+public final class SurfacePage: Page, ReadPage {
     // MARK: - Property
     public let name: String
     public var view: NSView { web }
@@ -36,8 +36,8 @@ public final class SurfacePage: Page {
     private let ui: PageUI
 
     // MARK: - Initializer
-    // With the configuration WebKit gives a window the opener opens, its scripts and handlers left out but menuless,
-    // and given a `reader`, it, its word handed to `heard` with the view that posted it.
+    // With the configuration WebKit gives a window the opener opens, run off screen, its scripts and handlers left out
+    // but menuless, and given a `reader`, it, its word handed to `heard` with the view that posted it.
     init(
         name: String,
         configuration: WKWebViewConfiguration,
@@ -45,6 +45,7 @@ public final class SurfacePage: Page {
         heard: @escaping @MainActor (WKWebView?, String, Int) -> Void
     ) {
         self.name = name
+        configuration.preferences.runOffScreen()
         let content = WKUserContentController()
         configuration.userContentController = content
         let ui = PageUI()
@@ -55,6 +56,7 @@ public final class SurfacePage: Page {
             content.add(MessageHandler(nil, heard: heard), contentWorld: Messages.world, name: Messages.handler)
         }
         web = WebPageView(frame: .zero, configuration: configuration)
+        web.runWhileCovered()
         web.uiDelegate = ui
         ui.asking = { [weak self] dialog in
             guard let self else { return nil }

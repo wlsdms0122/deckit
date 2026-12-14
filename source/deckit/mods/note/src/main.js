@@ -80,7 +80,7 @@ class Note {
             .note-pane[hidden] { display: none; }
         `;
         const { values: store } = storage;
-        const notesFolder = await mainProcess.start('main-process/notes-folder.js');
+        const notesFolder = await mainProcess.start('native/NotesFolder');
 
         // Everything in the notes folder, with the relocation count it was asked at (`since`).
         let allNotes = { name: '', path: '', folders: [], notes: [], count: 0, since: 0 };

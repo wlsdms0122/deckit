@@ -17,8 +17,9 @@ import DeckitSystem
 // `deck-ask-sync` to its listener, and on any other carrier to its environment. It takes the pointer only inside its
 // `inputRegion` while it has one. Its dialogs, and its surfaces', are asked of `dialogs`, and refused where it has
 // none. Given a `reader`, every document of its main frame and of its surfaces' starts with it in deckit's world.
+// It and its surfaces run at full speed off screen.
 @MainActor
-public final class ModPage: Page {
+public final class ModPage: Page, ReadPage {
     // MARK: - Property
     // How many pages of each data store are open: a store is removed only once none is.
     private static var open: [UUID: Int] = [:]
@@ -36,6 +37,7 @@ public final class ModPage: Page {
     public weak var environment: (any PageEnvironment)?
     public weak var dialogs: PageDialogs?
     public var isGone: Bool { closed || navigation.ended }
+    public var isClosed: Bool { isGone }
     // Each count a reader seals, as it posts it: `onReader(page, key, count)`, `page` this one or the surface whose
     // view posted it.
     public var onReader: @MainActor (any Page, String, Int) -> Void = { _, _, _ in }
@@ -59,6 +61,7 @@ public final class ModPage: Page {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: store)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        configuration.preferences.runOffScreen()
         configuration.setURLSchemeHandler(
             ModScheme(folder: folder) { [messages] body, reply in messages.requested(body, reply: reply) },
             forURLScheme: ModScheme.name
@@ -72,6 +75,7 @@ public final class ModPage: Page {
         )
         if let reader { content.addUserScript(PageReader.script(reader)) }
         web = WebPageView(frame: .zero, configuration: configuration)
+        web.runWhileCovered()
         content.add(
             MessageHandler(messages) { [weak self] view, key, count in
                 self?.heard(from: view, key: key, count: count)

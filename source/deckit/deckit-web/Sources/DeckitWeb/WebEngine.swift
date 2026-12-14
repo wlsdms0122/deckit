@@ -447,7 +447,7 @@ final class WebEngine {
             configuration.setURLSchemeHandler(SchemeHandler(emitter: emitter), forURLScheme: scheme)
         }
         let fullSpeed = try node.member(options, "fullSpeed").map { try node.bool($0) } ?? false
-        if fullSpeed { Self.runOffScreen(configuration.preferences) }
+        if fullSpeed { configuration.preferences.runOffScreen() }
         let clear = try node.member(options, "clear").map { try node.bool($0) } ?? false
         let clearWhileBlank = try node.member(options, "clearWhileBlank").map { try node.bool($0) } ?? false
         let takesKeyboard = try node.member(options, "takesKeyboard").map { try node.bool($0) } ?? true
@@ -509,7 +509,7 @@ final class WebEngine {
             }
         )
         if clear || clearWhileBlank { Self.drawNoBackground(page.view) }
-        if fullSpeed { Self.runWhileCovered(page.view) }
+        if fullSpeed { page.view.runWhileCovered() }
         page.view.clearWhileBlank = clearWhileBlank && !clear
         page.view.takesKeyboard = takesKeyboard
         pages[page.id] = page
@@ -730,26 +730,6 @@ final class WebEngine {
 
     private static func plain(_ rect: CGRect) -> [String: Any?] {
         ["x": Double(rect.minX), "y": Double(rect.minY), "width": Double(rect.width), "height": Double(rect.height)]
-    }
-
-    // WebKit's settings that keep a page's timers and process at full speed while it is not seen, where it has them.
-    private static func runOffScreen(_ preferences: WKPreferences) {
-        preferences.inactiveSchedulingPolicy = .none
-        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
-        for name in ["_setHiddenPageDOMTimerThrottlingEnabled:", "_setPageVisibilityBasedProcessSuppressionEnabled:"] {
-            let selector = NSSelectorFromString(name)
-            guard preferences.responds(to: selector) else { continue }
-            unsafeBitCast(preferences.method(for: selector), to: Setter.self)(preferences, selector, false)
-        }
-    }
-
-    // WebKit's setting that keeps a page seen, its animation frames running, while other windows cover its window,
-    // where it has it.
-    private static func runWhileCovered(_ view: WKWebView) {
-        let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
-        guard view.responds(to: selector) else { return }
-        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
-        unsafeBitCast(view.method(for: selector), to: Setter.self)(view, selector, false)
     }
 
     // Clear where the document draws nothing, where WebKit lets a page be.

@@ -11,6 +11,7 @@ import Testing
 import Deck
 import DeckitWire
 import DeckitSystem
+import DeckitWeb
 @testable import DeckitShell
 
 // How the documents a seat reads are numbered: in the order a reading first lists them, whichever page was heard or

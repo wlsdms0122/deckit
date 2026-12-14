@@ -9,6 +9,7 @@ import Foundation
 import Testing
 import Deck
 import DeckitSystem
+import DeckitWeb
 @testable import DeckitShell
 
 // How a page is read, over a stand-in page whose reader answers each call as the test sets it.

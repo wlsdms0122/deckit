@@ -18,7 +18,10 @@ let package = Package(
         .library(name: "DeckitShell", targets: ["DeckitShell"]),
         .executable(name: "deckit", targets: ["DeckitServer"]),
         .executable(name: "DeckitApp", targets: ["DeckitApp"]),
-        .executable(name: "packages-Package", targets: ["PackagesPackage"])
+        .executable(name: "packages-Package", targets: ["PackagesPackage"]),
+        .executable(name: "editor-FileSystem", targets: ["EditorFileSystem"]),
+        .executable(name: "finder-Disk", targets: ["FinderDisk"]),
+        .executable(name: "note-NotesFolder", targets: ["NoteNotesFolder"])
     ],
     targets: [
         .target(
@@ -73,6 +76,8 @@ let package = Package(
                 "HeldButtons.swift",
                 "Drag.swift",
                 "OffScreen.swift",
+                "WKPreferences+OffScreen.swift",
+                "WKWebView+Covered.swift",
                 "PutError.swift",
                 "Menuless.swift",
                 "PointerRelay.swift"
@@ -133,6 +138,33 @@ let package = Package(
                 "DeckitKit"
             ],
             path: "mods/packages/native/Package"
+        ),
+        // The Editor's module, which deckit build places in that mod's folder as native/FileSystem.
+        .executableTarget(
+            name: "EditorFileSystem",
+            dependencies: [
+                "Deckit",
+                "DeckitKit"
+            ],
+            path: "mods/editor/native/FileSystem"
+        ),
+        // The Finder's module, which deckit build places in that mod's folder as native/Disk.
+        .executableTarget(
+            name: "FinderDisk",
+            dependencies: [
+                "Deckit",
+                "DeckitKit"
+            ],
+            path: "mods/finder/native/Disk"
+        ),
+        // The Note's module, which deckit build places in that mod's folder as native/NotesFolder.
+        .executableTarget(
+            name: "NoteNotesFolder",
+            dependencies: [
+                "Deckit",
+                "DeckitKit"
+            ],
+            path: "mods/note/native/NotesFolder"
         ),
         .executableTarget(
             name: "DeckitApp",

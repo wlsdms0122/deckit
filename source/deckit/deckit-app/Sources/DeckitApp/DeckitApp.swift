@@ -152,6 +152,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
             ),
             folders: Connected.Folders(home: configuration.home, ship: try configuration.ship, downloads: downloads),
             web: true,
+            reader: reader,
             mainProcess: true,
             layers: [attach.layer],
             permissions: Attach.permissions,
@@ -163,7 +164,8 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         attach.onTitled = { [weak self] title in self?.window?.title = title }
         shell = attach
         if let driverPort {
-            let driver = Driver(port: driverPort, desktop: attach.desktop) { maker.open }
+            let driver = Driver(port: driverPort, desktop: attach.desktop, input: attach.input) { maker.open }
+            driver.host = window?.window
             driver.start()
             self.driver = driver
         }

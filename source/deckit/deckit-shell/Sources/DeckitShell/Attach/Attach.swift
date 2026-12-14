@@ -190,21 +190,25 @@ public final class Attach {
         self.keys = keys
         input = InputMonitor { [weak keys] _ in keys }
         input.listeners.append { [weak desktop, weak keys] event, page in
+            guard [.keyDown, .keyUp, .flagsChanged].contains(event.type) else { return }
             keys?.heard(event, in: page)
             guard event.type == .keyDown, let desktop else { return }
             desktop.input((event.window?.firstResponder as? NSView).flatMap(desktop.modOf))
         }
-        // A key down of a seat's goes to the shell's key of its chord for that seat, and where none takes it the app's
-        // menu does for it in the page alone what it does for the machine's key, a copy or a cut told to the seat.
+        // An event put by its source reaches the page whether or not a seat open has the source's devices. A key down
+        // goes to the shell's key of its chord for that seat, else for the source, and where none takes it the app's
+        // menu does for it in the page alone what it does for the machine's key, a copy or a cut told to that seat.
         desktop.put = { [weak self, weak input, weak keys] page, event in
-            guard case let .string(source)? = event["source"], let seat = self?.seatOf(source) else { return }
+            guard case let .string(source)? = event["source"] else { return }
             let put = try Put(event)
+            let seat = self?.seatOf(source)
             let copied: @MainActor (String) -> Void = { [weak self] text in
+                guard let seat else { return }
                 _ = try? self?.teller?.tell(seat, of: "clipboard", ["text": .string(text)])
             }
             let putting = { (made: NSEvent) in
                 guard let keys else { return }
-                input?.putting(made, into: keys, source: seat.id) { [weak page] made in
+                input?.putting(made, into: keys, source: seat?.id ?? source) { [weak page] made in
                     (page as? ModPage)?.edit(made, copied: copied)
                     (page as? SurfacePage)?.edit(made, copied: copied)
                 }

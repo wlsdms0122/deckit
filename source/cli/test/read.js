@@ -5,6 +5,7 @@
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { sleep } = require('./devtools.js');
+const { readPng } = require('./png.js');
 
 const READ = pathToFileURL(path.join(__dirname, '..', '..', 'deckit', 'deckit-electron', 'read', 'main.js')).href;
 const SEAT = 'seat-a';
@@ -63,10 +64,10 @@ async function asked(evaluateBody) {
     return read;
 }
 
-async function run({ check, main, evaluateBody, open }) {
+async function run({ check, targets, putInput, evaluateBody, capture, open }) {
     const read = await asked(evaluateBody);
     const put = async (page, event) => {
-        const answer = await main(`return webkit.putInput(${page.id}, ${JSON.stringify({ ...event, source: SEAT })})`);
+        const answer = await putInput(page.id, { ...event, source: SEAT });
         await sleep(80);
         return answer;
     };
@@ -84,19 +85,21 @@ async function run({ check, main, evaluateBody, open }) {
     const editor = await open('editor');
     if (!settings || !mods || !editor) return check('read: three windows are open to read', false, '');
 
-    // The reader is in every page, in deckit's world alone.
-    const ids = await main(`return webkit.pages()`);
-    const worlds = [];
-    for (const id of ids) {
-        const inWorld = (world) =>
-            main(`return webkit.evaluate(${id}, 'return typeof globalThis.deckitReader', ${JSON.stringify(world)})
-                .then((json) => JSON.parse(json), () => 'none')`);
-        worlds.push(`${await inWorld('deckit')}/${await inWorld('page')}`);
+    // The reader is in every page, in deckit's world alone; the detail names each page that differs.
+    const pages = await targets();
+    const differing = [];
+    for (const { id, url } of pages) {
+        const inWorld = async (world) => {
+            const answer = await evaluateBody(id, 'return typeof globalThis.deckitReader', world).catch(() => null);
+            return typeof answer === 'string' ? JSON.parse(answer) : 'none';
+        };
+        const worlds = `${await inWorld('deckit')}/${await inWorld('page')}`;
+        if (worlds !== 'object/undefined') differing.push(`${id} ${url}: ${worlds}`);
     }
     check(
-        `read: every page's document has the reader, in a world its own scripts do not see, ${ids.length} pages`,
-        ids.length > 3 && worlds.every((world) => world === 'object/undefined'),
-        worlds.join(' ')
+        `read: every page's document has the reader, in a world its own scripts do not see, ${pages.length} pages`,
+        pages.length > 3 && differing.length === 0,
+        differing.join(' ')
     );
 
     // S0's sizes and times as bounds.
@@ -600,10 +603,10 @@ async function run({ check, main, evaluateBody, open }) {
         `[...document.querySelectorAll('[data-web-page]')].find((element) => element.style.visibility === 'visible')?.dataset.webPage`
     );
     if (web) {
-        const state = await main(`return webkit.state(${Number(web)})`);
+        const url = (await targets()).find((target) => String(target.id) === web)?.url;
         const page = await read('outline', Number(web), { all: true });
         console.log(
-            `[read] the web page at ${state?.url}: ${page.lines?.length} lines, ${JSON.stringify(page).slice(0, 300)}`
+            `[read] the web page at ${url}: ${page.lines?.length} lines, ${JSON.stringify(page).slice(0, 300)}`
         );
         check(
             'read: a web page a mod shows is read as a page of deckit is',
@@ -617,23 +620,26 @@ async function run({ check, main, evaluateBody, open }) {
     const a = { page: mods.id, frame: { x: 0, y: 0, ...(await sizeOf(mods)) } };
     const b = { page: editor.id, frame: { x: 0, y: 0, ...(await sizeOf(editor)) } };
     const rect = { x: 40, y: 40, width: 200, height: 160 };
-    const pictures = await main(`const { nativeImage } = require('electron');
-        const sample = async (layers) => {
-            const image = nativeImage.createFromBuffer(Buffer.from(await webkit.capture(layers, ${JSON.stringify({ rect, scale: 1 })}), 'base64'));
-            const { width, height } = image.getSize();
-            const bitmap = image.toBitmap();
-            const points = [];
-            for (let y = 4; y < height; y += 8)
-                for (let x = 4; x < width; x += 8) points.push(bitmap.readUInt32LE((y * width + x) * 4));
-            return { width, height, points };
-        };
-        const [a, b] = ${JSON.stringify([a, b])};
-        const all = [a, b, a, b, a, b];
-        const began = Date.now();
-        const whole = await webkit.capture(all, { rect: { x: 0, y: 0, width: 1440, height: 900 }, scale: 1 });
-        const took = Date.now() - began;
-        return { a: await sample([a]), b: await sample([b]), ab: await sample([a, b]), ba: await sample([b, a]),
-            took, bytes: whole.length * 0.75, pages: all.length };`);
+    const sample = async (layers) => {
+        const { width, height, pixels } = readPng(Buffer.from(await capture(layers, { rect, scale: 1 }), 'base64'));
+        const points = [];
+        for (let y = 4; y < height; y += 8)
+            for (let x = 4; x < width; x += 8) points.push(pixels.readUInt32LE((y * width + x) * 4));
+        return { width, height, points };
+    };
+    const all = [a, b, a, b, a, b];
+    const drawing = Date.now();
+    const desktop = await capture(all, { rect: { x: 0, y: 0, width: 1440, height: 900 }, scale: 1 });
+    const took = Date.now() - drawing;
+    const pictures = {
+        a: await sample([a]),
+        b: await sample([b]),
+        ab: await sample([a, b]),
+        ba: await sample([b, a]),
+        took,
+        bytes: desktop.length * 0.75,
+        pages: all.length,
+    };
     const { a: onlyA, b: onlyB, ab, ba } = pictures;
     const opaque = (value) => value >>> 24 === 255;
     const unlike = (top, drawn) => top.points.filter((value, at) => opaque(value) && value !== drawn.points[at]).length;

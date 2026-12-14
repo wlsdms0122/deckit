@@ -8,6 +8,7 @@
 import Foundation
 import Deck
 import DeckitSystem
+import DeckitWeb
 
 // What a seat reads of the desktop, served as `seat/read`: the desktop, a window, or a node, as text or, `format`
 // json, as data, each with the mark; what changed since a mark; or a picture (Read+Picture). The desktop reads its

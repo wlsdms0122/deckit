@@ -67,6 +67,62 @@ function rectOf(text) {
     return { x, y, width, height };
 }
 
+// The windows `found`, laid()'s answer, each parsed from its tree as laidNow answers them.
+function laidOf(found) {
+    return (found?.windows || []).map(({ id, tree }) => {
+        const lines = tree.split('\n');
+        const stages = [];
+        const origins = []; // by depth, each view's origin on the stage it is in
+        const cuts = []; // by depth, the views with rounded corners a view is in, and itself if it is one
+        const scaled = []; // by depth, whether a view or one it is in is drawn scaled
+        let first = null;
+        for (const line of lines) {
+            const view = viewOf(line);
+            if (!view) continue;
+            first ??= view;
+            const depth = (line.length - line.trimStart().length) / 2;
+            if (view.type === 'StageView') {
+                stages.push({ shown: !view.hidden, rect: view.rect, pages: [], layers: [], depth });
+                origins[depth] = { x: 0, y: 0 };
+                continue;
+            }
+            const stage = stages.at(-1);
+            const inStage = stage && depth > stage.depth;
+            const parent = inStage ? origins[depth - 1] : null;
+            const at = parent ? { x: parent.x + view.rect.x, y: parent.y + view.rect.y } : null;
+            origins[depth] = at;
+            const around = (inStage && cuts[depth - 1]) || [];
+            cuts[depth] =
+                view.radius && at ? [...around, { rect: { ...view.rect, ...at }, radius: view.radius }] : around;
+            scaled[depth] = view.scaled || (inStage && !!scaled[depth - 1]);
+            if (view.material && at && !view.hidden)
+                stage.layers.push({
+                    material: true,
+                    rect: { ...view.rect, ...at },
+                    radius: view.radius,
+                    opacity: view.opacity,
+                });
+            if (!view.page || !inStage) continue;
+            const [name, opener, keyed] = found.named[view.page] || ['', '', false];
+            stage.layers.push({
+                id: view.page,
+                url: found.urls[view.page] || '',
+                name,
+                opener,
+                keyed,
+                rect: { ...view.rect, ...at },
+                clips: around,
+                hidden: view.hidden,
+                responder: view.responder,
+                input: view.input,
+                scaled: scaled[depth],
+            });
+            stage.pages.push(stage.layers.at(-1));
+        }
+        return { id, width: first?.rect.width, height: first?.rect.height, stages };
+    });
+}
+
 function connect({ port, shots, module }) {
     const sessions = new Map(); // page id -> session
     const thrown = [];
@@ -202,67 +258,16 @@ function connect({ port, shots, module }) {
             return { windows: webkit.windows().map((id) => ({ id, tree: webkit.tree(id) })), urls, named };`);
     // The id of the page a press at `at` in the window `window` reaches, as the window hit tests it, or null.
     const pageAt = (window, at) => main(`return webkit.pageAt(${window}, ${JSON.stringify(at)})`);
+    // `event`, `{ event: 'text', type, text }` or `{ event: 'clipboard', type: 'paste', text }`, put into the page
+    // `page` for the seat its `source` names.
+    const putInput = (page, event) => main(`return webkit.putInput(${page}, ${JSON.stringify(event)})`);
     // Every window of WebKit's module: its content's size, and its stages from the bottom, each whether it is shown
     // and the pages on it, bottom to top, `{ id, width, height, stages: [{ shown, rect, pages: [{ id, url, name,
     // opener, keyed, rect, clips, hidden, responder, input, scaled }] }] }`, a page's rect on its stage, through the
     // clips it is drawn in, those clips' `{ rect, radius }` on the stage, outermost first, its name, opener and `keyed`
     // those of a document a page opened beside itself (SURFACE), and `scaled` whether it or a clip it is in is drawn
     // scaled. A page that waits on its dialog runs nothing: what it told last stands for it.
-    const laidNow = async () => {
-        const found = await laid();
-        return (found?.windows || []).map(({ id, tree }) => {
-            const lines = tree.split('\n');
-            const stages = [];
-            const origins = []; // by depth, each view's origin on the stage it is in
-            const cuts = []; // by depth, the views with rounded corners a view is in, and itself if it is one
-            const scaled = []; // by depth, whether a view or one it is in is drawn scaled
-            let first = null;
-            for (const line of lines) {
-                const view = viewOf(line);
-                if (!view) continue;
-                first ??= view;
-                const depth = (line.length - line.trimStart().length) / 2;
-                if (view.type === 'StageView') {
-                    stages.push({ shown: !view.hidden, rect: view.rect, pages: [], layers: [], depth });
-                    origins[depth] = { x: 0, y: 0 };
-                    continue;
-                }
-                const stage = stages.at(-1);
-                const inStage = stage && depth > stage.depth;
-                const parent = inStage ? origins[depth - 1] : null;
-                const at = parent ? { x: parent.x + view.rect.x, y: parent.y + view.rect.y } : null;
-                origins[depth] = at;
-                const around = (inStage && cuts[depth - 1]) || [];
-                cuts[depth] =
-                    view.radius && at ? [...around, { rect: { ...view.rect, ...at }, radius: view.radius }] : around;
-                scaled[depth] = view.scaled || (inStage && !!scaled[depth - 1]);
-                if (view.material && at && !view.hidden)
-                    stage.layers.push({
-                        material: true,
-                        rect: { ...view.rect, ...at },
-                        radius: view.radius,
-                        opacity: view.opacity,
-                    });
-                if (!view.page || !inStage) continue;
-                const [name, opener, keyed] = found.named[view.page] || ['', '', false];
-                stage.layers.push({
-                    id: view.page,
-                    url: found.urls[view.page] || '',
-                    name,
-                    opener,
-                    keyed,
-                    rect: { ...view.rect, ...at },
-                    clips: around,
-                    hidden: view.hidden,
-                    responder: view.responder,
-                    input: view.input,
-                    scaled: scaled[depth],
-                });
-                stage.pages.push(stage.layers.at(-1));
-            }
-            return { id, width: first?.rect.width, height: first?.rect.height, stages };
-        });
-    };
+    const laidNow = async () => laidOf(await laid());
     // The host window's desktop: its stage, `{ window, shown, rect, pages, layers, width, height }`, `window` the host
     // window's id, its pages bottom to top, and `layers` them with the materials laid among them, each `{ material,
     // rect, radius, opacity }`, or null.
@@ -318,6 +323,29 @@ function connect({ port, shots, module }) {
         main(`return webkit.capture(${JSON.stringify(layers)}, ${JSON.stringify(options)})`);
     // The pointer's `{ type, x, y }` at a point of the page `page`, `type` 'down', 'dragged' or 'up'.
     const mouse = (page, event) => main(`return webkit.sendMouse(${page}, ${JSON.stringify(event)})`);
+    // The machine's `{ type, x, y }` at a point of the desktop, `type` 'down', 'dragged' or 'up': into the page the
+    // host window finds at that point, and from a down to its up into the page the down went to.
+    let pressed = null;
+    const mouseAt = async (type, { x, y }) => {
+        const laid = await desktopLaid();
+        const id =
+            type !== 'down' && pressed != null
+                ? pressed
+                : await pageAt(laid.window, { x: laid.rect.x + x, y: laid.rect.y + y });
+        pressed = type === 'up' ? null : id;
+        const page = laid.pages.find((each) => each.id === id);
+        return mouse(id, { type, x: x - page.rect.x, y: y - page.rect.y });
+    };
+    // The machine's input told since the last call, none at the first, which starts the telling.
+    let telling = false;
+    async function inputTold() {
+        if (telling) return main(`return globalThis.deckitTestInput.splice(0)`);
+        telling = true;
+        await main(
+            `globalThis.deckitTestInput = []; webkit.listenInput((name, event) => globalThis.deckitTestInput.push(event));`
+        );
+        return [];
+    }
     // The messages of the machine's boxes held unshown (inactive.js).
     const boxes = () => main('return (globalThis.deckitTestBoxes ?? []).map(({ message }) => message)');
     // The held box whose message is `message` answered with its button `button`.
@@ -470,8 +498,11 @@ function connect({ port, shots, module }) {
         windows,
         panels,
         pageAt,
+        putInput,
         capture,
         mouse,
+        mouseAt,
+        inputTold,
         boxes,
         answer,
         materials,
@@ -524,4 +555,4 @@ async function evaluate(send, expression) {
     return result.result?.result?.value;
 }
 
-module.exports = { connect, until, sleep, parses, THROWN, GATHER, SURFACE, ALT, CTRL, META, SHIFT };
+module.exports = { connect, laidOf, until, sleep, parses, THROWN, GATHER, SURFACE, ALT, CTRL, META, SHIFT };

@@ -19,15 +19,24 @@ import DeckitWeb
 //   in deckit's;
 // - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first;
 // - `mouse { page, type, x, y, button, clicks }`: `down`, `up`, `dragged` or `moved` at the point from the page's
-//   top left, a press giving the page the keyboard first;
+//   top left, a press pressing the window or panel that holds the page, then giving the page the keyboard;
+// - `mouseAt { type, x, y, button, clicks }`: the machine's pointer at the point of the host window's content from
+//   its top left, handed to the view the window's hit test finds there, or to the view its press reached until the
+//   let go;
 // - `kill { page }`: the page's web process ended;
-// - `laid`: `{ windows: [{ id, tree }], urls }`, every window's views a line each, as WebKit's module writes its
-//   tree, and every page's address by its id;
+// - `laid`: `{ windows: [{ id, tree }], urls, host }`, every window's views a line each, as WebKit's module writes
+//   its tree, every page's address by its id, and the id of the window the desktop is drawn in, or null;
+// - `putInput { page, event }`: the event put into a principal's page by its `source`, as the shell puts a seat's
+//   input;
 // - `pageAt { window, x, y }`: the id of the page a press at the point of the window's content reaches, or null;
 // - `windows`: `[{ id, mod, url, rect, key, content, scaled }]`, the local seat's normal windows not minimized, back
 //   to front, `key` whether it is the seat's key window and `content` its content page's id;
 // - `panels`: `[{ kind, mod, id, url, rect }]`, the local seat's panel windows, `kind` `window`, then the overlays
-//   laid over its windows' pages, `kind` `overlay`, `id` the page's id or null where `pages` has none.
+//   laid over its windows' pages, `kind` `overlay`, `id` the page's id or null where `pages` has none;
+// - `capture { layers, rect, scale }`: a picture of `layers`, each `{ page, frame }` from the bottom, `rect` of them
+//   at `scale` pixels a point, a PNG in base64;
+// - `inputTold`: `[{ event, type, page, key, buttons, x }]`, the machine's keys and pointer told since the last call,
+//   none at the first, which starts the telling.
 // Input goes to the page's view alone, in the window it is in.
 @MainActor
 final class Driver {
@@ -48,13 +57,21 @@ final class Driver {
     private static let characters = ["Enter": "\r", "Tab": "\t", "Backspace": "\u{7F}", "Escape": "\u{1B}"]
 
     var web: WebPages?
+    // The window the desktop is drawn in.
+    weak var host: NSWindow?
     private let desktop: Desktop
+    private let input: InputMonitor
     private let modPages: @MainActor () -> [ModPage]
     private var socket: DriverSocket?
+    // The machine's input told since `inputTold` was last called, nil until it first is.
+    private var told: [JSONValue]?
+    // The view `mouseAt`'s last press reached, which takes the pointer until its let go.
+    private weak var pressed: NSView?
 
     // MARK: - Initializer
-    init(port: UInt16, desktop: Desktop, modPages: @escaping @MainActor () -> [ModPage]) {
+    init(port: UInt16, desktop: Desktop, input: InputMonitor, modPages: @escaping @MainActor () -> [ModPage]) {
         self.desktop = desktop
+        self.input = input
         self.modPages = modPages
         socket = DriverSocket(port: port, heard: { [weak self] message in self?.answer(message) }, closed: {})
     }
@@ -96,6 +113,16 @@ final class Driver {
             try mouse(call, into: view(of: call["page"]))
             return .null
 
+        case "mouseAt":
+            try mouseAt(call)
+            return .null
+
+        case "inputTold":
+            if told == nil { input.listeners.append { [weak self] event, _ in self?.tell(event) } }
+            defer { told = [] }
+
+            return .array(told ?? [])
+
         case "kill":
             try end(view(of: call["page"]))
             return .null
@@ -106,11 +133,19 @@ final class Driver {
         case "pageAt":
             return try pageAt(call)
 
+        case "putInput":
+            guard case let .object(event)? = call["event"] else { throw Failure("an event is put") }
+            try desktop.put(try stagePage(of: call["page"]), event)
+            return .null
+
         case "windows":
             return .array(windows())
 
         case "panels":
             return .array(panels())
+
+        case "capture":
+            return try await capture(call)
 
         default:
             throw Failure("no call \(call["kind"] ?? .null)")
@@ -184,7 +219,11 @@ final class Driver {
             (JSONName(Self.name(page.id)), JSONValue.string(page.view.url?.absoluteString ?? ""))
         }) { first, _ in first }
 
-        return .object(["windows": .array(windows), "urls": .object(urls)])
+        return .object([
+            "windows": .array(windows),
+            "urls": .object(urls),
+            "host": host.map { .number(Double($0.windowNumber)) } ?? .null
+        ])
     }
 
     private func tree(of view: NSView, pages open: [(id: JSONValue, view: WKWebView)], depth: Int = 0) -> String {
@@ -222,6 +261,37 @@ final class Driver {
         }
 
         return pages().first { hit.isDescendant(of: $0.view) }?.id ?? .null
+    }
+
+    private func stagePage(of page: JSONValue?) throws -> any StagePage {
+        let open = modPages().flatMap { mod in
+            [(JSONValue.string(mod.mod), mod as any StagePage)] + mod.surfaces.map { name, surface in
+                (JSONValue.string("\(mod.mod)/\(name)"), surface as any StagePage)
+            }
+        }
+        guard let found = open.first(where: { id, _ in id == page }) else { throw Failure("no page \(page ?? .null)") }
+
+        return found.1
+    }
+
+    private func capture(_ call: [JSONName: JSONValue]) async throws -> JSONValue {
+        guard case let .array(given)? = call["layers"], case let .object(rect)? = call["rect"] else {
+            throw Failure("a picture is of layers and a rect")
+        }
+        let layers = try given.map { layer in
+            guard case let .object(fields) = layer, case let .object(frame)? = fields["frame"] else {
+                throw Failure("a layer is a page at a frame")
+            }
+
+            return Stage.Layer.page(try stagePage(of: fields["page"]), rect: Self.rect(of: frame))
+        }
+        let png = try await desktop.stage.capture(
+            layers,
+            rect: Self.rect(of: rect),
+            scale: Self.number(call["scale"]) ?? 1
+        )
+
+        return .string(png.base64EncodedString())
     }
 
     private func view(of page: JSONValue?) throws -> WKWebView {
@@ -270,47 +340,33 @@ final class Driver {
             ) else {
                 throw Failure("no key event \(key)")
             }
+            guard !input.took(event) else { continue }
             if type == .keyDown { view.keyDown(with: event) } else { view.keyUp(with: event) }
         }
     }
 
     private func mouse(_ call: [JSONName: JSONValue], into view: WKWebView) throws {
         let window = try Self.window(of: view)
-        let x = Self.number(call["x"]) ?? 0
-        let y = Self.number(call["y"]) ?? 0
-        let point = CGPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y)
-        let button = Int(Self.number(call["button"]) ?? 0)
-        let types: [String: [NSEvent.EventType]] = [
-            "down": [.leftMouseDown, .otherMouseDown, .rightMouseDown],
-            "up": [.leftMouseUp, .otherMouseUp, .rightMouseUp],
-            "dragged": [.leftMouseDragged, .otherMouseDragged, .rightMouseDragged],
-            "moved": [.mouseMoved, .mouseMoved, .mouseMoved]
-        ]
-        guard let type = types[Self.text(call["type"]) ?? ""]?[min(max(button, 0), 2)],
-              let event = NSEvent.mouseEvent(
-                with: type,
-                location: view.convert(point, to: nil),
-                modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber,
-                context: nil,
-                eventNumber: 0,
-                clickCount: Int(Self.number(call["clicks"]) ?? 1),
-                pressure: [.leftMouseUp, .otherMouseUp, .rightMouseUp, .mouseMoved].contains(type) ? 0 : 1
-              ) else {
-            throw Failure("no mouse event \(call["type"] ?? .null)")
-        }
-        switch type {
-        case .leftMouseDown:
+        let event = try Self.mouseEvent(call, at: Self.point(call, in: view), in: window)
+        guard !input.took(event) else { return }
+        hand(event, to: view, in: window)
+    }
+
+    // `event` handed to `view` of `window`, a press pressing the window or panel that holds it where it is a page.
+    private func hand(_ event: NSEvent, to view: NSView, in window: NSWindow) {
+        let downs: [NSEvent.EventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        if downs.contains(event.type) {
+            if let page = view as? WKWebView { press(page) }
             window.makeFirstResponder(view)
+        }
+        switch event.type {
+        case .leftMouseDown:
             view.mouseDown(with: event)
 
         case .rightMouseDown:
-            window.makeFirstResponder(view)
             view.rightMouseDown(with: event)
 
         case .otherMouseDown:
-            window.makeFirstResponder(view)
             view.otherMouseDown(with: event)
 
         case .leftMouseUp:
@@ -336,6 +392,67 @@ final class Driver {
         }
     }
 
+    private func mouseAt(_ call: [JSONName: JSONValue]) throws {
+        guard let host, let content = host.contentView else { throw Failure("no host window") }
+        let location = Self.point(call, in: content)
+        let event = try Self.mouseEvent(call, at: location, in: host)
+        if !input.took(event) {
+            let hit = content.hitTest(content.superview?.convert(location, from: nil) ?? location)
+            let down = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type)
+            if down { pressed = hit }
+            if let view = (down ? hit : pressed ?? hit) { hand(event, to: view, in: host) }
+        }
+    }
+
+    // A press in `view` is a press on the local seat's window or panel that holds it, as a page's own press is.
+    private func press(_ view: WKWebView) {
+        let holds = { (id: Int) in self.desktop.pagesRead(id).contains { $0.page.view === view } }
+        if let window = desktop.windowsRead(Desktop.local).first(where: { holds($0.id) }) {
+            desktop.press(window.id)
+        } else if let panel = desktop.panelsRead(Desktop.local).first(where: { holds($0.id) }) {
+            desktop.pressPanel(panel.id)
+        }
+    }
+
+    // `event` of the machine's input told as the Electron engine tells it: `{ event, type, page, key, buttons, x }`,
+    // a key's page the one with the keyboard and the pointer's the one under it.
+    private func tell(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown, .keyUp:
+            let characters = event.characters ?? ""
+            let holder = event.window?.firstResponder as? NSView
+            told?.append(.object([
+                "event": .string("key"),
+                "type": .string(event.type == .keyDown ? "down" : "up"),
+                "page": holder.flatMap { holder in pages().first { $0.view === holder }?.id } ?? .null,
+                "key": .string(Self.characters.first { $0.value == characters }?.key ?? characters)
+            ]))
+
+        case .flagsChanged, .scrollWheel:
+            return
+
+        default:
+            let downs: [NSEvent.EventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            let ups: [NSEvent.EventType] = [.leftMouseUp, .rightMouseUp, .otherMouseUp]
+            let frame = event.window?.contentView?.superview
+            let hit = frame.flatMap { $0.hitTest($0.convert(event.locationInWindow, from: nil)) }
+            let page = hit.flatMap { hit in pages().first { hit.isDescendant(of: $0.view) } }
+            // A web button's bit in the system's pressed buttons: left 0, middle 2, right 1.
+            let bits = [0, 2, 1]
+            let button = bits[min(event.buttonNumber, 2)]
+            var held = [0, 1, 2].filter { NSEvent.pressedMouseButtons & (1 << bits[$0]) != 0 }
+            if ups.contains(event.type) { held.removeAll { $0 == button } }
+            if event.type != .mouseMoved, !ups.contains(event.type), !held.contains(button) { held.append(button) }
+            told?.append(.object([
+                "event": .string("pointer"),
+                "type": .string(downs.contains(event.type) ? "down" : ups.contains(event.type) ? "up" : "move"),
+                "page": page?.id ?? .null,
+                "buttons": .array(held.sorted().map { .number(Double($0)) }),
+                "x": page.map { .number(Double($0.view.convert(event.locationInWindow, from: nil).x)) } ?? .null
+            ]))
+        }
+    }
+
     private func end(_ view: WKWebView) throws {
         let name = "_webProcessIdentifier"
         guard view.responds(to: NSSelectorFromString(name)), let process = view.value(forKey: name) as? Int32,
@@ -344,6 +461,45 @@ final class Driver {
         }
 
         kill(process, SIGKILL)
+    }
+
+    // The point `{ x, y }` of `call` from the top left of `view`, in its window's.
+    private static func point(_ call: [JSONName: JSONValue], in view: NSView) -> CGPoint {
+        let x = number(call["x"]) ?? 0
+        let y = number(call["y"]) ?? 0
+
+        return view.convert(CGPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y), to: nil)
+    }
+
+    // The machine's mouse event of `call`'s `type`, `button` and `clicks` at `location` of `window`.
+    private static func mouseEvent(
+        _ call: [JSONName: JSONValue],
+        at location: CGPoint,
+        in window: NSWindow
+    ) throws -> NSEvent {
+        let button = Int(number(call["button"]) ?? 0)
+        let types: [String: [NSEvent.EventType]] = [
+            "down": [.leftMouseDown, .otherMouseDown, .rightMouseDown],
+            "up": [.leftMouseUp, .otherMouseUp, .rightMouseUp],
+            "dragged": [.leftMouseDragged, .otherMouseDragged, .rightMouseDragged],
+            "moved": [.mouseMoved, .mouseMoved, .mouseMoved]
+        ]
+        guard let type = types[text(call["type"]) ?? ""]?[min(max(button, 0), 2)],
+              let event = NSEvent.mouseEvent(
+                with: type,
+                location: location,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: Int(number(call["clicks"]) ?? 1),
+                pressure: [.leftMouseUp, .otherMouseUp, .rightMouseUp, .mouseMoved].contains(type) ? 0 : 1
+              ) else {
+            throw Failure("no mouse event \(call["type"] ?? .null)")
+        }
+
+        return event
     }
 
     private static func window(of view: WKWebView) throws -> NSWindow {
@@ -374,6 +530,15 @@ final class Driver {
         .object([
             "x": .number(rect.x), "y": .number(rect.y), "width": .number(rect.width), "height": .number(rect.height)
         ])
+    }
+
+    private static func rect(of fields: [JSONName: JSONValue]) -> Rect {
+        Rect(
+            x: number(fields["x"]) ?? 0,
+            y: number(fields["y"]) ?? 0,
+            width: number(fields["width"]) ?? 0,
+            height: number(fields["height"]) ?? 0
+        )
     }
 
     private static func isMaterial(_ view: NSView) -> Bool {

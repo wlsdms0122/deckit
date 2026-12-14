@@ -20,8 +20,9 @@ import DeckitSystem
 // told by `closing`. Its sites' notifications and clipboard are deckit's script's in their world (WebTabScript.site):
 // a notification is shown where `notifying` shows it, `permitting` tells whether a site may have one, `held` what
 // sites have as each document starts, and the clipboard is read by `reading` and written by `writing`.
+// Given a `reader`, every document of its main frame starts with it in deckit's world.
 @MainActor
-final class WebTab: NSObject, Page {
+final class WebTab: NSObject, Page, ReadPage {
     // MARK: - Property
     // What a page goes to itself; any other scheme is an app's.
     private static let shown: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
@@ -83,6 +84,7 @@ final class WebTab: NSObject, Page {
     // What the documents of the page start with, as `held` tells it, and the words of documents waiting to be let
     // have notifications.
     private var starting = "{}"
+    private let reader: String?
     private var news: [(origin: String, waiting: CheckedContinuation<Bool, Never>)] = []
 
     // A notification a site showed, and its word waiting for its click.
@@ -102,6 +104,7 @@ final class WebTab: NSObject, Page {
         inPage: Bool,
         embedder: any Page,
         store: WKWebsiteDataStore,
+        reader: String?,
         configuration: WKWebViewConfiguration = WKWebViewConfiguration()
     ) {
         self.id = id
@@ -109,11 +112,12 @@ final class WebTab: NSObject, Page {
         self.session = session
         self.inPage = inPage
         self.embedder = embedder
+        self.reader = reader
         configuration.websiteDataStore = store
         configuration.userContentController = WKUserContentController()
         // A page opens a window only just after a key or mouse press in it, as a browser blocks a popup otherwise.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        Self.addScripts(to: configuration.userContentController, held: "{}")
+        Self.addScripts(to: configuration.userContentController, held: "{}", reader: reader)
         let view = TabView(frame: .zero, configuration: configuration)
         self.view = view
         super.init()
@@ -144,6 +148,15 @@ final class WebTab: NSObject, Page {
     }
 
     // MARK: - Public
+    var isClosed: Bool { isGone }
+
+    // The value of `globalThis.deckitReader?.<call>` in the page's main frame, deckit's world; nil once it is closed,
+    // where it is null or the evaluation throws.
+    func reader(_ call: String) async -> JSONValue? {
+        guard !isGone else { return nil }
+        return await PageReader.ask(call, of: view)
+    }
+
     var isBlank: Bool {
         guard let url = view.url else { return true }
         return Site.isBlank(url.absoluteString)
@@ -334,10 +347,10 @@ final class WebTab: NSObject, Page {
         starting = held
         let controller = view.configuration.userContentController
         controller.removeAllUserScripts()
-        Self.addScripts(to: controller, held: held)
+        Self.addScripts(to: controller, held: held, reader: reader)
     }
 
-    private static func addScripts(to controller: WKUserContentController, held: String) {
+    private static func addScripts(to controller: WKUserContentController, held: String, reader: String?) {
         let script = WKUserScript(
             source: WebTabScript.source,
             injectionTime: .atDocumentStart,
@@ -352,6 +365,7 @@ final class WebTab: NSObject, Page {
             in: .page
         )
         controller.addUserScript(site)
+        if let reader { controller.addUserScript(PageReader.script(reader)) }
     }
 
     // The address of the frame an action comes of, as its origin: WebKit gives none for some.

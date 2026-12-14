@@ -10,6 +10,7 @@ import Foundation
 import Testing
 import Deck
 import DeckitSystem
+import DeckitWeb
 @testable import DeckitShell
 
 // What a seat reads of the desktop changing: the lines since a mark, and the mark told once a frame.

@@ -71,6 +71,40 @@ struct AttachTests {
         #expect(seen() == ["1 false"], "a key where no window is key is input of none: main comes in front, not key")
     }
 
+    @Test("a press and a let go of the mouse in a window go on to the window, the shell's keys hearing none")
+    func pointerPassed() throws {
+        // Given
+        let stage = Stage()
+        let host = HostWindow(kind: .titled, size: CGSize(width: 1280, height: 800), title: "", activates: false)
+        stage.place(in: host)
+        let sut = Attach(
+            folders: RecordingMachine(),
+            reveal: RecordingMachine(),
+            floating: RecordingMachine(),
+            keys: RecordingMachine(),
+            stage: stage
+        )
+        let events = [NSEvent.EventType.leftMouseDown, .leftMouseUp].compactMap { type in
+            NSEvent.mouseEvent(
+                with: type,
+                location: CGPoint(x: 40, y: 40),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: host.window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: type == .leftMouseDown ? 1 : 0
+            )
+        }
+
+        // When
+        let took = events.map(sut.input.took)
+
+        // Then
+        #expect(took == [false, false], "the shell takes no press of the mouse: it goes on to the window")
+    }
+
     @Test("the shell reads the fields of the desktop, the view, the icon, the keywords, then the styles")
     func fields() {
         // Given

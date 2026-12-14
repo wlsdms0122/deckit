@@ -3757,7 +3757,18 @@ async function run(app, named = []) {
 
     if (runs('input'))
         try {
-            await INPUT.run({ check, main, laidNow, desktopLaid, windowsNow, open });
+            await INPUT.run({
+                check,
+                putInput: app.putInput,
+                pageAt: app.pageAt,
+                mouse: app.mouse,
+                mouseAt: app.mouseAt,
+                inputTold: app.inputTold,
+                laidNow,
+                desktopLaid,
+                windowsNow,
+                open,
+            });
         } catch (error) {
             check("input: a seat's input was put", false, error.stack);
         }
@@ -3801,7 +3812,14 @@ async function run(app, named = []) {
 
     if (runs('read'))
         try {
-            await READ.run({ check, main, evaluateBody, open });
+            await READ.run({
+                check,
+                targets: app.targets,
+                putInput: app.putInput,
+                evaluateBody,
+                capture: app.capture,
+                open,
+            });
         } catch (error) {
             check('read: a page was read', false, error.stack);
         }

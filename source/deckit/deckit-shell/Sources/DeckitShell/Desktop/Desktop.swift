@@ -232,7 +232,7 @@ public final class Desktop {
         }
     }
     private var look = FrameLook(Token.of(dark: true))
-    let stage: any DesktopStage
+    public let stage: any DesktopStage
     private let machine: any MachineFloating & MachineScreen
     let overlay: Overlay
     var manager = WindowManager<String, Int, String>()

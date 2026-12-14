@@ -2,7 +2,7 @@
 // connects to it, and each call is a JSON line `{ id, kind, ... }` answered `{ id, value }` or `{ id, error }`. Mod
 // pages go by their mod's id, web pages by their number.
 const net = require('net');
-const { sleep, until, parses, THROWN, GATHER, SURFACE, ALT, CTRL, META, SHIFT } = require('./devtools.js');
+const { laidOf, sleep, until, parses, THROWN, GATHER, SURFACE, ALT, CTRL, META, SHIFT } = require('./devtools.js');
 
 const ANSWER = 15000;
 const MODIFIERS = [
@@ -175,9 +175,21 @@ function connect({ port }) {
             if (Array.isArray(told)) surfaces[id] = told;
             named[id] = surfaces[id] ?? null;
         }
-        return { windows, urls, named };
+        return { windows, urls, named, host: answer.value.host };
     }
+    const laidNow = async () => laidOf(await laid());
+    // The host window's desktop, as devtools.js has it: the first stage of the window the desktop is drawn in.
+    const desktopLaid = async () => {
+        const found = await laid();
+        const window = laidOf(found).find(({ id }) => id === found.host);
+        const stage = window?.stages[0];
+        return stage ? { ...stage, window: window.id, width: window.width, height: window.height } : null;
+    };
     const pageAt = async (window, at) => valueOf(await call('pageAt', { window, ...at }));
+    const putInput = async (page, event) => valueOf(await call('putInput', { page: idOf(page), event }));
+    // A picture of `layers`, each `{ page, frame }` from the bottom, `rect` of them at `scale` pixels a point: a PNG in
+    // base64.
+    const capture = async (layers, { rect, scale }) => valueOf(await call('capture', { layers, rect, scale }));
     // The answer's value, or its error thrown.
     const valued = (answer) => {
         if ('error' in answer) throw new Error(answer.error);
@@ -187,6 +199,13 @@ function connect({ port }) {
     const panels = async () => valued(await call('panels', {}));
     const mouse = async (page, event) =>
         valueOf(await call('mouse', { page: idOf(page), button: 0, clicks: 1, ...event }));
+    // The machine's `type` at a point `at` of the desktop, handed to the host window at that point of its content,
+    // where the desktop's stage lies, and hit tested there.
+    const mouseAt = async (type, { x, y }) => {
+        const { rect } = await desktopLaid();
+        return valueOf(await call('mouseAt', { type, x: rect.x + x, y: rect.y + y, button: 0, clicks: 1 }));
+    };
+    const inputTold = async () => valued(await call('inputTold', {}));
     async function materialsNow() {
         const found = await laid();
         return (found.windows ?? [])
@@ -228,13 +247,16 @@ function connect({ port }) {
         thrown,
         close,
         laid,
-        laidNow: notYet('laidNow'),
-        desktopLaid: notYet('desktopLaid'),
+        laidNow,
+        desktopLaid,
         windows,
         panels,
         pageAt,
-        capture: notYet('capture'),
+        putInput,
+        capture,
         mouse,
+        mouseAt,
+        inputTold,
         boxes: notYet('boxes'),
         answer: notYet('answer'),
         materials,
