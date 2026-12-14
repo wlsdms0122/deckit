@@ -341,7 +341,7 @@ function connect({ port, shots, module }) {
     const load = (page, url) => main(`return webkit.load(${page}, ${JSON.stringify(url)})`);
     // `{ files, x, y }` dropped on the page `page` at its point.
     const drop = (page, payload) => main(`return webkit.sendDrop(${page}, ${JSON.stringify(payload)})`);
-    // The id of the page the host's key window shows, or null.
+    // The id of the host's key window, or null.
     const keyWindow = () => main('return webkit.keyWindow() ?? null');
     // The text of the file `name` in the app's downloads folder, or null.
     const downloaded = (name) =>

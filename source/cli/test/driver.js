@@ -1,7 +1,9 @@
 // A client of the native app's driver, with the shape of devtools.js's: it listens on 127.0.0.1 at `port`, the app
 // connects to it, and each call is a JSON line `{ id, kind, ... }` answered `{ id, value }` or `{ id, error }`. Mod
 // pages go by their mod's id, web pages by their number.
+const fs = require('fs');
 const net = require('net');
+const path = require('path');
 const { laidOf, sleep, until, parses, THROWN, GATHER, SURFACE, ALT, CTRL, META, SHIFT } = require('./devtools.js');
 
 const ANSWER = 15000;
@@ -235,6 +237,14 @@ function connect({ port }) {
         server.close();
     };
 
+    // The text of the file `name` in the app's downloads folder, `<DECKIT_DATA>/downloads` in a test run, or null.
+    const downloaded = async (name) => {
+        const file = path.join(process.env.DECKIT_DATA, 'downloads', name);
+        return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+    };
+    // The app holds the system's notifications in a test run.
+    const systemNotifications = async () => false;
+
     return {
         targets,
         page,
@@ -261,6 +271,14 @@ function connect({ port }) {
         answer: notYet('answer'),
         materials,
         evaluateBody,
+        strip: notYet('strip'),
+        desktopKey: notYet('desktopKey'),
+        load: notYet('load'),
+        drop: notYet('drop'),
+        keyWindow: notYet('keyWindow'),
+        downloaded,
+        menuRoles: notYet('menuRoles'),
+        systemNotifications,
     };
 }
 
