@@ -99,6 +99,8 @@ public final class WebPages {
     public var pressed: ((any Page) -> Void)?
     // Where each web page laid in a mod's page shows, by id: the page its element is in and its frame there.
     private var places: [Int: Place] = [:]
+    // The web page whose element holds the focus of the document it is laid in, by that document's view.
+    private var holding: [ObjectIdentifier: Int] = [:]
     // The windows handed to their mod's pages that none has shown yet, by id.
     private var handed: Set<Int> = []
     // The web pages shown apart, by id.
@@ -589,6 +591,7 @@ public final class WebPages {
         guard tabs.removeValue(forKey: tab.id) != nil else { return }
         handed.remove(tab.id)
         places[tab.id] = nil
+        unhold(tab)
         tab.close()
         dialogs?.ended(tab)
         for (id, question) in questions where question.tab == tab.id { settle(id, false) }
@@ -821,6 +824,7 @@ extension WebPages: PageEnvironment {
             tab.view.takeKeyboard()
 
         case "web-unfocus":
+            unhold(tab)
             tab.view.window?.makeFirstResponder(page.view)
 
         case "web-remove":
@@ -861,7 +865,39 @@ extension WebPages: PageEnvironment {
             Self.told(tab, "press")
             self?.pressed?(tab)
         }
-        tab.focused = { tab in Self.told(tab, "focus") }
+        tab.focused = { [weak self] tab in
+            Self.told(tab, "focus")
+            self?.hold(tab)
+        }
+    }
+
+    // The web page `tab` holds the focus of the document its element is in: as that document's view takes the
+    // keyboard back neither pressed nor given it, the web page takes it, as the element with the focus does.
+    private func hold(_ tab: WebTab) {
+        guard let web = places[tab.id]?.web as? WebPageView else { return }
+        holding[ObjectIdentifier(web)] = tab.id
+        web.onRegain = { [weak self, weak web] in
+            guard let self, let web else { return }
+            handOn(web)
+        }
+    }
+
+    private func unhold(_ tab: WebTab) {
+        holding = holding.filter { $0.value != tab.id }
+    }
+
+    // The keyboard `web` took back, handed on to the web page whose element holds its document's focus, once
+    // `web` is done taking it.
+    private func handOn(_ web: WebPageView) {
+        guard let id = holding[ObjectIdentifier(web)], let tab = tabs[id], places[id]?.web === web,
+            !tab.view.isHidden
+        else {
+            return
+        }
+        Task { @MainActor [weak web, weak tab] in
+            guard let web, let tab, web.window?.firstResponder === web else { return }
+            tab.view.takeKeyboard()
+        }
     }
 
     // The web page `tab` shown at `frame` in the page `over` its element is in, a mod's page or a surface of it, or
