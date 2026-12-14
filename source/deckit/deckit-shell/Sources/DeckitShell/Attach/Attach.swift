@@ -133,6 +133,7 @@ public final class Attach {
     // How the pages that open a document beside them are read.
     let read: PageRead
     private let keys: Keys
+    private let passedKeys: PassedKeys
     private var titling = 0 // the titles asked: one named after a later was asked is told nothing
     private var seatOf: (String) -> OpenSeat? = { _ in nil } // the seat open whose devices a source names
     private var teller: SeatTeller? // what tells a seat an output
@@ -188,7 +189,9 @@ public final class Attach {
         desktop.onChildren = { [weak region] pages in region?.show(pages) }
         let keys = Keys(desktop: desktop, machine: machineKeys, state: state) { page in (page as? ModPage)?.mod }
         self.keys = keys
-        input = InputMonitor { [weak keys] _ in keys }
+        let passedKeys = PassedKeys(keys: keys)
+        self.passedKeys = passedKeys
+        input = InputMonitor { [weak passedKeys] _ in passedKeys }
         input.listeners.append { [weak desktop, weak keys] event, page in
             guard [.keyDown, .keyUp, .flagsChanged].contains(event.type) else { return }
             keys?.heard(event, in: page)
@@ -246,11 +249,12 @@ public final class Attach {
     }
 
     // The web pages mods' pages show apart, each shown in a window on the desktop, and those they lay in a page, each
-    // of the window whose content it is laid over.
+    // of the window whose content it is laid over, a key one does not handle going to the page it is laid in first.
     public func bind(_ web: WebPages) {
         web.showApart = { [weak self] apart in self?.windows.show(apart) }
         web.pressed = { [weak self] page in self?.windows.pressed(page) }
         web.placed = { [weak self] _ in self?.desktop.pagePlaced() }
+        passedKeys.web = web
         windows.pageFor = { [weak web] page in web?.pageFor(page) }
         windows.placeOf = { [weak web] page in
             web?.placeOf(page).map { place in

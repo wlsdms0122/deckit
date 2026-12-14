@@ -283,6 +283,18 @@ public final class WebPages {
         tabs[id]?.view
     }
 
+    // `event`, a key down the web page whose view holds `view` did not handle, to the page its element is in, as a
+    // cancelable `keydown` at that page's element with the keyboard, in deckit's world: taken where one cancelled it,
+    // else on to the page that page's element is in, and past the top to `otherwise`, as too where it cannot be
+    // dispatched. False for a view of no web page laid in a page, left to the caller.
+    public func passOn(_ event: NSEvent, from view: NSView, otherwise: @escaping @MainActor (NSEvent) -> Void) -> Bool {
+        let tab = tabs.values.first { tab in view === tab.view || view.isDescendant(of: tab.view) }
+        guard let tab, places[tab.id]?.over != nil else { return false }
+        passUp(event, from: tab, otherwise: otherwise)
+
+        return true
+    }
+
     // Whether a site may have `name` in `session`, or in one that is no mod's for nil: what it is let have without
     // asking, or what the mod let it have when it is asked, each only while the mod is granted the permission of the
     // system's that guards it, where one does.
@@ -858,12 +870,67 @@ extension WebPages: PageEnvironment {
         if let over, tab.view.superview !== over.view { over.view.addSubview(tab.view) }
         tab.view.frame = frame
         tab.view.isHidden = !visible || over == nil
-        places[tab.id] = over.flatMap { over in visible ? Place(over: over.page, frame: frame) : nil }
+        places[tab.id] = over.flatMap { over in
+            visible ? Place(over: over.page, web: over.view as? WKWebView, frame: frame) : nil
+        }
         placed?(tab)
+    }
+
+    // `event` to the page web page `page` is laid in, then on up from it while none cancels it, then to `otherwise`.
+    private func passUp(_ event: NSEvent, from page: AnyObject, otherwise: @escaping @MainActor (NSEvent) -> Void) {
+        guard let tab = page as? WebTab, let place = places[tab.id], let over = place.over, let web = place.web else {
+            otherwise(event)
+            return
+        }
+        Task { [weak self] in
+            switch await Self.keyDown(event, at: web) {
+            case true?:
+                return
+            case false?:
+                if let self {
+                    passUp(event, from: over, otherwise: otherwise)
+                } else {
+                    otherwise(event)
+                }
+            case nil:
+                otherwise(event)
+            }
+        }
+    }
+
+    // A key down at the element with the keyboard in the document of `web`, as its listeners hear one: whether one
+    // cancelled it, nil where it could not be dispatched.
+    private static func keyDown(_ event: NSEvent, at web: WKWebView) async -> Bool? {
+        let flags = event.modifierFlags
+        let options: [String: Any] = [
+            "code": KeyCode(event.keyCode).name,
+            "key": event.charactersIgnoringModifiers ?? "",
+            "metaKey": flags.contains(.command),
+            "ctrlKey": flags.contains(.control),
+            "altKey": flags.contains(.option),
+            "shiftKey": flags.contains(.shift),
+            "bubbles": true,
+            "cancelable": true,
+            "composed": true
+        ]
+        let source = """
+            const event = new KeyboardEvent('keydown', options);
+            (document.activeElement ?? document).dispatchEvent(event);
+            return event.defaultPrevented;
+            """
+        let cancelled = try? await web.callAsyncJavaScript(
+            source,
+            arguments: ["options": options],
+            in: nil,
+            contentWorld: WebTabScript.world
+        )
+
+        return cancelled as? Bool
     }
 
     private struct Place {
         weak var over: AnyObject?
+        weak var web: WKWebView?
         let frame: CGRect
     }
 

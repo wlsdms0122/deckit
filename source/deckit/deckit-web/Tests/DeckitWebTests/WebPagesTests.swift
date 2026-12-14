@@ -737,6 +737,63 @@ struct WebPagesTests {
         #expect(try await refused.value == "NotAllowedError")
     }
 
+    @Test(
+        "a key a laid web page did not handle goes to the page its element is in, taken where cancelled, else on",
+        .timeLimit(.minutes(1))
+    )
+    func passOn() async throws {
+        // Given
+        let (web, _, _) = try make()
+        let page = ModPage(
+            mod: "laying",
+            folder: folder,
+            store: ModPage.store(key: UUID().uuidString, name: "deckit:test:laying"),
+            script: ""
+        )
+        identity.add(page, mod: PageMod(id: "laying", granted: []))
+        let id = try web.show(in: page, session: "main")
+        let frame: JSONValue = .object(["x": .number(0), "y": .number(0), "width": .number(80), "height": .number(60)])
+        let place: JSONValue = .object(["id": .number(Double(id)), "frame": frame, "visible": .bool(true)])
+        web.page(page, told: place, on: "web-place")
+        let container = try #require(page.view as? WKWebView)
+        let closes = "document.addEventListener('keydown', (event) => {"
+            + " if (event.metaKey && event.code === 'KeyW') { event.preventDefault(); document.title = 'closed'; } });"
+        _ = try await container.callAsyncJavaScript(closes, arguments: [:], in: nil, contentWorld: .page)
+        let tab = try #require(web.view(of: id))
+        let key = { (characters: String, code: UInt16) in
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: .command,
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                characters: characters,
+                charactersIgnoringModifiers: characters,
+                isARepeat: false,
+                keyCode: code
+            )
+        }
+        let (passed, pass) = AsyncStream<String>.makeStream()
+        let otherwise: @MainActor (NSEvent) -> Void = { event in pass.yield(event.charactersIgnoringModifiers ?? "") }
+
+        // When
+        let closing = web.passOn(try #require(key("w", 13)), from: tab, otherwise: otherwise)
+        while try await container.evaluateJavaScript("document.title") as? String != "closed" {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let quitting = web.passOn(try #require(key("q", 12)), from: tab, otherwise: otherwise)
+        var heard = passed.makeAsyncIterator()
+        let first = await heard.next()
+        let apart = web.passOn(try #require(key("w", 13)), from: NSView(), otherwise: otherwise)
+
+        // Then
+        #expect(closing && quitting)
+        #expect(first == "q")
+        #expect(!apart)
+        page.close()
+    }
+
     // MARK: - Private
     // The web pages, over a passage two fake mod's pages speak on: `files` granted system.files and `granted`, `plain`
     // nothing.
