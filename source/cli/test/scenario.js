@@ -249,7 +249,14 @@ async function walk({
     overlayOf,
     compose,
     targets,
-    main,
+    mouse: mouseIn,
+    laid: laidTrees,
+    load,
+    drop,
+    keyWindow,
+    downloaded,
+    menuRoles,
+    systemNotifications,
     webPage,
     thrown,
     logged,
@@ -495,7 +502,7 @@ async function walk({
         // `switcher`, another's id, or `none` where the app has none and another app has the keyboard, and the mod of
         // the desktop's key window.
         const keyboardNow = async (list) => {
-            const [laid, key] = [await laidNow(), await main('return webkit.keyWindow() ?? null')];
+            const [laid, key] = [await laidNow(), await keyWindow()];
             const holding = (test) =>
                 laid.filter(({ stages }) => stages.some(({ pages: each }) => each.some(test))).map(({ id }) => id);
             const own = holding(({ opener }) => opener.startsWith('deckit://switcher.mod'));
@@ -598,8 +605,15 @@ async function walk({
         {
             const tab = (shift) => ({ code: 'Tab', key: 'Tab', alt: true, shift: !!shift });
             const letGo = { code: 'AltLeft', key: '' };
-            const sent = (id, keys) =>
-                main(keys.map((each) => `webkit.sendKey(${Number(id)}, ${JSON.stringify(each)});`).join(' '));
+            const sent = async (id, keys) => {
+                const session = await pageById(id);
+                for (const { key, code, alt, ctrl, meta, shift } of keys)
+                    await session?.key(
+                        key,
+                        code,
+                        (alt ? ALT : 0) | (ctrl ? CTRL : 0) | (meta ? META : 0) | (shift ? SHIFT : 0)
+                    );
+            };
             const keyPage = async () => (await windowOf(await until(keyMod, 3000)))?.id;
             const tapped = async () => {
                 const was = await keyMod();
@@ -1102,7 +1116,9 @@ async function walk({
         // The menu is glass: the host lays a material under it, rounded as the menu is, at all of it once the menu is
         // still, and takes it off once the menu has closed.
         const menuMaterials = async (still = /./) =>
-            (await main(`return webkit.windows().map((id) => webkit.tree(id)).join('\\n')`))
+            ((await laidTrees()).windows || [])
+                .map(({ tree }) => tree)
+                .join('\n')
                 .split('\n')
                 .filter((line) => /^ *MaterialView .* radius 10(\.0)? material/.test(line) && still.test(line)).length;
         const laidUnder = await until(() => menuMaterials(/ material \d+$/), 2000);
@@ -1293,8 +1309,8 @@ async function walk({
             const box = head.getBoundingClientRect();
             return { x: box.left + 20, y: box.top + 10 };
         })()`);
-        const dropped = JSON.stringify({ files: [fs.realpathSync(notMod)], ...modsHead });
-        const dropping = main(`return webkit.sendDrop(${settingsId}, ${dropped})`);
+        const dropped = { files: [fs.realpathSync(notMod)], ...modsHead };
+        const dropping = drop(settingsId, dropped);
         const covered = await until(
             () => settings.evaluate(`getComputedStyle(document.querySelector('.settings-drop')).opacity === '1'`),
             1000
@@ -1312,7 +1328,7 @@ async function walk({
             await settingsOverlay?.evaluate(toastText)
         );
         // A second refusal stacks on the first, at the bottom right of the page, clear of its title bar.
-        await main(`return webkit.sendDrop(${settingsId}, ${dropped})`);
+        await drop(settingsId, dropped);
         const stackOf = `(() => {
             const toasts = [...document.querySelectorAll('.deckit-toast')];
             const stack = document.querySelector('.deckit-toasts')?.getBoundingClientRect();
@@ -1343,8 +1359,8 @@ async function walk({
         );
         fs.writeFileSync(path.join(needsAbsent, 'main.js'), 'module.exports = class { start() {} };\n');
         fs.writeFileSync(path.join(needsAbsent, 'package.toml'), '[dependencies]\nabsent-mod = "1.2"\n');
-        const droppedNeeds = JSON.stringify({ files: [fs.realpathSync(needsAbsent)], ...modsHead });
-        await main(`return webkit.sendDrop(${settingsId}, ${droppedNeeds})`);
+        const droppedNeeds = { files: [fs.realpathSync(needsAbsent)], ...modsHead };
+        await drop(settingsId, droppedNeeds);
         const unmetOf = `(() => {
             const notice = document.querySelector('.settings-mods .deckit-notice');
             return notice && !notice.hidden && {
@@ -1487,8 +1503,7 @@ async function walk({
         const movedBy = (rect) => rect?.x === movedFrom?.x + 36 && rect.y === movedFrom.y + 12;
         if (dragFrom && movedFrom) {
             const contentId = (await windowsNow()).find(({ mod }) => mod === 'browser').content;
-            const mouse = (type, { x, y }) =>
-                main(`return webkit.sendMouse(${contentId}, ${JSON.stringify({ type, x, y })})`);
+            const mouse = (type, { x, y }) => mouseIn(contentId, { type, x, y });
             await mouse('down', dragFrom);
             await mouse('dragged', { x: dragFrom.x + 36, y: dragFrom.y + 12 });
             // The window has moved under the pointer: the point it is let go at is where it was pressed in the page.
@@ -1528,7 +1543,7 @@ async function walk({
         });
         await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
         const shownPageId = await browser?.evaluate(shownPage);
-        const download = () => main(`return webkit.load(${shownPageId}, 'http://127.0.0.1:${server.address().port}/')`);
+        const download = () => load(shownPageId, `http://127.0.0.1:${server.address().port}/`);
         const answerDownload = (label) =>
             until(async () => {
                 const overlay = await overlayOf(browserPage);
@@ -1555,20 +1570,13 @@ async function walk({
             refusedTitle === 'Download “report.csv”?' && askedTitle === refusedTitle,
             [refusedTitle, askedTitle]
         );
-        const downloaded = await until(
-            () =>
-                main(`const file = require('path').join(require('electron').app.getPath('downloads'), 'report.csv');
-                    return require('fs').existsSync(file) && require('fs').readFileSync(file, 'utf8')`),
-            5000
-        );
+        const report = await until(() => downloaded('report.csv'), 5000);
         server.close();
-        const refusedWritten = await main(
-            `return require('fs').existsSync(require('path').join(require('electron').app.getPath('downloads'), 'report (2).csv'))`
-        );
+        const refusedWritten = (await downloaded('report (2).csv')) !== null;
         check(
             'a file a site hands over is downloaded under its name, and one refused is not',
-            downloaded === 'a,b\n1,2\n' && refusedWritten === false,
-            [downloaded, refusedWritten]
+            report === 'a,b\n1,2\n' && refusedWritten === false,
+            [report, refusedWritten]
         );
         check('the tab that downloaded stays on its page', (await shownAt()) === FRONT_TAB, await shownAt());
         // A window a tab's page opens is a tab after it that is the site's window: the page holds it and the window
@@ -1594,7 +1602,7 @@ async function walk({
             const tabs = `document.querySelectorAll('.browser-row-label').length`;
             const tabsBefore = await browser?.evaluate(tabs);
             const openerId = await browser?.evaluate(shownPage);
-            await main(`return webkit.load(${openerId}, '${openerPage}')`);
+            await load(openerId, openerPage);
             await until(
                 async () => (await shownAt()) === openerPage && !(await webPage(openerId).state())?.loading,
                 5000
@@ -1655,8 +1663,7 @@ async function walk({
                 );
             }
             const press = async () => {
-                for (const type of ['down', 'up'])
-                    await main(`return webkit.sendMouse(${openerId}, { type: '${type}', x: 40, y: 40 })`);
+                for (const type of ['down', 'up']) await mouseIn(openerId, { type, x: 40, y: 40 });
             };
             await press();
             const titled = async () => (await webPage(openerId).state())?.title;
@@ -1689,7 +1696,7 @@ async function walk({
                 const id = await browser?.evaluate(shownPage);
                 return id !== openerId && id;
             }, 3000);
-            await main(`return webkit.load(${windowId}, '${openerPage}moved')`);
+            await load(windowId, `${openerPage}moved`);
             const moved = await until(
                 async () => (await webPage(windowId).state())?.url === `${openerPage}moved`,
                 5000
@@ -1711,7 +1718,7 @@ async function walk({
             }
             site.close();
             await pressTab(openerPage);
-            await main(`return webkit.load(${openerId}, '${FRONT_TAB}')`);
+            await load(openerId, FRONT_TAB);
             await until(async () => (await shownAt()) === FRONT_TAB, 5000);
         }
         // A link to a file that opens a tab: the tab, which shows no page, closes once the download is asked about, and
@@ -1739,22 +1746,16 @@ async function walk({
             const tabs = `document.querySelectorAll('.browser-row-label').length`;
             const tabsBefore = await browser?.evaluate(tabs);
             const linkPageId = await browser?.evaluate(shownPage);
-            await main(`return webkit.load(${linkPageId}, '${linkPage}')`);
+            await load(linkPageId, linkPage);
             await until(
                 async () => (await shownAt()) === linkPage && !(await webPage(linkPageId).state())?.loading,
                 5000
             );
-            for (const type of ['down', 'up'])
-                await main(`return webkit.sendMouse(${linkPageId}, { type: '${type}', x: 40, y: 40 })`);
+            for (const type of ['down', 'up']) await mouseIn(linkPageId, { type, x: 40, y: 40 });
             const opened = await until(async () => (await browser?.evaluate(tabs)) === tabsBefore + 1, 3000);
             const asked = await answerDownload('Download');
             const closed = await until(async () => (await browser?.evaluate(tabs)) === tabsBefore, 3000);
-            const saved = await until(
-                () =>
-                    main(`const file = require('path').join(require('electron').app.getPath('downloads'), 'opened.csv');
-                        return require('fs').existsSync(file) && require('fs').readFileSync(file, 'utf8')`),
-                5000
-            );
+            const saved = await until(() => downloaded('opened.csv'), 5000);
             check(
                 'a tab a link opened for a file closes once the download is asked, and the file is saved',
                 opened && asked === 'Download “opened.csv”?' && closed && saved === 'c,d\n3,4\n',
@@ -1763,13 +1764,12 @@ async function walk({
             check('the tab with the link stays on its page', (await shownAt()) === linkPage, await shownAt());
             // A link to a file that fails before it is answered is listed as failed, and its tab stays on its page.
             const failingPage = `${linkPage}failing`;
-            await main(`return webkit.load(${linkPageId}, ${JSON.stringify(failingPage)})`);
+            await load(linkPageId, failingPage);
             await until(
                 async () => (await shownAt()) === failingPage && !(await webPage(linkPageId).state())?.loading,
                 5000
             );
-            for (const type of ['down', 'up'])
-                await main(`return webkit.sendMouse(${linkPageId}, { type: '${type}', x: 40, y: 40 })`);
+            for (const type of ['down', 'up']) await mouseIn(linkPageId, { type, x: 40, y: 40 });
             // The site is asked for the file before the tab leaves its page: a load before that drops the download.
             const goneAskedNow = await until(() => goneAsked, 3000);
             check(
@@ -1778,7 +1778,7 @@ async function walk({
                 JSON.stringify({ asked: goneAskedNow, at: await shownAt() })
             );
             site.close();
-            await main(`return webkit.load(${linkPageId}, '${FRONT_TAB}')`);
+            await load(linkPageId, FRONT_TAB);
             await until(async () => (await shownAt()) === FRONT_TAB, 5000);
         }
         // A load refused at its address shows the Browser's failure page in the page's place, at the address that
@@ -1790,7 +1790,7 @@ async function walk({
             await new Promise((resolve) => held.close(resolve));
             const refused = `http://127.0.0.1:${port}/`;
             const tabId = await browser?.evaluate(shownPage);
-            await main(`return webkit.load(${tabId}, ${JSON.stringify(refused)})`);
+            await load(tabId, refused);
             const failureOf = `(() => {
                 const page = document.querySelector('.browser-failure[data-shown]');
                 const tab = document.querySelector('[data-web-page="${tabId}"]');
@@ -1835,7 +1835,7 @@ async function walk({
                 JSON.stringify({ at: await shownAt(), failure: await browser?.evaluate(failureOf) })
             );
             site.close();
-            await main(`return webkit.load(${tabId}, '${FRONT_TAB}')`);
+            await load(tabId, FRONT_TAB);
             await until(async () => (await shownAt()) === FRONT_TAB, 5000);
         }
         // A site that focuses a field of its own as it loads does not take the keyboard from the address being edited;
@@ -1853,7 +1853,7 @@ async function walk({
                 return held?.dataset.webPage ? 'page ' + held.dataset.webPage : held?.className || '';
             })()`;
             await browser?.key('l', 'KeyL', META, 76);
-            await main(`return webkit.load(${tabId}, '${focusing}')`);
+            await load(tabId, focusing);
             await until(async () => (await shownAt()) === focusing && !(await webPage(tabId).state())?.loading, 5000);
             await sleep(600);
             const kept = await browser?.evaluate(holder);
@@ -1878,9 +1878,9 @@ async function walk({
             await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
             const visitedAt = `http://127.0.0.1:${site.address().port}/`;
             const tabId = await browser?.evaluate(shownPage);
-            await main(`return webkit.load(${tabId}, '${visitedAt}')`);
+            await load(tabId, visitedAt);
             await until(async () => (await shownAt()) === visitedAt && !(await webPage(tabId).state())?.loading, 5000);
-            await main(`return webkit.load(${tabId}, '${FRONT_TAB}')`);
+            await load(tabId, FRONT_TAB);
             await until(async () => (await shownAt()) === FRONT_TAB, 5000);
             const browserLayers = await overlayOf(browserPage);
             await browser?.key('l', 'KeyL', META, 76);
@@ -1910,7 +1910,7 @@ async function walk({
             const closed = await browserLayers?.evaluate(`!document.querySelector('.deckit-menu-row')`);
             check('Down and Return open the page offered', opened && closed, { at: await shownAt(), closed });
             site.close();
-            await main(`return webkit.load(${tabId}, '${FRONT_TAB}')`);
+            await load(tabId, FRONT_TAB);
             await until(async () => (await shownAt()) === FRONT_TAB, 5000);
         }
         // A new tab shows the start page, with no web page shown over it, and its address being edited.
@@ -1979,7 +1979,7 @@ async function walk({
                     stages.some(({ pages: laid }) => laid.some(({ id }) => String(id) === String(tabId)))
                 );
             await until(laidPage, 3000);
-            await main(`return webkit.sendKey(${Number(tabId)}, { code: 'KeyW', key: 'w', meta: true })`);
+            await (await pageById(tabId))?.key('w', 'KeyW', META);
             const closedTab = await until(async () => (await browser?.evaluate(tabCount)) === before, 3000);
             check(
                 "⌘W in a tab's web page closes the tab, and the Browser's window stays",
@@ -1993,9 +1993,7 @@ async function walk({
         // The host's menu has the app's items, Quit among them, and the Edit items a text field copies and pastes
         // through, and none for closing or minimizing a window: those are the shell's keys, after the content.
         {
-            const roles =
-                await main(`return require('electron').Menu.getApplicationMenu().items.flatMap(({ submenu }) =>
-                submenu.items.flatMap(({ role }) => (role ? [role.toLowerCase()] : [])))`);
+            const roles = await menuRoles();
             check(
                 "the host's menu quits and edits, and does not close or minimize a window",
                 ['quit', 'copy', 'paste', 'selectall'].every((role) => roles?.includes(role)) &&
@@ -2827,8 +2825,7 @@ async function walk({
             const leftHalf = { ...tileArea, width: Math.round((tileArea.width - 8) / 2) };
             const before = await atRest(browserFrame);
             const contentId = (await windowsNow()).find(({ mod }) => mod === 'browser')?.content;
-            const mouse = (type, { x, y }) =>
-                main(`return webkit.sendMouse(${contentId}, ${JSON.stringify({ type, x, y })})`);
+            const mouse = (type, { x, y }) => mouseIn(contentId, { type, x, y });
             // The pointer on the desktop, held still as the window moves under it: where it is in the page.
             const pointer = { x: tileArea.x, y: Math.round(tileArea.y + tileArea.height / 2) };
             const inPage = (frame) => ({ x: pointer.x - frame.x, y: pointer.y - frame.y });
@@ -3408,7 +3405,7 @@ async function walk({
             // 8 under the bar, 360 wide, in a view that takes no keyboard, while the app is not in front; the item
             // counts it. A press on it runs the command it names on its sender and takes it away, its view with it.
             // Nothing is posted where the run would raise a notification of the system's.
-            const quiet = (await main(`return require('electron').Notification.isSupported()`)) === false;
+            const quiet = (await systemNotifications()) === false;
             check("a run raises none of the system's notifications", quiet, JSON.stringify({ quiet }));
             if (quiet) {
                 const toastsPage = async () => {
@@ -3483,7 +3480,7 @@ async function walk({
         const zone = await probeWindow.evaluate(
             `(() => { const box = document.getElementById('drop').getBoundingClientRect(); return { x: box.left + 10, y: box.top + 10 }; })()`
         );
-        await main(`return webkit.sendDrop(${probeId}, ${JSON.stringify({ files: droppedFiles, ...zone })})`);
+        await drop(probeId, { files: droppedFiles, ...zone });
         const drop = await until(
             async () => (await probe.evaluate('document.documentElement.dataset.dropped')) || false,
             4000
@@ -3716,7 +3713,7 @@ function areasFor(named = []) {
 // Runs the areas `named`, with those they need, on the app as it just started: all of them for none named.
 // `endCore()`, where the client offers it, kills the app's core, as a crash would. Answers the checks, `{ name, ok, detail }` each.
 async function run(app, named = []) {
-    const { page, main, pageById, compose, endCore, logged, home, evaluateBody, materials } = app;
+    const { page, pageById, compose, endCore, logged, home, evaluateBody, materials, systemNotifications } = app;
     const chosen = areasFor(named);
     const runs = (name) => chosen.includes(name);
     const report = [];
@@ -3784,7 +3781,7 @@ async function run(app, named = []) {
                 check,
                 home,
                 logged,
-                main,
+                systemNotifications,
                 evaluateBody,
                 windowsNow,
                 desktopLaid,

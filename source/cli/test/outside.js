@@ -53,7 +53,7 @@ async function run({
     check,
     home,
     logged,
-    main,
+    systemNotifications,
     evaluateBody,
     windowsNow,
     desktopLaid,
@@ -86,7 +86,7 @@ async function run({
         return { file, ...readKey(fs.readFileSync(file, 'utf8')) };
     };
     const inPage = async (id, script) => {
-        const told = await main(`return webkit.evaluate(${id}, ${JSON.stringify(`return ${script}`)}, 'page')`);
+        const told = await evaluateBody(id, `return ${script}`, 'page');
         try {
             return JSON.parse(told);
         } catch {
@@ -1025,7 +1025,7 @@ async function run({
     // center a seat opens lies over it: where both stand that seat's press reaches the center, and the press of a seat
     // with no center reaches the toast. Nothing is posted where the run would raise a notification of the system's.
     async function toastChecks({ seatA, seatB }) {
-        const quiet = (await main(`return require('electron').Notification.isSupported()`)) === false;
+        const quiet = (await systemNotifications()) === false;
         const mod = await bar.joins();
         check("outside: a run raises none of the system's notifications", quiet && !!mod, JSON.stringify({ quiet }));
         if (!quiet || !mod) return;
