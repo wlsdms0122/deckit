@@ -9,6 +9,7 @@ import AppKit
 import Foundation
 import Network
 import Testing
+import WebKit
 import Deck
 import DeckitWire
 import DeckitSystem
