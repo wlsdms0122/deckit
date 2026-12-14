@@ -20,7 +20,8 @@ let package = Package(
         .executable(name: "DeckitApp", targets: ["DeckitApp"]),
         .executable(name: "packages-Package", targets: ["PackagesPackage"]),
         .executable(name: "editor-FileSystem", targets: ["EditorFileSystem"]),
-        .executable(name: "finder-Disk", targets: ["FinderDisk"])
+        .executable(name: "finder-Disk", targets: ["FinderDisk"]),
+        .executable(name: "note-NotesFolder", targets: ["NoteNotesFolder"])
     ],
     targets: [
         .target(
@@ -155,6 +156,15 @@ let package = Package(
                 "DeckitKit"
             ],
             path: "mods/finder/native/Disk"
+        ),
+        // The Note's module, which deckit build places in that mod's folder as native/NotesFolder.
+        .executableTarget(
+            name: "NoteNotesFolder",
+            dependencies: [
+                "Deckit",
+                "DeckitKit"
+            ],
+            path: "mods/note/native/NotesFolder"
         ),
         .executableTarget(
             name: "DeckitApp",
