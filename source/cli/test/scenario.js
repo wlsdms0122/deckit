@@ -2942,39 +2942,44 @@ async function walk({
         // the page's title and its site, so a page cannot pass for another, and it goes as the mod closes it.
         const webUser = await page('deckit://web-user.mod');
         await webUser?.evaluate(`document.dispatchEvent(new CustomEvent('test-web-open', { detail: '${FRONT_TAB}' }))`);
-        // The desktop's web window: its frame, and the web page laid over it.
+        // The desktop's web window, the window whose content is a site, and its title bar as a seat reads it:
+        // `{ window, bar, title }`.
+        const webReader = await sitting(home, 'web-reader', 'Web Reader');
         const webWindow = async () => {
-            const stack = await stackNow();
-            const at = stack.findIndex(
-                ({ url }, index) => /^https?:/.test(url) && /^frame-\d+$/.test(stack[index - 1]?.name || '')
-            );
-            return at > 0 ? { frame: stack[at - 1], content: stack[at] } : null;
+            const window = (await windowsNow()).find(({ url }) => /^https?:/.test(url || ''));
+            if (!window) return null;
+            const ref = `w${window.id}.bar`;
+            const line = webReader
+                .as('read', 'window', `w${window.id}`)
+                .split('\n')
+                .find((each) => each.endsWith(` ${ref}`));
+            try {
+                const bar = line ? JSON.parse(webReader.as('read', 'node', ref, '--json')).rect : null;
+                return { window, bar, title: /^\s*titlebar "(.*)" w\d+\.bar$/.exec(line ?? '')?.[1] };
+            } catch {
+                return { window, bar: null, title: undefined };
+            }
         };
         const webAt = await until(async () => (await mark(webUser, 'at')) === FRONT_TAB, 8000);
         const shownIn = await until(webWindow, 3000);
-        const titleNow = async () =>
-            (await pageById((await webWindow())?.frame.id))?.evaluate(
-                `document.querySelector('.deckit-window-title:not([hidden])')?.textContent`
-            );
         // The site shows at once; the page's title once it has read it.
         const webTitle = await until(
-            async () => /^\S.* \(example\.com\)$/.test((await titleNow()) || '') && titleNow(),
+            async () => /^\S.* \(example\.com\)$/.test((await webWindow())?.title || '') && (await webWindow()).title,
             5000
         );
-        // The frame's surface is the window grown by its shadow.
-        const SHADOW = 48;
         check(
             "a mod's web window is a window on the desktop, its page under the title bar the shell draws, with its site",
             webAt &&
-                shownIn &&
-                shownIn.content.rect.x === shownIn.frame.rect.x + SHADOW &&
-                shownIn.content.rect.y === shownIn.frame.rect.y + SHADOW + 48 &&
+                !!shownIn?.bar &&
+                shownIn.window.rect.x === shownIn.bar.x &&
+                shownIn.window.rect.y === shownIn.bar.y + shownIn.bar.height &&
                 webTitle === 'Example Domain (example.com)',
             `${await mark(webUser, 'at')} ${webTitle} ${JSON.stringify(shownIn)}`
         );
         await webUser?.evaluate(`document.dispatchEvent(new CustomEvent('test-web-close'))`);
         const webClosed = await until(async () => (await webWindow()) === null, 3000);
         check("a mod's web window goes as the mod closes it", webClosed, JSON.stringify(await webWindow()));
+        await webReader.leaves();
         // What a session's page was given is the session's: read once the page is gone, the cookie it set is sent.
         {
             const site = require('http').createServer((request, response) => {
