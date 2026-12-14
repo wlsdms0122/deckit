@@ -8,10 +8,10 @@
 import Foundation
 import DeckitKit
 
-// What is in a folder, in the order the file system reads it, `.DS_Store` left out and a name that no longer reads
-// left out. Each entry: `name`, `path`, `extension` (lower case, none for a name that starts with its only dot),
-// `link`, `kind` (`file`, `folder`, or `package` for a folder shown as one item), `size` (null for a folder or a
-// dangling link), `mtime` in milliseconds and `hidden`. A link answers of what it points at.
+// What is in a folder, its names in byte order, `.DS_Store` left out and a name that no longer reads left out. Each
+// entry: `name`, `path`, `extension` (lower case, none for a name that starts with its only dot), `link`, `kind`
+// (`file`, `folder`, or `package` for a folder shown as one item), `size` (null for a folder or a dangling link),
+// `mtime` in milliseconds and `hidden`. A link answers of what it points at.
 enum FolderListing {
     private static let packageExtensions: Set<String> = [
         "app",
@@ -51,7 +51,9 @@ enum FolderListing {
                 names.append(name)
             }
         }
-        return names.compactMap { describe(folder, $0) }
+        return names
+            .sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+            .compactMap { describe(folder, $0) }
     }
 
     // The message of a folder that does not read: its errno's name, what it means, and the folder.
