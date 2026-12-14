@@ -128,7 +128,18 @@ async function run({
     check('outside: no user is made under the id of a mod', /editor/.test(asMod ?? ''), String(asMod));
     const started = { contributions: { exportedIn: {}, awaits: {} } };
     const nothing = { message: 'not authenticated', code: -32803, kind: 'NOT_AUTHENTICATED', stage: 'call' };
-    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    // The same value, an object's keys in any order: each app answers them in an order of its own.
+    const sorted = (value) =>
+        Array.isArray(value)
+            ? value.map(sorted)
+            : value && typeof value === 'object'
+              ? Object.fromEntries(
+                    Object.keys(value)
+                        .sort()
+                        .map((key) => [key, sorted(value[key])])
+                )
+              : value;
+    const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
     check('outside: only its owner opens the socket', (fs.statSync(socket).mode & 0o777) === 0o600, '');
     check(
