@@ -18,7 +18,7 @@ const notYet = (name) => async () => {
     throw new Error(`${name}: not yet on the native app (5b2)`);
 };
 
-function connect({ port }) {
+function connect({ port, shots }) {
     const sessions = new Map(); // page id -> session
     const thrown = [];
     const waiting = new Map(); // call id -> its answer's resolve
@@ -83,6 +83,55 @@ function connect({ port }) {
         return Promise.all((await targets()).filter((candidate) => candidate.url.startsWith(match)).map(sessionOf));
     }
 
+    // Pages laid one over another, as they are in a window, drawn into one image: `layers` from the bottom, each {
+    // session, x, y, clips }, its place in the window and the rounded rects `{ rect, radius }` it is cut to there, and
+    // `data` what it draws, a PNG in base64, where it is given. Each is taken clear where it draws nothing.
+    // `crop`, the rect of the window drawn, is the bottom layer's if not given;
+    // `under`, if given, is the source of an async function `(context, scale)` drawing first, in the window's pixels.
+    async function compose(name, layers, { crop = null, under = null } = {}) {
+        const images = [];
+        for (const { session, data = null, x = 0, y = 0, clips = [] } of layers)
+            images.push({ data: data ?? (await session.capture()), x, y, clips });
+        const [bottom] = layers;
+        const png = await bottom.session.evaluate(`(async (images, crop) => {
+            const drawn = await Promise.all(images.map(async ({ data, x, y, clips }) => {
+                const image = new Image();
+                image.src = 'data:image/png;base64,' + data;
+                await image.decode();
+                return { image, x, y, clips };
+            }));
+            const scale = devicePixelRatio;
+            const canvas = document.createElement('canvas');
+            canvas.width = crop ? Math.round(crop.width * scale) : drawn[0].image.naturalWidth;
+            canvas.height = crop ? Math.round(crop.height * scale) : drawn[0].image.naturalHeight;
+            const context = canvas.getContext('2d');
+            if (crop) context.translate(-crop.x * scale, -crop.y * scale);
+            ${under ? `await (${under})(context, scale);` : ''}
+            for (const { image, x, y, clips } of drawn) {
+                context.save();
+                for (const { rect, radius } of clips) {
+                    context.beginPath();
+                    const [left, top] = [rect.x * scale, rect.y * scale];
+                    context.roundRect(left, top, rect.width * scale, rect.height * scale, radius * scale);
+                    context.clip();
+                }
+                context.drawImage(image, x * scale, y * scale);
+                context.restore();
+            }
+            return canvas.toDataURL('image/png').split(',')[1];
+        })(${JSON.stringify(images)}, ${JSON.stringify(crop)})`);
+        if (typeof png === 'string') fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(png, 'base64'));
+    }
+
+    // The session of the overlay `opener`'s page opened beside it (deckit-sdk/shell/overlay), a surface page of the
+    // opener's mod, or null.
+    async function overlayOf(opener) {
+        if (!opener) return null;
+        const [mod] = String(opener.id).split('/');
+        const target = (await targets()).find(({ id }) => id === `${mod}/deckit-overlay`);
+        return target ? sessionOf(target) : null;
+    }
+
     // What `expression` comes to in page `id`'s `world`, its own (`page`) or deckit's (`deckit`), awaited, by value;
     // what it threw as `{ error }`. Statements that are no expression are run, and come to nothing.
     async function evaluateIn(id, expression, world = 'page') {
@@ -131,10 +180,33 @@ function connect({ port }) {
             },
             // The page's content process ended, as a crash ends it.
             crash: () => send('kill'),
-            drag: notYet('drag'),
+            // A drag from the middle of what `from` evaluates to, an element, past the middle of what `to` does, in
+            // small steps.
+            async drag(from, to) {
+                const middle = (expression) =>
+                    this.evaluate(
+                        `(() => {
+                            const r = (${expression}).getBoundingClientRect();
+                            return { x: r.x + r.width / 2, y: r.y + r.height / 2, height: r.height };
+                        })()`
+                    );
+                const start = await middle(from);
+                const end = await middle(to);
+                await mouse('down', start);
+                const steps = 12;
+                const y = end.y + end.height / 3;
+                for (let step = 1; step <= steps; step++) {
+                    await mouse('dragged', { x: start.x, y: start.y + ((y - start.y) * step) / steps });
+                    await sleep(16);
+                }
+                await mouse('up', { x: start.x, y });
+            },
             reload: notYet('reload'),
             capture: notYet('capture'),
-            shot: notYet('shot'),
+            async shot(name) {
+                const png = await this.capture();
+                if (png) fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(png, 'base64'));
+            },
         };
         sessions.set(id, session);
         await watch(session);
@@ -250,8 +322,8 @@ function connect({ port }) {
         page,
         pageById,
         pages,
-        overlayOf: notYet('overlayOf'),
-        compose: notYet('compose'),
+        overlayOf,
+        compose,
         main: notYet('main'),
         webPage,
         thrown,
