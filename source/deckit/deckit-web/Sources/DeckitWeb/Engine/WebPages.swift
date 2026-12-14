@@ -584,6 +584,7 @@ public final class WebPages {
 
     private func report(_ tab: WebTab) {
         guard let page = tab.embedder, tabs[tab.id] === tab else { return }
+        aparts[tab.id]?.retitled(WebLabel.of(title: tab.view.title ?? "", url: tab.view.url?.absoluteString ?? ""))
         passage.tell(page, on: Web.changed, .object(["id": .number(Double(tab.id)), "state": tab.state]))
     }
 
