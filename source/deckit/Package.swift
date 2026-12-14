@@ -19,7 +19,8 @@ let package = Package(
         .executable(name: "deckit", targets: ["DeckitServer"]),
         .executable(name: "DeckitApp", targets: ["DeckitApp"]),
         .executable(name: "packages-Package", targets: ["PackagesPackage"]),
-        .executable(name: "editor-FileSystem", targets: ["EditorFileSystem"])
+        .executable(name: "editor-FileSystem", targets: ["EditorFileSystem"]),
+        .executable(name: "finder-Disk", targets: ["FinderDisk"])
     ],
     targets: [
         .target(
@@ -145,6 +146,15 @@ let package = Package(
                 "DeckitKit"
             ],
             path: "mods/editor/native/FileSystem"
+        ),
+        // The Finder's module, which deckit build places in that mod's folder as native/Disk.
+        .executableTarget(
+            name: "FinderDisk",
+            dependencies: [
+                "Deckit",
+                "DeckitKit"
+            ],
+            path: "mods/finder/native/Disk"
         ),
         .executableTarget(
             name: "DeckitApp",
