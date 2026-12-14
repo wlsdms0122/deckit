@@ -82,6 +82,10 @@ function standIn(file, root) {
     fs.writeFileSync(file, script.join('\n') + '\n', { mode: 0o755 });
 }
 
+// The checks that failed, told even where a check throws.
+const failed = [];
+let count = 0;
+
 async function main() {
     const swift = ['--quiet', '--package-path', CORE, '--scratch-path', SCRATCH, '--product', PRODUCT];
     execFileSync('swift', ['build', ...swift], { stdio: 'inherit' });
@@ -89,8 +93,6 @@ async function main() {
     const { spawnModule } = await import(
         pathToFileURL(path.join(CORE, 'deckit-electron', 'main-process', 'native.js')).href
     );
-    const failed = [];
-    let count = 0;
     const check = (name, ok, seen) => {
         count++;
         if (!ok) failed.push(`FAIL ${name}: ${json(seen)}`);
@@ -294,6 +296,7 @@ async function main() {
 }
 
 main().catch((error) => {
-    console.error(error);
+    for (const line of failed) console.error(line);
+    console.error(`after ${count} checks:`, error);
     process.exit(1);
 });
