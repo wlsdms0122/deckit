@@ -75,8 +75,8 @@ enum FolderListing {
             }
         }
         let fileExtension = fileExtension(name)
-        let folder = !dangling && status.st_mode & S_IFMT == S_IFDIR
-        let kind = !folder ? "file" : packageExtensions.contains(fileExtension) ? "package" : "folder"
+        let isFolder = !dangling && status.st_mode & S_IFMT == S_IFDIR
+        let kind = !isFolder ? "file" : packageExtensions.contains(fileExtension) ? "package" : "folder"
         let modified = Double(status.st_mtimespec.tv_sec) * 1000 + Double(status.st_mtimespec.tv_nsec) / 1_000_000
         return .object([
             "name": .string(name),
@@ -84,7 +84,7 @@ enum FolderListing {
             "extension": .string(fileExtension),
             "link": .bool(link),
             "kind": .string(kind),
-            "size": folder || dangling ? .null : .number(Double(status.st_size)),
+            "size": isFolder || dangling ? .null : .number(Double(status.st_size)),
             "mtime": .number(modified),
             "hidden": .bool(name.hasPrefix("."))
         ])

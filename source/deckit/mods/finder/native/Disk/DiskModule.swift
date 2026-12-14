@@ -121,7 +121,7 @@ final class DiskModule: NativeModule {
         let files: [(String, Value)]
         switch wanted {
         case let .object(members)?:
-            files = Array(members)
+            files = members.map { ($0.key, $0.value) }
         case let .array(values)?:
             files = values.enumerated().map { (String($0.offset), $0.element) }
         default:
