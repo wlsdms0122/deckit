@@ -335,6 +335,20 @@ async function walk({
         );
     };
     const namesOf = (stack) => stack.map(({ url, name }) => name || url.replace(/\/$/, ''));
+    // The pages of the host's stage from the bottom, as `layers` has them; the materials laid among them left out.
+    const layersNow = async () =>
+        ((await desktopLaid())?.layers ?? [])
+            .filter(({ material }) => !material)
+            .map((layer) => ({ url: '', ...layer }));
+    // Where the content of each window, back to front, is in `layers`, -1 where it is not.
+    const contentsAt = async (layers) =>
+        (await windowsNow()).map(({ content }) => layers.findIndex(({ id }) => String(id) === String(content)));
+    // Whether a layer is the overlay of mod `mod`, or its page, by the id the host gives it or its name and url.
+    const isOverlay = (layer, mod) =>
+        String(layer?.id) === `${mod}/deckit-overlay` ||
+        (layer?.name === 'deckit-overlay' && String(layer.opener).startsWith(`deckit://${mod}.mod`));
+    const isModPage = (layer, mod) =>
+        !isOverlay(layer, mod) && (String(layer?.id) === mod || String(layer?.url).startsWith(`deckit://${mod}.mod`));
 
     // Only the background mods, and the mods whose interfaces they use, run as the app starts, Calendar among them and
     // Settings for it, with no window open. The shipped apps and the window probe are each opened as a person opens
@@ -1214,19 +1228,19 @@ async function walk({
         check("a mod's configuration set is kept in Configuration's records", configurationKept, configurationFolder);
         await settings?.evaluate(`${firstSelect}.click()`);
         await until(() => settingsOverlay.evaluate(menus), 2000);
-        // A mod's menu is in its page's overlay, over everything on the desktop, at its window; the mod's
-        // page, which draws nothing there, is under the backdrop.
+        // A mod's menu is in its page's overlay, over everything on the desktop, at its window; the mod's page,
+        // which draws nothing there, is under every window. Each read from the stage's `layers`, as both hosts lay them.
         const settingsFrame = async () => (await windowsNow()).find(({ mod }) => mod === 'settings')?.rect;
         const menuLaid = async () => {
-            const stack = await stackNow();
-            const top = stack.at(-1);
+            const layers = await layersNow();
+            const top = layers.at(-1);
+            const contents = await contentsAt(layers);
+            const page = layers.findIndex((layer) => isModPage(layer, 'settings'));
             return {
-                over: top?.name === 'deckit-overlay' && top.opener.startsWith('deckit://settings.mod'),
+                over: isOverlay(top, 'settings'),
                 at: near(top?.rect, await settingsFrame()),
-                under: ((at) => at > -1 && at < namesOf(stack).indexOf('backdrop'))(
-                    namesOf(stack).findIndex((name) => name.startsWith('deckit://settings.mod'))
-                ),
-                stack: namesOf(stack),
+                under: contents.length > 0 && page < Math.min(...contents),
+                layers: namesOf(layers),
             };
         };
         const floated = await menuLaid();
@@ -1238,19 +1252,25 @@ async function walk({
         await settingsOverlay?.key('Escape', 'Escape', 0, 27);
         await sleep(400);
         check('Escape puts a menu away', !(await settingsOverlay.evaluate(menus)), '');
-        const settled = namesOf(await stackNow());
-        const frames = settled.filter((name) => /^frame-/.test(name));
+        // Each window's frame and buttons are read where the host lays them as pages of their own, and the
+        // desktop's page where it is one.
+        const settled = await layersNow();
+        const settledNames = namesOf(settled);
+        const contents = await contentsAt(settled);
+        const partOf = (kind, id) => settledNames.indexOf(`${kind}-${id}`);
+        const windowIds = (await windowsNow()).map(({ id }) => id);
+        const desktopAt = settledNames.findLastIndex((name) => name.startsWith('deckit://desktop'));
         check(
             "the backdrop is under every window, each window's frame under its content and its buttons over it, and the desktop's page over them, under the panel windows alone",
-            frames.length > 3 &&
-                settled.indexOf('backdrop') < settled.indexOf(frames[0]) &&
-                frames.every(
-                    (name) => settled.indexOf(name.replace('frame-', 'buttons-')) > settled.indexOf(name) + 1
-                ) &&
-                settled
-                    .slice(settled.lastIndexOf('deckit://desktop') + 1)
-                    .every((name) => !/^(frame|buttons)-/.test(name)),
-            JSON.stringify(settled)
+            contents.length > 3 &&
+                contents.every((at, index) => at > -1 && (index === 0 || at > contents[index - 1])) &&
+                settledNames.indexOf('backdrop') < contents[0] &&
+                windowIds.every((id, index) => partOf('frame', id) < contents[index]) &&
+                windowIds.every((id, index) => partOf('buttons', id) < 0 || partOf('buttons', id) > contents[index]) &&
+                (desktopAt < 0 ||
+                    (desktopAt > contents.at(-1) &&
+                        settledNames.slice(desktopAt + 1).every((name) => !/^(frame|buttons)-/.test(name)))),
+            JSON.stringify({ contents, layers: settledNames })
         );
         // A menu opened from a window behind the key window is drawn at that window, over all.
         await show('finder');
