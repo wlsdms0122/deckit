@@ -200,7 +200,7 @@ final class Supervisor {
     private func launch(_ name: String) async throws -> Value {
         if Self.up(try await describe(name)) { throw ModuleError("forge is already running") }
         let given = name == Instances.main ? configuration : nil
-        var folder = false
+        var folder: ObjCBool = false
         if let given {
             guard FileManager.default.fileExists(atPath: given, isDirectory: &folder) else {
                 throw ModuleError("forge's configuration is not there: \(given)")
