@@ -110,7 +110,11 @@ async function main() {
 
     const listed = await call('list', root);
     const names = fs.readdirSync(root).filter((name) => name !== '.DS_Store');
-    check('list leaves .DS_Store out, in the order read', json(listed.map((entry) => entry.name)) === json(names), listed);
+    check(
+        'list leaves .DS_Store out, in the order read',
+        json(listed.map((entry) => entry.name)) === json(names),
+        listed
+    );
     const thing = listed.find((entry) => entry.name === 'Thing.app');
     check(
         'a package folder is one item',
@@ -167,7 +171,7 @@ async function main() {
 
     const thumbnail = shapeOf(await call('thumbnail', at('small.PNG'), 64));
     check(
-        'a thumbnail is in the file\'s own shape',
+        "a thumbnail is in the file's own shape",
         thumbnail && thumbnail.width <= 64 && Math.abs(thumbnail.width - 2 * thumbnail.height) <= 1,
         thumbnail
     );
