@@ -300,6 +300,7 @@ async function walk({
     strip,
     desktopKey,
     endDesktop,
+    endCore,
 }) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
     const { stagePicture } = local;
@@ -3769,11 +3770,9 @@ async function walk({
             const named = await until(() => /desktop: desktop-probe/.test(logged()), 3000);
             check("a shell page's console errors are logged under its name", named, '');
         } else console.log("[test] left out: the desktop's page (the client ends no desktop page)");
-        check(
-            'the log says which deckit runs, and that its core started',
-            /deckit \d+\.\d+\.\d+ \(sources [0-9a-f]+\)/.test(logged()) && /core: started, pid \d+/.test(logged()),
-            ''
-        );
+        check('the log says which deckit runs', /deckit \d+\.\d+\.\d+ \(sources [0-9a-f]+\)/.test(logged()), '');
+        if (endCore) check('the log says its core started', /core: started, pid \d+/.test(logged()), '');
+        else console.log('[test] left out: the core started in the log (the client ends no core)');
     } catch (error) {
         check('scenario ran', false, error.stack);
     }
