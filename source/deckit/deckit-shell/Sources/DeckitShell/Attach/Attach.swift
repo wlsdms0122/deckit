@@ -270,13 +270,16 @@ public final class Attach {
     // content, or of a page laid in it, up on the desktop over it, answered as it answers, and any other refused. Each
     // request one mod makes of another hands activation on, and the host app's window is titled as its key window's
     // mod changes. The apps, the regions and the styles are read of the mods, and a seat reads the desktop. A mod's
-    // page is shown in a window while a window of it is found.
+    // page is shown in a window while it, or a surface it opened, is a window's.
     public func serve(_ deckit: Connected) throws {
         apps.serve(deckit)
         region.serve(deckit)
         style.serve(deckit)
         let (desktop, windows) = (desktop, windows)
-        deckit.windowShows = { [weak windows] page in windows?.windowOf(page) != nil }
+        deckit.windowShows = { [weak windows] page in
+            let surfaces = (page as? ModPage)?.surfaces.values.map { surface -> any Page in surface } ?? []
+            return ([page] + surfaces).contains { shown in windows?.windowOf(shown) != nil }
+        }
         let shown: @MainActor (AnyObject) -> Bool = { [weak desktop, weak windows] page in
             desktop?.shows(page) == true || (page as? any Page).flatMap { windows?.windowOf($0) } != nil
         }
