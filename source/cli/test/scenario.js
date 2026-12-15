@@ -3530,7 +3530,7 @@ async function walk({
                 );
                 const toastStood = await until(async () => {
                     const [now, toast] = [await centerNow(), await toastsPage()];
-                    const stage = (await desktopLaid())?.pages.find(({ url }) => url.startsWith('deckit://desktop'));
+                    const stage = await desktopLaid();
                     const right = stage && stage.rect.width - 8;
                     return (
                         now &&
