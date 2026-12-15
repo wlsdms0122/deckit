@@ -151,8 +151,7 @@ extension Desktop {
     }
 
     // A key put taken by `dialog` as the machine's key is: Return, Escape and Backspace by name, a key typing one
-    // character with no command or control held as that text; and text inserted as its text, but line breaks and
-    // control characters.
+    // character with no command or control held as that text; and text inserted as its text.
     private static func typed(_ event: [JSONName: JSONValue], into dialog: WindowDialog) {
         let held = event["modifiers"]?.array?.compactMap(\.string) ?? []
         switch (event["event"]?.string, event["type"]?.string) {
@@ -160,19 +159,14 @@ extension Desktop {
             let key = event["key"]?.string ?? ""
             if ["Enter", "Escape", "Backspace"].contains(key) { return dialog.keyed(key, nil) }
             guard key.count == 1, !held.contains("meta"), !held.contains("control") else { return }
-            typed(key, into: dialog)
+            dialog.typed(key)
 
         case ("text", "insert"):
-            typed(event["text"]?.string ?? "", into: dialog)
+            dialog.typed(event["text"]?.string ?? "")
 
         default:
             break
         }
-    }
-
-    private static func typed(_ text: String, into dialog: WindowDialog) {
-        let text = text.filter { !$0.isNewline && $0.unicodeScalars.allSatisfy { $0.value >= 32 } }
-        if !text.isEmpty { dialog.keyed(nil, text) }
     }
 
     // `event` at `point` of `page` put into it, or, on a part the shell draws of a window, taken there as the
