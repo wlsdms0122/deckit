@@ -49,6 +49,8 @@ const SHIPPED = ['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', '
 // apps, the region parent, the window user, the web user and BROKEN. The region child and the rest are accessories, in
 // no list.
 const PROBE = 'window-probe';
+// The probe's native module: the core package's product, built where the test's builds go, and its name in the mod.
+const PROBE_MODULE = { product: 'WindowProbeWindow', name: 'Window' };
 const TEST_APPS = 5;
 // The test's own mods the person opens from the window probe's page, and no work asks for them.
 const OPENED = ['broker-user', 'broker-refused', 'open-user', 'window-user', 'web-user'];
@@ -165,9 +167,18 @@ function seed({ data, files, app }) {
 }
 
 // The window probe, shipped with the app assembled in `app` after the mods it ships, a system mod: what it asks for is
-// granted only to one.
+// granted only to one. Its native module is built and placed at native/<name> in its folder.
 function shipProbe({ app }) {
-    fs.cpSync(path.join(__dirname, 'mods', PROBE), path.join(app, 'deckit', 'mods', PROBE), { recursive: true });
+    const folder = path.join(app, 'deckit', 'mods', PROBE);
+    fs.cpSync(path.join(__dirname, 'mods', PROBE), folder, { recursive: true });
+    const core = path.join(__dirname, '..', '..', 'deckit');
+    const scratch = path.join(__dirname, '..', '..', '..', '.build', 'core-test');
+    const swift = ['--quiet', '--package-path', core, '--scratch-path', scratch, '--product', PROBE_MODULE.product];
+    execFileSync('swift', ['build', ...swift], { stdio: 'inherit' });
+    const bin = execFileSync('swift', ['build', '--show-bin-path', ...swift], { encoding: 'utf8' }).trim();
+    fs.mkdirSync(path.join(folder, 'native'), { recursive: true });
+    fs.copyFileSync(path.join(bin, PROBE_MODULE.product), path.join(folder, 'native', PROBE_MODULE.name));
+    fs.chmodSync(path.join(folder, 'native', PROBE_MODULE.name), 0o755);
     const listed = path.join(app, 'config', 'ships.json');
     const ships = JSON.parse(fs.readFileSync(listed, 'utf8'));
     fs.writeFileSync(listed, JSON.stringify([...ships, PROBE], null, 4) + '\n');

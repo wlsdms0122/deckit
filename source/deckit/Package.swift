@@ -131,6 +131,14 @@ let package = Package(
             ],
             path: "deckit-kit/Tests/DeckitKitModFixture"
         ),
+        // The window probe's module, which the test places in that mod's folder as native/Window.
+        .executableTarget(
+            name: "WindowProbeWindow",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "deckit-kit/Tests/WindowProbeWindow"
+        ),
         // Packages' module, which deckit build places in that mod's folder as native/Package.
         .executableTarget(
             name: "PackagesPackage",
