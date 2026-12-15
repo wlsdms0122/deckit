@@ -313,8 +313,7 @@ final class Driver {
     private func tree(of view: NSView, pages open: [(id: JSONValue, view: WKWebView)], depth: Int = 0) -> String {
         let page = open.first { $0.view === view }
         let region = stagePages().first { _, page in page.view === view }?.page.inputRegion
-        let effect = view as? NSVisualEffectView
-            ?? (Self.isMaterial(view) ? view.subviews.lazy.compactMap { $0 as? NSVisualEffectView }.first : nil)
+        let material = (view as? MaterialView)?.material ?? (view as? NSVisualEffectView)?.material
         let cut = view.layer.flatMap { $0.masksToBounds && $0.cornerRadius > 0 ? $0.cornerRadius : nil }
         let line = String(repeating: "  ", count: depth)
             + "\(type(of: view)) \(NSStringFromRect(view.frame))\(view.isHidden ? " hidden" : "")"
@@ -322,11 +321,11 @@ final class Driver {
             + "\(view.window?.firstResponder === view ? " responder" : "")"
             + (cut.map { " radius \($0)" } ?? "")
             + (view.layer.map { CATransform3DIsIdentity($0.transform) ? "" : " scaled" } ?? "")
-            + (effect.map { " material \($0.material.rawValue)" } ?? "")
+            + (material.map { " material \($0.rawValue)" } ?? "")
             + (view.alphaValue < 1 ? " alpha \(view.alphaValue)" : "")
             + (page.map { " page \(Self.name($0.id))" } ?? "")
             + (region.map { " input [\($0.map(NSStringFromRect).joined(separator: "|"))]" } ?? "")
-        let inside = Self.isMaterial(view) ? [] : view.subviews
+        let inside = view is MaterialView ? [] : view.subviews
 
         return ([line] + inside.map { tree(of: $0, pages: open, depth: depth + 1) }).joined(separator: "\n")
     }
@@ -682,7 +681,6 @@ final class Driver {
         }
     }
 
-    // DeckitShell's material view, whose glass is its visual effect view.
     private static func address(_ page: (any StagePage)?) -> JSONValue {
         .string((page?.view as? WKWebView)?.url?.absoluteString ?? "")
     }
@@ -700,10 +698,6 @@ final class Driver {
             width: number(fields["width"]) ?? 0,
             height: number(fields["height"]) ?? 0
         )
-    }
-
-    private static func isMaterial(_ view: NSView) -> Bool {
-        String(describing: type(of: view)) == "MaterialView"
     }
 
     private static func text(_ value: JSONValue?) -> String? {
