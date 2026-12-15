@@ -3297,16 +3297,20 @@ async function walk({
                 `delete document.documentElement.dataset.set; document.dispatchEvent(new CustomEvent('test-item', { detail: ${JSON.stringify(item)} }))`
             );
         await setItem({ name: 'Star', icon: 'star', command: 'show', count: 120, tone: 'attention' });
+        const star = await countedWide('99+');
+        // The bar's window is resized after its page drew the item: the item counts once both are laid.
         const itemCounted = await until(async () => {
             const now = await capsuleNow();
-            return now.joined?.name === 'Star, 99+, attention' && now;
+            return (
+                now.joined?.name === 'Star, 99+, attention' &&
+                now.joined.width === star &&
+                besideClock(now)?.room === besideClock(unjoined)?.room + star + 4 &&
+                now
+            );
         }, 4000);
-        const star = await countedWide('99+');
         check(
             'an item set anew is named by its name, its count and its attention, and laid as wide as it draws',
-            itemCounted &&
-                itemCounted.joined.width === star &&
-                besideClock(itemCounted)?.room === besideClock(unjoined)?.room + star + 4,
+            itemCounted,
             JSON.stringify({ itemCounted, star, now: await capsuleNow() })
         );
         await setItem({ name: 'Star', label: 'x'.repeat(25) });
