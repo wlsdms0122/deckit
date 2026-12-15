@@ -13,6 +13,8 @@ const MODIFIERS = [
     [META, 'meta'],
     [SHIFT, 'shift'],
 ];
+// The names of the modifiers the bits of `modifiers` hold, as the app's driver takes them.
+const modifierNames = (modifiers) => MODIFIERS.filter(([bit]) => modifiers & bit).map(([, name]) => name);
 
 const notYet = (name) => async () => {
     throw new Error(`${name}: not yet on the native app (5b2)`);
@@ -165,8 +167,7 @@ function connect({ port, shots }) {
             url,
             evaluate: (expression, world) => evaluateIn(id, expression, world),
             async key(key, code, modifiers = 0) {
-                const names = MODIFIERS.filter(([bit]) => modifiers & bit).map(([, name]) => name);
-                await send('key', { key, code, modifiers: names });
+                await send('key', { key, code, modifiers: modifierNames(modifiers) });
             },
             // Typed into what has the keyboard in the page, as an input method enters text.
             async type(text) {
@@ -351,7 +352,8 @@ function connect({ port, shots }) {
         materials,
         evaluateBody,
         strip: async () => valued(await call('strip', {})),
-        desktopKey: async (key, code, modifiers = 0) => valueOf(await call('key', { key, code, modifiers })),
+        desktopKey: async (key, code, modifiers = 0) =>
+            valueOf(await call('key', { key, code, modifiers: modifierNames(modifiers) })),
         load: async (page, url) => valueOf(await call('load', { page: idOf(page), url })),
         drop: async (page, { files, x, y }) => valueOf(await call('drop', { page: idOf(page), files, x, y })),
         keyWindow: async () => valued(await call('keyWindow', {})),
