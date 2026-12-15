@@ -36,6 +36,38 @@ struct InputMonitorTests {
         }
     }
 
+    // A page that passes a key put on, as a test stands it in: the views and the sources it is handed, and what it is
+    // given for each to go to where nothing takes it.
+    private final class PassingPage: HostPage {
+        // MARK: - Property
+        private(set) var views: [ObjectIdentifier?] = []
+        private(set) var sources: [String] = []
+        private(set) var passed: [(NSEvent) -> Void] = []
+
+        // MARK: - Lifecycle
+        func pressed(_ event: NSEvent) -> Bool {
+            false
+        }
+
+        func unhandled(_ event: NSEvent, source: String?) -> Bool {
+            false
+        }
+
+        func unhandled(
+            _ event: NSEvent,
+            from view: NSView?,
+            source: String,
+            otherwise: @escaping (NSEvent) -> Void
+        ) -> Bool {
+            views.append(view.map(ObjectIdentifier.init))
+            sources.append(source)
+            passed.append(otherwise)
+            return true
+        }
+
+        func pointed(_ event: NSEvent) {}
+    }
+
     // MARK: - Test
     @Test("a key put into a page is handed to it as unhandled with its source, and goes no further")
     func putKey() throws {
@@ -56,6 +88,25 @@ struct InputMonitorTests {
             took && !again && page.asked == ["unhandled 0 seat 1"] && heard == 1,
             "a key put into a page is handed to it as unhandled with its source, and goes no further"
         )
+    }
+
+    @Test("a key put into a view is handed to its page from that view, with its source and what was given for it")
+    func putKeyFrom() throws {
+        // Given
+        let page = PassingPage()
+        let monitor = InputMonitor { _ in page }
+        let view = NSView()
+        let event = try #require(Self.key(.keyDown, code: 0x0B))
+        var otherwise: [UInt16] = []
+
+        // When
+        monitor.putting(event, into: page, from: view, source: "seat 1") { event in otherwise.append(event.keyCode) }
+        let took = monitor.took(event)
+        page.passed.forEach { $0(event) }
+
+        // Then
+        #expect(took && page.views == [ObjectIdentifier(view)], "the view put into: \(page.views)")
+        #expect(page.sources == ["seat 1"] && otherwise == [0x0B], "passed on later, then to what was given for it")
     }
 
     @Test("a key put that its page does not take goes to what was given for it")
