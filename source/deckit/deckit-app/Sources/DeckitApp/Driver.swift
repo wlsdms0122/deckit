@@ -369,10 +369,19 @@ final class Driver {
         }
         let layers = try given.map { layer in
             guard case let .object(fields) = layer, case let .object(frame)? = fields["frame"] else {
-                throw Failure("a layer is a page at a frame")
+                throw Failure("a layer is a page or a material at a frame")
             }
+            guard let material = Self.text(fields["material"]) else {
+                return Stage.Layer.page(try stagePage(of: fields["page"]), rect: Self.rect(of: frame))
+            }
+            guard let glass = StageModel.Material(rawValue: material) else { throw Failure("no material \(material)") }
 
-            return Stage.Layer.page(try stagePage(of: fields["page"]), rect: Self.rect(of: frame))
+            return Stage.Layer.material(
+                glass,
+                rect: Self.rect(of: frame),
+                cornerRadius: Self.number(fields["cornerRadius"]) ?? 0,
+                opacity: Self.number(fields["opacity"]) ?? 1
+            )
         }
         let png = try await desktop.stage.capture(
             layers,
