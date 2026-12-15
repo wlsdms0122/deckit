@@ -1224,7 +1224,7 @@ async function walk({
         check(
             'an open menu has a material laid under it, rounded as it is, and none once it closes',
             laidUnder === 1 && menuTinted === true && leftUnder === 0,
-            { laidUnder, menuTinted, leftUnder }
+            JSON.stringify({ laidUnder, menuTinted, leftUnder })
         );
         const after = await settings?.evaluate(`${firstSelect}?.textContent`);
         check(
