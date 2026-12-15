@@ -42,5 +42,5 @@ public final class MaterialView: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override public func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
