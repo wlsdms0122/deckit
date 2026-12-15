@@ -14,8 +14,9 @@ import DeckitSystem
 // A mod's modules on deckit, on the channels deckit-electron/main-process/main.js answers: a mod with
 // system.main-process starts and calls its own, each an executable in its folder, started anew with each run and
 // ended with it, and what they emit goes to the mod's page. A mod with deckit.mods reads how each mod's modules are,
-// and is told when that may have changed; a restart of the app finishes nothing, so none is pending. Its layer is
-// stacked on each mod's page.
+// and is told when that may have changed; a restart of the app finishes nothing, so none is pending. Of what a
+// module asks of the window its mod's page is in, only `isClosed` is answered: closed unless `shown` finds the page
+// shown in a window. Its layer is stacked on each mod's page.
 @MainActor
 public final class MainProcess {
     // MARK: - Property
@@ -33,7 +34,15 @@ public final class MainProcess {
 
     // MARK: - Initializer
     // `timeout.end` is the time a module has to finish starting, and to dispose, once its run ended.
-    public init(core: Core, passage: Passage, identity: Identity, runner: Runner, timeout: RunTimeout, log: Log) {
+    public init(
+        core: Core,
+        passage: Passage,
+        identity: Identity,
+        runner: Runner,
+        timeout: RunTimeout,
+        log: Log,
+        shown: @escaping @MainActor (any Page) -> Bool
+    ) {
         modules = Modules(
             log: { name, line in log.info(line, from: name) },
             emit: { mod, path, name, args in
@@ -46,7 +55,7 @@ public final class MainProcess {
             },
             page: { mod, member, _ in
                 guard member == "isClosed" else { throw CallError("this host shows no \(member) for a module") }
-                return .bool(identity.page(of: mod)?.isGone ?? true)
+                return .bool(!(identity.page(of: mod).map(shown) ?? false))
             }
         )
         let modules = modules

@@ -168,6 +168,8 @@ public final class Connected {
 
     // The channels a layer stacked over deckit speaks on.
     public var channels: LayerChannels { passage.layerChannels }
+    // Whether a mod's page is shown in a window, as the shell that shows them answers: none is until one answers.
+    public var windowShows: @MainActor (any Page) -> Bool = { _ in false }
 
     // MARK: - Initializer
     private init(
@@ -391,7 +393,8 @@ public final class Connected {
                 identity: identity,
                 runner: runner,
                 timeout: kept.timeout,
-                log: log
+                log: log,
+                shown: { [weak self] page in self?.windowShows(page) ?? false }
             )
             : nil
         let storage = ModStorage(key: config.key, id: config.id)
