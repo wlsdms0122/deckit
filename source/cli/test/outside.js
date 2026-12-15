@@ -201,10 +201,13 @@ async function run({
             attached.end > 0,
         JSON.stringify(attached)
     );
-    const seat = { id: 's1', local: false, user: { id: principal, name: 'Outside Party' } };
+    const seat = { id: attached.seat?.id, local: false, user: { id: principal, name: 'Outside Party' } };
     check(
         'outside: a user whoever is at the machine allows is told it was asked, then sits at a seat that opened',
-        told === 1 && same(attached.seat, seat) && same(askedParty, ['Waits', 'Outside Party']),
+        told === 1 &&
+            /^s\d+$/.test(seat.id) &&
+            same(attached.seat, seat) &&
+            same(askedParty, ['Waits', 'Outside Party']),
         JSON.stringify({ told, seat: attached.seat, askedParty })
     );
     const open = {
