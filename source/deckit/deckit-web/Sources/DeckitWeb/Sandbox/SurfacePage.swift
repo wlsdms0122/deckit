@@ -36,8 +36,9 @@ public final class SurfacePage: Page, ReadPage {
     private let ui: PageUI
 
     // MARK: - Initializer
-    // With the configuration WebKit gives a window the opener opens, run off screen, its scripts and handlers left out
-    // but menuless, and given a `reader`, it, its word handed to `heard` with the view that posted it.
+    // With the configuration WebKit gives a window the opener opens, run off screen, clear where its document draws
+    // nothing (an overlay over its page), its scripts and handlers left out but menuless, and given a `reader`, it, its
+    // word handed to `heard` with the view that posted it.
     init(
         name: String,
         configuration: WKWebViewConfiguration,
@@ -57,6 +58,7 @@ public final class SurfacePage: Page, ReadPage {
         }
         web = WebPageView(frame: .zero, configuration: configuration)
         web.runWhileCovered()
+        web.drawNoBackground()
         web.uiDelegate = ui
         ui.asking = { [weak self] dialog in
             guard let self else { return nil }
