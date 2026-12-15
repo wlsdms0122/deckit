@@ -40,8 +40,9 @@ import DeckitWeb
 //   content page's id;
 // - `panels`: `[{ kind, mod, id, url, rect }]`, the local seat's panel windows, `kind` `window`, then the overlays
 //   laid over its windows' pages, `kind` `overlay`, `id` the page's id or null where `pages` has none;
-// - `capture { layers, rect, scale }`: a picture of `layers`, each `{ page, frame }` from the bottom, `rect` of them
-//   at `scale` pixels a point, a PNG in base64;
+// - `capture { layers, rect, scale }`: a picture of `layers`, each `{ page, frame }` (`page` as `pages` names it) or
+//   `{ material, frame, cornerRadius, opacity }` from the bottom, `rect` of them at `scale` pixels a point, a PNG in
+//   base64;
 // - `strip`: `{ text, height }`, the strip over the desktop, the bar the desktop is told, holding the window's controls
 //   alone, so its text is empty;
 // - `load { page, url }`: the page loading the address, the load under way stopped first;
@@ -355,12 +356,14 @@ final class Driver {
         }
     }
 
+    // A mod's page or a surface by its string id, a web page by its number id, as `pages` names them.
     private func stagePage(of page: JSONValue?) throws -> any StagePage {
-        guard let found = stagePages().first(where: { id, _ in id == page }) else {
+        if let found = stagePages().first(where: { id, _ in id == page }) { return found.page }
+        guard case .number? = page, let web = pages().first(where: { open in open.id == page }) else {
             throw Failure("no page \(page ?? .null)")
         }
 
-        return found.page
+        return WebStagePage(web.view)
     }
 
     private func capture(_ call: [JSONName: JSONValue]) async throws -> JSONValue {
