@@ -119,6 +119,10 @@ extension Desktop {
             if type == "down" { hand.down = (window, hit.page, origin) }
             try reach(hit.page, event, at: hit.at, by: seat)
             guard type == "down" else { return .object(["over": .number(Double(window)), "at": at]) }
+            if hit.page is WindowDialog {
+                hand.keys = (window, hit.page)
+                pressed(by: seat, window, at: point)
+            }
             return .object(["over": .number(Double(window)), "key": .bool(true), "at": at])
         }
         guard type == "down", let panel = pressed(by: seat, panelOf: hit.page, at: point) else {
@@ -130,17 +134,45 @@ extension Desktop {
         return .object(["over": .number(Double(panel)), "key": .bool(keyContent(seat)?.window == panel), "at": at])
     }
 
-    // A key, text or paste goes to the page the seat pressed last in its key window, while it is laid there; to the
-    // key window's content where it pressed none.
+    // A key, text or paste goes to the page the seat pressed last in its key window, while it is laid there, or to
+    // the window's dialogs it pressed last while one stands, as the machine's keys do (typed(_:into:)); to the key
+    // window's content where it pressed none.
     private func typed(_ seat: String, _ event: [JSONName: JSONValue]) throws -> JSONValue {
         guard let key = keyContent(seat) else { return .object(["to": .null]) }
-        let keys = hands[seat]?.keys
-        let page = keys.flatMap { keys in
-            keys.window == key.window && windowAt(keys.page) == key.window ? keys.page : nil
+        let last = hands[seat]?.keys.flatMap { keys in keys.window == key.window ? keys.page : nil }
+        if let dialog = last as? WindowDialog, windowDrawing(dialog) == key.window,
+            !dialogs.inWindow(key.window).isEmpty {
+            Self.typed(event, into: dialog)
+        } else {
+            try put(last.flatMap { windowAt($0) == key.window ? $0 : nil } ?? key.page, event)
         }
-        try put(page ?? key.page, event)
 
         return .object(["to": .number(Double(key.window))])
+    }
+
+    // A key put taken by `dialog` as the machine's key is: Return, Escape and Backspace by name, a key typing one
+    // character with no command or control held as that text; and text inserted as its text, but line breaks and
+    // control characters.
+    private static func typed(_ event: [JSONName: JSONValue], into dialog: WindowDialog) {
+        let held = event["modifiers"]?.array?.compactMap(\.string) ?? []
+        switch (event["event"]?.string, event["type"]?.string) {
+        case ("key", "down"):
+            let key = event["key"]?.string ?? ""
+            if ["Enter", "Escape", "Backspace"].contains(key) { return dialog.keyed(key, nil) }
+            guard key.count == 1, !held.contains("meta"), !held.contains("control") else { return }
+            typed(key, into: dialog)
+
+        case ("text", "insert"):
+            typed(event["text"]?.string ?? "", into: dialog)
+
+        default:
+            break
+        }
+    }
+
+    private static func typed(_ text: String, into dialog: WindowDialog) {
+        let text = text.filter { !$0.isNewline && $0.unicodeScalars.allSatisfy { $0.value >= 32 } }
+        if !text.isEmpty { dialog.keyed(nil, text) }
     }
 
     // `event` at `point` of `page` put into it, or, on a part the shell draws of a window, taken there as the
