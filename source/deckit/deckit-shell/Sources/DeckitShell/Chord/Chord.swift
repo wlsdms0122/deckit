@@ -179,6 +179,12 @@ public enum Chord {
         return Modifier.allCases.allSatisfy { !keystroke.holds($0) || !held.contains($0) }
     }
 
+    // Whether the modifier key at the code of a change of the modifiers went down: its modifier among those the
+    // change says are held.
+    public static func wentDown(_ keystroke: Keystroke) -> Bool {
+        modifierKeys[keystroke.code].map(keystroke.holds) ?? false
+    }
+
     // Whether the key at `code` is a modifier's own.
     public static func isModifier(_ code: String) -> Bool {
         modifierKeys[code] != nil

@@ -68,6 +68,11 @@ final class Driver {
     private static let modifiers: [String: NSEvent.ModifierFlags] = [
         "alt": .option, "control": .control, "meta": .command, "shift": .shift
     ]
+    // The modifier of each modifier's own key, by its code.
+    private static let modifierKeys: [String: NSEvent.ModifierFlags] = [
+        "AltLeft": .option, "AltRight": .option, "ControlLeft": .control, "ControlRight": .control,
+        "MetaLeft": .command, "MetaRight": .command, "ShiftLeft": .shift, "ShiftRight": .shift
+    ]
     // What a key the web names types, where its name is not the text.
     // Electron's menu roles, lower case, by the actions of the items they make.
     private static let roles = [
@@ -404,17 +409,22 @@ final class Driver {
 
     private func key(_ call: [JSONName: JSONValue], into view: WKWebView?) throws {
         let window = try view.map(Self.window(of:)) ?? hostWindow()
-        guard let code = KeyCode(name: Self.text(call["code"]) ?? "") else {
+        let name = Self.text(call["code"]) ?? ""
+        guard let code = KeyCode(name: name) else {
             throw Failure("no key code \(call["code"] ?? .null)")
         }
         let key = Self.text(call["key"]) ?? ""
         let characters = Self.characters[key] ?? key
+        let flags = Self.flags(call["modifiers"])
+        // A modifier's own key goes down and up as the keyboard sends it, a change of the modifiers.
+        let own = Self.modifierKeys[name]
         if let view { web?.hand(view) ?? view.takeKeyboard() }
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
+        for down in [true, false] {
+            let type: NSEvent.EventType = own == nil ? (down ? .keyDown : .keyUp) : .flagsChanged
             guard let event = NSEvent.keyEvent(
                 with: type,
                 location: .zero,
-                modifierFlags: Self.flags(call["modifiers"]),
+                modifierFlags: own.map { down ? flags.union($0) : flags.subtracting($0) } ?? flags,
                 timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber,
                 context: nil,
@@ -430,7 +440,11 @@ final class Driver {
                 window.sendEvent(event)
                 continue
             }
-            if type == .keyDown { view.keyDown(with: event) } else { view.keyUp(with: event) }
+            switch type {
+            case .keyDown: view.keyDown(with: event)
+            case .keyUp: view.keyUp(with: event)
+            default: view.flagsChanged(with: event)
+            }
         }
     }
 
