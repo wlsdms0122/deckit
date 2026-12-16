@@ -153,6 +153,14 @@ let package = Package(
             ],
             path: "deckit-kit/Tests/WindowProbeWindow"
         ),
+        // The surface probe, a native mod the test ships with the app, its executable placed as native/Mod.
+        .executableTarget(
+            name: "SurfaceProbeMod",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "deckit-kit/Tests/SurfaceProbeMod"
+        ),
         // Packages' module, which deckit build places in that mod's folder as native/Package.
         .executableTarget(
             name: "PackagesPackage",

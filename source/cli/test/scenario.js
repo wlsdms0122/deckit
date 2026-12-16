@@ -52,6 +52,10 @@ const PROBE = 'window-probe';
 // The probe's native module: the core package's product, built where the test's builds go, and its name in the mod.
 const PROBE_MODULE = { product: 'WindowProbeWindow', name: 'Window' };
 const TEST_APPS = 5;
+// The surface probe, a native mod the test ships with the app on the native host, its executable the core package's
+// product placed at native/Mod in its folder.
+const SURFACE_PROBE = 'surface-probe';
+const SURFACE_PROBE_MODULE = { product: 'SurfaceProbeMod', name: 'Mod' };
 // The test's own mods the person opens from the window probe's page, and no work asks for them.
 const OPENED = ['broker-user', 'broker-refused', 'open-user', 'window-user', 'web-user'];
 const LINES = 'lines.txt';
@@ -95,12 +99,14 @@ const TOAST = {
     actions: [{ title: 'Later', command: 'noted', args: { word: 'later' } }],
 };
 
-function seed({ data, files, app }) {
+function seed({ data, files, app, host = 'electron' }) {
     const mods = path.join(data, 'deckit', 'mods');
     fs.cpSync(path.join(__dirname, 'mods'), mods, { recursive: true });
-    fs.rmSync(path.join(mods, PROBE), { recursive: true });
+    for (const shipped of [PROBE, SURFACE_PROBE]) fs.rmSync(path.join(mods, shipped), { recursive: true });
     fs.renameSync(path.join(mods, JOINS), path.join(data, JOINS));
     shipProbe({ app });
+    // Electron runs no native mod: the surface probe is shipped only to the native app.
+    if (host === 'swift') shipSurfaceProbe({ app });
     const next = path.join(data, NEXT_CHILD);
     fs.cpSync(path.join(__dirname, 'mods', 'region-child'), next, { recursive: true });
     fs.appendFileSync(path.join(next, 'main.js'), '// The next revision.\n');
@@ -174,19 +180,31 @@ function seed({ data, files, app }) {
 // The window probe, shipped with the app assembled in `app` after the mods it ships, a system mod: what it asks for is
 // granted only to one. Its native module is built and placed at native/<name> in its folder.
 function shipProbe({ app }) {
-    const folder = path.join(app, 'deckit', 'mods', PROBE);
-    fs.cpSync(path.join(__dirname, 'mods', PROBE), folder, { recursive: true });
+    shipWithModule({ app, id: PROBE, module: PROBE_MODULE });
+}
+
+// The surface probe, shipped with the app assembled in `app` as the window probe is: a native mod runs only with
+// system.main-process, granted only to a system mod.
+function shipSurfaceProbe({ app }) {
+    shipWithModule({ app, id: SURFACE_PROBE, module: SURFACE_PROBE_MODULE });
+}
+
+// The test's mod `id` shipped with the app assembled in `app`, listed in its ships, with the core package's product
+// `module.product` built and placed at native/<module.name> in its folder.
+function shipWithModule({ app, id, module }) {
+    const folder = path.join(app, 'deckit', 'mods', id);
+    fs.cpSync(path.join(__dirname, 'mods', id), folder, { recursive: true });
     const core = path.join(__dirname, '..', '..', 'deckit');
     const scratch = path.join(__dirname, '..', '..', '..', '.build', 'core-test');
-    const swift = ['--quiet', '--package-path', core, '--scratch-path', scratch, '--product', PROBE_MODULE.product];
+    const swift = ['--quiet', '--package-path', core, '--scratch-path', scratch, '--product', module.product];
     execFileSync('swift', ['build', ...swift], { stdio: 'inherit' });
     const bin = execFileSync('swift', ['build', '--show-bin-path', ...swift], { encoding: 'utf8' }).trim();
     fs.mkdirSync(path.join(folder, 'native'), { recursive: true });
-    fs.copyFileSync(path.join(bin, PROBE_MODULE.product), path.join(folder, 'native', PROBE_MODULE.name));
-    fs.chmodSync(path.join(folder, 'native', PROBE_MODULE.name), 0o755);
+    fs.copyFileSync(path.join(bin, module.product), path.join(folder, 'native', module.name));
+    fs.chmodSync(path.join(folder, 'native', module.name), 0o755);
     const listed = path.join(app, 'config', 'ships.json');
     const ships = JSON.parse(fs.readFileSync(listed, 'utf8'));
-    fs.writeFileSync(listed, JSON.stringify([...ships, PROBE], null, 4) + '\n');
+    fs.writeFileSync(listed, JSON.stringify([...ships, id], null, 4) + '\n');
 }
 
 // NATIVE_VERSION with the probe's module and version 1 written beside it, and its next revision at NATIVE_NEXT, whose
