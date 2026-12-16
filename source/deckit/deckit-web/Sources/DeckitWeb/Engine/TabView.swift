@@ -10,10 +10,12 @@ import WebKit
 // A web page's view, telling of the mouse's button pressed in it and of the keyboard it takes, and holding whether
 // its last press or key has opened a window.
 final class TabView: WKWebView {
+    // MARK: - Property
     var pressed: () -> Void = {}
     var focused: () -> Void = {}
     private var unspent = false
 
+    // MARK: - Lifecycle
     override func mouseDown(with event: NSEvent) {
         unspent = true
         pressed()
@@ -25,16 +27,17 @@ final class TabView: WKWebView {
         super.keyDown(with: event)
     }
 
-    // Whether a window may open: once for each press or key.
-    func spend() -> Bool {
-        defer { unspent = false }
-        return unspent
-    }
-
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
         if became { focused() }
 
         return became
+    }
+
+    // MARK: - Public
+    // Whether a window may open: once for each press or key.
+    func spend() -> Bool {
+        defer { unspent = false }
+        return unspent
     }
 }

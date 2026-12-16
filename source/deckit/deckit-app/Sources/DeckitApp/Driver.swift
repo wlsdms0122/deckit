@@ -17,24 +17,40 @@ import DeckitWeb
 //   and a web page by its number;
 // - `evaluate { page, expression, world }`: the expression's value as JSON, in the page's world or, for `deckit`,
 //   in deckit's;
-// - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first;
+// - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first,
+//   or with no `page` handed to the host window, as a key to the desktop;
 // - `mouse { page, type, x, y, button, clicks }`: `down`, `up`, `dragged` or `moved` at the point from the page's
 //   top left, a press pressing the window or panel that holds the page, then giving the page the keyboard;
 // - `mouseAt { type, x, y, button, clicks }`: the machine's pointer at the point of the host window's content from
 //   its top left, handed to the view the window's hit test finds there, or to the view its press reached until the
 //   let go;
 // - `kill { page }`: the page's web process ended;
+// - `snapshot { page }`: what the page draws, clear where it draws nothing, a PNG in base64;
+// - `reload { page }`: the page loaded again;
+// - `state { page }`: `{ url, title, loading, canGoBack, canGoForward, blank, camera, microphone, store }`, the page's
+//   address and title, whether it loads, can go back or forward, has loaded nothing and captures the camera or the
+//   microphone, and the id of its data store, lower case, or null where it keeps the default;
 // - `laid`: `{ windows: [{ id, tree }], urls, host }`, every window's views a line each, as WebKit's module writes
 //   its tree, every page's address by its id, and the id of the window the desktop is drawn in, or null;
 // - `putInput { page, event }`: the event put into a principal's page by its `source`, as the shell puts a seat's
 //   input;
 // - `pageAt { window, x, y }`: the id of the page a press at the point of the window's content reaches, or null;
 // - `windows`: `[{ id, mod, url, rect, key, content, scaled }]`, the local seat's normal windows not minimized, back
-//   to front, `key` whether it is the seat's key window and `content` its content page's id;
+//   to front, `rect` its content's on the desktop, `key` whether it is the seat's key window and `content` its
+//   content page's id;
 // - `panels`: `[{ kind, mod, id, url, rect }]`, the local seat's panel windows, `kind` `window`, then the overlays
 //   laid over its windows' pages, `kind` `overlay`, `id` the page's id or null where `pages` has none;
-// - `capture { layers, rect, scale }`: a picture of `layers`, each `{ page, frame }` from the bottom, `rect` of them
-//   at `scale` pixels a point, a PNG in base64;
+// - `capture { layers, rect, scale }`: a picture of `layers`, each `{ page, frame }` (`page` as `pages` names it) or
+//   `{ material, frame, cornerRadius, opacity }` from the bottom, `rect` of them at `scale` pixels a point, a PNG in
+//   base64;
+// - `strip`: `{ text, height }`, the strip over the desktop, the bar the desktop is told, holding the window's controls
+//   alone, so its text is empty;
+// - `load { page, url }`: the page loading the address, the load under way stopped first;
+// - `drop { page, files, x, y }`: the files at their paths dropped on the page at the point from its top left;
+// - `keyWindow`: the id `laid` gives the app's key window, or null where the app has none;
+// - `menuRoles`: the main menu's items by their actions, as Electron's role names, lower case;
+// - `boxes`: the messages of the machine's boxes held unshown, in the order they were raised;
+// - `answer { message, button }`: the held box whose message is `message` answered with its button `button`;
 // - `inputTold`: `[{ event, type, page, key, buttons, x }]`, the machine's keys and pointer told since the last call,
 //   none at the first, which starts the telling.
 // Input goes to the page's view alone, in the window it is in.
@@ -53,7 +69,33 @@ final class Driver {
     private static let modifiers: [String: NSEvent.ModifierFlags] = [
         "alt": .option, "control": .control, "meta": .command, "shift": .shift
     ]
+    // The modifier of each modifier's own key, by its code.
+    private static let modifierKeys: [String: NSEvent.ModifierFlags] = [
+        "AltLeft": .option, "AltRight": .option, "ControlLeft": .control, "ControlRight": .control,
+        "MetaLeft": .command, "MetaRight": .command, "ShiftLeft": .shift, "ShiftRight": .shift
+    ]
     // What a key the web names types, where its name is not the text.
+    // Electron's menu roles, lower case, by the actions of the items they make.
+    private static let roles = [
+        "orderFrontStandardAboutPanel:": "about",
+        "hide:": "hide",
+        "hideOtherApplications:": "hideothers",
+        "unhideAllApplications:": "unhide",
+        "terminate:": "quit",
+        "undo:": "undo",
+        "redo:": "redo",
+        "cut:": "cut",
+        "copy:": "copy",
+        "paste:": "paste",
+        "pasteAsPlainText:": "pasteandmatchstyle",
+        "delete:": "delete",
+        "selectAll:": "selectall",
+        "performClose:": "close",
+        "performMiniaturize:": "minimize",
+        "performZoom:": "zoom",
+        "arrangeInFront:": "front",
+        "toggleFullScreen:": "togglefullscreen"
+    ]
     private static let characters = ["Enter": "\r", "Tab": "\t", "Backspace": "\u{7F}", "Escape": "\u{1B}"]
 
     var web: WebPages?
@@ -61,6 +103,7 @@ final class Driver {
     weak var host: NSWindow?
     private let desktop: Desktop
     private let input: InputMonitor
+    private let machine: HeldMachine
     private let modPages: @MainActor () -> [ModPage]
     private var socket: DriverSocket?
     // The machine's input told since `inputTold` was last called, nil until it first is.
@@ -69,9 +112,16 @@ final class Driver {
     private weak var pressed: NSView?
 
     // MARK: - Initializer
-    init(port: UInt16, desktop: Desktop, input: InputMonitor, modPages: @escaping @MainActor () -> [ModPage]) {
+    init(
+        port: UInt16,
+        desktop: Desktop,
+        input: InputMonitor,
+        machine: HeldMachine,
+        modPages: @escaping @MainActor () -> [ModPage]
+    ) {
         self.desktop = desktop
         self.input = input
+        self.machine = machine
         self.modPages = modPages
         socket = DriverSocket(port: port, heard: { [weak self] message in self?.answer(message) }, closed: {})
     }
@@ -106,7 +156,31 @@ final class Driver {
             return try await evaluate(Self.text(call["expression"]) ?? "", in: view(of: call["page"]), world: world)
 
         case "key":
-            try key(call, into: view(of: call["page"]))
+            try key(call, into: call["page"].map { try view(of: $0) })
+            return .null
+
+        case "strip":
+            return .object(["text": .string(""), "height": .number(desktop.bar)])
+
+        case "load":
+            try load(call)
+            return .null
+
+        case "drop":
+            try await drop(call)
+            return .null
+
+        case "keyWindow":
+            return NSApp.keyWindow.map { .number(Double($0.windowNumber)) } ?? .null
+
+        case "menuRoles":
+            return .array(menuRoles())
+
+        case "boxes":
+            return .array(machine.boxes.map { .string($0.message) })
+
+        case "answer":
+            machine.answer(Self.text(call["message"]) ?? "", with: Self.text(call["button"]) ?? "")
             return .null
 
         case "mouse":
@@ -126,6 +200,16 @@ final class Driver {
         case "kill":
             try end(view(of: call["page"]))
             return .null
+
+        case "snapshot":
+            return try await snapshot(view(of: call["page"]))
+
+        case "reload":
+            try view(of: call["page"]).reload()
+            return .null
+
+        case "state":
+            return try state(of: view(of: call["page"]))
 
         case "laid":
             return laid()
@@ -170,15 +254,16 @@ final class Driver {
 
     private func windows() -> [JSONValue] {
         let open = pages()
-        return desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }.map { fact in
-            let content = desktop.pagesRead(fact.id).first { $0.part == "content" }
+        return desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }.compactMap { fact -> JSONValue? in
+            guard let content = desktop.pagesRead(fact.id).first(where: { $0.part == "content" }) else { return nil }
+
             return .object([
                 "id": .number(Double(fact.id)),
                 "mod": .string(fact.mod),
-                "url": Self.address(content?.page),
-                "rect": Self.rect(fact.frame),
+                "url": Self.address(content.page),
+                "rect": Self.rect(content.rect),
                 "key": .bool(fact.key.contains(Desktop.local)),
-                "content": open.first { $0.view === content?.page.view }?.id ?? .null,
+                "content": open.first { $0.view === content.page.view }?.id ?? .null,
                 "scaled": .bool(false)
             ])
         }
@@ -228,9 +313,8 @@ final class Driver {
 
     private func tree(of view: NSView, pages open: [(id: JSONValue, view: WKWebView)], depth: Int = 0) -> String {
         let page = open.first { $0.view === view }
-        let region = modPages().first { $0.view === view }?.inputRegion
-        let effect = view as? NSVisualEffectView
-            ?? (Self.isMaterial(view) ? view.subviews.lazy.compactMap { $0 as? NSVisualEffectView }.first : nil)
+        let region = stagePages().first { _, page in page.view === view }?.page.inputRegion
+        let material = (view as? MaterialView)?.material ?? (view as? NSVisualEffectView)?.material
         let cut = view.layer.flatMap { $0.masksToBounds && $0.cornerRadius > 0 ? $0.cornerRadius : nil }
         let line = String(repeating: "  ", count: depth)
             + "\(type(of: view)) \(NSStringFromRect(view.frame))\(view.isHidden ? " hidden" : "")"
@@ -238,11 +322,11 @@ final class Driver {
             + "\(view.window?.firstResponder === view ? " responder" : "")"
             + (cut.map { " radius \($0)" } ?? "")
             + (view.layer.map { CATransform3DIsIdentity($0.transform) ? "" : " scaled" } ?? "")
-            + (effect.map { " material \($0.material.rawValue)" } ?? "")
+            + (material.map { " material \($0.rawValue)" } ?? "")
             + (view.alphaValue < 1 ? " alpha \(view.alphaValue)" : "")
             + (page.map { " page \(Self.name($0.id))" } ?? "")
             + (region.map { " input [\($0.map(NSStringFromRect).joined(separator: "|"))]" } ?? "")
-        let inside = Self.isMaterial(view) ? [] : view.subviews
+        let inside = view is MaterialView ? [] : view.subviews
 
         return ([line] + inside.map { tree(of: $0, pages: open, depth: depth + 1) }).joined(separator: "\n")
     }
@@ -263,15 +347,23 @@ final class Driver {
         return pages().first { hit.isDescendant(of: $0.view) }?.id ?? .null
     }
 
-    private func stagePage(of page: JSONValue?) throws -> any StagePage {
-        let open = modPages().flatMap { mod in
+    // Every mod's page by its mod's id and every surface it opened by `<mod>/<name>`.
+    private func stagePages() -> [(id: JSONValue, page: any StagePage)] {
+        modPages().flatMap { mod in
             [(JSONValue.string(mod.mod), mod as any StagePage)] + mod.surfaces.map { name, surface in
                 (JSONValue.string("\(mod.mod)/\(name)"), surface as any StagePage)
             }
         }
-        guard let found = open.first(where: { id, _ in id == page }) else { throw Failure("no page \(page ?? .null)") }
+    }
 
-        return found.1
+    // A mod's page or a surface by its string id, a web page by its number id, as `pages` names them.
+    private func stagePage(of page: JSONValue?) throws -> any StagePage {
+        if let found = stagePages().first(where: { id, _ in id == page }) { return found.page }
+        guard case .number? = page, let web = pages().first(where: { open in open.id == page }) else {
+            throw Failure("no page \(page ?? .null)")
+        }
+
+        return WebStagePage(web.view)
     }
 
     private func capture(_ call: [JSONName: JSONValue]) async throws -> JSONValue {
@@ -280,10 +372,19 @@ final class Driver {
         }
         let layers = try given.map { layer in
             guard case let .object(fields) = layer, case let .object(frame)? = fields["frame"] else {
-                throw Failure("a layer is a page at a frame")
+                throw Failure("a layer is a page or a material at a frame")
             }
+            guard let material = Self.text(fields["material"]) else {
+                return Stage.Layer.page(try stagePage(of: fields["page"]), rect: Self.rect(of: frame))
+            }
+            guard let glass = StageModel.Material(rawValue: material) else { throw Failure("no material \(material)") }
 
-            return Stage.Layer.page(try stagePage(of: fields["page"]), rect: Self.rect(of: frame))
+            return Stage.Layer.material(
+                glass,
+                rect: Self.rect(of: frame),
+                cornerRadius: Self.number(fields["cornerRadius"]) ?? 0,
+                opacity: Self.number(fields["opacity"]) ?? 1
+            )
         }
         let png = try await desktop.stage.capture(
             layers,
@@ -317,19 +418,24 @@ final class Driver {
         return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
 
-    private func key(_ call: [JSONName: JSONValue], into view: WKWebView) throws {
-        let window = try Self.window(of: view)
-        guard let code = KeyCode(name: Self.text(call["code"]) ?? "") else {
+    private func key(_ call: [JSONName: JSONValue], into view: WKWebView?) throws {
+        let window = try view.map(Self.window(of:)) ?? hostWindow()
+        let name = Self.text(call["code"]) ?? ""
+        guard let code = KeyCode(name: name) else {
             throw Failure("no key code \(call["code"] ?? .null)")
         }
         let key = Self.text(call["key"]) ?? ""
         let characters = Self.characters[key] ?? key
-        window.makeFirstResponder(view)
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
+        let flags = Self.flags(call["modifiers"])
+        // A modifier's own key goes down and up as the keyboard sends it, a change of the modifiers.
+        let own = Self.modifierKeys[name]
+        if let view { web?.hand(view) ?? view.takeKeyboard() }
+        for down in [true, false] {
+            let type: NSEvent.EventType = own == nil ? (down ? .keyDown : .keyUp) : .flagsChanged
             guard let event = NSEvent.keyEvent(
                 with: type,
                 location: .zero,
-                modifierFlags: Self.flags(call["modifiers"]),
+                modifierFlags: own.map { down ? flags.union($0) : flags.subtracting($0) } ?? flags,
                 timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber,
                 context: nil,
@@ -341,7 +447,44 @@ final class Driver {
                 throw Failure("no key event \(key)")
             }
             guard !input.took(event) else { continue }
-            if type == .keyDown { view.keyDown(with: event) } else { view.keyUp(with: event) }
+            guard let view else {
+                window.sendEvent(event)
+                continue
+            }
+            switch type {
+            case .keyDown: view.keyDown(with: event)
+            case .keyUp: view.keyUp(with: event)
+            default: view.flagsChanged(with: event)
+            }
+        }
+    }
+
+    private func hostWindow() throws -> NSWindow {
+        guard let host else { throw Failure("no host window") }
+        return host
+    }
+
+    private func load(_ call: [JSONName: JSONValue]) throws {
+        guard let url = Self.text(call["url"]).flatMap(URL.init(string:)) else {
+            throw Failure("no address \(call["url"] ?? .null)")
+        }
+        let view = try view(of: call["page"])
+        view.stopLoading()
+        view.load(URLRequest(url: url))
+    }
+
+    private func drop(_ call: [JSONName: JSONValue]) async throws {
+        guard case let .array(files)? = call["files"] else { throw Failure("a drop is { page, files, x, y }") }
+        try await view(of: call["page"]).sendDrop(
+            files.compactMap { Self.text($0) }.map { URL(fileURLWithPath: $0) },
+            at: CGPoint(x: Self.number(call["x"]) ?? 0, y: Self.number(call["y"]) ?? 0)
+        )
+    }
+
+    private func menuRoles() -> [JSONValue] {
+        let items = (NSApp.mainMenu?.items ?? []).flatMap { $0.submenu?.items ?? [] }
+        return items.compactMap { item in
+            item.action.flatMap { Self.roles[NSStringFromSelector($0)] }.map(JSONValue.string)
         }
     }
 
@@ -356,8 +499,12 @@ final class Driver {
     private func hand(_ event: NSEvent, to view: NSView, in window: NSWindow) {
         let downs: [NSEvent.EventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         if downs.contains(event.type) {
-            if let page = view as? WKWebView { press(page) }
-            window.makeFirstResponder(view)
+            if let page = view as? WKWebView {
+                press(page)
+                web?.hand(page) ?? page.takeKeyboard()
+            } else {
+                window.makeFirstResponder(view)
+            }
         }
         switch event.type {
         case .leftMouseDown:
@@ -453,6 +600,31 @@ final class Driver {
         }
     }
 
+    private func snapshot(_ view: WKWebView) async throws -> JSONValue {
+        let image = try await view.takeSnapshot(configuration: nil)
+        guard let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else {
+            throw Failure("the page drew nothing to take")
+        }
+
+        return .string(png.base64EncodedString())
+    }
+
+    private func state(of view: WKWebView) -> JSONValue {
+        let store = view.configuration.websiteDataStore.identifier?.uuidString.lowercased()
+        return .object([
+            "url": .string(view.url?.absoluteString ?? ""),
+            "title": .string(view.title ?? ""),
+            "loading": .bool(view.isLoading),
+            "canGoBack": .bool(view.canGoBack),
+            "canGoForward": .bool(view.canGoForward),
+            "blank": .bool(view.backForwardList.currentItem == nil),
+            "camera": .bool(view.cameraCaptureState == .active),
+            "microphone": .bool(view.microphoneCaptureState == .active),
+            "store": store.map(JSONValue.string) ?? .null
+        ])
+    }
+
     private func end(_ view: WKWebView) throws {
         let name = "_webProcessIdentifier"
         guard view.responds(to: NSSelectorFromString(name)), let process = view.value(forKey: name) as? Int32,
@@ -521,7 +693,6 @@ final class Driver {
         }
     }
 
-    // DeckitShell's material view, whose glass is its visual effect view.
     private static func address(_ page: (any StagePage)?) -> JSONValue {
         .string((page?.view as? WKWebView)?.url?.absoluteString ?? "")
     }
@@ -539,10 +710,6 @@ final class Driver {
             width: number(fields["width"]) ?? 0,
             height: number(fields["height"]) ?? 0
         )
-    }
-
-    private static func isMaterial(_ view: NSView) -> Bool {
-        String(describing: type(of: view)) == "MaterialView"
     }
 
     private static func text(_ value: JSONValue?) -> String? {

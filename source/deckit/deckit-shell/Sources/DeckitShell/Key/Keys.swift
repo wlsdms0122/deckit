@@ -117,13 +117,15 @@ final class Keys: HostPage {
     }
 
     // A key event of the machine's keyboard in no page: a key down goes as one pressed in the desktop's own page.
-    // Each press told is let go once the keyboard holds none of its chord's modifiers.
+    // Each press told is let go once the keyboard holds none of its chord's modifiers; a change of the modifiers goes
+    // down or up as its key's modifier is held in it or not.
     func heard(_ event: NSEvent, in page: (any HostPage)?) {
         let keystroke = Self.keystroke(of: event)
+        let up = event.type == .flagsChanged ? !Chord.wentDown(keystroke) : event.type == .keyUp
         holding.removeAll { held in
             guard Chord.letGo(
                 held.keystroke,
-                type: event.type == .keyUp ? .up : .down,
+                type: up ? .up : .down,
                 code: keystroke.code,
                 modifiers: Set(Chord.Modifier.allCases.filter(keystroke.holds))
             ) else { return false }

@@ -62,7 +62,7 @@ export function createRunner({ LOG, IDENTITY, CATALOG, CORE, pages: PAGES, app: 
         // does. A quit the host app calls off leaves those runs ended, and the next quit terminates what launched
         // since. A core that cannot be asked holds nothing.
         APP.onQuit(() => {
-            const live = runs().some(({ run }) => run.state !== 'notRunning');
+            const live = [...sandboxes.values()].some(({ run }) => (run?.state ?? 'notRunning') !== 'notRunning');
             if (quitHold === 'free' || (!quitHold && !live)) return false;
             if (quitHold) return true;
             quitHold = 'held';

@@ -1,6 +1,6 @@
 case = 25
 name = "told-answers-of-a-party-after-the-app-started-again"
-note = "A look told answers of a party of the case while the host app is started, one that attached before a quit among them. A party attaches, the host app quits and starts again, and told answers that its transport connection has closed."
+note = "A look told answers of a party of the case while the host app is started, one that attached before a quit among them. A party attaches and hosts a run, the host app quits, which asks the end of that run, and starts again, and told answers the runner/stop the party was asked and that its transport connection has closed."
 
 [host]
 base = "system"
@@ -28,4 +28,4 @@ look = "told"
 party = "p"
 
 [step.expect]
-answers = { messages = [], closed = true }
+answers = { messages = [{ method = "runner/stop", params = {}, request = true }], closed = true }

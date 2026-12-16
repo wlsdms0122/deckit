@@ -133,6 +133,7 @@ public final class Attach {
     // How the pages that open a document beside them are read.
     let read: PageRead
     private let keys: Keys
+    private let passedKeys: PassedKeys
     private var titling = 0 // the titles asked: one named after a later was asked is told nothing
     private var seatOf: (String) -> OpenSeat? = { _ in nil } // the seat open whose devices a source names
     private var teller: SeatTeller? // what tells a seat an output
@@ -188,7 +189,9 @@ public final class Attach {
         desktop.onChildren = { [weak region] pages in region?.show(pages) }
         let keys = Keys(desktop: desktop, machine: machineKeys, state: state) { page in (page as? ModPage)?.mod }
         self.keys = keys
-        input = InputMonitor { [weak keys] _ in keys }
+        let passedKeys = PassedKeys(keys: keys)
+        self.passedKeys = passedKeys
+        input = InputMonitor { [weak passedKeys] _ in passedKeys }
         input.listeners.append { [weak desktop, weak keys] event, page in
             guard [.keyDown, .keyUp, .flagsChanged].contains(event.type) else { return }
             keys?.heard(event, in: page)
@@ -196,9 +199,10 @@ public final class Attach {
             desktop.input((event.window?.firstResponder as? NSView).flatMap(desktop.modOf))
         }
         // An event put by its source reaches the page whether or not a seat open has the source's devices. A key down
-        // goes to the shell's key of its chord for that seat, else for the source, and where none takes it the app's
-        // menu does for it in the page alone what it does for the machine's key, a copy or a cut told to that seat.
-        desktop.put = { [weak self, weak input, weak keys] page, event in
+        // the page did not handle is passed on as the machine's is (PassedKeys), then goes to the shell's key of its
+        // chord for that seat, else for the source, and where none takes it the app's menu does for it in the page
+        // alone what it does for the machine's key, a copy or a cut told to that seat.
+        desktop.put = { [weak self, weak input, weak passedKeys] page, event in
             guard case let .string(source)? = event["source"] else { return }
             let put = try Put(event)
             let seat = self?.seatOf(source)
@@ -207,8 +211,9 @@ public final class Attach {
                 _ = try? self?.teller?.tell(seat, of: "clipboard", ["text": .string(text)])
             }
             let putting = { (made: NSEvent) in
-                guard let keys else { return }
-                input?.putting(made, into: keys, source: seat?.id ?? source) { [weak page] made in
+                guard let passedKeys else { return }
+                let owner = seat?.id ?? source
+                input?.putting(made, into: passedKeys, from: page.view, source: owner) { [weak page] made in
                     (page as? ModPage)?.edit(made, copied: copied)
                     (page as? SurfacePage)?.edit(made, copied: copied)
                 }
@@ -246,11 +251,14 @@ public final class Attach {
     }
 
     // The web pages mods' pages show apart, each shown in a window on the desktop, and those they lay in a page, each
-    // of the window whose content it is laid over.
+    // of the window whose content it is laid over, a key one does not handle going to the page it is laid in first.
     public func bind(_ web: WebPages) {
         web.showApart = { [weak self] apart in self?.windows.show(apart) }
         web.pressed = { [weak self] page in self?.windows.pressed(page) }
         web.placed = { [weak self] _ in self?.desktop.pagePlaced() }
+        passedKeys.web = web
+        desktop.isLaid = { [weak web] view in web?.isLaid(view) ?? false }
+        web.handKeyboard = { [weak self] view in self?.desktop.hand(view) }
         windows.pageFor = { [weak web] page in web?.pageFor(page) }
         windows.placeOf = { [weak web] page in
             web?.placeOf(page).map { place in
@@ -263,12 +271,17 @@ public final class Attach {
     // What the seats' devices do, entering the desktop, and the dialogs the pages ask, once: each of a window's
     // content, or of a page laid in it, up on the desktop over it, answered as it answers, and any other refused. Each
     // request one mod makes of another hands activation on, and the host app's window is titled as its key window's
-    // mod changes. The apps, the regions and the styles are read of the mods, and a seat reads the desktop.
+    // mod changes. The apps, the regions and the styles are read of the mods, and a seat reads the desktop. A mod's
+    // page is shown in a window while it, or a surface it opened, is a window's.
     public func serve(_ deckit: Connected) throws {
         apps.serve(deckit)
         region.serve(deckit)
         style.serve(deckit)
         let (desktop, windows) = (desktop, windows)
+        deckit.windowShows = { [weak windows] page in
+            let surfaces = (page as? ModPage)?.surfaces.values.map { surface -> any Page in surface } ?? []
+            return ([page] + surfaces).contains { shown in windows?.windowOf(shown) != nil }
+        }
         let shown: @MainActor (AnyObject) -> Bool = { [weak desktop, weak windows] page in
             desktop?.shows(page) == true || (page as? any Page).flatMap { windows?.windowOf($0) } != nil
         }

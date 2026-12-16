@@ -97,8 +97,12 @@ public final class WebPages {
     // Who is told of a web page laid in a mod's page as it is placed (`placeOf`) or pressed in.
     public var placed: ((any Page) -> Void)?
     public var pressed: ((any Page) -> Void)?
+    // Who hands a web page laid in a page the keyboard, as its window's gate lets it; nil, it is taken as any view's.
+    public var handKeyboard: ((NSView) -> Void)?
     // Where each web page laid in a mod's page shows, by id: the page its element is in and its frame there.
     private var places: [Int: Place] = [:]
+    // The web page whose element holds the focus of the document it is laid in, by that document's view.
+    private var holding: [ObjectIdentifier: Int] = [:]
     // The windows handed to their mod's pages that none has shown yet, by id.
     private var handed: Set<Int> = []
     // The web pages shown apart, by id.
@@ -273,6 +277,17 @@ public final class WebPages {
         return (over, place.frame)
     }
 
+    // Whether `view` is the view of a web page laid in a mod's page.
+    public func isLaid(_ view: NSView) -> Bool {
+        tabs.values.contains { tab in tab.view === view && tab.embedder != nil && aparts[tab.id] == nil }
+    }
+
+    // The keyboard handed to `view`: a web page's laid in a page by `handKeyboard`, any other as it takes it.
+    public func hand(_ view: WKWebView) {
+        guard isLaid(view), let handKeyboard else { return view.takeKeyboard() }
+        handKeyboard(view)
+    }
+
     // The ids of the web pages open.
     public var ids: [Int] {
         tabs.keys.sorted()
@@ -281,6 +296,18 @@ public final class WebPages {
     // The view of the web page `id`, while it is there.
     public func view(of id: Int) -> WKWebView? {
         tabs[id]?.view
+    }
+
+    // `event`, a key down the web page whose view holds `view` did not handle, to the page its element is in, as a
+    // cancelable `keydown` at that page's element with the keyboard, in deckit's world: taken where one cancelled it,
+    // else on to the page that page's element is in, and past the top to `otherwise`, as too where it cannot be
+    // dispatched. False for a view of no web page laid in a page, left to the caller.
+    public func passOn(_ event: NSEvent, from view: NSView, otherwise: @escaping @MainActor (NSEvent) -> Void) -> Bool {
+        let tab = tabs.values.first { tab in view === tab.view || view.isDescendant(of: tab.view) }
+        guard let tab, places[tab.id]?.over != nil else { return false }
+        passUp(event, from: tab, otherwise: otherwise)
+
+        return true
     }
 
     // Whether a site may have `name` in `session`, or in one that is no mod's for nil: what it is let have without
@@ -570,6 +597,7 @@ public final class WebPages {
 
     private func report(_ tab: WebTab) {
         guard let page = tab.embedder, tabs[tab.id] === tab else { return }
+        aparts[tab.id]?.retitled(WebLabel.of(title: tab.view.title ?? "", url: tab.view.url?.absoluteString ?? ""))
         passage.tell(page, on: Web.changed, .object(["id": .number(Double(tab.id)), "state": tab.state]))
     }
 
@@ -577,6 +605,7 @@ public final class WebPages {
         guard tabs.removeValue(forKey: tab.id) != nil else { return }
         handed.remove(tab.id)
         places[tab.id] = nil
+        unhold(tab)
         tab.close()
         dialogs?.ended(tab)
         for (id, question) in questions where question.tab == tab.id { settle(id, false) }
@@ -806,9 +835,10 @@ extension WebPages: PageEnvironment {
             place(tab, over: over, frame: rect, visible: payload["visible"] == .bool(true))
 
         case "web-focus":
-            tab.view.window?.makeFirstResponder(tab.view)
+            hand(tab.view)
 
         case "web-unfocus":
+            unhold(tab)
             tab.view.window?.makeFirstResponder(page.view)
 
         case "web-remove":
@@ -849,7 +879,39 @@ extension WebPages: PageEnvironment {
             Self.told(tab, "press")
             self?.pressed?(tab)
         }
-        tab.focused = { tab in Self.told(tab, "focus") }
+        tab.focused = { [weak self] tab in
+            Self.told(tab, "focus")
+            self?.hold(tab)
+        }
+    }
+
+    // The web page `tab` holds the focus of the document its element is in: as that document's view takes the
+    // keyboard back neither pressed nor given it, the web page takes it, as the element with the focus does.
+    private func hold(_ tab: WebTab) {
+        guard let web = places[tab.id]?.web as? WebPageView else { return }
+        holding[ObjectIdentifier(web)] = tab.id
+        web.onRegain = { [weak self, weak web] in
+            guard let self, let web else { return }
+            handOn(web)
+        }
+    }
+
+    private func unhold(_ tab: WebTab) {
+        holding = holding.filter { $0.value != tab.id }
+    }
+
+    // The keyboard `web` took back, handed on to the web page whose element holds its document's focus, once
+    // `web` is done taking it.
+    private func handOn(_ web: WebPageView) {
+        guard let id = holding[ObjectIdentifier(web)], let tab = tabs[id], places[id]?.web === web,
+            !tab.view.isHidden
+        else {
+            return
+        }
+        Task { @MainActor [weak web, weak tab] in
+            guard let web, let tab, web.window?.firstResponder === web else { return }
+            hand(tab.view)
+        }
     }
 
     // The web page `tab` shown at `frame` in the page `over` its element is in, a mod's page or a surface of it, or
@@ -858,12 +920,67 @@ extension WebPages: PageEnvironment {
         if let over, tab.view.superview !== over.view { over.view.addSubview(tab.view) }
         tab.view.frame = frame
         tab.view.isHidden = !visible || over == nil
-        places[tab.id] = over.flatMap { over in visible ? Place(over: over.page, frame: frame) : nil }
+        places[tab.id] = over.flatMap { over in
+            visible ? Place(over: over.page, web: over.view as? WKWebView, frame: frame) : nil
+        }
         placed?(tab)
+    }
+
+    // `event` to the page web page `page` is laid in, then on up from it while none cancels it, then to `otherwise`.
+    private func passUp(_ event: NSEvent, from page: AnyObject, otherwise: @escaping @MainActor (NSEvent) -> Void) {
+        guard let tab = page as? WebTab, let place = places[tab.id], let over = place.over, let web = place.web else {
+            otherwise(event)
+            return
+        }
+        Task { [weak self] in
+            switch await Self.keyDown(event, at: web) {
+            case true?:
+                return
+            case false?:
+                if let self {
+                    passUp(event, from: over, otherwise: otherwise)
+                } else {
+                    otherwise(event)
+                }
+            case nil:
+                otherwise(event)
+            }
+        }
+    }
+
+    // A key down at the element with the keyboard in the document of `web`, as its listeners hear one: whether one
+    // cancelled it, nil where it could not be dispatched.
+    private static func keyDown(_ event: NSEvent, at web: WKWebView) async -> Bool? {
+        let flags = event.modifierFlags
+        let options: [String: Any] = [
+            "code": KeyCode(event.keyCode).name,
+            "key": event.charactersIgnoringModifiers ?? "",
+            "metaKey": flags.contains(.command),
+            "ctrlKey": flags.contains(.control),
+            "altKey": flags.contains(.option),
+            "shiftKey": flags.contains(.shift),
+            "bubbles": true,
+            "cancelable": true,
+            "composed": true
+        ]
+        let source = """
+            const event = new KeyboardEvent('keydown', options);
+            (document.activeElement ?? document).dispatchEvent(event);
+            return event.defaultPrevented;
+            """
+        let cancelled = try? await web.callAsyncJavaScript(
+            source,
+            arguments: ["options": options],
+            in: nil,
+            contentWorld: WebTabScript.world
+        )
+
+        return cancelled as? Bool
     }
 
     private struct Place {
         weak var over: AnyObject?
+        weak var web: WKWebView?
         let frame: CGRect
     }
 

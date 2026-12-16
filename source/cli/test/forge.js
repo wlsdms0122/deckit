@@ -1,33 +1,9 @@
-// The Forge mod's runs (mods/forge/main-process/runs.js) over a stand-in for `forge workflow dispatch --stream`: a
-// dispatch answers once forge has taken the run, the run tells the steps of its own it starts and its end, whole
-// characters however the pipe splits them, one whose stream ends first ends failed, and one forge took no run for, or
-// none in time, rejects with what forge said.
-// The mod (mods/forge/src/main.js) completes the instance of its commands from the instances there are, ranked by
+// The Forge mod (mods/forge/src/main.js) completes the instance of its commands from the instances there are, ranked by
 // the SDK's matching (deckit-sdk/match). Exits 1 with a line for each check that failed.
-const { EventEmitter } = require('events');
-const { PassThrough } = require('stream');
 const path = require('path');
 
 const DECKIT = path.join(__dirname, '..', '..', 'deckit');
-const makeRuns = require(path.join(DECKIT, 'mods', 'forge', 'main-process', 'runs.js'));
 const Forge = require(path.join(DECKIT, 'mods', 'forge', 'src', 'main.js'));
-
-function stream() {
-    const child = new EventEmitter();
-    child.stdout = new PassThrough();
-    child.stderr = new PassThrough();
-    child.line = (message) => child.stdout.write(JSON.stringify(message) + '\n');
-    child.kill = () => setImmediate(() => child.emit('close', null));
-    return child;
-}
-
-const event = (id, name, extra) => ({
-    kind: 'workflow.event',
-    event: name,
-    run_id: id,
-    root_id: 'wf-1',
-    ...extra,
-});
 
 async function main() {
     const failed = [];
@@ -36,73 +12,6 @@ async function main() {
         count++;
         if (!ok) failed.push(`FAIL ${name}: ${JSON.stringify(seen)}`);
     };
-    const heard = [];
-    const runs = makeRuns({ changed: (run) => heard.push(run), acceptWithin: 300 });
-    const tick = () => new Promise((resolve) => setImmediate(resolve));
-
-    const child = stream();
-    const taken = runs.follow('default', child);
-    child.line({ id: 'fc-1', result: { run_id: 'wf-1', path: 'bot/merge-gate.yaml', status: 'streaming' } });
-    const answer = await taken;
-    check(
-        'a dispatch answers once forge has taken the run',
-        answer.run_id === 'wf-1' && answer.path === 'bot/merge-gate.yaml',
-        answer
-    );
-    check('a run taken is running', runs.get('wf-1')?.status === 'running', runs.get('wf-1'));
-
-    // A step comes split across two writes, as a pipe may hand it.
-    const started = Buffer.from(JSON.stringify(event('wf-1', 'step.started', { step: '검토' })) + '\n');
-    const inside = started.indexOf(Buffer.from('검')) + 1;
-    child.stdout.write(started.subarray(0, inside));
-    child.stdout.write(started.subarray(inside));
-    await tick();
-    check('a step the run starts is its step, split as it may be', runs.get('wf-1')?.step === '검토', runs.get('wf-1'));
-    child.line(event('wf-2', 'step.started', { step: 'inside' }));
-    await tick();
-    check('a step of a run it dispatched is not its step', runs.get('wf-1')?.step === '검토', runs.get('wf-1'));
-
-    child.line({
-        kind: 'workflow.result',
-        result: { run_id: 'wf-1', path: 'bot/merge-gate.yaml', status: 'ok', output: { verdict: 'pass' } },
-    });
-    await tick();
-    child.emit('close', 0);
-    const ended = runs.get('wf-1');
-    check('a run ends as forge says', ended?.status === 'ok' && ended.output.verdict === 'pass', ended);
-    check('each change is heard', heard.map((run) => run.status).join() === 'running,running,ok', heard);
-
-    const cut = stream();
-    const cutTaken = runs.follow('default', cut);
-    cut.line({ id: 'fc-2', result: { run_id: 'wf-3', path: 'bot/merge-gate.yaml', status: 'streaming' } });
-    await cutTaken;
-    cut.emit('close', null);
-    const lost = runs.get('wf-3');
-    check(
-        'a run whose stream ends first ends failed, unfollowed',
-        lost?.status === 'failed' && lost.error.type === 'unfollowed',
-        lost
-    );
-
-    const refused = stream();
-    const refusal = runs.follow('default', refused).then(
-        () => null,
-        (error) => error
-    );
-    refused.stderr.write('forge: workflow dispatch: denied by policy\nmore\n');
-    await tick();
-    refused.emit('close', 6);
-    const error = await refusal;
-    check('a run forge did not take rejects with what forge said', /denied by policy$/.test(error?.message), error);
-    check('the rejection keeps the exit status forge gave', error?.code === 6, error?.code);
-
-    const silent = stream();
-    const waited = await runs.follow('default', silent).then(
-        () => null,
-        (error) => error
-    );
-    check('a run forge takes not in time rejects', /took no run/.test(waited?.message), waited?.message);
-
     // The commands' instance, completed on the exports for its id.
     const registered = new Map(); // interface, or '' for its id -> what was registered
     const instances = [

@@ -111,6 +111,7 @@ public final class Windows {
         aparts[id] = (apart, content)
         apart.closed = { [weak self] in self?.close(id) }
         apart.pressed = { [weak self] in self?.desktop.press(id) }
+        apart.retitled = { [weak self] title in self?.desktop.setTitle(id, title) }
         let bar = Layout.Bar(style: .titled)
         desktop.open(
             id,

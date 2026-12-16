@@ -187,6 +187,43 @@ struct SeatTests {
         #expect(desktop.windowsNow().first(where: \.key)?.id == local, "the local seat's key window stays")
     }
 
+    @Test("a seat's press on a window's dialog makes the dialog where its keys go while it stands, as the machine's")
+    func dialogTyping() async throws {
+        // Given
+        placing()
+        let puts = contents([1])
+        desktop.sit("s1", name: "Ann")
+        var answers: [String] = []
+        let shown = desktop
+        desktop.onDialogAnswer = { [weak shown] ask, answer in
+            answers.append("\(answer)")
+            shown?.withdrawDialog(ask)
+        }
+        _ = desktop.askDialog(1, at: { (1, nil) }, kind: .prompt, message: "Name?", value: "", from: "A")
+        let text: [JSONName: JSONValue] = [
+            "event": .string("text"),
+            "type": .string("insert"),
+            "text": .string("Reads")
+        ]
+        var backspace = key("Backspace")
+        backspace["key"] = .string("Backspace")
+        // When
+        _ = try await desktop.entered("s1", byRef("down", "w1.dialog.field"))
+        _ = try await desktop.entered("s1", byRef("up", "w1.dialog.field"))
+        let to = try await desktop.entered("s1", text)["to"]
+        _ = try await desktop.entered("s1", backspace)
+        let typed = desktop.dialogs.inWindow(1).last?.value
+        _ = try await desktop.entered("s1", byRef("down", "w1.dialog.ok"))
+        _ = try await desktop.entered("s1", byRef("up", "w1.dialog.ok"))
+        _ = try await desktop.entered("s1", key("KeyA"))
+        // Then
+        #expect(to == .number(1) && typed == "Read" && answers.count == 1, "\(String(describing: typed)) \(answers)")
+        #expect(
+            puts.events.count == 1 && puts.codes(1) == ["KeyA"],
+            "nothing typed to the dialog reaches the content, the keys after it is answered do: \(puts.events)"
+        )
+    }
+
     @Test("a press on another seat's key window makes it the key window of both, and the keys of each go to it")
     func sharedKey() async throws {
         // Given

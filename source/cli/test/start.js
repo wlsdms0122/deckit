@@ -101,10 +101,7 @@ function startNative({ seed, shots, log, port, limit }) {
     const logged = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '');
     process.env.DECKIT_DATA = data;
     const { id } = require(path.join(folder, 'config', 'config.js')).config;
-    const endCore = () => {
-        throw new Error('endCore: not yet on the native app (5b2)');
-    };
-    return { ...devtools, endCore, logged, home: path.join(data, 'deckit'), data, files, id, stop };
+    return { ...devtools, logged, home: path.join(data, 'deckit'), data, files, id, stop };
 }
 
 module.exports = { start };

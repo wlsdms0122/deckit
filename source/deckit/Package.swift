@@ -21,7 +21,9 @@ let package = Package(
         .executable(name: "packages-Package", targets: ["PackagesPackage"]),
         .executable(name: "editor-FileSystem", targets: ["EditorFileSystem"]),
         .executable(name: "finder-Disk", targets: ["FinderDisk"]),
-        .executable(name: "note-NotesFolder", targets: ["NoteNotesFolder"])
+        .executable(name: "note-NotesFolder", targets: ["NoteNotesFolder"]),
+        .executable(name: "bot-Bot", targets: ["BotBot"]),
+        .executable(name: "forge-Forge", targets: ["ForgeForge"])
     ],
     targets: [
         .target(
@@ -68,7 +70,7 @@ let package = Package(
                 "SchemeAnswer.swift",
                 "CookieKeeper.swift",
                 "WebPageView.swift",
-                "WebPageView+Drop.swift",
+                "WKWebView+Drop.swift",
                 "WebPageView+Put.swift",
                 "Model/Put.swift",
                 "Model/Extension",
@@ -78,6 +80,7 @@ let package = Package(
                 "OffScreen.swift",
                 "WKPreferences+OffScreen.swift",
                 "WKWebView+Covered.swift",
+                "WKWebView+Background.swift",
                 "PutError.swift",
                 "Menuless.swift",
                 "PointerRelay.swift"
@@ -129,6 +132,14 @@ let package = Package(
             ],
             path: "deckit-kit/Tests/DeckitKitModFixture"
         ),
+        // The window probe's module, which the test places in that mod's folder as native/Window.
+        .executableTarget(
+            name: "WindowProbeWindow",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "deckit-kit/Tests/WindowProbeWindow"
+        ),
         // Packages' module, which deckit build places in that mod's folder as native/Package.
         .executableTarget(
             name: "PackagesPackage",
@@ -165,6 +176,24 @@ let package = Package(
                 "DeckitKit"
             ],
             path: "mods/note/native/NotesFolder"
+        ),
+        // The Bot's module, which deckit build places in that mod's folder as native/Bot.
+        .executableTarget(
+            name: "BotBot",
+            dependencies: [
+                "Deck",
+                "DeckitKit"
+            ],
+            path: "mods/bot/native/Bot"
+        ),
+        // The Forge's module, which deckit build places in that mod's folder as native/Forge.
+        .executableTarget(
+            name: "ForgeForge",
+            dependencies: [
+                "Deck",
+                "DeckitKit"
+            ],
+            path: "mods/forge/native/Forge"
         ),
         .executableTarget(
             name: "DeckitApp",

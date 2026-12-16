@@ -508,7 +508,7 @@ final class WebEngine {
                 self?.keep(download, emitter)
             }
         )
-        if clear || clearWhileBlank { Self.drawNoBackground(page.view) }
+        if clear || clearWhileBlank { page.view.drawNoBackground() }
         if fullSpeed { page.view.runWhileCovered() }
         page.view.clearWhileBlank = clearWhileBlank && !clear
         page.view.takesKeyboard = takesKeyboard
@@ -730,12 +730,6 @@ final class WebEngine {
 
     private static func plain(_ rect: CGRect) -> [String: Any?] {
         ["x": Double(rect.minX), "y": Double(rect.minY), "width": Double(rect.width), "height": Double(rect.height)]
-    }
-
-    // Clear where the document draws nothing, where WebKit lets a page be.
-    private static func drawNoBackground(_ view: WKWebView) {
-        guard view.responds(to: NSSelectorFromString("_setDrawsBackground:")) else { return }
-        view.setValue(false, forKey: "drawsBackground")
     }
 
     private func fonts() -> [String: Any?] {

@@ -9,6 +9,7 @@ import AppKit
 import Foundation
 import Network
 import Testing
+import WebKit
 import Deck
 import DeckitWire
 import DeckitSystem
@@ -604,8 +605,14 @@ struct WebPagesTests {
         let run = { (script: String) async throws -> Any? in
             try await view.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
         }
+        // Said as deckit's world says what the site's says.
         let show = { (fields: String) in
-            try await run("return await window.webkit.messageHandlers.deckit.postMessage({ op: 'show', \(fields) })")
+            try await view.callAsyncJavaScript(
+                "return await window.webkit.messageHandlers.site.postMessage({ op: 'show', \(fields) })",
+                arguments: [:],
+                in: nil,
+                contentWorld: WebTabScript.world
+            )
         }
         let title = String(repeating: "x", count: 300)
         let permit = { (question: [JSONName: JSONValue], allow: Bool) in
@@ -661,6 +668,42 @@ struct WebPagesTests {
         #expect(refusal == "NotAllowedError")
     }
 
+    @Test("a site is told the Safari it runs on, and its own world has no way to deckit", .timeLimit(.minutes(1)))
+    func siteWorld() async throws {
+        // Given
+        let (web, files, _) = try make(granted: ["system.site-permissions"])
+        defer { withExtendedLifetime(web) {} }
+        let server = try await Server.start()
+        defer { server.stop() }
+        let id = try web.show(in: files, session: "main")
+        let url = server.address + "/page"
+        files.tell(Channels.WebEngine.load.name, ["id": .number(Double(id)), "url": .string(url)])
+        _ = try await files.state(of: id) { state in !loading(state) && state["url"] == .string(url) }
+        let view = try #require(web.view(of: id))
+        let safari = Bundle(path: "/Applications/Safari.app")?
+            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+
+        // When
+        let agent = try await view.evaluateJavaScript("navigator.userAgent", in: nil, contentWorld: .page) as? String
+        let webkit = try await view.evaluateJavaScript("typeof window.webkit", in: nil, contentWorld: .page) as? String
+        let permission = Task {
+            try await view.callAsyncJavaScript(
+                "return await Notification.requestPermission()",
+                arguments: [:],
+                in: nil,
+                contentWorld: .page
+            ) as? String
+        }
+        let question = try await files.asked(1)
+        files.tell(Channels.WebEngine.permit.name, ["ask": question["ask"] ?? .null, "allow": .bool(false)])
+
+        // Then
+        #expect(agent?.hasSuffix(safari.map { safari in "Version/\(safari) Safari/605.1.15" } ?? "Gecko)") == true)
+        #expect(webkit == "undefined")
+        #expect(question["permissions"] == .array([.string("notifications")]))
+        #expect(try await permission.value == "denied", "a site's word reaches deckit through deckit's world")
+    }
+
     @Test(
         "a site takes the screen only with a user activation, asked of the mod, refused on its no",
         .timeLimit(.minutes(1))
@@ -693,6 +736,63 @@ struct WebPagesTests {
         #expect(loaded["title"] == .string("InvalidStateError"))
         #expect(question["permissions"] == .array([.string("display-capture")]))
         #expect(try await refused.value == "NotAllowedError")
+    }
+
+    @Test(
+        "a key a laid web page did not handle goes to the page its element is in, taken where cancelled, else on",
+        .timeLimit(.minutes(1))
+    )
+    func passOn() async throws {
+        // Given
+        let (web, _, _) = try make()
+        let page = ModPage(
+            mod: "laying",
+            folder: folder,
+            store: ModPage.store(key: UUID().uuidString, name: "deckit:test:laying"),
+            script: ""
+        )
+        identity.add(page, mod: PageMod(id: "laying", granted: []))
+        let id = try web.show(in: page, session: "main")
+        let frame: JSONValue = .object(["x": .number(0), "y": .number(0), "width": .number(80), "height": .number(60)])
+        let place: JSONValue = .object(["id": .number(Double(id)), "frame": frame, "visible": .bool(true)])
+        web.page(page, told: place, on: "web-place")
+        let container = try #require(page.view as? WKWebView)
+        let closes = "document.addEventListener('keydown', (event) => {"
+            + " if (event.metaKey && event.code === 'KeyW') { event.preventDefault(); document.title = 'closed'; } });"
+        _ = try await container.callAsyncJavaScript(closes, arguments: [:], in: nil, contentWorld: .page)
+        let tab = try #require(web.view(of: id))
+        let key = { (characters: String, code: UInt16) in
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: .command,
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                characters: characters,
+                charactersIgnoringModifiers: characters,
+                isARepeat: false,
+                keyCode: code
+            )
+        }
+        let (passed, pass) = AsyncStream<String>.makeStream()
+        let otherwise: @MainActor (NSEvent) -> Void = { event in pass.yield(event.charactersIgnoringModifiers ?? "") }
+
+        // When
+        let closing = web.passOn(try #require(key("w", 13)), from: tab, otherwise: otherwise)
+        while try await container.evaluateJavaScript("document.title") as? String != "closed" {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let quitting = web.passOn(try #require(key("q", 12)), from: tab, otherwise: otherwise)
+        var heard = passed.makeAsyncIterator()
+        let first = await heard.next()
+        let apart = web.passOn(try #require(key("w", 13)), from: NSView(), otherwise: otherwise)
+
+        // Then
+        #expect(closing && quitting)
+        #expect(first == "q")
+        #expect(!apart)
+        page.close()
     }
 
     // MARK: - Private

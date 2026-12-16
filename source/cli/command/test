@@ -115,6 +115,8 @@ const main = async () => {
         'packages.js',
         'editor-file-system.js',
         'finder-disk.js',
+        'bot-module.js',
+        'forge-module.js',
         'note-notes-folder.js',
         'switcher.js',
         'browser-game.js',
@@ -137,7 +139,12 @@ const main = async () => {
     fs.mkdirSync(OUT, { recursive: true });
     const log = path.join(OUT, 'log.txt');
     const app = start({ seed: SCENARIO.seed, shots: OUT, log, port, limit: LIMIT, host });
-    const report = await SCENARIO.run(app, chosen);
+    // Each check a line of checks.txt as it is made, a failed one with its detail, so a run ended by its limit shows
+    // how far it went.
+    const made = path.join(OUT, 'checks.txt');
+    const told = ({ name, ok, detail }) =>
+        fs.appendFileSync(made, ok ? `ok ${name}\n` : `FAIL ${name}${detail ? ': ' + detail.slice(0, 300) : ''}\n`);
+    const report = await SCENARIO.run({ ...app, told }, chosen);
     app.stop();
     // The app quits with its core ended, as the core area left it, and is killed 5 s after it was asked to: the socket
     // is held to be gone only where both areas ran, as an app whose core still runs may take longer to quit.

@@ -15,6 +15,26 @@ public protocol HostPage: AnyObject {
     func pressed(_ event: NSEvent) -> Bool
     // A key down the document did not handle: whether the page took it.
     func unhandled(_ event: NSEvent, source: String?) -> Bool
+    // A key down put for `source` into `view` that the document did not handle, given to `otherwise` where nothing
+    // takes it, now or later: whether the page took it, or will answer.
+    func unhandled(
+        _ event: NSEvent,
+        from view: NSView?,
+        source: String,
+        otherwise: @escaping (NSEvent) -> Void
+    ) -> Bool
     // A press or a let go of the mouse's button in the page.
     func pointed(_ event: NSEvent)
+}
+
+extension HostPage {
+    // MARK: - Public
+    public func unhandled(
+        _ event: NSEvent,
+        from view: NSView?,
+        source: String,
+        otherwise: @escaping (NSEvent) -> Void
+    ) -> Bool {
+        unhandled(event, source: source)
+    }
 }

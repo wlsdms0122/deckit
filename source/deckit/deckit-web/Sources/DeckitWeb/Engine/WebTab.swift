@@ -26,6 +26,12 @@ final class WebTab: NSObject, Page, ReadPage {
     // MARK: - Property
     // What a page goes to itself; any other scheme is an app's.
     private static let shown: Set<String> = ["http", "https", "about", "data", "blob", "file", "javascript"]
+    // What WebKit adds to its user agent, as Safari does, the WebKit it shows pages on being Safari's.
+    private static let agentName: String = {
+        let version = Bundle(path: "/Applications/Safari.app")?
+            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        return version.map { version in "Version/\(version) Safari/605.1.15" } ?? ""
+    }()
 
     let id: Int
     let mod: String
@@ -117,6 +123,7 @@ final class WebTab: NSObject, Page, ReadPage {
         configuration.userContentController = WKUserContentController()
         // A page opens a window only just after a key or mouse press in it, as a browser blocks a popup otherwise.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.applicationNameForUserAgent = Self.agentName
         Self.addScripts(to: configuration.userContentController, held: "{}", reader: reader)
         let view = TabView(frame: .zero, configuration: configuration)
         self.view = view
@@ -128,8 +135,8 @@ final class WebTab: NSObject, Page, ReadPage {
         let answer = WebTabSiteHandler { [weak self] origin, body in await self?.answer(origin, body) }
         configuration.userContentController.addScriptMessageHandler(
             answer,
-            contentWorld: .page,
-            name: WebTabScript.handler
+            contentWorld: WebTabScript.world,
+            name: WebTabScript.siteHandler
         )
         view.navigationDelegate = self
         view.uiDelegate = self
@@ -358,6 +365,13 @@ final class WebTab: NSObject, Page, ReadPage {
             in: WebTabScript.world
         )
         controller.addUserScript(script)
+        let relay = WKUserScript(
+            source: WebTabScript.relay,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false,
+            in: WebTabScript.world
+        )
+        controller.addUserScript(relay)
         let site = WKUserScript(
             source: WebTabScript.site(held: held),
             injectionTime: .atDocumentStart,

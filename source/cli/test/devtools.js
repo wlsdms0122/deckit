@@ -323,6 +323,36 @@ function connect({ port, shots, module }) {
         main(`return webkit.capture(${JSON.stringify(layers)}, ${JSON.stringify(options)})`);
     // The pointer's `{ type, x, y }` at a point of the page `page`, `type` 'down', 'dragged' or 'up'.
     const mouse = (page, event) => main(`return webkit.sendMouse(${page}, ${JSON.stringify(event)})`);
+    // The strip over the desktop, `{ text, height }`, the desktop page's, or null.
+    const strip = async () => {
+        const told = await (
+            await page('deckit://desktop')
+        )?.evaluate(`(() => {
+            const strip = document.querySelector('.deckit-desktop-strip');
+            return strip && JSON.stringify({ text: strip.textContent, height: strip.offsetHeight });
+        })()`);
+        return typeof told === 'string' ? JSON.parse(told) : null;
+    };
+    // A key the desktop takes: pressed and let go in the desktop's page.
+    const desktopKey = async (key, code, modifiers = 0) => (await page('deckit://desktop'))?.key(key, code, modifiers);
+    // The desktop's page's renderer ended, as a crash ends it.
+    const endDesktop = async () => (await page('deckit://desktop'))?.crash();
+    // The page `page` loading `url`.
+    const load = (page, url) => main(`return webkit.load(${page}, ${JSON.stringify(url)})`);
+    // `{ files, x, y }` dropped on the page `page` at its point.
+    const drop = (page, payload) => main(`return webkit.sendDrop(${page}, ${JSON.stringify(payload)})`);
+    // The id of the host's key window, or null.
+    const keyWindow = () => main('return webkit.keyWindow() ?? null');
+    // The text of the file `name` in the app's downloads folder, or null.
+    const downloaded = (name) =>
+        main(`const file = require('path').join(require('electron').app.getPath('downloads'), ${JSON.stringify(name)});
+            return require('fs').existsSync(file) ? require('fs').readFileSync(file, 'utf8') : null`);
+    // The host menu's item roles, lower case.
+    const menuRoles = () =>
+        main(`return require('electron').Menu.getApplicationMenu().items.flatMap(({ submenu }) =>
+            submenu.items.flatMap(({ role }) => (role ? [role.toLowerCase()] : [])))`);
+    // Whether a run can raise the system's notifications.
+    const systemNotifications = () => main(`return require('electron').Notification.isSupported()`);
     // The machine's `{ type, x, y }` at a point of the desktop, `type` 'down', 'dragged' or 'up': into the page the
     // host window finds at that point, and from a down to its up into the page the down went to.
     let pressed = null;
@@ -507,6 +537,15 @@ function connect({ port, shots, module }) {
         answer,
         materials,
         evaluateBody,
+        strip,
+        desktopKey,
+        endDesktop,
+        load,
+        drop,
+        keyWindow,
+        downloaded,
+        menuRoles,
+        systemNotifications,
     };
 }
 

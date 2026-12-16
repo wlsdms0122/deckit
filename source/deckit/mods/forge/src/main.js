@@ -9,7 +9,7 @@ const PLACES = ['forge', 'forgeConfig'];
 // are commands too, run from the exports for its id. It has no view.
 class Forge {
     async start(deckit, { mainProcess }) {
-        const forge = await mainProcess.start('main-process/forge.js');
+        const forge = await mainProcess.start('native/Forge');
 
         // Where forge is, as `deckit/configuration` says: read once it is connected, and again as one changes.
         deckit.dependencies.onConnect('deckit/configuration', async (configuration) => {

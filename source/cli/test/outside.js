@@ -53,7 +53,7 @@ async function run({
     check,
     home,
     logged,
-    main,
+    systemNotifications,
     evaluateBody,
     windowsNow,
     desktopLaid,
@@ -86,7 +86,7 @@ async function run({
         return { file, ...readKey(fs.readFileSync(file, 'utf8')) };
     };
     const inPage = async (id, script) => {
-        const told = await main(`return webkit.evaluate(${id}, ${JSON.stringify(`return ${script}`)}, 'page')`);
+        const told = await evaluateBody(id, `return ${script}`, 'page');
         try {
             return JSON.parse(told);
         } catch {
@@ -128,7 +128,18 @@ async function run({
     check('outside: no user is made under the id of a mod', /editor/.test(asMod ?? ''), String(asMod));
     const started = { contributions: { exportedIn: {}, awaits: {} } };
     const nothing = { message: 'not authenticated', code: -32803, kind: 'NOT_AUTHENTICATED', stage: 'call' };
-    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    // The same value, an object's keys in any order: each app answers them in an order of its own.
+    const sorted = (value) =>
+        Array.isArray(value)
+            ? value.map(sorted)
+            : value && typeof value === 'object'
+              ? Object.fromEntries(
+                    Object.keys(value)
+                        .sort()
+                        .map((key) => [key, sorted(value[key])])
+                )
+              : value;
+    const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
     check('outside: only its owner opens the socket', (fs.statSync(socket).mode & 0o777) === 0o600, '');
     check(
@@ -190,10 +201,13 @@ async function run({
             attached.end > 0,
         JSON.stringify(attached)
     );
-    const seat = { id: 's1', local: false, user: { id: principal, name: 'Outside Party' } };
+    const seat = { id: attached.seat?.id, local: false, user: { id: principal, name: 'Outside Party' } };
     check(
         'outside: a user whoever is at the machine allows is told it was asked, then sits at a seat that opened',
-        told === 1 && same(attached.seat, seat) && same(askedParty, ['Waits', 'Outside Party']),
+        told === 1 &&
+            /^s\d+$/.test(seat.id) &&
+            same(attached.seat, seat) &&
+            same(askedParty, ['Waits', 'Outside Party']),
         JSON.stringify({ told, seat: attached.seat, askedParty })
     );
     const open = {
@@ -995,21 +1009,27 @@ async function run({
         const seatReadsKept = seatKept.asRead ? seatA.as('read', 'window', seatKept.asRead) : '';
         const seatFreed = await bySeat("Don't Keep in Bar", scrolls);
         const seatReadsFreed = seatFreed.asRead ? seatA.as('read', 'window', seatFreed.asRead) : '';
-        // Fixed or not, the item stands just left of the fixed items, so a reading in the order on screen is the same.
+        // Fixed, the item stands just left of the other fixed items. Fixed or not, the seat reads the items in the
+        // order the bar stands, each by its name before any count.
         const beforeFixed =
             /button "Star[^\n]*\n(?: +button "Switcher"[^\n]*\n)?(?: +button "Spaces[^\n]*\n)?(?: +button "Notifications[^\n]*\n)? +button "Clock, /;
+        const named = (name) => name.split(',')[0];
+        const asStands = ({ now }, read) =>
+            JSON.stringify([...read.matchAll(/^ +button "([^"]*)"/gm)].map(([, name]) => named(name))) ===
+            JSON.stringify((now?.items ?? []).map(({ name }) => named(name)));
         check(
             'outside: a seat fixes the item by button 2 on it as it reads it and the entry Keep in Bar as it reads ' +
                 "that, and lets it scroll again by Don't Keep in Bar: the bar the local seat sees has it so, and the " +
-                'seat reads the bar left to right as it stands either way: the item right before the Switcher, the ' +
-                'Spaces item, the Notifications item and the clock',
+                'seat reads the bar left to right as it stands either way, fixed the item right before the Switcher, ' +
+                'the Spaces item, the Notifications item and the clock',
             !!seatKept.entry &&
                 fixedWhole(seatKept.now) &&
                 beforeFixed.test(seatReadsKept) &&
+                asStands(seatKept, seatReadsKept) &&
                 !!seatFreed.entry &&
                 scrolls(seatFreed.now) &&
                 inView(seatFreed.now) &&
-                beforeFixed.test(seatReadsFreed),
+                asStands(seatFreed, seatReadsFreed),
             JSON.stringify({ seatKept, seatReadsKept, seatFreed, seatReadsFreed })
         );
     }
@@ -1025,7 +1045,7 @@ async function run({
     // center a seat opens lies over it: where both stand that seat's press reaches the center, and the press of a seat
     // with no center reaches the toast. Nothing is posted where the run would raise a notification of the system's.
     async function toastChecks({ seatA, seatB }) {
-        const quiet = (await main(`return require('electron').Notification.isSupported()`)) === false;
+        const quiet = (await systemNotifications()) === false;
         const mod = await bar.joins();
         check("outside: a run raises none of the system's notifications", quiet && !!mod, JSON.stringify({ quiet }));
         if (!quiet || !mod) return;

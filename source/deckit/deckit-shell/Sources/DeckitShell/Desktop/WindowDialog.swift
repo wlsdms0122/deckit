@@ -70,11 +70,16 @@ final class WindowDialog: NSView, StagePage {
 
     override func keyDown(with event: NSEvent) {
         if let key = Self.keys[event.keyCode] { return keyed(key, nil) }
-        let text = (event.characters ?? "").filter { !$0.isNewline && $0.unicodeScalars.allSatisfy { $0.value >= 32 } }
-        if !text.isEmpty { keyed(nil, text) }
+        typed(event.characters ?? "")
     }
 
     // MARK: - Public
+    // `text` typed into the dialogs, but line breaks and control characters.
+    func typed(_ text: String) {
+        let text = text.filter { !$0.isNewline && $0.unicodeScalars.allSatisfy { $0.value >= 32 } }
+        if !text.isEmpty { keyed(nil, text) }
+    }
+
     // A press (`down`) or let go (`up`) of the main button of `seat` at `point` from the top left: a press let go is
     // `pressed` from where it went down to where it was let go, each seat's held apart.
     func pointed(_ type: String, at point: Point, by seat: String) {

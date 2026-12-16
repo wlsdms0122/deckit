@@ -2,6 +2,7 @@
 // it held, and what was seen.
 const fs = require('fs');
 const path = require('path');
+const { execFileSync, spawn } = require('child_process');
 const { until, sleep, ALT, CTRL, META, SHIFT } = require('./devtools.js');
 const { seat } = require('./seat.js');
 const INPUT = require('./input.js');
@@ -10,6 +11,37 @@ const KIT = require('./kit.js');
 const VIEWS = require('./views.js');
 const OUTSIDE = require('./outside.js');
 
+// A user `id` named `name` sat from a terminal at the app whose folder is `home`, unasked, as outside.js's seats sit:
+// `{ as, leaves }`, `as(...words)` what `deckit seat <words> --as <id>` prints, and `leaves()` the seat detached and
+// the user removed, the host asking again as it did before.
+async function sitting(home, id, name) {
+    const command = path.join(__dirname, '..', 'deckit');
+    const cli = (...args) =>
+        execFileSync(command, [...args, '--home', home], { encoding: 'utf8', stdio: 'pipe', timeout: 30000 });
+    const asked = cli('seat', 'asking').trim();
+    cli('seat', 'asking', 'off');
+    cli('user', 'add', id, '--name', name, '--key', path.join(home, '..', `${id}.key`));
+    const sits = spawn(command, ['seat', 'attach', id, '--key', path.join(home, '..', `${id}.key`), '--home', home]);
+    let told = '';
+    sits.stdout.on('data', (chunk) => (told += chunk));
+    const gone = new Promise((resolve) => sits.once('exit', resolve));
+    await until(() => new RegExp(`^attached as ${id}, seat s\\d+$`, 'm').test(told), 10000);
+    const as = (...args) => {
+        try {
+            return cli('seat', ...args, '--as', id).trim();
+        } catch (error) {
+            return String(error.stderr).trim();
+        }
+    };
+    const leaves = async () => {
+        as('detach');
+        await Promise.race([gone, sleep(3000)]);
+        cli('user', 'remove', id);
+        cli('seat', 'asking', asked);
+    };
+    return { as, leaves };
+}
+
 // The mods Deckit.app ships that are apps, each opened as a person opens it at the start: every one but the
 // accessories, such as Deckit, the Switcher and Notifications.
 const SHIPPED = ['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', 'mods', 'note'];
@@ -17,6 +49,8 @@ const SHIPPED = ['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', '
 // apps, the region parent, the window user, the web user and BROKEN. The region child and the rest are accessories, in
 // no list.
 const PROBE = 'window-probe';
+// The probe's native module: the core package's product, built where the test's builds go, and its name in the mod.
+const PROBE_MODULE = { product: 'WindowProbeWindow', name: 'Window' };
 const TEST_APPS = 5;
 // The test's own mods the person opens from the window probe's page, and no work asks for them.
 const OPENED = ['broker-user', 'broker-refused', 'open-user', 'window-user', 'web-user'];
@@ -133,9 +167,18 @@ function seed({ data, files, app }) {
 }
 
 // The window probe, shipped with the app assembled in `app` after the mods it ships, a system mod: what it asks for is
-// granted only to one.
+// granted only to one. Its native module is built and placed at native/<name> in its folder.
 function shipProbe({ app }) {
-    fs.cpSync(path.join(__dirname, 'mods', PROBE), path.join(app, 'deckit', 'mods', PROBE), { recursive: true });
+    const folder = path.join(app, 'deckit', 'mods', PROBE);
+    fs.cpSync(path.join(__dirname, 'mods', PROBE), folder, { recursive: true });
+    const core = path.join(__dirname, '..', '..', 'deckit');
+    const scratch = path.join(__dirname, '..', '..', '..', '.build', 'core-test');
+    const swift = ['--quiet', '--package-path', core, '--scratch-path', scratch, '--product', PROBE_MODULE.product];
+    execFileSync('swift', ['build', ...swift], { stdio: 'inherit' });
+    const bin = execFileSync('swift', ['build', '--show-bin-path', ...swift], { encoding: 'utf8' }).trim();
+    fs.mkdirSync(path.join(folder, 'native'), { recursive: true });
+    fs.copyFileSync(path.join(bin, PROBE_MODULE.product), path.join(folder, 'native', PROBE_MODULE.name));
+    fs.chmodSync(path.join(folder, 'native', PROBE_MODULE.name), 0o755);
     const listed = path.join(app, 'config', 'ships.json');
     const ships = JSON.parse(fs.readFileSync(listed, 'utf8'));
     fs.writeFileSync(listed, JSON.stringify([...ships, PROBE], null, 4) + '\n');
@@ -249,7 +292,14 @@ async function walk({
     overlayOf,
     compose,
     targets,
-    main,
+    mouse: mouseIn,
+    laid: laidTrees,
+    load,
+    drop,
+    keyWindow,
+    downloaded,
+    menuRoles,
+    systemNotifications,
     webPage,
     thrown,
     logged,
@@ -258,7 +308,10 @@ async function walk({
     id: appId,
     check,
     local,
-    desktop,
+    strip,
+    desktopKey,
+    endDesktop,
+    endCore,
 }) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
     const { stagePicture } = local;
@@ -271,7 +324,7 @@ async function walk({
     };
     const asksAttention = async (id) => !!(await appsNow()).find((item) => item.id === id)?.attention;
     // What the strip over the desktop holds: nothing but the host's controls.
-    const stripText = () => desktop.evaluate(`document.querySelector('.deckit-desktop-strip')?.textContent ?? null`);
+    const stripText = async () => (await strip())?.text ?? null;
     // The host's stage, bottom to top, `{ id, url, name, opener, rect }` each; and whether the window probe's main
     // process module finds the window its page is shown in.
     const stackNow = async () =>
@@ -295,6 +348,20 @@ async function walk({
         );
     };
     const namesOf = (stack) => stack.map(({ url, name }) => name || url.replace(/\/$/, ''));
+    // The pages of the host's stage from the bottom, as `layers` has them; the materials laid among them left out.
+    const layersNow = async () =>
+        ((await desktopLaid())?.layers ?? [])
+            .filter(({ material }) => !material)
+            .map((layer) => ({ url: '', ...layer }));
+    // Where the content of each window, back to front, is in `layers`, -1 where it is not.
+    const contentsAt = async (layers) =>
+        (await windowsNow()).map(({ content }) => layers.findIndex(({ id }) => String(id) === String(content)));
+    // Whether a layer is the overlay of mod `mod`, or its page, by the id the host gives it or its name and url.
+    const isOverlay = (layer, mod) =>
+        String(layer?.id) === `${mod}/deckit-overlay` ||
+        (layer?.name === 'deckit-overlay' && String(layer.opener).startsWith(`deckit://${mod}.mod`));
+    const isModPage = (layer, mod) =>
+        !isOverlay(layer, mod) && (String(layer?.id) === mod || String(layer?.url).startsWith(`deckit://${mod}.mod`));
 
     // Only the background mods, and the mods whose interfaces they use, run as the app starts, Calendar among them and
     // Settings for it, with no window open. The shipped apps and the window probe are each opened as a person opens
@@ -493,7 +560,7 @@ async function walk({
         // `switcher`, another's id, or `none` where the app has none and another app has the keyboard, and the mod of
         // the desktop's key window.
         const keyboardNow = async (list) => {
-            const [laid, key] = [await laidNow(), await main('return webkit.keyWindow() ?? null')];
+            const [laid, key] = [await laidNow(), await keyWindow()];
             const holding = (test) =>
                 laid.filter(({ stages }) => stages.some(({ pages: each }) => each.some(test))).map(({ id }) => id);
             const own = holding(({ opener }) => opener.startsWith('deckit://switcher.mod'));
@@ -596,8 +663,15 @@ async function walk({
         {
             const tab = (shift) => ({ code: 'Tab', key: 'Tab', alt: true, shift: !!shift });
             const letGo = { code: 'AltLeft', key: '' };
-            const sent = (id, keys) =>
-                main(keys.map((each) => `webkit.sendKey(${Number(id)}, ${JSON.stringify(each)});`).join(' '));
+            const sent = async (id, keys) => {
+                const session = await pageById(id);
+                for (const { key, code, alt, ctrl, meta, shift } of keys)
+                    await session?.key(
+                        key,
+                        code,
+                        (alt ? ALT : 0) | (ctrl ? CTRL : 0) | (meta ? META : 0) | (shift ? SHIFT : 0)
+                    );
+            };
             const keyPage = async () => (await windowOf(await until(keyMod, 3000)))?.id;
             const tapped = async () => {
                 const was = await keyMod();
@@ -1100,7 +1174,9 @@ async function walk({
         // The menu is glass: the host lays a material under it, rounded as the menu is, at all of it once the menu is
         // still, and takes it off once the menu has closed.
         const menuMaterials = async (still = /./) =>
-            (await main(`return webkit.windows().map((id) => webkit.tree(id)).join('\\n')`))
+            ((await laidTrees()).windows || [])
+                .map(({ tree }) => tree)
+                .join('\n')
                 .split('\n')
                 .filter((line) => /^ *MaterialView .* radius 10(\.0)? material/.test(line) && still.test(line)).length;
         const laidUnder = await until(() => menuMaterials(/ material \d+$/), 2000);
@@ -1148,7 +1224,7 @@ async function walk({
         check(
             'an open menu has a material laid under it, rounded as it is, and none once it closes',
             laidUnder === 1 && menuTinted === true && leftUnder === 0,
-            { laidUnder, menuTinted, leftUnder }
+            JSON.stringify({ laidUnder, menuTinted, leftUnder })
         );
         const after = await settings?.evaluate(`${firstSelect}?.textContent`);
         check(
@@ -1165,19 +1241,19 @@ async function walk({
         check("a mod's configuration set is kept in Configuration's records", configurationKept, configurationFolder);
         await settings?.evaluate(`${firstSelect}.click()`);
         await until(() => settingsOverlay.evaluate(menus), 2000);
-        // A mod's menu is in its page's overlay, over everything on the desktop, at its window; the mod's
-        // page, which draws nothing there, is under the backdrop.
+        // A mod's menu is in its page's overlay, over everything on the desktop, at its window; the mod's page,
+        // which draws nothing there, is under every window. Each read from the stage's `layers`, as both hosts lay them.
         const settingsFrame = async () => (await windowsNow()).find(({ mod }) => mod === 'settings')?.rect;
         const menuLaid = async () => {
-            const stack = await stackNow();
-            const top = stack.at(-1);
+            const layers = await layersNow();
+            const top = layers.at(-1);
+            const contents = await contentsAt(layers);
+            const page = layers.findIndex((layer) => isModPage(layer, 'settings'));
             return {
-                over: top?.name === 'deckit-overlay' && top.opener.startsWith('deckit://settings.mod'),
+                over: isOverlay(top, 'settings'),
                 at: near(top?.rect, await settingsFrame()),
-                under: ((at) => at > -1 && at < namesOf(stack).indexOf('backdrop'))(
-                    namesOf(stack).findIndex((name) => name.startsWith('deckit://settings.mod'))
-                ),
-                stack: namesOf(stack),
+                under: contents.length > 0 && page < Math.min(...contents),
+                layers: namesOf(layers),
             };
         };
         const floated = await menuLaid();
@@ -1189,19 +1265,25 @@ async function walk({
         await settingsOverlay?.key('Escape', 'Escape', 0, 27);
         await sleep(400);
         check('Escape puts a menu away', !(await settingsOverlay.evaluate(menus)), '');
-        const settled = namesOf(await stackNow());
-        const frames = settled.filter((name) => /^frame-/.test(name));
+        // Each window's frame and buttons are read where the host lays them as pages of their own, and the
+        // desktop's page where it is one.
+        const settled = await layersNow();
+        const settledNames = namesOf(settled);
+        const contents = await contentsAt(settled);
+        const partOf = (kind, id) => settledNames.indexOf(`${kind}-${id}`);
+        const windowIds = (await windowsNow()).map(({ id }) => id);
+        const desktopAt = settledNames.findLastIndex((name) => name.startsWith('deckit://desktop'));
         check(
             "the backdrop is under every window, each window's frame under its content and its buttons over it, and the desktop's page over them, under the panel windows alone",
-            frames.length > 3 &&
-                settled.indexOf('backdrop') < settled.indexOf(frames[0]) &&
-                frames.every(
-                    (name) => settled.indexOf(name.replace('frame-', 'buttons-')) > settled.indexOf(name) + 1
-                ) &&
-                settled
-                    .slice(settled.lastIndexOf('deckit://desktop') + 1)
-                    .every((name) => !/^(frame|buttons)-/.test(name)),
-            JSON.stringify(settled)
+            contents.length > 3 &&
+                contents.every((at, index) => at > -1 && (index === 0 || at > contents[index - 1])) &&
+                settledNames.indexOf('backdrop') < contents[0] &&
+                windowIds.every((id, index) => partOf('frame', id) < contents[index]) &&
+                windowIds.every((id, index) => partOf('buttons', id) < 0 || partOf('buttons', id) > contents[index]) &&
+                (desktopAt < 0 ||
+                    (desktopAt > contents.at(-1) &&
+                        settledNames.slice(desktopAt + 1).every((name) => !/^(frame|buttons)-/.test(name)))),
+            JSON.stringify({ contents, layers: settledNames })
         );
         // A menu opened from a window behind the key window is drawn at that window, over all.
         await show('finder');
@@ -1291,8 +1373,8 @@ async function walk({
             const box = head.getBoundingClientRect();
             return { x: box.left + 20, y: box.top + 10 };
         })()`);
-        const dropped = JSON.stringify({ files: [fs.realpathSync(notMod)], ...modsHead });
-        const dropping = main(`return webkit.sendDrop(${settingsId}, ${dropped})`);
+        const dropped = { files: [fs.realpathSync(notMod)], ...modsHead };
+        const dropping = drop(settingsId, dropped);
         const covered = await until(
             () => settings.evaluate(`getComputedStyle(document.querySelector('.settings-drop')).opacity === '1'`),
             1000
@@ -1310,7 +1392,7 @@ async function walk({
             await settingsOverlay?.evaluate(toastText)
         );
         // A second refusal stacks on the first, at the bottom right of the page, clear of its title bar.
-        await main(`return webkit.sendDrop(${settingsId}, ${dropped})`);
+        await drop(settingsId, dropped);
         const stackOf = `(() => {
             const toasts = [...document.querySelectorAll('.deckit-toast')];
             const stack = document.querySelector('.deckit-toasts')?.getBoundingClientRect();
@@ -1341,8 +1423,8 @@ async function walk({
         );
         fs.writeFileSync(path.join(needsAbsent, 'main.js'), 'module.exports = class { start() {} };\n');
         fs.writeFileSync(path.join(needsAbsent, 'package.toml'), '[dependencies]\nabsent-mod = "1.2"\n');
-        const droppedNeeds = JSON.stringify({ files: [fs.realpathSync(needsAbsent)], ...modsHead });
-        await main(`return webkit.sendDrop(${settingsId}, ${droppedNeeds})`);
+        const droppedNeeds = { files: [fs.realpathSync(needsAbsent)], ...modsHead };
+        await drop(settingsId, droppedNeeds);
         const unmetOf = `(() => {
             const notice = document.querySelector('.settings-mods .deckit-notice');
             return notice && !notice.hidden && {
@@ -1485,8 +1567,7 @@ async function walk({
         const movedBy = (rect) => rect?.x === movedFrom?.x + 36 && rect.y === movedFrom.y + 12;
         if (dragFrom && movedFrom) {
             const contentId = (await windowsNow()).find(({ mod }) => mod === 'browser').content;
-            const mouse = (type, { x, y }) =>
-                main(`return webkit.sendMouse(${contentId}, ${JSON.stringify({ type, x, y })})`);
+            const mouse = (type, { x, y }) => mouseIn(contentId, { type, x, y });
             await mouse('down', dragFrom);
             await mouse('dragged', { x: dragFrom.x + 36, y: dragFrom.y + 12 });
             // The window has moved under the pointer: the point it is let go at is where it was pressed in the page.
@@ -1526,7 +1607,7 @@ async function walk({
         });
         await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
         const shownPageId = await browser?.evaluate(shownPage);
-        const download = () => main(`return webkit.load(${shownPageId}, 'http://127.0.0.1:${server.address().port}/')`);
+        const download = () => load(shownPageId, `http://127.0.0.1:${server.address().port}/`);
         const answerDownload = (label) =>
             until(async () => {
                 const overlay = await overlayOf(browserPage);
@@ -1553,20 +1634,13 @@ async function walk({
             refusedTitle === 'Download “report.csv”?' && askedTitle === refusedTitle,
             [refusedTitle, askedTitle]
         );
-        const downloaded = await until(
-            () =>
-                main(`const file = require('path').join(require('electron').app.getPath('downloads'), 'report.csv');
-                    return require('fs').existsSync(file) && require('fs').readFileSync(file, 'utf8')`),
-            5000
-        );
+        const report = await until(() => downloaded('report.csv'), 5000);
         server.close();
-        const refusedWritten = await main(
-            `return require('fs').existsSync(require('path').join(require('electron').app.getPath('downloads'), 'report (2).csv'))`
-        );
+        const refusedWritten = (await downloaded('report (2).csv')) !== null;
         check(
             'a file a site hands over is downloaded under its name, and one refused is not',
-            downloaded === 'a,b\n1,2\n' && refusedWritten === false,
-            [downloaded, refusedWritten]
+            report === 'a,b\n1,2\n' && refusedWritten === false,
+            [report, refusedWritten]
         );
         check('the tab that downloaded stays on its page', (await shownAt()) === FRONT_TAB, await shownAt());
         // A window a tab's page opens is a tab after it that is the site's window: the page holds it and the window
@@ -1592,28 +1666,29 @@ async function walk({
             const tabs = `document.querySelectorAll('.browser-row-label').length`;
             const tabsBefore = await browser?.evaluate(tabs);
             const openerId = await browser?.evaluate(shownPage);
-            await main(`return webkit.load(${openerId}, '${openerPage}')`);
+            await load(openerId, openerPage);
             await until(
                 async () => (await shownAt()) === openerPage && !(await webPage(openerId).state())?.loading,
                 5000
             );
             // A dialog the browser's content asks, or the site laid in it, is drawn in the browser's window and
-            // answered by a press on its part there; while the site's waits, the rest of the window takes a press. Each
-            // is started so the call that asks it returns at once, as a page that waits runs nothing.
+            // answered by a press on its part there; while the site's waits, the rest of the window takes a press. A
+            // seat reads it by its refs in the window's reading, presses its parts and types into its field, as
+            // reading.js's seat does. Each is started so the call that asks it returns at once, as a page that waits
+            // runs nothing.
             {
                 const own = (await windowsNow()).filter(({ mod }) => mod === 'browser').at(-1);
-                const surface = async () =>
-                    pageById((await stackNow()).find(({ name }) => name === `dialog-${own?.id}`)?.id);
-                const drawn = async (kind) => {
-                    const page = await surface();
-                    const shows = `!!document.querySelector('[data-dialog-part="dialog-ok"]') &&
-                        ${kind === 'prompt'} === !!document.querySelector('[data-dialog-part="dialog-field"]')`;
-                    return (await until(async () => (await page?.evaluate(shows)) === true, 4000)) && page;
-                };
+                const reader = await sitting(home, 'dialog-reader', 'Dialog Reader');
+                const at = `w${own?.id}.dialog`;
+                const up = (kind) =>
+                    until(() => {
+                        const read = reader.as('read', 'window', `w${own?.id}`);
+                        return read.includes(` ${at}.ok`) && (kind === 'prompt') === read.includes(` ${at}.field`);
+                    }, 4000);
                 const asks = (call) => browser?.evaluate(`setTimeout(() => (window.deckitAnswer = ${call})), true`);
                 const answer = () => until(async () => (await browser?.evaluate('window.deckitAnswer')) ?? null, 4000);
                 await asks(`confirm('Keep the tabs?')`);
-                await (await drawn('confirm'))?.press('[data-dialog-part="dialog-ok"]');
+                if (await up('confirm')) reader.as('press', `${at}.ok`);
                 const confirmAnswer = await answer();
                 check(
                     "a window's content's confirm is drawn in its window and answered true by a press on OK",
@@ -1622,11 +1697,12 @@ async function walk({
                 );
                 await browser?.evaluate('delete window.deckitAnswer');
                 await asks(`prompt('Name the tab', '')`);
-                const promptPage = await drawn('prompt');
-                await promptPage?.press('[data-dialog-part="dialog-field"]');
-                await promptPage?.type('Reading');
-                await sleep(300);
-                await promptPage?.press('[data-dialog-part="dialog-ok"]');
+                if (await up('prompt')) {
+                    reader.as('press', `${at}.field`);
+                    reader.as('type', 'Reading');
+                    await sleep(300);
+                    reader.as('press', `${at}.ok`);
+                }
                 const promptAnswer = await answer();
                 check(
                     "a window's content's prompt is answered by the text typed in its field",
@@ -1637,24 +1713,24 @@ async function walk({
                     addEventListener('pointerdown', () => window.deckitPressed++, { capture: true })`);
                 const site = webPage(openerId);
                 await site.evaluate(`setTimeout(() => (alert('Saved'), (window.deckitAlerted = true))), true`);
-                const alertPage = await drawn('alert');
+                const alertUp = await up('alert');
                 await browser?.press('.browser-toolbar');
                 const pressedBeside = await until(
                     async () => (await browser?.evaluate('window.deckitPressed')) > 0,
                     3000
                 );
                 const waits = await Promise.race([site.evaluate('1'), sleep(1500).then(() => 'waits')]);
-                await alertPage?.press('[data-dialog-part="dialog-ok"]');
+                reader.as('press', `${at}.ok`);
                 const alerted = await until(async () => (await site.evaluate('window.deckitAlerted')) === true, 4000);
+                await reader.leaves();
                 check(
                     "a laid page's alert waits in its window while the rest of the window takes a press, until OK",
-                    !!alertPage && !!pressedBeside && waits === 'waits' && !!alerted,
-                    JSON.stringify({ drawn: !!alertPage, pressedBeside, waits, alerted })
+                    !!alertUp && !!pressedBeside && waits === 'waits' && !!alerted,
+                    JSON.stringify({ drawn: !!alertUp, pressedBeside, waits, alerted })
                 );
             }
             const press = async () => {
-                for (const type of ['down', 'up'])
-                    await main(`return webkit.sendMouse(${openerId}, { type: '${type}', x: 40, y: 40 })`);
+                for (const type of ['down', 'up']) await mouseIn(openerId, { type, x: 40, y: 40 });
             };
             await press();
             const titled = async () => (await webPage(openerId).state())?.title;
@@ -1687,7 +1763,7 @@ async function walk({
                 const id = await browser?.evaluate(shownPage);
                 return id !== openerId && id;
             }, 3000);
-            await main(`return webkit.load(${windowId}, '${openerPage}moved')`);
+            await load(windowId, `${openerPage}moved`);
             const moved = await until(
                 async () => (await webPage(windowId).state())?.url === `${openerPage}moved`,
                 5000
@@ -1709,7 +1785,7 @@ async function walk({
             }
             site.close();
             await pressTab(openerPage);
-            await main(`return webkit.load(${openerId}, '${FRONT_TAB}')`);
+            await load(openerId, FRONT_TAB);
             await until(async () => (await shownAt()) === FRONT_TAB, 5000);
         }
         // A link to a file that opens a tab: the tab, which shows no page, closes once the download is asked about, and
@@ -1737,22 +1813,16 @@ async function walk({
             const tabs = `document.querySelectorAll('.browser-row-label').length`;
             const tabsBefore = await browser?.evaluate(tabs);
             const linkPageId = await browser?.evaluate(shownPage);
-            await main(`return webkit.load(${linkPageId}, '${linkPage}')`);
+            await load(linkPageId, linkPage);
             await until(
                 async () => (await shownAt()) === linkPage && !(await webPage(linkPageId).state())?.loading,
                 5000
             );
-            for (const type of ['down', 'up'])
-                await main(`return webkit.sendMouse(${linkPageId}, { type: '${type}', x: 40, y: 40 })`);
+            for (const type of ['down', 'up']) await mouseIn(linkPageId, { type, x: 40, y: 40 });
             const opened = await until(async () => (await browser?.evaluate(tabs)) === tabsBefore + 1, 3000);
             const asked = await answerDownload('Download');
             const closed = await until(async () => (await browser?.evaluate(tabs)) === tabsBefore, 3000);
-            const saved = await until(
-                () =>
-                    main(`const file = require('path').join(require('electron').app.getPath('downloads'), 'opened.csv');
-                        return require('fs').existsSync(file) && require('fs').readFileSync(file, 'utf8')`),
-                5000
-            );
+            const saved = await until(() => downloaded('opened.csv'), 5000);
             check(
                 'a tab a link opened for a file closes once the download is asked, and the file is saved',
                 opened && asked === 'Download “opened.csv”?' && closed && saved === 'c,d\n3,4\n',
@@ -1761,13 +1831,12 @@ async function walk({
             check('the tab with the link stays on its page', (await shownAt()) === linkPage, await shownAt());
             // A link to a file that fails before it is answered is listed as failed, and its tab stays on its page.
             const failingPage = `${linkPage}failing`;
-            await main(`return webkit.load(${linkPageId}, ${JSON.stringify(failingPage)})`);
+            await load(linkPageId, failingPage);
             await until(
                 async () => (await shownAt()) === failingPage && !(await webPage(linkPageId).state())?.loading,
                 5000
             );
-            for (const type of ['down', 'up'])
-                await main(`return webkit.sendMouse(${linkPageId}, { type: '${type}', x: 40, y: 40 })`);
+            for (const type of ['down', 'up']) await mouseIn(linkPageId, { type, x: 40, y: 40 });
             // The site is asked for the file before the tab leaves its page: a load before that drops the download.
             const goneAskedNow = await until(() => goneAsked, 3000);
             check(
@@ -1776,7 +1845,7 @@ async function walk({
                 JSON.stringify({ asked: goneAskedNow, at: await shownAt() })
             );
             site.close();
-            await main(`return webkit.load(${linkPageId}, '${FRONT_TAB}')`);
+            await load(linkPageId, FRONT_TAB);
             await until(async () => (await shownAt()) === FRONT_TAB, 5000);
         }
         // A load refused at its address shows the Browser's failure page in the page's place, at the address that
@@ -1788,7 +1857,7 @@ async function walk({
             await new Promise((resolve) => held.close(resolve));
             const refused = `http://127.0.0.1:${port}/`;
             const tabId = await browser?.evaluate(shownPage);
-            await main(`return webkit.load(${tabId}, ${JSON.stringify(refused)})`);
+            await load(tabId, refused);
             const failureOf = `(() => {
                 const page = document.querySelector('.browser-failure[data-shown]');
                 const tab = document.querySelector('[data-web-page="${tabId}"]');
@@ -1833,7 +1902,7 @@ async function walk({
                 JSON.stringify({ at: await shownAt(), failure: await browser?.evaluate(failureOf) })
             );
             site.close();
-            await main(`return webkit.load(${tabId}, '${FRONT_TAB}')`);
+            await load(tabId, FRONT_TAB);
             await until(async () => (await shownAt()) === FRONT_TAB, 5000);
         }
         // A site that focuses a field of its own as it loads does not take the keyboard from the address being edited;
@@ -1851,7 +1920,7 @@ async function walk({
                 return held?.dataset.webPage ? 'page ' + held.dataset.webPage : held?.className || '';
             })()`;
             await browser?.key('l', 'KeyL', META, 76);
-            await main(`return webkit.load(${tabId}, '${focusing}')`);
+            await load(tabId, focusing);
             await until(async () => (await shownAt()) === focusing && !(await webPage(tabId).state())?.loading, 5000);
             await sleep(600);
             const kept = await browser?.evaluate(holder);
@@ -1876,9 +1945,9 @@ async function walk({
             await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
             const visitedAt = `http://127.0.0.1:${site.address().port}/`;
             const tabId = await browser?.evaluate(shownPage);
-            await main(`return webkit.load(${tabId}, '${visitedAt}')`);
+            await load(tabId, visitedAt);
             await until(async () => (await shownAt()) === visitedAt && !(await webPage(tabId).state())?.loading, 5000);
-            await main(`return webkit.load(${tabId}, '${FRONT_TAB}')`);
+            await load(tabId, FRONT_TAB);
             await until(async () => (await shownAt()) === FRONT_TAB, 5000);
             const browserLayers = await overlayOf(browserPage);
             await browser?.key('l', 'KeyL', META, 76);
@@ -1908,7 +1977,7 @@ async function walk({
             const closed = await browserLayers?.evaluate(`!document.querySelector('.deckit-menu-row')`);
             check('Down and Return open the page offered', opened && closed, { at: await shownAt(), closed });
             site.close();
-            await main(`return webkit.load(${tabId}, '${FRONT_TAB}')`);
+            await load(tabId, FRONT_TAB);
             await until(async () => (await shownAt()) === FRONT_TAB, 5000);
         }
         // A new tab shows the start page, with no web page shown over it, and its address being edited.
@@ -1977,7 +2046,7 @@ async function walk({
                     stages.some(({ pages: laid }) => laid.some(({ id }) => String(id) === String(tabId)))
                 );
             await until(laidPage, 3000);
-            await main(`return webkit.sendKey(${Number(tabId)}, { code: 'KeyW', key: 'w', meta: true })`);
+            await (await pageById(tabId))?.key('w', 'KeyW', META);
             const closedTab = await until(async () => (await browser?.evaluate(tabCount)) === before, 3000);
             check(
                 "⌘W in a tab's web page closes the tab, and the Browser's window stays",
@@ -1991,9 +2060,7 @@ async function walk({
         // The host's menu has the app's items, Quit among them, and the Edit items a text field copies and pastes
         // through, and none for closing or minimizing a window: those are the shell's keys, after the content.
         {
-            const roles =
-                await main(`return require('electron').Menu.getApplicationMenu().items.flatMap(({ submenu }) =>
-                submenu.items.flatMap(({ role }) => (role ? [role.toLowerCase()] : [])))`);
+            const roles = await menuRoles();
             check(
                 "the host's menu quits and edits, and does not close or minimize a window",
                 ['quit', 'copy', 'paste', 'selectall'].every((role) => roles?.includes(role)) &&
@@ -2470,6 +2537,22 @@ async function walk({
         // zoom fills the tile area and the page sees its content resized, ⌘W closes the key window, and the mod runs on
         // with none until the app opened calls its open(), which finds the window where it was left.
         {
+            // A part of a window's title bar, `w<id>.<part>`, as the seat reads it: `{ line, rect }`, its line in the
+            // window's reading and its place on the desktop, or null.
+            const partOf = (id, part) => {
+                const ref = `w${id}.${part}`;
+                const line = reader
+                    .as('read', 'window', `w${id}`)
+                    .split('\n')
+                    .find((each) => each.endsWith(` ${ref}`));
+                try {
+                    return line
+                        ? { line: line.trim(), rect: JSON.parse(reader.as('read', 'node', ref, '--json')).rect }
+                        : null;
+                } catch {
+                    return null;
+                }
+            };
             const send = (type, detail) =>
                 windowed?.evaluate(
                     `document.dispatchEvent(new CustomEvent('${type}', { detail: ${JSON.stringify(detail)} }))`
@@ -2480,14 +2563,12 @@ async function walk({
             const underBar = (frame) => ({ ...frame, y: frame.y + BAR, height: frame.height - BAR });
             const toldNow = async () => (await mark(windowed, 'told')) || '';
             const keyContent = async () => pageById((await windowsNow()).find(({ key }) => key)?.content);
-            // The pages a window on the desktop is laid in, its frame's to its buttons', and those a press reaches at
-            // the middle and the corners of `rect`, 6 in.
-            const pagesOfWindow = async (id) => {
-                const stack = await stackNow();
-                const from = stack.findIndex(({ name }) => name === `frame-${id}`);
-                const to = stack.findIndex(({ name }) => name === `buttons-${id}`);
-                return from < 0 || to < from ? [] : stack.slice(from, to + 1).map((laid) => laid.id);
-            };
+            // The pages of a window on the desktop, its content's, and those a press reaches at the middle and the
+            // corners of `rect`, 6 in.
+            const pagesOfWindow = async (id) =>
+                (await windowsNow())
+                    .filter((window) => window.id === id && window.content)
+                    .map(({ content }) => content);
             const reachedIn = async ({ x, y, width, height }) => {
                 const reached = [];
                 for (const [across, down] of [
@@ -2604,7 +2685,7 @@ async function walk({
             const afterIn = goingIn ? await reachedIn(goingIn.rect) : [];
             check(
                 'a window minimized takes no press where it stood',
-                minimized && goingPages.length >= 3 && afterIn.length && !afterIn.some((id) => goingPages.includes(id)),
+                minimized && goingPages.length > 0 && afterIn.length && !afterIn.some((id) => goingPages.includes(id)),
                 JSON.stringify({ goingPages, afterIn })
             );
             check(
@@ -2622,20 +2703,21 @@ async function walk({
                 !!restored,
                 JSON.stringify(await userWindows())
             );
+            // A seat sits once every window of the mod is back, so the ones minimized above were minimized for all.
+            const reader = await sitting(home, 'window-reader', 'Window Reader');
             // The zoom button fills the tile area, the desktop but 8 along each side, and the page's ResizeObserver
             // sees the content so; pressed again it gives the window its frame back.
             const front = await atRest(async () => (await userWindows()).at(-1));
-            const buttons = await pageById((await stackNow()).find(({ name }) => name === `buttons-${front?.id}`)?.id);
             const area = await desktopLaid();
-            const strip = await desktop.evaluate(`document.querySelector('.deckit-desktop-strip').offsetHeight`);
+            const stripHeight = (await strip())?.height;
             const sizeName = 'size' + (front?.id === one?.id ? 'one' : 'two');
             const framesBefore = Number(await mark(windowed, 'frames'));
-            await buttons?.press('[data-button="zoom"]');
+            reader.as('press', `w${front?.id}.zoom`);
             const zoomedIn = underBar({
                 x: 8,
-                y: strip + 8,
+                y: stripHeight + 8,
                 width: area?.rect.width - 16,
-                height: area?.rect.height - strip - 16,
+                height: area?.rect.height - stripHeight - 16,
             });
             const zoomed = await until(async () => near((await userWindows()).at(-1)?.rect, zoomedIn), 3000);
             const seen = await until(
@@ -2652,7 +2734,7 @@ async function walk({
                 seen && Number(await mark(windowed, 'frames')) > framesBefore + 5,
                 `${await mark(windowed, sizeName)} ${framesBefore} -> ${await mark(windowed, 'frames')}`
             );
-            await buttons?.press('[data-button="zoom"]');
+            reader.as('press', `w${front?.id}.zoom`);
             const unzoomed = await until(async () => near((await userWindows()).at(-1)?.rect, front?.rect), 3000);
             check(
                 'zoomed again, a window has its frame back',
@@ -2705,7 +2787,7 @@ async function walk({
             // Opening, drawn scaled up from a little smaller, the window takes no press, even at its middle, until it
             // rests: read scaled before and after the press is asked of the host, so it was all along.
             const opening = [];
-            for (const end = Date.now() + 2000; Date.now() < end;) {
+            for (const end = Date.now() + 2000; Date.now() < end; ) {
                 const [found] = await userWindows();
                 if (!found) continue;
                 const middle = {
@@ -2737,10 +2819,7 @@ async function walk({
                 near(windowOpened?.rect, resized?.rect),
                 JSON.stringify({ left: resized?.rect, opened: windowOpened?.rect })
             );
-            const closing = await pageById(
-                (await stackNow()).find(({ name }) => name === `buttons-${windowOpened?.id}`)?.id
-            );
-            await closing?.press('[data-button="close"]');
+            reader.as('press', `w${windowOpened?.id}.close`);
             check(
                 'the close button closes its window',
                 await until(async () => !(await userWindows()).length, 3000),
@@ -2759,25 +2838,22 @@ async function walk({
                         return [document.documentElement.hasAttribute('data-deckit-title-bar'), read('title-bar-area-height'), read('title-bar-area-x'), ...insets].join(' ');
                     })()`)
                 );
-            const frameOf = async (window) => (await stackNow()).find(({ name }) => name === `frame-${window?.id}`);
             await send('test-window-open', { name: 'titled', titleBar: 'titled', title: 'Titled' });
             const titled = await atRest(async () => (await userWindows()).at(-1), 3000);
             await send('test-window-title', { name: 'titled', title: 'Retitled' });
-            const barText = async () =>
-                (await pageById((await frameOf(titled))?.id))?.evaluate(
-                    `document.querySelector('.deckit-window-title:not([hidden])')?.textContent`
-                );
+            const barText = async () => /^titlebar "(.*)" w\d+\.bar$/.exec(partOf(titled?.id, 'bar')?.line ?? '')?.[1];
             const retitled = await until(async () => (await barText()) === 'Retitled', 3000);
-            const titledFrame = await atRest(() => frameOf(titled));
+            const titledBar = partOf(titled?.id, 'bar')?.rect;
             check(
                 'a titled window draws its bar with the title it is set, its content below it told no bar',
                 retitled &&
-                    titled.rect.y === titledFrame?.rect.y + 48 + 48 &&
+                    titledBar?.height === 48 &&
+                    titled.rect.y === titledBar.y + titledBar.height &&
                     (await guideOf(titled)) === 'false 0px 0px 0px 0px 0px 0px',
                 JSON.stringify({
                     title: await barText(),
                     content: titled?.rect,
-                    frame: titledFrame?.rect,
+                    bar: titledBar,
                     guide: await guideOf(titled),
                 })
             );
@@ -2792,13 +2868,16 @@ async function walk({
             };
             await send('test-window-open', { name: 'tall', ...style });
             const tall = await atRest(async () => (await userWindows()).at(-1), 3000);
-            const tallButtons = await pageById(
-                (await stackNow()).find(({ name }) => name === `buttons-${tall?.id}`)?.id
-            );
-            const drawn = await tallButtons?.evaluate(
-                `[...document.querySelectorAll('.deckit-window-button')].map((button) => button.dataset.button + ' ' + button.style.left + ' ' + button.style.top + ' ' + button.disabled).join(', ')`
-            );
-            await tallButtons?.press('[data-button="zoom"]');
+            // Each button as the seat reads it: its name, its place in the window's frame and whether it is off.
+            const tallBar = partOf(tall?.id, 'bar')?.rect;
+            const drawn = ['close', 'minimize', 'zoom']
+                .map((name) => {
+                    const button = partOf(tall?.id, name);
+                    const off = /\bdisabled\b/.test(button?.line ?? '');
+                    return `${name} ${button?.rect.x - tallBar?.x}px ${button?.rect.y - tallBar?.y}px ${off}`;
+                })
+                .join(', ');
+            reader.as('press', `w${tall?.id}.zoom`);
             await sleep(300);
             check(
                 'a taller bar with its buttons moved and two off tells its content its height and area, and takes no zoom',
@@ -2814,19 +2893,19 @@ async function walk({
             );
             await send('test-window-close', 'tall');
             await until(async () => !(await userWindows()).length, 3000);
+            await reader.leaves();
         }
         // The Browser's window dragged by its toolbar with the pointer to the tile area's left side and let go there
         // takes the left half of it; the shell key that restores gives it back the size it had.
         if (dragFrom) {
             await show('browser');
             const laid = await desktopLaid();
-            const top = await desktop.evaluate(`document.querySelector('.deckit-desktop-strip').offsetHeight`);
+            const top = (await strip())?.height;
             const tileArea = { x: 8, y: top + 8, width: laid?.rect.width - 16, height: laid?.rect.height - top - 16 };
             const leftHalf = { ...tileArea, width: Math.round((tileArea.width - 8) / 2) };
             const before = await atRest(browserFrame);
             const contentId = (await windowsNow()).find(({ mod }) => mod === 'browser')?.content;
-            const mouse = (type, { x, y }) =>
-                main(`return webkit.sendMouse(${contentId}, ${JSON.stringify({ type, x, y })})`);
+            const mouse = (type, { x, y }) => mouseIn(contentId, { type, x, y });
             // The pointer on the desktop, held still as the window moves under it: where it is in the page.
             const pointer = { x: tileArea.x, y: Math.round(tileArea.y + tileArea.height / 2) };
             const inPage = (frame) => ({ x: pointer.x - frame.x, y: pointer.y - frame.y });
@@ -2874,39 +2953,44 @@ async function walk({
         // the page's title and its site, so a page cannot pass for another, and it goes as the mod closes it.
         const webUser = await page('deckit://web-user.mod');
         await webUser?.evaluate(`document.dispatchEvent(new CustomEvent('test-web-open', { detail: '${FRONT_TAB}' }))`);
-        // The desktop's web window: its frame, and the web page laid over it.
+        // The desktop's web window, the window whose content is a site, and its title bar as a seat reads it:
+        // `{ window, bar, title }`.
+        const webReader = await sitting(home, 'web-reader', 'Web Reader');
         const webWindow = async () => {
-            const stack = await stackNow();
-            const at = stack.findIndex(
-                ({ url }, index) => /^https?:/.test(url) && /^frame-\d+$/.test(stack[index - 1]?.name || '')
-            );
-            return at > 0 ? { frame: stack[at - 1], content: stack[at] } : null;
+            const window = (await windowsNow()).find(({ url }) => /^https?:/.test(url || ''));
+            if (!window) return null;
+            const ref = `w${window.id}.bar`;
+            const line = webReader
+                .as('read', 'window', `w${window.id}`)
+                .split('\n')
+                .find((each) => each.endsWith(` ${ref}`));
+            try {
+                const bar = line ? JSON.parse(webReader.as('read', 'node', ref, '--json')).rect : null;
+                return { window, bar, title: /^\s*titlebar "(.*)" w\d+\.bar$/.exec(line ?? '')?.[1] };
+            } catch {
+                return { window, bar: null, title: undefined };
+            }
         };
         const webAt = await until(async () => (await mark(webUser, 'at')) === FRONT_TAB, 8000);
         const shownIn = await until(webWindow, 3000);
-        const titleNow = async () =>
-            (await pageById((await webWindow())?.frame.id))?.evaluate(
-                `document.querySelector('.deckit-window-title:not([hidden])')?.textContent`
-            );
         // The site shows at once; the page's title once it has read it.
         const webTitle = await until(
-            async () => /^\S.* \(example\.com\)$/.test((await titleNow()) || '') && titleNow(),
+            async () => /^\S.* \(example\.com\)$/.test((await webWindow())?.title || '') && (await webWindow()).title,
             5000
         );
-        // The frame's surface is the window grown by its shadow.
-        const SHADOW = 48;
         check(
             "a mod's web window is a window on the desktop, its page under the title bar the shell draws, with its site",
             webAt &&
-                shownIn &&
-                shownIn.content.rect.x === shownIn.frame.rect.x + SHADOW &&
-                shownIn.content.rect.y === shownIn.frame.rect.y + SHADOW + 48 &&
+                !!shownIn?.bar &&
+                shownIn.window.rect.x === shownIn.bar.x &&
+                shownIn.window.rect.y === shownIn.bar.y + shownIn.bar.height &&
                 webTitle === 'Example Domain (example.com)',
             `${await mark(webUser, 'at')} ${webTitle} ${JSON.stringify(shownIn)}`
         );
         await webUser?.evaluate(`document.dispatchEvent(new CustomEvent('test-web-close'))`);
         const webClosed = await until(async () => (await webWindow()) === null, 3000);
         check("a mod's web window goes as the mod closes it", webClosed, JSON.stringify(await webWindow()));
+        await webReader.leaves();
         // What a session's page was given is the session's: read once the page is gone, the cookie it set is sent.
         {
             const site = require('http').createServer((request, response) => {
@@ -3060,6 +3144,22 @@ async function walk({
             `(() => { const r = document.getElementById('region-slot').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`
         );
         const parentFrame = (await windowsNow()).find(({ id }) => id === parentId)?.rect;
+        // What a press reaches at the middle of each of the parent's window's buttons, as a seat reads their places.
+        const regionReader = await sitting(home, 'region-reader', 'Region Reader');
+        const buttonsReached = [];
+        for (const name of ['close', 'minimize', 'zoom']) {
+            let rect = null;
+            try {
+                rect = JSON.parse(regionReader.as('read', 'node', `w${parentId}.${name}`, '--json')).rect;
+            } catch {
+                rect = null;
+            }
+            if (rect)
+                buttonsReached.push(
+                    await pageAt({ x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) })
+                );
+        }
+        await regionReader.leaves();
         check(
             "a child shown in a region is over its parent's window's content and under its buttons, where the region is",
             childAt >
@@ -3067,12 +3167,19 @@ async function walk({
                     ({ opener, name }) =>
                         opener.startsWith('deckit://region-parent.mod') && /^deckit-window-/.test(name)
                 ) &&
-                childAt < at(({ name }) => name === `buttons-${parentId}`) &&
+                buttonsReached.length === 3 &&
+                !buttonsReached.includes(regionStack[childAt]?.id) &&
                 near(
                     regionStack[childAt]?.rect,
                     slotAt && parentFrame && { ...slotAt, x: parentFrame.x + slotAt.x, y: parentFrame.y + slotAt.y }
                 ),
-            JSON.stringify({ stack: namesOf(regionStack), child: regionStack[childAt]?.rect, slotAt, parentFrame })
+            JSON.stringify({
+                stack: namesOf(regionStack),
+                child: regionStack[childAt]?.rect,
+                slotAt,
+                parentFrame,
+                buttonsReached,
+            })
         );
         await parentWindow?.key('m', 'KeyM', META, 77);
         const gone = await until(async () => (await child.evaluate(seen)) === 'hidden', 3000);
@@ -3190,16 +3297,20 @@ async function walk({
                 `delete document.documentElement.dataset.set; document.dispatchEvent(new CustomEvent('test-item', { detail: ${JSON.stringify(item)} }))`
             );
         await setItem({ name: 'Star', icon: 'star', command: 'show', count: 120, tone: 'attention' });
+        const star = await countedWide('99+');
+        // The bar's window is resized after its page drew the item: the item counts once both are laid.
         const itemCounted = await until(async () => {
             const now = await capsuleNow();
-            return now.joined?.name === 'Star, 99+, attention' && now;
+            return (
+                now.joined?.name === 'Star, 99+, attention' &&
+                now.joined.width === star &&
+                besideClock(now)?.room === besideClock(unjoined)?.room + star + 4 &&
+                now
+            );
         }, 4000);
-        const star = await countedWide('99+');
         check(
             'an item set anew is named by its name, its count and its attention, and laid as wide as it draws',
-            itemCounted &&
-                itemCounted.joined.width === star &&
-                besideClock(itemCounted)?.room === besideClock(unjoined)?.room + star + 4,
+            itemCounted,
             JSON.stringify({ itemCounted, star, now: await capsuleNow() })
         );
         await setItem({ name: 'Star', label: 'x'.repeat(25) });
@@ -3395,7 +3506,7 @@ async function walk({
                 async () => !(await mapNow()) && (await spacesSays()) === `Spaces, ${added}`,
                 3000
             );
-            await desktop.key('ArrowLeft', 'ArrowLeft', CTRL, 37);
+            await desktopKey('ArrowLeft', 'ArrowLeft', CTRL);
             const back = await until(async () => (await spacesSays()) === first, 3000);
             check(
                 'the map of spaces adds one, a press on its miniature goes there and the item names it, the key comes back',
@@ -3406,7 +3517,7 @@ async function walk({
             // 8 under the bar, 360 wide, in a view that takes no keyboard, while the app is not in front; the item
             // counts it. A press on it runs the command it names on its sender and takes it away, its view with it.
             // Nothing is posted where the run would raise a notification of the system's.
-            const quiet = (await main(`return require('electron').Notification.isSupported()`)) === false;
+            const quiet = (await systemNotifications()) === false;
             check("a run raises none of the system's notifications", quiet, JSON.stringify({ quiet }));
             if (quiet) {
                 const toastsPage = async () => {
@@ -3423,7 +3534,7 @@ async function walk({
                 );
                 const toastStood = await until(async () => {
                     const [now, toast] = [await centerNow(), await toastsPage()];
-                    const stage = (await desktopLaid())?.pages.find(({ url }) => url.startsWith('deckit://desktop'));
+                    const stage = await desktopLaid();
                     const right = stage && stage.rect.width - 8;
                     return (
                         now &&
@@ -3481,20 +3592,20 @@ async function walk({
         const zone = await probeWindow.evaluate(
             `(() => { const box = document.getElementById('drop').getBoundingClientRect(); return { x: box.left + 10, y: box.top + 10 }; })()`
         );
-        await main(`return webkit.sendDrop(${probeId}, ${JSON.stringify({ files: droppedFiles, ...zone })})`);
-        const drop = await until(
+        await drop(probeId, { files: droppedFiles, ...zone });
+        const droppedAt = await until(
             async () => (await probe.evaluate('document.documentElement.dataset.dropped')) || false,
             4000
         );
         check(
             'files dropped from outside the app reach a drop destination by their paths',
             (() => {
-                const { paths, at } = JSON.parse(drop || '{}');
+                const { paths, at } = JSON.parse(droppedAt || '{}');
                 // The point lands on a whole pixel of the window, the zone's corner wherever its layout puts it.
                 const near = (value) => Math.abs(value - 10) < 1;
                 return JSON.stringify(paths) === JSON.stringify(droppedFiles) && near(at?.x) && near(at?.y);
             })(),
-            drop
+            droppedAt
         );
         const targeted = await probe.evaluate('document.documentElement.dataset.targeted');
         check('a drop destination hears a drag of files come over it and go', targeted === 'on off ', targeted);
@@ -3598,90 +3709,90 @@ async function walk({
         }, 4000);
         check('the desktop lays the new page in its region', relaid, `${await keyMod()} key`);
 
-        // The desktop's page is loaded again once its renderer crashes, and what its console says as an error is
-        // logged under its name.
-        // The desktop's document, by when it began.
-        const desktopNow = async () => {
-            const origin = await (await page('deckit://desktop'))?.evaluate('String(performance.timeOrigin)');
-            return typeof origin === 'string' ? origin : null;
-        };
-        const crashed = await desktopNow();
-        await desktop.crash();
-        const reloaded = await until(async () => {
-            const now = await desktopNow();
-            return typeof now === 'string' && now !== crashed;
-        }, 8000);
-        check("a crashed desktop's page is loaded again", reloaded, crashed);
-        // Its backdrop and each window's frame and buttons are opened again, once: the crashed page's are closed.
-        const surfacesOpen = async () => {
-            const names = [];
-            for (const surface of await pages('about:blank')) names.push(await surface.evaluate('window.name'));
-            return names.filter((name) => /^(backdrop|frame-\d+|buttons-\d+)$/.test(name));
-        };
-        const once = async () => {
-            const names = await surfacesOpen();
-            const windows = (await windowsNow()).length;
-            return (
-                windows > 3 &&
-                new Set(names).size === names.length &&
-                names.includes('backdrop') &&
-                names.filter((name) => name.startsWith('frame-')).length === windows
+        if (endDesktop) {
+            // The desktop's page is loaded again once its renderer crashes, and what its console says as an error is
+            // logged under its name.
+            // The desktop's document, by when it began.
+            const desktopNow = async () => {
+                const origin = await (await page('deckit://desktop'))?.evaluate('String(performance.timeOrigin)');
+                return typeof origin === 'string' ? origin : null;
+            };
+            const crashed = await desktopNow();
+            await endDesktop();
+            const reloaded = await until(async () => {
+                const now = await desktopNow();
+                return typeof now === 'string' && now !== crashed;
+            }, 8000);
+            check("a crashed desktop's page is loaded again", reloaded, crashed);
+            // Its backdrop and each window's frame and buttons are opened again, once: the crashed page's are closed.
+            const surfacesOpen = async () => {
+                const names = [];
+                for (const surface of await pages('about:blank')) names.push(await surface.evaluate('window.name'));
+                return names.filter((name) => /^(backdrop|frame-\d+|buttons-\d+)$/.test(name));
+            };
+            const once = async () => {
+                const names = await surfacesOpen();
+                const windows = (await windowsNow()).length;
+                return (
+                    windows > 3 &&
+                    new Set(names).size === names.length &&
+                    names.includes('backdrop') &&
+                    names.filter((name) => name.startsWith('frame-')).length === windows
+                );
+            };
+            check(
+                "a crashed desktop's page opens its backdrop and each window's frame and buttons again, once",
+                await until(once, 4000),
+                JSON.stringify(await surfacesOpen())
             );
-        };
-        check(
-            "a crashed desktop's page opens its backdrop and each window's frame and buttons again, once",
-            await until(once, 4000),
-            JSON.stringify(await surfacesOpen())
-        );
-        // Under and over the windows: the backdrop under them, the desktop's page over them.
-        const surfacesLaid = async () => {
-            const names = namesOf(await stackNow());
-            const first = names.findIndex((name) => /^frame-/.test(name));
-            const desktopAt = names.findIndex((name) => name.startsWith('deckit://desktop'));
-            return (
-                first > 0 &&
-                names.indexOf('backdrop') < first &&
-                desktopAt > names.findLastIndex((name) => /^buttons-/.test(name))
+            // Under and over the windows: the backdrop under them, the desktop's page over them.
+            const surfacesLaid = async () => {
+                const names = namesOf(await stackNow());
+                const first = names.findIndex((name) => /^frame-/.test(name));
+                const desktopAt = names.findIndex((name) => name.startsWith('deckit://desktop'));
+                return (
+                    first > 0 &&
+                    names.indexOf('backdrop') < first &&
+                    desktopAt > names.findLastIndex((name) => /^buttons-/.test(name))
+                );
+            };
+            check(
+                "a crashed desktop's page lays its backdrop under the windows and itself over them",
+                await until(surfacesLaid, 4000),
+                JSON.stringify(namesOf(await stackNow()))
             );
-        };
-        check(
-            "a crashed desktop's page lays its backdrop under the windows and itself over them",
-            await until(surfacesLaid, 4000),
-            JSON.stringify(namesOf(await stackNow()))
-        );
-        // Loaded again from main, as a host app may: the new document lays its surfaces as the first did, drawn anew.
-        const backdropDrawn = async () => {
-            for (const surface of await pages('about:blank'))
-                if ((await surface.evaluate('window.name')) === 'backdrop')
-                    return surface.evaluate('document.head.children.length + ":" + document.body.innerHTML.length');
-        };
-        const drawnBefore = await backdropDrawn();
-        const beforeReload = await desktopNow();
-        await (await page('deckit://desktop'))?.reload();
-        const reloadedAgain = await until(async () => {
-            const now = await desktopNow();
-            return typeof now === 'string' && now !== beforeReload;
-        }, 8000);
-        check("a desktop's page loaded again from main is a new document", reloadedAgain, beforeReload);
-        check(
-            "a desktop's page loaded again lays its backdrop and the windows' frames again",
-            (await until(surfacesLaid, 4000)) && (await until(once, 4000)),
-            JSON.stringify(namesOf(await stackNow()))
-        );
-        const drawnAgain = await until(async () => (await backdropDrawn()) === drawnBefore, 3000);
-        check(
-            "a desktop's page loaded again draws its backdrop once, as before",
-            drawnAgain,
-            `${drawnBefore} -> ${await backdropDrawn()}`
-        );
-        await (await page('deckit://desktop'))?.evaluate(`console.error('desktop-probe')`, 'deckit');
-        const named = await until(() => /desktop: desktop-probe/.test(logged()), 3000);
-        check("a shell page's console errors are logged under its name", named, '');
-        check(
-            'the log says which deckit runs, and that its core started',
-            /deckit \d+\.\d+\.\d+ \(sources [0-9a-f]+\)/.test(logged()) && /core: started, pid \d+/.test(logged()),
-            ''
-        );
+            // Loaded again from main, as a host app may: the new document lays its surfaces as the first did, drawn anew.
+            const backdropDrawn = async () => {
+                for (const surface of await pages('about:blank'))
+                    if ((await surface.evaluate('window.name')) === 'backdrop')
+                        return surface.evaluate('document.head.children.length + ":" + document.body.innerHTML.length');
+            };
+            const drawnBefore = await backdropDrawn();
+            const beforeReload = await desktopNow();
+            await (await page('deckit://desktop'))?.reload();
+            const reloadedAgain = await until(async () => {
+                const now = await desktopNow();
+                return typeof now === 'string' && now !== beforeReload;
+            }, 8000);
+            check("a desktop's page loaded again from main is a new document", reloadedAgain, beforeReload);
+            check(
+                "a desktop's page loaded again lays its backdrop and the windows' frames again",
+                (await until(surfacesLaid, 4000)) && (await until(once, 4000)),
+                JSON.stringify(namesOf(await stackNow()))
+            );
+            const drawnAgain = await until(async () => (await backdropDrawn()) === drawnBefore, 3000);
+            check(
+                "a desktop's page loaded again draws its backdrop once, as before",
+                drawnAgain,
+                `${drawnBefore} -> ${await backdropDrawn()}`
+            );
+            await (await page('deckit://desktop'))?.evaluate(`console.error('desktop-probe')`, 'deckit');
+            const named = await until(() => /desktop: desktop-probe/.test(logged()), 3000);
+            check("a shell page's console errors are logged under its name", named, '');
+        } else console.log("[test] left out: the desktop's page (the client ends no desktop page)");
+        check('the log says which deckit runs', /deckit \d+\.\d+\.\d+ \(sources [0-9a-f]+\)/.test(logged()), '');
+        if (endCore) check('the log says its core started', /core: started, pid \d+/.test(logged()), '');
+        else console.log('[test] left out: the core started in the log (the client ends no core)');
     } catch (error) {
         check('scenario ran', false, error.stack);
     }
@@ -3709,18 +3820,22 @@ function areasFor(named = []) {
     return AREAS.map(({ name }) => name).filter((name) => !named.length || wanted.has(name));
 }
 
-// Runs the areas `named`, with those they need, on the app as it just started: all of them for none named. `endCore()`
-// kills the app's core, as a crash would. Answers the checks, `{ name, ok, detail }` each.
+// Runs the areas `named`, with those they need, on the app as it just started: all of them for none named.
+// `endCore()`, where the client offers it, kills the app's core, as a crash would; `told(check)`, where given, hears
+// each check as it is made. Answers the checks, `{ name, ok, detail }` each.
 async function run(app, named = []) {
-    const { page, main, pageById, compose, endCore, logged, home, evaluateBody, materials } = app;
+    const { page, pageById, compose, endCore, logged, home, evaluateBody, materials, systemNotifications, told } = app;
     const chosen = areasFor(named);
     const runs = (name) => chosen.includes(name);
     const report = [];
-    const check = (name, ok, detail = '') => report.push({ name, ok: !!ok, detail: String(detail ?? '') });
-    const local = seat({ ...app, desktop: () => desktop });
+    const check = (name, ok, detail = '') => {
+        const made = { name, ok: !!ok, detail: String(detail ?? '') };
+        report.push(made);
+        told?.(made);
+    };
+    const local = seat(app);
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, open, desktopShot } = local;
     await sleep(9000);
-    const desktop = await until(() => page('deckit://desktop'));
     // The windows the seats sit at: one whose content is its only page, the region parent's, and the Editor's last, the
     // local seat's key window where it has none or the region parent's, which a seat from outside is to press. A seat
     // that sits sees the windows in the order they opened, so the region parent's opens after every window the walk
@@ -3753,7 +3868,7 @@ async function run(app, named = []) {
         return until(() => page(address), 8000);
     };
 
-    if (runs('desktop')) await walk({ ...app, check, local, desktop });
+    if (runs('desktop')) await walk({ ...app, check, local });
 
     if (runs('input'))
         try {
@@ -3781,7 +3896,7 @@ async function run(app, named = []) {
                 check,
                 home,
                 logged,
-                main,
+                systemNotifications,
                 evaluateBody,
                 windowsNow,
                 desktopLaid,
@@ -3839,7 +3954,8 @@ async function run(app, named = []) {
         }
 
     // A core that ends is not started again: what it ended of is told, asking for the app to be restarted.
-    if (runs('core'))
+    if (runs('core') && !endCore) console.log('[test] left out: the core ending (the client ends no core)');
+    else if (runs('core'))
         try {
             endCore();
             const told = await until(() => /deckit's core ended \(.+\): restart the app/.test(logged()), 5000);

@@ -44,7 +44,7 @@ class Bot {
         const store = deckit.storage.values;
         const forge = forgeOf();
         const settings = settingsOf();
-        const bot = await mainProcess.start('main-process/bot/bot.js');
+        const bot = await mainProcess.start('native/Bot');
         const places = () => Object.fromEntries(PLACES.map((key) => [key, settings.get(key)]));
         // An address in a note opens through `deckit/urls`; one asked while it is not connected is logged.
         let urls = null;

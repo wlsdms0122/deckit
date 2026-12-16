@@ -73,7 +73,7 @@ class WindowProbe {
         glass.element.textContent = 'Glass';
         document.addEventListener('test-glass', ({ detail: shown }) => (shown ? glass.show(install) : glass.close()));
         document.addEventListener('test-stack', async () => {
-            const probe = await mainProcess.start('main-process/stack.js');
+            const probe = await mainProcess.start('native/Window');
             marks.found = String(await probe.found());
         });
     }

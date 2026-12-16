@@ -108,6 +108,7 @@ public final class ModPage: Page, ReadPage {
             guard let environment else { throw Unheard(channel: carrier) }
             return try await environment.page(self, asked: body, on: carrier)
         }
+        navigation.address = address
         web.navigationDelegate = navigation
         web.uiDelegate = ui
         ui.open = { [weak self] configuration, url in self?.surface(configuration, url: url) }

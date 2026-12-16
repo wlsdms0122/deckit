@@ -10,8 +10,8 @@ import AppKit
 // A material laid on the stage, rounded at its corners and taking no clicks: the system's glass, `.regular`, where it
 // has it, which shows what the window shows under it, or in a clear window what is behind the window; elsewhere the
 // visual effect view of its `material`, blurring the same.
-final class MaterialView: NSView {
-    var material: NSVisualEffectView.Material = .menu {
+public final class MaterialView: NSView {
+    public internal(set) var material: NSVisualEffectView.Material = .menu {
         didSet { (effect as? NSVisualEffectView)?.material = material }
     }
 
@@ -42,5 +42,5 @@ final class MaterialView: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override public func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

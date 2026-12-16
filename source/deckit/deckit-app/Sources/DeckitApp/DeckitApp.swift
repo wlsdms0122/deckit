@@ -164,7 +164,12 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         attach.onTitled = { [weak self] title in self?.window?.title = title }
         shell = attach
         if let driverPort {
-            let driver = Driver(port: driverPort, desktop: attach.desktop, input: attach.input) { maker.open }
+            let driver = Driver(
+                port: driverPort,
+                desktop: attach.desktop,
+                input: attach.input,
+                machine: machine
+            ) { maker.open }
             driver.host = window?.window
             driver.start()
             self.driver = driver
@@ -195,10 +200,13 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         return stage
     }
 
-    // The app's data key, kept in the data folder from its first start: the mods' data stores are named under it.
+    // The app's data key, kept in the data folder's `webkit-key` from its first start: the mods' data stores are named
+    // under it.
     private static func key(in data: URL) throws -> String {
-        let file = data.appending(path: "key")
-        if let kept = try? String(contentsOf: file, encoding: .utf8) { return kept }
+        let file = data.appending(path: "webkit-key")
+        if let kept = try? String(contentsOf: file, encoding: .utf8) {
+            return kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         let key = UUID().uuidString
         try key.write(to: file, atomically: true, encoding: .utf8)
 

@@ -1,7 +1,9 @@
 // A client of the native app's driver, with the shape of devtools.js's: it listens on 127.0.0.1 at `port`, the app
 // connects to it, and each call is a JSON line `{ id, kind, ... }` answered `{ id, value }` or `{ id, error }`. Mod
 // pages go by their mod's id, web pages by their number.
+const fs = require('fs');
 const net = require('net');
+const path = require('path');
 const { laidOf, sleep, until, parses, THROWN, GATHER, SURFACE, ALT, CTRL, META, SHIFT } = require('./devtools.js');
 
 const ANSWER = 15000;
@@ -11,12 +13,14 @@ const MODIFIERS = [
     [META, 'meta'],
     [SHIFT, 'shift'],
 ];
+// The names of the modifiers the bits of `modifiers` hold, as the app's driver takes them.
+const modifierNames = (modifiers) => MODIFIERS.filter(([bit]) => modifiers & bit).map(([, name]) => name);
 
 const notYet = (name) => async () => {
     throw new Error(`${name}: not yet on the native app (5b2)`);
 };
 
-function connect({ port }) {
+function connect({ port, shots }) {
     const sessions = new Map(); // page id -> session
     const thrown = [];
     const waiting = new Map(); // call id -> its answer's resolve
@@ -81,6 +85,55 @@ function connect({ port }) {
         return Promise.all((await targets()).filter((candidate) => candidate.url.startsWith(match)).map(sessionOf));
     }
 
+    // Pages laid one over another, as they are in a window, drawn into one image: `layers` from the bottom, each {
+    // session, x, y, clips }, its place in the window and the rounded rects `{ rect, radius }` it is cut to there, and
+    // `data` what it draws, a PNG in base64, where it is given. Each is taken clear where it draws nothing.
+    // `crop`, the rect of the window drawn, is the bottom layer's if not given;
+    // `under`, if given, is the source of an async function `(context, scale)` drawing first, in the window's pixels.
+    async function compose(name, layers, { crop = null, under = null } = {}) {
+        const images = [];
+        for (const { session, data = null, x = 0, y = 0, clips = [] } of layers)
+            images.push({ data: data ?? (await session.capture()), x, y, clips });
+        const [bottom] = layers;
+        const png = await bottom.session.evaluate(`(async (images, crop) => {
+            const drawn = await Promise.all(images.map(async ({ data, x, y, clips }) => {
+                const image = new Image();
+                image.src = 'data:image/png;base64,' + data;
+                await image.decode();
+                return { image, x, y, clips };
+            }));
+            const scale = devicePixelRatio;
+            const canvas = document.createElement('canvas');
+            canvas.width = crop ? Math.round(crop.width * scale) : drawn[0].image.naturalWidth;
+            canvas.height = crop ? Math.round(crop.height * scale) : drawn[0].image.naturalHeight;
+            const context = canvas.getContext('2d');
+            if (crop) context.translate(-crop.x * scale, -crop.y * scale);
+            ${under ? `await (${under})(context, scale);` : ''}
+            for (const { image, x, y, clips } of drawn) {
+                context.save();
+                for (const { rect, radius } of clips) {
+                    context.beginPath();
+                    const [left, top] = [rect.x * scale, rect.y * scale];
+                    context.roundRect(left, top, rect.width * scale, rect.height * scale, radius * scale);
+                    context.clip();
+                }
+                context.drawImage(image, x * scale, y * scale);
+                context.restore();
+            }
+            return canvas.toDataURL('image/png').split(',')[1];
+        })(${JSON.stringify(images)}, ${JSON.stringify(crop)})`);
+        if (typeof png === 'string') fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(png, 'base64'));
+    }
+
+    // The session of the overlay `opener`'s page opened beside it (deckit-sdk/shell/overlay), a surface page of the
+    // opener's mod, or null.
+    async function overlayOf(opener) {
+        if (!opener) return null;
+        const [mod] = String(opener.id).split('/');
+        const target = (await targets()).find(({ id }) => id === `${mod}/deckit-overlay`);
+        return target ? sessionOf(target) : null;
+    }
+
     // What `expression` comes to in page `id`'s `world`, its own (`page`) or deckit's (`deckit`), awaited, by value;
     // what it threw as `{ error }`. Statements that are no expression are run, and come to nothing.
     async function evaluateIn(id, expression, world = 'page') {
@@ -92,7 +145,10 @@ function connect({ port }) {
     }
 
     function webPage(id) {
-        return { evaluate: (expression) => evaluateIn(Number(id), expression), state: notYet('webPage.state') };
+        return {
+            evaluate: (expression) => evaluateIn(Number(id), expression),
+            state: async () => valueOf(await call('state', { page: Number(id) })),
+        };
     }
 
     async function sessionOf({ id, url }) {
@@ -111,8 +167,7 @@ function connect({ port }) {
             url,
             evaluate: (expression, world) => evaluateIn(id, expression, world),
             async key(key, code, modifiers = 0) {
-                const names = MODIFIERS.filter(([bit]) => modifiers & bit).map(([, name]) => name);
-                await send('key', { key, code, modifiers: names });
+                await send('key', { key, code, modifiers: modifierNames(modifiers) });
             },
             // Typed into what has the keyboard in the page, as an input method enters text.
             async type(text) {
@@ -129,10 +184,37 @@ function connect({ port }) {
             },
             // The page's content process ended, as a crash ends it.
             crash: () => send('kill'),
-            drag: notYet('drag'),
-            reload: notYet('reload'),
-            capture: notYet('capture'),
-            shot: notYet('shot'),
+            // A drag from the middle of what `from` evaluates to, an element, past the middle of what `to` does, in
+            // small steps.
+            async drag(from, to) {
+                const middle = (expression) =>
+                    this.evaluate(
+                        `(() => {
+                            const r = (${expression}).getBoundingClientRect();
+                            return { x: r.x + r.width / 2, y: r.y + r.height / 2, height: r.height };
+                        })()`
+                    );
+                const start = await middle(from);
+                const end = await middle(to);
+                await mouse('down', start);
+                const steps = 12;
+                const y = end.y + end.height / 3;
+                for (let step = 1; step <= steps; step++) {
+                    await mouse('dragged', { x: start.x, y: start.y + ((y - start.y) * step) / steps });
+                    await sleep(16);
+                }
+                await mouse('up', { x: start.x, y });
+            },
+            reload: () => send('reload'),
+            // What the page draws, clear where it draws nothing, a PNG in base64.
+            async capture() {
+                const { value } = await send('snapshot');
+                return typeof value === 'string' ? value : '';
+            },
+            async shot(name) {
+                const png = await this.capture();
+                if (png) fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(png, 'base64'));
+            },
         };
         sessions.set(id, session);
         await watch(session);
@@ -235,13 +317,21 @@ function connect({ port }) {
         server.close();
     };
 
+    // The text of the file `name` in the app's downloads folder, `<DECKIT_DATA>/downloads` in a test run, or null.
+    const downloaded = async (name) => {
+        const file = path.join(process.env.DECKIT_DATA, 'downloads', name);
+        return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+    };
+    // The app holds the system's notifications in a test run.
+    const systemNotifications = async () => false;
+
     return {
         targets,
         page,
         pageById,
         pages,
-        overlayOf: notYet('overlayOf'),
-        compose: notYet('compose'),
+        overlayOf,
+        compose,
         main: notYet('main'),
         webPage,
         thrown,
@@ -257,10 +347,19 @@ function connect({ port }) {
         mouse,
         mouseAt,
         inputTold,
-        boxes: notYet('boxes'),
-        answer: notYet('answer'),
+        boxes: async () => valued(await call('boxes', {})),
+        answer: async (message, button) => valueOf(await call('answer', { message, button })),
         materials,
         evaluateBody,
+        strip: async () => valued(await call('strip', {})),
+        desktopKey: async (key, code, modifiers = 0) =>
+            valueOf(await call('key', { key, code, modifiers: modifierNames(modifiers) })),
+        load: async (page, url) => valueOf(await call('load', { page: idOf(page), url })),
+        drop: async (page, { files, x, y }) => valueOf(await call('drop', { page: idOf(page), files, x, y })),
+        keyWindow: async () => valued(await call('keyWindow', {})),
+        downloaded,
+        menuRoles: async () => valued(await call('menuRoles', {})),
+        systemNotifications,
     };
 }
 

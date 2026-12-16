@@ -19,6 +19,8 @@ import WebKit
 final class WebPageView: WKWebView {
     // MARK: - Property
     var onFocus: (() -> Void)?
+    // Told as it takes the keyboard back neither pressed nor given it, as its window hands it back.
+    var onRegain: (() -> Void)?
     var takesKeyboard = true
     var clearWhileBlank = false // drawing nothing where the document does not until it commits its first page
     var inputRegion: [CGRect]? // the rects that take the pointer, from its top left; nil, all of it
@@ -65,6 +67,7 @@ final class WebPageView: WKWebView {
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
         if became { onFocus?() }
+        if became, !given, !isPut, !isPressed() { onRegain?() }
 
         return became
     }

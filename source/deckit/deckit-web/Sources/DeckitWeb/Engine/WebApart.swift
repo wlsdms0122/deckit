@@ -10,7 +10,8 @@ import DeckitSystem
 
 // A web page a mod's page shows apart, as its web.window asks: `view` the web page, `page` the web page as the page
 // that asks its dialogs, `embedder` the mod's page that asked, `title` as it asked. `close()` closes the web page;
-// `closed` is heard once as it closes, however it closes; `pressed` is heard on each press of the mouse's button in it.
+// `closed` is heard once as it closes, however it closes; `pressed` is heard on each press of the mouse's button in it;
+// `retitled` hears what its window is titled as the web page changes (WebLabel).
 @MainActor
 public final class WebApart {
     // MARK: - Property
@@ -20,6 +21,7 @@ public final class WebApart {
     public let title: String
     public var closed: () -> Void = {}
     public var pressed: () -> Void = {}
+    public var retitled: (String) -> Void = { _ in }
     private let closing: () -> Void
 
     // MARK: - Initializer

@@ -120,6 +120,22 @@ struct KeysTests {
         )
     }
 
+    @Test("a change of the modifiers releases a press as its modifier's key goes up, not as it goes down")
+    func modifierChange() async {
+        // Given
+        _ = await take(3, code: "Tab", alt: true)
+        _ = sut.pressed(key("Tab", [.option]))
+        // When
+        sut.heard(key("AltRight", [.option], type: .flagsChanged), in: nil)
+        let stillHeld = told(Channels.ShellKey.released)
+        sut.heard(key("AltLeft", [], type: .flagsChanged), in: nil)
+        // Then
+        #expect(
+            stillHeld.isEmpty && told(Channels.ShellKey.released) == [press(1)],
+            "a change of the modifiers releases a press as its modifier's key goes up, not as it goes down"
+        )
+    }
+
     @Test("a chord let go while held is told no release")
     func letGoWhileHeld() async {
         // Given
@@ -235,11 +251,13 @@ struct KeysTests {
         code: String,
         meta: Bool = false,
         control: Bool = false,
+        alt: Bool = false,
         shift: Bool = false,
         scope: String = "app"
     ) async -> JSONValue {
         let keystroke: JSONValue = .object([
-            "code": .string(code), "meta": .bool(meta), "control": .bool(control), "shift": .bool(shift)
+            "code": .string(code), "meta": .bool(meta), "control": .bool(control), "alt": .bool(alt),
+            "shift": .bool(shift)
         ])
         let payload: JSONValue = .object(["id": .number(Double(id)), "keystroke": keystroke, "scope": .string(scope)])
         return await page.ask(Channels.ShellKey.take.name, payload)
