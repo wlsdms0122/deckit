@@ -200,6 +200,7 @@ public final class Attach {
         self.passedKeys = passedKeys
         let input = InputMonitor { [weak passedKeys] _ in passedKeys }
         self.input = input
+        windows.unhandled = { [weak input] event in _ = input?.took(event) }
         input.listeners.append { [weak desktop, weak keys] event, page in
             guard [.keyDown, .keyUp, .flagsChanged].contains(event.type) else { return }
             keys?.heard(event, in: page)

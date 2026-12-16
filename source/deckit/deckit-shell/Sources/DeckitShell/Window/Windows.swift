@@ -44,6 +44,8 @@ public final class Windows {
     var placeOf: (any Page) -> (over: AnyObject, frame: Rect)? = { _ in nil }
     // A page that opens a window is taken.
     var took: (any Page) -> Void = { _ in }
+    // A key down a surface's content did not take.
+    var unhandled: (NSEvent) -> Void = { _ in }
 
     private let desktop: Desktop
     private let allowSurface: Overlay.AllowSurface
@@ -280,6 +282,7 @@ public final class Windows {
                 guard case let .object(members)? = answer, case .bool(true)? = members["taken"] else { return false }
                 return true
             }
+            surface.onUnhandled = { [weak self] event in self?.unhandled(event) }
             held.surface = surface
             desktop.setContent(id, surface)
         }
