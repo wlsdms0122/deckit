@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/4/26.
 //
 
+import AppKit
 import Foundation
 import DeckitKit
 
@@ -16,7 +17,8 @@ import DeckitKit
 // what each answered, or the kind it was refused with, in the record `machine`, and a press in `pressed` (machine),
 // or it calls its web session `main` on the address its second argument names and its downloads, keeping what each
 // answered, or the kind it was refused with, in the record `web`, or "none" where it has no `web`, and a download it
-// is told of in `told` (web).
+// is told of in `told` (web), or, where the shell is stacked, it opens the window `main` as it attaches and keeps its
+// id in the record `window` (windows).
 final class ModFixture: NativeMod {
     // MARK: - Property
     private let mode = CommandLine.arguments.dropFirst().first ?? "runs"
@@ -129,6 +131,13 @@ final class ModFixture: NativeMod {
         }
     }
 
+    override func attach(_ shell: ShellHandle, _ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {
+        guard mode == "windows" else { return }
+        let options = WindowOptions(name: "main", title: "Main", content: .appKit(NSView()))
+        let window = try await shell.windows.open(options)
+        try await deckit.storage.records.set("window", .number(Double(window.id)))
+    }
+
     override func stop() async {
         FileHandle.standardError.write(Data("stopped\n".utf8))
     }
@@ -144,7 +153,11 @@ final class ModFixture: NativeMod {
     }
 
     private func attempt(_ body: () async throws -> Void) async -> Value {
-        await attempt { try await body(); return .null }
+        await attempt {
+            try await body()
+
+            return .null
+        }
     }
 
     // The text of a fetch's answer's body.

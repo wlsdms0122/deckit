@@ -372,7 +372,7 @@ struct NativeRunTests {
             "web https://example.com/ true",
             "file /a b/c#d false",
             "show t b false",
-            "web https://example.com/ true",
+            "web https://example.com/ true"
         ])
         for member in ["write", "read", "open", "list", "onChange", "show"] {
             #expect(refused[JSONName(member)] == .string("NOT_PERMITTED"), "\(member)")
@@ -449,6 +449,38 @@ struct NativeRunTests {
         await maker.endAll()
         await web.erase("m")
         await web.erase("n")
+    }
+
+    @Test("a mod made with the kit opens a window as it attaches where the shell is stacked, closed at its run's end")
+    func kitWindows() async throws {
+        // Given
+        let sut = try await runner(["s": "kit windows"])
+        let records = Records(core: core, passage: passage, identity: identity)
+        let setup = Setup(passage: passage, identity: identity)
+        setup.stack(Layer(name: "shell"))
+        var opened: [[JSONName: JSONValue]] = []
+        var closed: [[JSONName: JSONValue]] = []
+        try passage.layerChannels.answer(Channels.ShellWindow.open) { payload, _ in
+            opened.append(payload)
+            return .object(["id": .number(7), "surface": .string("deckit-window-7")])
+        }
+        try passage.layerChannels.hear(Channels.ShellWindow.close) { payload, _ in closed.append(payload) }
+
+        // When
+        try await sut.launch("s")
+        let window = try await record("s", "window")
+        let closedBefore = closed
+        try await sut.quit("s")
+        try await until { !closed.isEmpty }
+
+        // Then
+        #expect(opened.map { $0["name"] } == [.string("main")])
+        #expect(window == .number(7))
+        #expect(closedBefore.isEmpty)
+        #expect(closed == [["id": .number(7)]])
+        withExtendedLifetime((records, setup)) {}
+        await sut.end()
+        await maker.endAll()
     }
 
     // MARK: - Private
