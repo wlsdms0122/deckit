@@ -7,6 +7,7 @@
 
 import AppKit
 import Foundation
+import SwiftUI
 import DeckitKit
 
 // A native mod for the tests of a native run, as its first argument says: it starts and stops (runs), its start
@@ -18,11 +19,11 @@ import DeckitKit
 // or it calls its web session `main` on the address its second argument names and its downloads, keeping what each
 // answered, or the kind it was refused with, in the record `web`, or "none" where it has no `web`, and a download it
 // is told of in `told` (web), or, where the shell is stacked, it opens the window `main` as it attaches and keeps its
-// id in the record `window` (windows), and fills its surface with `colour` at each size (frames).
+// id in the record `window` (windows), or a window `main` that shows a SwiftUI view of `colour` (frames).
 final class ModFixture: NativeMod {
     // MARK: - Property
-    // The BGRA bytes of the colour the frames mode fills with.
-    static let colour: [UInt8] = [0x20, 0x40, 0xC0, 0xFF]
+    // The colour the frames mode shows, whose BGRA bytes are 0x20, 0x40, 0xC0, 0xFF.
+    static let colour = Color(.sRGB, red: 0xC0 / 255, green: 0x40 / 255, blue: 0x20 / 255, opacity: 1)
 
     private let mode = CommandLine.arguments.dropFirst().first ?? "runs"
     private var heard: Off?
@@ -136,19 +137,9 @@ final class ModFixture: NativeMod {
 
     override func attach(_ shell: ShellHandle, _ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {
         guard mode == "windows" || mode == "frames" else { return }
-        let options = WindowOptions(name: "main", title: "Main", content: .appKit(NSView()))
+        let content: WindowContent = mode == "frames" ? .view(AnyView(Self.colour)) : .appKit(NSView())
+        let options = WindowOptions(name: "main", title: "Main", content: content)
         let window = try await shell.windows.open(options)
-        if mode == "frames" {
-            window.onSize = { [weak window] in
-                Task {
-                    for _ in 0..<50 {
-                        guard let window, (try? window.fill(Self.colour)) != true else { return }
-                        try await Task.sleep(for: .milliseconds(20))
-                    }
-                    FileHandle.standardError.write(Data("not filled\n".utf8))
-                }
-            }
-        }
         try await deckit.storage.records.set("window", .number(Double(window.id)))
     }
 

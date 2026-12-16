@@ -256,7 +256,7 @@ public final class Windows {
         }
         if !page.laysContent {
             let frames = (page as? any FramesPage)?.frames
-            let surface = SurfaceView(id: id, frames: frames) { [weak self, weak page] size, scale in
+            let surface = SurfaceView(id: id, holder: frames) { [weak self, weak page] size, scale in
                 guard let self, let page, !page.isGone else { return }
                 let told: JSONValue = .object([
                     "id": .number(Double(id)),

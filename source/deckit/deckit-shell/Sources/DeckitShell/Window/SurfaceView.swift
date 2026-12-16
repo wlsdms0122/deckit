@@ -7,12 +7,11 @@
 
 import AppKit
 import IOSurface
-import DeckitNative
 
 // The content of a window whose page lays none of its own: the IOSurface its process last told ready for the surface
-// `id`, held by the page's frames carrier, shown on a plain layer each time it changes. Each layout and change of
-// backing tells `sized` its size in points and its scale; closed with the window, what the carrier holds for it is
-// dropped.
+// `id`, held by the page's frames carrier (`holder`), shown on a plain layer each time it changes. Each layout and
+// change of backing tells `sized` its size in points and its scale; closed with the window, what the holder keeps for
+// it is dropped.
 @MainActor
 public final class SurfaceView: OverlaySurface {
     // MARK: - Property
@@ -21,15 +20,15 @@ public final class SurfaceView: OverlaySurface {
     public private(set) var isClosed = false
 
     private let id: Int
-    private let frames: Frames?
+    private let holder: (any SurfaceHolder)?
     private let layerView = SurfaceLayerView()
     private var told: CGSize?
     private var toldScale: CGFloat?
 
     // MARK: - Initializer
-    public init(id: Int, frames: Frames?, sized: @escaping (CGSize, CGFloat) -> Void) {
+    public init(id: Int, holder: (any SurfaceHolder)?, sized: @escaping (CGSize, CGFloat) -> Void) {
         self.id = id
-        self.frames = frames
+        self.holder = holder
         layerView.onLaid = { [weak self] size, scale in
             guard let self, !isClosed, size.width > 0, size.height > 0 else { return }
             guard size != told || scale != toldScale else { return }
@@ -37,27 +36,27 @@ public final class SurfaceView: OverlaySurface {
             toldScale = scale
             sized(size, scale)
         }
-        frames?.watch(id) { [weak self] in self?.show() }
+        holder?.watch(id) { [weak self] in self?.show() }
         show()
     }
 
     // MARK: - Public
     public func picture() async -> CGImage? {
-        guard let surface = frames?.surface(of: id) else { return nil }
+        guard let surface = holder?.surface(of: id) else { return nil }
         return Self.image(of: surface)
     }
 
     public func close() {
         guard !isClosed else { return }
         isClosed = true
-        frames?.drop(id)
+        holder?.drop(id)
         layerView.show(nil)
     }
 
     // MARK: - Private
     private func show() {
         guard !isClosed else { return }
-        layerView.show(frames?.surface(of: id))
+        layerView.show(holder?.surface(of: id))
     }
 
     // A copy of the BGRA pixels of `surface`.

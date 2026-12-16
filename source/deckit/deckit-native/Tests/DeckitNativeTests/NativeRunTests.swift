@@ -486,7 +486,7 @@ struct NativeRunTests {
         await maker.endAll()
     }
 
-    @Test("a mod made with the kit sends its surface's pixels over the frames carrier, held by the app at its size")
+    @Test("a mod made with the kit renders its SwiftUI view over the frames carrier, held by the app at its size")
     func kitFrames() async throws {
         // Given
         let sut = try await runner(["s": "kit frames"])
@@ -512,7 +512,10 @@ struct NativeRunTests {
             "scale": .number(2)
         ])
         try passage.layerChannels.tell(page, on: Channels.ShellSurface.size, size)
-        for _ in 0..<500 where frames.surface(of: 7) == nil {
+        let shown = { (surface: IOSurfaceRef?) -> Bool in
+            surface.map { self.pixels(of: $0, at: [(17, 5)])[0][3] != 0 } ?? false
+        }
+        for _ in 0..<500 where !shown(frames.surface(of: 7)) {
             try await Task.sleep(for: .milliseconds(10))
         }
         let process = maker.processes("s").first
@@ -526,7 +529,9 @@ struct NativeRunTests {
         // Then
         #expect(IOSurfaceGetWidth(surface) == 40)
         #expect(IOSurfaceGetHeight(surface) == 20)
-        #expect(pixels == Array(repeating: [0x20, 0x40, 0xC0, 0xFF], count: 3))
+        let colour: [UInt8] = [0x20, 0x40, 0xC0, 0xFF]
+        let near = pixels.allSatisfy { pixel in zip(pixel, colour).allSatisfy { abs(Int($0) - Int($1)) <= 2 } }
+        #expect(near, "\(pixels)")
         #expect(frames.surface(of: 7) === surface)
         withExtendedLifetime((records, setup)) {}
         await sut.end()
