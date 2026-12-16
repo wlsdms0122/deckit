@@ -3485,7 +3485,7 @@ async function walk({
             };
             const typedNode = await until(() => {
                 const node = fieldNode();
-                const value = node?.line?.states?.find((state) => state.startsWith('value '));
+                const value = node?.node?.states?.find((state) => state.startsWith('value '));
                 return value?.includes('Seen') && node.selection && node;
             }, 3000);
             check(
