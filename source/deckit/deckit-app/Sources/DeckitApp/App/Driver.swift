@@ -204,7 +204,7 @@ final class Driver {
             return .number(Double(ProcessInfo.processInfo.processIdentifier))
 
         case "quit":
-            DispatchQueue.main.async { NSApp.terminate(nil) }
+            NSApp.quit()
             return .null
 
         case "restart":

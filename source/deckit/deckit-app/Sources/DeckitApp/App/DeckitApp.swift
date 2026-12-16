@@ -82,7 +82,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
             }
         } catch {
             NSLog("[deckit] could not connect: \(error)")
-            NSApp.terminate(nil)
+            NSApp.quit()
         }
     }
 
@@ -206,7 +206,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         signal(SIGTERM, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         source.setEventHandler {
-            MainActor.assumeIsolated { NSApp.terminate(nil) }
+            MainActor.assumeIsolated { NSApp.quit() }
         }
         source.resume()
         return source

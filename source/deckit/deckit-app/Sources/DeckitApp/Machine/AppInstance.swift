@@ -57,7 +57,7 @@ final class AppInstance {
     // Quits the app on the next turn of the main loop, so that the call asking for it returns first.
     func restart() {
         restarting = true
-        DispatchQueue.main.async { NSApp.terminate(nil) }
+        NSApp.quit()
     }
 
     // Starts the next instance where a restart asked for it, once the mods stopped, waiting as long as 5 s for it to
