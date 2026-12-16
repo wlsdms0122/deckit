@@ -362,6 +362,7 @@ async function walk({
     endCore,
     host,
     surfacePicture,
+    surfaceKill,
     mouseAt,
     putInput,
 }) {
@@ -3354,8 +3355,8 @@ async function walk({
                 !!nativeOpened,
                 JSON.stringify({ loaded: await mark(probe, 'loaded'), windows: await windowsNow() })
             );
-            const halvesAt = async (rect) => {
-                const picture = await surfacePicture(`deckit-window-${nativeOpened?.id}`);
+            const halvesAt = async (rect, id = nativeOpened?.id) => {
+                const picture = await surfacePicture(`deckit-window-${id}`);
                 if (typeof picture !== 'string') return { error: picture?.error };
                 const { width, height, pixels } = readPng(Buffer.from(picture, 'base64'));
                 const at = (x, y) => [...pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)];
@@ -3519,6 +3520,80 @@ async function walk({
                 "a seat's press by the ref of a native menu's item runs it and closes the menu",
                 !!chosen && !!closed,
                 JSON.stringify({ ref: betaRef, pressed: betaPressed, window: await nativeWindow(), read: readNative() })
+            );
+            // The window, moved by a drag of its title bar, is left at a frame. Its process killed, as a crash ends it,
+            // the window closes and the run comes back in a new process, the app and its other windows going on: the
+            // window opens again at the frame it was left at, drawn anew, and a seat's press on it counts.
+            const movedFrom = await nativeWindow();
+            const grip = movedFrom && { x: movedFrom.rect.x + movedFrom.rect.width - 60, y: movedFrom.rect.y - 20 };
+            if (grip) {
+                await mouseAt('down', grip);
+                for (let step = 1; step <= 6; step++) {
+                    await mouseAt('dragged', { x: grip.x - step * 10, y: grip.y + step * 6 });
+                }
+                await mouseAt('up', { x: grip.x - 60, y: grip.y + 36 });
+            }
+            const movedNative = await until(async () => {
+                const now = await nativeWindow();
+                return now && now.rect.y !== movedFrom?.rect.y && now;
+            }, 3000);
+            check(
+                "a native mod's window is moved by a drag of its title bar",
+                !!movedNative,
+                JSON.stringify({ grip, before: movedFrom, after: await nativeWindow() })
+            );
+            const others = async () =>
+                (await windowsNow()).filter(({ mod }) => mod !== SURFACE_PROBE).map(({ id }) => id);
+            const othersBefore = await others();
+            const appBefore = await probe.evaluate('location.href');
+            const killed = movedNative ? await surfaceKill(`deckit-window-${movedNative.id}`) : null;
+            const nativeClosed = await until(
+                async () => !(await windowsNow()).some(({ id }) => id === movedNative?.id),
+                3000
+            );
+            check(
+                "a native mod's window closes when its process is killed",
+                !!movedNative && nativeClosed,
+                JSON.stringify({ killed, windows: await windowsNow() })
+            );
+            const reopened = await until(async () => {
+                const now = await nativeWindow();
+                return now && now.id !== movedNative?.id && now;
+            }, 8000);
+            const othersAfter = await others();
+            const appAfter = await probe.evaluate('location.href');
+            const goneOn = othersBefore.every((id) => othersAfter.includes(id)) && !!appAfter && appAfter === appBefore;
+            check(
+                "a native mod's run whose process is killed comes back, the app and its other windows going on",
+                !!reopened && goneOn,
+                JSON.stringify({ reopened, othersBefore, othersAfter, appBefore, appAfter })
+            );
+            check(
+                "a native mod's window opened again stands at the frame it was left at",
+                !!reopened && near(reopened.rect, movedNative?.rect),
+                JSON.stringify({ left: movedNative?.rect, now: reopened?.rect })
+            );
+            const drawnAgain = await until(async () => {
+                const halves = reopened && (await halvesAt(reopened.rect, reopened.id));
+                return halves?.ok && halves;
+            }, 5000);
+            check(
+                "a native mod's window opened again shows its view, drawn by its new process",
+                !!drawnAgain,
+                JSON.stringify(drawnAgain || (reopened && (await halvesAt(reopened.rect, reopened.id))))
+            );
+            const readAgain = () => nativeReader.as('read', 'window', `w${reopened?.id}`);
+            const againRead = await until(() => {
+                const read = readAgain();
+                return lineOf(read, /\bbutton\b.*\bPress\b/) && read;
+            }, 3000);
+            const againLine = againRead ? lineOf(againRead, /\bbutton\b.*\bPress\b/) : '';
+            const againRef = againLine.trim().split(' ').at(-1);
+            const againPressed = againRef ? nativeReader.as('press', againRef) : null;
+            check(
+                "a seat's press on a native mod's window opened again counts",
+                await until(async () => (await nativeWindow())?.title.startsWith('clicks 1,'), 3000),
+                JSON.stringify({ ref: againRef, pressed: againPressed, window: await nativeWindow() })
             );
             await nativeReader.leaves();
             await probe.evaluate(

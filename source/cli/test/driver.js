@@ -346,6 +346,8 @@ function connect({ port, shots }) {
         capture,
         // What a native window's surface view `name`, `deckit-window-<id>`, holds, a PNG in base64, or `{ error }`.
         surfacePicture: async (name) => valueOf(await call('snapshot', { page: name })),
+        // The process that draws a native window's surface view `name` ended, as a crash ends it.
+        surfaceKill: async (name) => valueOf(await call('kill', { page: name })),
         mouse,
         mouseAt,
         inputTold,
