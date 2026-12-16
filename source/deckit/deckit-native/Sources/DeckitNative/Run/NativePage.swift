@@ -15,7 +15,8 @@ import DeckitSystem
 // process tells and asks comes to the listener as a page's would, asked sync as its channel is answered. The
 // connection is who it is. A process that ends, or whose stream ends, unasked is the page gone; a close, or a load
 // again, ends its process and group, `SIGKILL` after `grace`. Each process gets a `frames` carrier of its own, named
-// in the answer to `load`, whose port ends with it.
+// in the answer to `load`, whose port ends with it; where `layered` and its classes are found, the `layer` carrier
+// over it.
 @MainActor
 final class NativePage: Page, FramesPage {
     // MARK: - Property
@@ -24,11 +25,13 @@ final class NativePage: Page, FramesPage {
     let runsSource = false
     let laysContent = false
     private(set) var frames: Frames?
-    var carrier: JSONValue? { frames?.carrier }
+    private(set) var layers: Layers?
+    var carrier: JSONValue? { layers?.carrier ?? frames?.carrier }
 
     private let executable: Result<String, CallError>
     private let name: String
     private let grace: Duration
+    private let layered: Bool
     private let sync: (String) -> Bool
     private let spawned: (NativeProcess) -> Void
     private let log: @Sendable (_ name: String, _ line: String) -> Void
@@ -43,6 +46,7 @@ final class NativePage: Page, FramesPage {
         executable: Result<String, CallError>,
         name: String,
         grace: Duration,
+        layered: Bool,
         sync: @escaping (String) -> Bool,
         spawned: @escaping (NativeProcess) -> Void,
         log: @escaping @Sendable (_ name: String, _ line: String) -> Void
@@ -50,6 +54,7 @@ final class NativePage: Page, FramesPage {
         self.executable = executable
         self.name = name
         self.grace = grace
+        self.layered = layered
         self.sync = sync
         self.spawned = spawned
         self.log = log
@@ -65,6 +70,7 @@ final class NativePage: Page, FramesPage {
         isGone = false
         frames = Frames(name: "deckit.frames.\(getpid()).\(UUID().uuidString)")
         if frames == nil { log(name, "its frames port did not check in") }
+        layers = layered && Layers.isFound ? frames.map(Layers.init) : nil
         do {
             let process = try spawn(try executable.get())
             self.process = process

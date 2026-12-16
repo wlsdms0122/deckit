@@ -26,9 +26,11 @@ final class SurfaceFrames: SurfaceCarrier {
     private var surfaces: [Int: SurfaceBuffers] = [:]
 
     // MARK: - Initializer
-    // Nil for another carrier, or a port that is not found.
+    // Nil for another carrier, or a port that is not found; the port of a `layer` carrier is taken where its classes
+    // are not.
     init?(_ carrier: JSONValue) {
-        guard case let .object(members) = carrier, members["name"] == .string(FrameNote.carrier),
+        guard case let .object(members) = carrier, let name = members["name"],
+            [.string(FrameNote.carrier), .string(SurfaceLayers.carrier)].contains(name),
             case let .string(name)? = members["port"]
         else { return nil }
         var port = mach_port_t(MACH_PORT_NULL)

@@ -106,6 +106,13 @@ public final class Windows {
                 else { return }
                 sealed(surface, key, Int(count))
             }),
+            (Channels.ShellSurface.show, { [weak self] id, told in
+                guard let layers = (self?.windows[id]?.page as? any FramesPage)?.layers,
+                    told["carrier"]?.string == Layers.name,
+                    let context = told["context"]?.finite.flatMap({ UInt32(exactly: $0) })
+                else { return }
+                layers.shown(id, context: context)
+            }),
             // An overlay window is on no stage of the desktop's: the desktop keeps no anchors of it.
             (Channels.ShellWindow.setAnchors, { [weak self] id, told in
                 guard let held = told["anchors"].flatMap(Anchor.heldTo) else { return }
@@ -273,8 +280,9 @@ public final class Windows {
             )
         }
         if !page.laysContent {
-            let frames = (page as? any FramesPage)?.frames
-            let surface = SurfaceView(id: id, carrier: frames) { [weak self, weak page] size, scale in
+            let carried = page as? any FramesPage
+            let carrier: (any SurfaceCarrier)? = carried?.layers.map { $0 as any SurfaceCarrier } ?? carried?.frames
+            let surface = SurfaceView(id: id, carrier: carrier) { [weak self, weak page] size, scale in
                 guard let self, let page, !page.isGone else { return }
                 let told: JSONValue = .object([
                     "id": .number(Double(id)),

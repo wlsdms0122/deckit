@@ -177,9 +177,13 @@ final class ModHost {
         await stopping.value
     }
 
-    // The carrier the answer to `load` named, where it is `frames` and its port is found.
+    // The carrier the answer to `load` named: `layer` where its classes are found, else `frames` where its port is.
     private func carrier(_ carrier: JSONValue?) -> (any SurfaceCarrier)? {
         guard let carrier else { return nil }
+        if case let .object(members) = carrier, members["name"] == .string(SurfaceLayers.carrier) {
+            if let layers = SurfaceLayers() { return layers }
+            log("its layer carrier's classes are not found: frames are sent")
+        }
         let frames = SurfaceFrames(carrier)
         if frames == nil { log("its carrier is not taken: \(carrier)") }
         return frames

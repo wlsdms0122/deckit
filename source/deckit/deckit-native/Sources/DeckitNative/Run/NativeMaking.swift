@@ -17,24 +17,30 @@ public final class NativeMaking: PageMaker {
     // MARK: - Property
     // The manifest field the native layer defines.
     public static let field = "native"
+    // The environment value that asks for the `layer` carrier: `layer`; any other, or none, is `frames`.
+    public static let carrierSwitch = "DECKIT_CARRIER"
 
     private let maker: any PageMaker
     private let passage: Passage
     private let grace: Duration
+    private let layered: Bool
     private let log: @Sendable (_ name: String, _ line: String) -> Void
     private var alive: [String: [NativeProcess]] = [:] // mod id -> each process of its pages not yet reaped
 
     // MARK: - Initializer
-    // `grace` is the time a process's group has between `SIGTERM` and `SIGKILL`.
+    // `grace` is the time a process's group has between `SIGTERM` and `SIGKILL`; `layered`, whether each process is
+    // given the `layer` carrier where its classes are found.
     public init(
         maker: any PageMaker,
         passage: Passage,
         grace: Duration = .seconds(1),
+        layered: Bool = ProcessInfo.processInfo.environment[NativeMaking.carrierSwitch] == Layers.name,
         log: @escaping @Sendable (_ name: String, _ line: String) -> Void
     ) {
         self.maker = maker
         self.passage = passage
         self.grace = grace
+        self.layered = layered
         self.log = log
     }
 
@@ -47,6 +53,7 @@ public final class NativeMaking: PageMaker {
             executable: Self.executable(of: mod),
             name: id,
             grace: grace,
+            layered: layered,
             sync: { name in passage.answersSync(name) },
             spawned: { [weak self] process in self?.keep(process, of: id) },
             log: log
@@ -64,7 +71,6 @@ public final class NativeMaking: PageMaker {
         for process in left { _ = await process.exited() }
     }
 
-    // MARK: - Internal
     // Each process of the mod's not yet reaped.
     func processes(_ mod: String) -> [pid_t] {
         (alive[mod] ?? []).map(\.id)

@@ -34,6 +34,14 @@ public final class WindowHandle {
                 try? handle?.tell(Channels.ShellSurface.reading, ["id": .number(Double(id)), "reading": reading])
             }
         }
+        if let context = source?.context {
+            let shown: [JSONName: JSONValue] = [
+                "id": .number(Double(id)),
+                "carrier": .string(SurfaceLayers.carrier),
+                "context": .number(Double(context))
+            ]
+            try? handle.tell(Channels.ShellSurface.show, shown)
+        }
     }
 
     // MARK: - Lifecycle
