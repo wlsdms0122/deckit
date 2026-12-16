@@ -292,6 +292,7 @@ let package = Package(
                 "DeckitSystem",
                 "DeckitWeb",
                 "DeckitNative",
+                "DeckitShell",
                 "DeckitKitFixture",
                 "DeckitKitModFixture"
             ],

@@ -8,11 +8,13 @@
 import Foundation
 import IOSurface
 import Network
+import QuartzCore
 import Testing
 import Deck
 import Deckit
 import DeckitSystem
 import DeckitWire
+import DeckitShell
 @testable import DeckitWeb
 @testable import DeckitNative
 
@@ -50,7 +52,7 @@ struct NativeRunTests {
         log = Log(folder: root.appending(path: "logs"), name: "test")
         passage = Passage(identity: identity, log: log)
         let lines = lines
-        maker = NativeMaking(maker: web, passage: passage, grace: .milliseconds(200), log: lines.add)
+        maker = NativeMaking(maker: web, passage: passage, grace: .milliseconds(200), layered: false, log: lines.add)
     }
 
     // MARK: - Test
@@ -533,12 +535,90 @@ struct NativeRunTests {
         let near = pixels.allSatisfy { pixel in zip(pixel, colour).allSatisfy { abs(Int($0) - Int($1)) <= 2 } }
         #expect(near, "\(pixels)")
         #expect(frames.surface(of: 7) === surface)
+        #expect((page as? any FramesPage)?.layers == nil)
         withExtendedLifetime((records, setup)) {}
         await sut.end()
         await maker.endAll()
     }
 
+    @Test("under the switch a kit mod's surface is shown by a layer context, pictured by rendering a host naming it")
+    func kitLayer() async throws {
+        // Given
+        let layered = NativeMaking(
+            maker: web,
+            passage: passage,
+            grace: .milliseconds(200),
+            layered: true,
+            log: lines.add
+        )
+        let sut = try await runner(["s": "kit frames"], maker: layered)
+        let records = Records(core: core, passage: passage, identity: identity)
+        let setup = Setup(passage: passage, identity: identity)
+        setup.stack(Layer(name: "shell"))
+        var opener: (any Page)?
+        try passage.layerChannels.answer(Channels.ShellWindow.open) { _, page in
+            opener = page
+            return .object(["id": .number(7), "surface": .string("deckit-window-7")])
+        }
+        try passage.layerChannels.hear(Channels.ShellWindow.close) { _, _ in }
+        var told: [JSONName: JSONValue]?
+        try passage.layerChannels.hear(Channels.ShellSurface.show) { payload, _ in told = payload }
+
+        // When
+        try await sut.launch("s")
+        _ = try await record("s", "window")
+        let page = try #require(opener)
+        let layers = try #require((page as? any FramesPage)?.layers)
+        let size: JSONValue = .object([
+            "id": .number(7),
+            "width": .number(20),
+            "height": .number(10),
+            "scale": .number(2)
+        ])
+        try passage.layerChannels.tell(page, on: Channels.ShellSurface.size, size)
+        try await until { told != nil }
+        let shown = try #require(told)
+        guard case let .number(number)? = shown["context"], let context = UInt32(exactly: number) else {
+            Issue.record("no context told: \(shown)")
+            return
+        }
+        layers.shown(7, context: context)
+        let layer = CALayer()
+        layer.frame = CGRect(x: 0, y: 0, width: 20, height: 10)
+        layers.show(7, on: layer)
+        let colour: [UInt8] = [0x20, 0x40, 0xC0, 0xFF]
+        var pixel: [UInt8] = []
+        for _ in 0..<300 where !Self.near(pixel, colour) {
+            let picture = layers.picture(of: 7, size: CGSize(width: 20, height: 10), scale: 2)
+            pixel = picture.map { pixels(of: $0, x: 17, y: 5) } ?? []
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await sut.quit("s")
+
+        // Then
+        #expect(shown["carrier"] == .string("layer"))
+        #expect(layers.frames.surface(of: 7) == nil)
+        let host = try #require(layer.sublayers?.first)
+        #expect(NSStringFromClass(type(of: host)) == "CALayerHost")
+        #expect((host.value(forKey: "contextId") as? NSNumber)?.uint32Value == context)
+        #expect(Self.near(pixel, colour), "\(pixel)")
+        withExtendedLifetime((records, setup)) {}
+        await sut.end()
+        await layered.endAll()
+    }
+
     // MARK: - Private
+    private static func near(_ pixel: [UInt8], _ colour: [UInt8]) -> Bool {
+        pixel.count == 4 && zip(pixel, colour).allSatisfy { abs(Int($0) - Int($1)) <= 2 }
+    }
+
+    // The BGRA bytes of `image` at `x`, `y`.
+    private func pixels(of image: CGImage, x: Int, y: Int) -> [UInt8] {
+        guard let data = image.dataProvider?.data as Data? else { return [] }
+        let offset = y * image.bytesPerRow + x * 4
+        return Array(data[offset..<offset + 4])
+    }
+
     // The BGRA bytes of `surface` at each pixel `points` names, as x and y.
     private func pixels(of surface: IOSurfaceRef, at points: [(Int, Int)]) -> [[UInt8]] {
         IOSurfaceLock(surface, .readOnly, nil)
@@ -559,7 +639,8 @@ struct NativeRunTests {
         reaching: Set<String> = [],
         asking: [String: [String]] = [:],
         launch: TimeInterval = 20,
-        end: TimeInterval = 5
+        end: TimeInterval = 5,
+        maker: NativeMaking? = nil
     ) async throws -> Runner {
         let fixture = try #require(Bundle.module.url(forResource: "mod", withExtension: "sh"))
         let (sources, shipped) = (root.appending(path: "source"), root.appending(path: "ship"))
@@ -607,7 +688,7 @@ struct NativeRunTests {
             core: core,
             passage: passage,
             identity: identity,
-            maker: maker,
+            maker: maker ?? self.maker,
             timeout: RunTimeout(launch: launch, end: end),
             log: log
         )
