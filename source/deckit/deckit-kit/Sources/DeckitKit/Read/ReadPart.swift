@@ -8,7 +8,8 @@
 import CoreGraphics
 
 // A part of a surface's content the kit reads: `number` its own for as long as it is shown, its role, name and state
-// words as a seat reads them, and its frame in the surface's points from its top left.
+// words as a seat reads them, its frame in the surface's points from its top left, and the number of the marked part
+// it is held in, nil for none.
 struct ReadPart: Equatable {
     // MARK: - Property
     let number: Int
@@ -16,4 +17,5 @@ struct ReadPart: Equatable {
     let name: String
     let states: [String]
     let frame: CGRect
+    let parent: Int?
 }

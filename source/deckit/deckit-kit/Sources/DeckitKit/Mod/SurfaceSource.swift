@@ -12,7 +12,8 @@ import Deck
 // What draws the surface of a window: its content hosted in a borderless window of its own, far off any screen,
 // ordered in but never activated, at the size the app lays the surface. Each tick, once something changed, its layer
 // tree is rendered into the surface's back buffer; while the app still uses that buffer, it stays changed and the next
-// tick tries again. What its SwiftUI content marks is read by `reading`, each count it seals told to `sealed`.
+// tick tries again. What its SwiftUI content marks is read by `reading`, settled each tick, each count it seals told
+// to `sealed`.
 @MainActor
 final class SurfaceSource {
     // MARK: - Property
@@ -61,6 +62,7 @@ final class SurfaceSource {
                     MainActor.assumeIsolated { reading.update(parts) }
                 }
             let hosting = SurfaceHostingView(rootView: AnyView(read))
+            reading.view = hosting
             view = hosting
             hosting.onChange = { [weak self] in self?.changed = true }
 
@@ -161,6 +163,7 @@ final class SurfaceSource {
     }
 
     private func tick() {
+        reading?.frame()
         guard changed, let layer = view.layer else { return }
         view.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
