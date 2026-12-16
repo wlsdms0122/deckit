@@ -21,6 +21,7 @@ final class NativePage: Page {
     weak var listener: (any PageListener)?
     private(set) var isGone = false
     let runsSource = false
+    let laysContent = false
 
     private let executable: Result<String, CallError>
     private let name: String

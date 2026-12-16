@@ -12,10 +12,11 @@ import DeckitSystem
 import DeckitWeb
 
 // The windows mods open, each a run's, on the desktop: a window's content is a document its mod's page opens beside
-// itself by the name the open answers (`allowSurface`), and it closes with the page's document. One window of a name
-// per run: opening the one open orders it front. Each page is told of its windows as they change, and of each it had
-// that closed, unless the page is what went. A web page a mod's page shows apart is shown in a window of the mod's
-// too, which no page is told of. One it lays in its page is of the window whose content it is laid over.
+// itself by the name the open answers (`allowSurface`), or for a page that lays no content of its own a surface the
+// shell makes, and it closes with the page's document. One window of a name per run: opening the one open orders it
+// front. Each page is told of its windows as they change, and of each it had that closed, unless the page is what
+// went. A web page a mod's page shows apart is shown in a window of the mod's too, which no page is told of. One it
+// lays in its page is of the window whose content it is laid over.
 @MainActor
 public final class Windows {
     // MARK: - Property
@@ -209,14 +210,17 @@ public final class Windows {
         let held = Held(id: id, page: page, name: name)
         windows[id] = held
         closesWith(page)
-        _ = allowSurface(page, Self.surfaceName(id)) { [weak self, weak held] surface in
-            guard let self, let held, windows[id] === held else { return surface.close() }
-            held.surface = surface
-            desktop.setContent(id, surface)
+        if page.laysContent {
+            _ = allowSurface(page, Self.surfaceName(id)) { [weak self, weak held] surface in
+                guard let self, let held, windows[id] === held else { return surface.close() }
+                held.surface = surface
+                desktop.setContent(id, surface)
+            }
         }
         let number = { (field: String) in options[field]?.finite }
         let size = Size(width: number("width") ?? Self.size.width, height: number("height") ?? Self.size.height)
-        if level == "panel" {
+        switch level {
+        case "panel":
             desktop.openPanel(
                 id,
                 mod: mod,
@@ -227,9 +231,7 @@ public final class Windows {
                 anchor: anchor,
                 activates: activates
             )
-            return Self.answer(id)
-        }
-        if level == "overlay" {
+        case "overlay":
             desktop.openFloating(
                 id,
                 mod: mod,
@@ -238,19 +240,24 @@ public final class Windows {
                 size: size,
                 activates: activates
             )
-            return Self.answer(id)
+        default:
+            desktop.open(
+                id,
+                mod: mod,
+                name: name,
+                page: page as? any StagePage,
+                size: size,
+                minimum: Size(width: number("minWidth") ?? 0, height: number("minHeight") ?? 0),
+                bar: Self.barOf(options),
+                title: options["title"]?.string ?? "",
+                activates: activates
+            )
         }
-        desktop.open(
-            id,
-            mod: mod,
-            name: name,
-            page: page as? any StagePage,
-            size: size,
-            minimum: Size(width: number("minWidth") ?? 0, height: number("minHeight") ?? 0),
-            bar: Self.barOf(options),
-            title: options["title"]?.string ?? "",
-            activates: activates
-        )
+        if !page.laysContent {
+            let surface = SurfaceView()
+            held.surface = surface
+            desktop.setContent(id, surface)
+        }
 
         return Self.answer(id)
     }

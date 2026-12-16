@@ -594,6 +594,58 @@ public enum Channels {
         )
     }
 
+    // deckit-sdk/shell/surface/protocol.js
+    public enum ShellSurface {
+        public static let act = Channel(
+            name: "deckit-shell:surface-act",
+            to: .page,
+            fields: [],
+            reply: true,
+            sync: false,
+            guard: nil
+        )
+        public static let cursor = Channel(
+            name: "deckit-shell:surface-cursor",
+            to: .main,
+            fields: [Field("id", .number), Field("cursor", .string)],
+            reply: false,
+            sync: false,
+            guard: .modPage
+        )
+        public static let input = Channel(
+            name: "deckit-shell:surface-input",
+            to: .page,
+            fields: [],
+            reply: false,
+            sync: false,
+            guard: nil
+        )
+        public static let reading = Channel(
+            name: "deckit-shell:surface-reading",
+            to: .main,
+            fields: [Field("id", .number), Field("reading", .object)],
+            reply: false,
+            sync: false,
+            guard: .modPage
+        )
+        public static let show = Channel(
+            name: "deckit-shell:surface-show",
+            to: .main,
+            fields: [Field("id", .number), Field("carrier", .string), Field("context", .number, optional: true)],
+            reply: false,
+            sync: false,
+            guard: .modPage
+        )
+        public static let size = Channel(
+            name: "deckit-shell:surface-size",
+            to: .page,
+            fields: [],
+            reply: false,
+            sync: false,
+            guard: nil
+        )
+    }
+
     // deckit-sdk/shell/theme/protocol.js
     public enum ShellTheme {
         public static let change = Channel(
@@ -1512,6 +1564,12 @@ public enum Channels {
         ShellSpaces.watch,
         ShellStyle.changed,
         ShellStyle.current,
+        ShellSurface.act,
+        ShellSurface.cursor,
+        ShellSurface.input,
+        ShellSurface.reading,
+        ShellSurface.show,
+        ShellSurface.size,
         ShellTheme.change,
         ShellTheme.setup,
         ShellWindow.appOpen,

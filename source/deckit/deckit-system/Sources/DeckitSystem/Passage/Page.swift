@@ -18,6 +18,8 @@ public protocol Page: AnyObject {
     var isGone: Bool { get }
     // Whether it runs the source its mod's main names, handed it as it loads, or code of its own.
     var runsSource: Bool { get }
+    // Whether it lays its own content, a document it opens by name, or the shell makes the surface its windows show.
+    var laysContent: Bool { get }
 
     func load()
     func tell(_ message: JSONValue)
@@ -26,4 +28,5 @@ public protocol Page: AnyObject {
 
 extension Page {
     public var runsSource: Bool { true }
+    public var laysContent: Bool { true }
 }
