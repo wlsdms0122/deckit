@@ -596,14 +596,6 @@ public enum Channels {
 
     // deckit-sdk/shell/surface/protocol.js
     public enum ShellSurface {
-        public static let act = Channel(
-            name: "deckit-shell:surface-act",
-            to: .page,
-            fields: [],
-            reply: true,
-            sync: false,
-            guard: nil
-        )
         public static let cursor = Channel(
             name: "deckit-shell:surface-cursor",
             to: .main,
@@ -1572,7 +1564,6 @@ public enum Channels {
         ShellSpaces.watch,
         ShellStyle.changed,
         ShellStyle.current,
-        ShellSurface.act,
         ShellSurface.cursor,
         ShellSurface.input,
         ShellSurface.read,

@@ -24,8 +24,6 @@ export const reading = CHANNEL.pageToMain(
 // `{ id, call }`: what the reader of the surface's content answers `call`, a call of a page's reader, as its text;
 // null where nothing reads it.
 export const read = CHANNEL.mainToPage('deckit-shell:surface-read', { reply: true });
-// `{ id, seat, ref, act, value }`: press, set the value of, or focus a ref of the surface for a seat; answers once done.
-export const act = CHANNEL.mainToPage('deckit-shell:surface-act', { reply: true });
 // The cursor over the surface, by its name.
 export const cursor = CHANNEL.pageToMain(
     'deckit-shell:surface-cursor',
