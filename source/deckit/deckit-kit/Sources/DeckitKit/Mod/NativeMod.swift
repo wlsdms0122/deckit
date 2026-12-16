@@ -17,6 +17,8 @@ open class NativeMod {
 
     // MARK: - Public
     open func start(_ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {}
+    // Where the app stacks the shell over deckit, after start: what it shows. Its windows close before detach.
+    open func attach(_ shell: ShellHandle, _ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {}
     open func stop() async {}
     open func detach() async {}
     open func open() {}

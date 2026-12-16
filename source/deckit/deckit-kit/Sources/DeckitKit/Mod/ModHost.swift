@@ -27,6 +27,7 @@ final class ModHost {
     private var instance: NativeMod?
     private var handle: DeckitHandle?
     private var web: WebHandle?
+    private var shell: ShellHandle?
     private var ends: Ends?
     private var stopping: Task<Void, Never>?
     private var failures: [String] = []
@@ -47,6 +48,7 @@ final class ModHost {
             if ends?.heard(channel, body) != true {
                 handle?.heard(channel, body)
                 web?.heard(channel, body)
+                shell?.heard(channel, body)
             }
             return
         }
@@ -136,6 +138,17 @@ final class ModHost {
             return notStarted("its start threw: \(error)")
         }
         guard stopping == nil else { return }
+        if layers.contains("shell") {
+            let shell = ShellHandle(handle)
+            self.shell = shell
+            do {
+                try await instance.attach(shell, handle, Frameworks(web: web))
+            } catch {
+                exports.close()
+                return notStarted("its attach threw: \(error)")
+            }
+            guard stopping == nil else { return }
+        }
         let exported = exports.close()
         for (named, export) in exported { ends.give(named, export) }
         let exportedIn = Dictionary(uniqueKeysWithValues: exported.keys.map { (JSONName($0), JSONValue.number(0)) })
@@ -146,6 +159,10 @@ final class ModHost {
 
     private func stop() async {
         let stopping = stopping ?? Task {
+            if let shell = self.shell {
+                shell.end()
+                await self.instance?.detach()
+            }
             await self.instance?.stop()
             self.handle?.cut()
             self.web?.cut()
