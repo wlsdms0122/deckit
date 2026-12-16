@@ -43,6 +43,12 @@ public final class WindowHandle {
         try source.sized(width: width, height: height, scale: scale)
     }
 
+    // An event of the pointer or keyboard the app put into its content: whether a key down was taken.
+    func input(_ event: [JSONName: JSONValue]) -> Bool {
+        guard let source, !isClosed else { return false }
+        return source.input(event)
+    }
+
     // MARK: - Public
     public func close() throws {
         guard !isClosed else { return }

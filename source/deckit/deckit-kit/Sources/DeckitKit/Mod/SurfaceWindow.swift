@@ -13,10 +13,17 @@ import AppKit
 final class SurfaceWindow: NSWindow {
     // MARK: - Property
     var onChange: (() -> Void)?
+    // Whether a key went through every responder untaken since it was last cleared.
+    var missed = false
     override var canBecomeKey: Bool { true }
     override var viewsNeedDisplay: Bool {
         didSet {
             if viewsNeedDisplay { onChange?() }
         }
+    }
+
+    // MARK: - Public
+    override func noResponder(for eventSelector: Selector) {
+        missed = true
     }
 }

@@ -45,6 +45,15 @@ public final class ShellWindows {
         }
     }
 
+    // `surface-input`: the event put into the window's content, answered with whether a key down was taken.
+    func asked(_ channel: String, _ body: JSONValue) -> JSONValue? {
+        guard channel == Channels.ShellSurface.input.name else { return nil }
+        guard case let .object(members) = body, case let .number(number)? = members["id"],
+            case let .object(event)? = members["event"]
+        else { return .object(["taken": .bool(false)]) }
+        return .object(["taken": .bool(open[Int(number)]?.input(event) ?? false)])
+    }
+
     // Each window open closed, as the lifecycle ends.
     func closeAll() {
         for window in open.values { try? window.close() }

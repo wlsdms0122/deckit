@@ -24,6 +24,10 @@ public final class ShellHandle {
         windows.heard(channel, body)
     }
 
+    func asked(_ channel: String, _ body: JSONValue) -> JSONValue? {
+        windows.asked(channel, body)
+    }
+
     // What it opened, closed as the lifecycle ends.
     func end() {
         windows.closeAll()

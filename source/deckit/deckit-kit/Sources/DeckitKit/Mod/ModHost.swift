@@ -65,7 +65,9 @@ final class ModHost {
         default:
             Task {
                 do {
-                    guard let answer = try await self.ends?.asked(channel, body) else {
+                    var answer = try await self.ends?.asked(channel, body)
+                    if answer == nil { answer = self.shell?.asked(channel, body) }
+                    guard let answer else {
                         throw DeckitError("no channel \(channel)")
                     }
                     self.connection.send(.answer(id: id, value: answer))
