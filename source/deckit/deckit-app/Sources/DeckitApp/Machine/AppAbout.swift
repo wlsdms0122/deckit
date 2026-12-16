@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import WebKit
 import DeckitSystem
 
 // The app, its name and version, and the engine it runs on as the Electron app names its own.
@@ -20,8 +21,7 @@ final class AppAbout: MachineApp {
     init(app: (name: String, version: String), instance: AppInstance) {
         self.app = app
         self.instance = instance
-        let version = Bundle(path: "/Applications/Safari.app")?
-            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let version = Bundle(for: WKWebView.self).object(forInfoDictionaryKey: "CFBundleVersion") as? String
         engines = [Engine(key: "webkit", name: "WebKit", version: version ?? "")]
     }
 
