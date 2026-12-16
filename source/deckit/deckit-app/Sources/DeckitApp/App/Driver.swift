@@ -671,6 +671,9 @@ final class Driver {
     }
 
     private func snapshot(_ surface: SurfaceView) async throws -> JSONValue {
+        if surface.isLayered {
+            throw Failure("the surface is shown by a layer context, which only the window server draws: no snapshot")
+        }
         guard let picture = await surface.picture(),
               let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else {
             throw Failure("the surface holds no frame to take")

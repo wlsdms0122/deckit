@@ -8,7 +8,7 @@
 import QuartzCore
 
 // What a page's process shows its surfaces by: what it last showed for the surface `id` put on `layer`, and pictured at
-// `size` points times `scale`, nil while it showed none. `watch` hears each time that changes. `drawer` is the pid of
+// `size` points times `scale`, nil while it showed none or the app cannot picture it. `watch` hears each time that changes. `drawer` is the pid of
 // the process whose surfaces it takes, nil before one is known.
 @MainActor
 public protocol SurfaceCarrier: AnyObject {

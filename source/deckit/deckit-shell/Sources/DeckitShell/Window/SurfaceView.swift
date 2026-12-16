@@ -7,6 +7,7 @@
 
 import AppKit
 import Deck
+import DeckitNative
 import DeckitSystem
 import DeckitWeb
 
@@ -27,6 +28,8 @@ public final class SurfaceView: OverlaySurface, ReadPage {
     public var onRead: ((String) async -> JSONValue?)?
     // The pid of the process that draws it, nil before one is known.
     public var drawer: pid_t? { carrier?.drawer }
+    // Whether a layer context shows it, which the app has no picture of.
+    public var isLayered: Bool { (carrier as? Layers)?.context(of: id) != nil }
 
     private let id: Int
     private let carrier: (any SurfaceCarrier)?

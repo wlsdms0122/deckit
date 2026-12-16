@@ -10,15 +10,14 @@ import Deck
 
 // The app's end of the `layer` carrier of one native process: the id of the context its process last told for each
 // surface. It names the port of `frames`, which a process whose classes are missing sends over instead; a surface no
-// context was told for is the frames'. `isFound` is whether the classes that show and picture a context are.
+// context was told for is the frames'. `isFound` is whether the class that shows a context is.
 @MainActor
 public final class Layers {
     // MARK: - Property
     public static let name = "layer"
     public static var isFound: Bool {
         guard let host = NSClassFromString("CALayerHost") as? NSObject.Type else { return false }
-        let hosts = host.instancesRespond(to: NSSelectorFromString("setContextId:"))
-        return hosts && NSClassFromString("CARenderer") != nil
+        return host.instancesRespond(to: NSSelectorFromString("setContextId:"))
     }
 
     public let frames: Frames
