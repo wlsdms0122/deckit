@@ -21,6 +21,7 @@ final class AppInstance {
     private let inactive: Bool
     private var lock: Int32?
     private var restarting = false
+    private var starting: CheckedContinuation<Void, Never>?
 
     // MARK: - Initializer
     init(data: URL, inactive: Bool) {
@@ -59,8 +60,8 @@ final class AppInstance {
         DispatchQueue.main.async { NSApp.terminate(nil) }
     }
 
-    // Starts the next instance where a restart asked for it, once the mods stopped; the lock is let go as this
-    // process ends.
+    // Starts the next instance where a restart asked for it, once the mods stopped, waiting as long as 5 s for it to
+    // be made; the lock is let go as this process ends.
     func end() async {
         guard restarting else { return }
         let process = ProcessInfo.processInfo
@@ -70,14 +71,23 @@ final class AppInstance {
         configuration.arguments = Array(process.arguments.dropFirst())
         configuration.environment = process.environment.merging([Self.restarted: "1"]) { _, restarted in restarted }
         await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
+            starting = started
             NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
                 if let error { NSLog("[deckit] could not start again: \(error)") }
-                started.resume()
+                Task { @MainActor in self.started() }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                MainActor.assumeIsolated { self.started() }
             }
         }
     }
 
     // MARK: - Private
+    private func started() {
+        starting?.resume()
+        starting = nil
+    }
+
     private static func lock(in data: URL, waiting seconds: Double) -> Int32? {
         try? FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
         let path = data.appending(path: "instance.lock").path

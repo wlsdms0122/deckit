@@ -53,11 +53,12 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
             driverPort: environment["DECKIT_DRIVER"].flatMap { port in UInt16(port) }
         )
         running = app
+        // The app is made before the lock is waited for, as the instance that started it waits until it is.
+        if app.inactive { NSApplication.shared.setActivationPolicy(.accessory) }
         app.instance.take { [weak app] in
             guard let app, !app.inactive else { return }
             app.window?.show()
         }
-        if app.inactive { NSApplication.shared.setActivationPolicy(.accessory) }
         NSApplication.shared.delegate = app
         NSApplication.shared.run()
     }

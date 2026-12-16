@@ -148,7 +148,8 @@ async function main() {
 
         const last = launch();
         started.push(last.pid);
-        await answering(3);
+        const lastId = await answering(3);
+        check('instance: an app started again after the quit answers', lastId === last.pid, `${lastId} ${last.pid}`);
         await until(async () => ((await driver.call('pages')).value ?? []).length > 0, 30000);
         last.kill('SIGTERM');
         const termed = await until(() => !alive(last.pid) && left(data).length === 0, 15000);
