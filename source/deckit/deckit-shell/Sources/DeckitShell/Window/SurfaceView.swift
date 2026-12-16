@@ -15,15 +15,17 @@ import DeckitWeb
 // `id`, held by the page's frames carrier (`holder`), shown on a plain layer each time it changes. Each layout and
 // change of backing tells `sized` its size in points and its scale; closed with the window, what the holder keeps for
 // it is dropped. The machine's pointer and keyboard on it, and what a seat puts into it, go to `onInput` in its points
-// with the seat, which answers whether the content took it; a key down it did not take goes to `onUnhandled`.
+// with the seat, which answers whether the content took it; a key down it did not take goes to `onUnhandled`. It is
+// read as a page is, by what `onRead` answers a reader's call with.
 @MainActor
-public final class SurfaceView: OverlaySurface {
+public final class SurfaceView: OverlaySurface, ReadPage {
     // MARK: - Property
     public var view: NSView { layerView }
     public var inputRegion: [CGRect]?
     public private(set) var isClosed = false
     public var onInput: ((JSONValue, String) async -> Bool)?
     public var onUnhandled: ((NSEvent) -> Void)?
+    public var onRead: ((String) async -> JSONValue?)?
 
     private let id: Int
     private let holder: (any SurfaceHolder)?
@@ -81,6 +83,11 @@ public final class SurfaceView: OverlaySurface {
         default:
             break
         }
+    }
+
+    public func reader(_ call: String) async -> JSONValue? {
+        guard !isClosed, let onRead else { return nil }
+        return await onRead(call)
     }
 
     public func close() {

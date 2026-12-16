@@ -46,6 +46,8 @@ public final class Windows {
     var took: (any Page) -> Void = { _ in }
     // A key down a surface's content did not take.
     var unhandled: (NSEvent) -> Void = { _ in }
+    // The count the reader of a surface's content sealed, with the key of its reading.
+    var sealed: (any ReadPage, String, Int) -> Void = { _, _, _ in }
 
     private let desktop: Desktop
     private let allowSurface: Overlay.AllowSurface
@@ -96,6 +98,13 @@ public final class Windows {
             (Channels.ShellWindow.doubleClick, { [weak self] id, _ in self?.desktop.doubleClick(id) }),
             (Channels.ShellWindow.setTitle, { [weak self] id, told in
                 self?.desktop.setTitle(id, told["title"]?.string ?? "")
+            }),
+            (Channels.ShellSurface.reading, { [weak self] id, told in
+                guard let self, let surface = windows[id]?.surface as? SurfaceView,
+                    let key = told["reading"]?["key"]?.string,
+                    let count = told["reading"]?["count"]?.finite
+                else { return }
+                sealed(surface, key, Int(count))
             }),
             // An overlay window is on no stage of the desktop's: the desktop keeps no anchors of it.
             (Channels.ShellWindow.setAnchors, { [weak self] id, told in
@@ -281,6 +290,11 @@ public final class Windows {
                 let answer = try? await channels.ask(page, on: Channels.ShellSurface.input, told, timeout: 2)
                 guard case let .object(members)? = answer, case .bool(true)? = members["taken"] else { return false }
                 return true
+            }
+            surface.onRead = { [weak self, weak page] call in
+                guard let channels = self?.channels, let page, !page.isGone else { return nil }
+                let told: JSONValue = .object(["id": .number(Double(id)), "call": .string(call)])
+                return try? await channels.ask(page, on: Channels.ShellSurface.read, told, timeout: 2)
             }
             surface.onUnhandled = { [weak self] event in self?.unhandled(event) }
             held.surface = surface
