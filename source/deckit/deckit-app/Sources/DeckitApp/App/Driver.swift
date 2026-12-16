@@ -52,7 +52,10 @@ import DeckitWeb
 // - `boxes`: the messages of the machine's boxes held unshown, in the order they were raised;
 // - `answer { message, button }`: the held box whose message is `message` answered with its button `button`;
 // - `inputTold`: `[{ event, type, page, key, buttons, x }]`, the machine's keys and pointer told since the last call,
-//   none at the first, which starts the telling.
+//   none at the first, which starts the telling;
+// - `process`: the app's process id;
+// - `quit`: the app quitting as a quit from its menu does, the mods stopping first;
+// - `restart`: the app restarting as a mod's restart does.
 // Input goes to the page's view alone, in the window it is in.
 @MainActor
 final class Driver {
@@ -196,6 +199,17 @@ final class Driver {
             defer { told = [] }
 
             return .array(told ?? [])
+
+        case "process":
+            return .number(Double(ProcessInfo.processInfo.processIdentifier))
+
+        case "quit":
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+            return .null
+
+        case "restart":
+            machine.restart()
+            return .null
 
         case "kill":
             try end(view(of: call["page"]))
