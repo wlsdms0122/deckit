@@ -3521,6 +3521,37 @@ async function walk({
                 !!chosen && !!closed,
                 JSON.stringify({ ref: betaRef, pressed: betaPressed, window: await nativeWindow(), read: readNative() })
             );
+            // A seat's press on the probe's Move button moves its red block from 10 to 370 points across in a second,
+            // marked as animating while it moves: pictures taken meanwhile show it at places between, the last at its
+            // end, as the surface is rendered each tick the block runs.
+            const blockAt = async () => {
+                const window = await nativeWindow();
+                const picture = window && (await surfacePicture(`deckit-window-${window.id}`));
+                if (typeof picture !== 'string') return null;
+                const { width, height, pixels } = readPng(Buffer.from(picture, 'base64'));
+                const scale = width / window.rect.width;
+                const row = Math.round(270 * scale);
+                if (row >= height) return null;
+                for (let x = 0; x < width; x += 1) {
+                    const at = (row * width + x) * 4;
+                    if (pixels[at] > 200 && pixels[at + 1] < 60 && pixels[at + 2] < 60) return Math.round(x / scale);
+                }
+                return null;
+            };
+            const blockBefore = await blockAt();
+            await seatClick(40, 235);
+            const blockPlaces = [];
+            const sweepEnd = Date.now() + 1800;
+            while (Date.now() < sweepEnd) {
+                blockPlaces.push(await blockAt());
+                await sleep(100);
+            }
+            const blockBetween = new Set(blockPlaces.filter((x) => x > 10 && x < 370));
+            check(
+                "a native mod's marked animation is drawn each tick: pictures show its block between, then at its end",
+                blockBefore === 10 && blockBetween.size >= 2 && blockPlaces.at(-1) === 370,
+                JSON.stringify({ before: blockBefore, places: blockPlaces })
+            );
             // The window, moved by a drag of its title bar, is left at a frame. Its process killed, as a crash ends it,
             // the run crashes and the window closes, the app and its other windows going on. The mod is no background
             // mod, so whether it runs again is its asker's: launched again it runs in a new process, whose window
