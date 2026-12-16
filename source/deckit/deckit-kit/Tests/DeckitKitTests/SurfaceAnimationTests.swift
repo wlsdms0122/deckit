@@ -33,7 +33,7 @@ struct SurfaceAnimationTests {
         defer { window.close() }
         let mover = BlockMover()
         let animation = SurfaceAnimation()
-        let root = MovingBlock(mover: mover)
+        let root = MovingBlock(mover: mover, marked: true)
             .onPreferenceChange(Animating.self) { running in
                 MainActor.assumeIsolated { animation.update(running) }
             }
