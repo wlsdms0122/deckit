@@ -36,8 +36,8 @@ async function until(probe, ms = 6000) {
 // `port` is the main process's inspector's, and `module` the path of WebKit's module (deckit-web.node).
 // A line of WebKit's module's `tree`, a view indented under its superview: its type, its frame in its superview,
 // whether it is hidden, whether it has its window's keyboard, the radius of the corners it cuts what is in it to, if
-// any, whether a layer transform draws it scaled, whether it is a material, its opacity, and the page it shows and the
-// rects of it that take the pointer, if one.
+// any, whether a layer transform draws it scaled, whether it is a material, its opacity, the page it shows, if one,
+// whether it is a part the host lays as a page of its own, and the rects of either that take the pointer.
 function viewOf(line) {
     const match = /^ *(\S+) \{\{([-\d.]+), ([-\d.]+)\}, \{([-\d.]+), ([-\d.]+)\}\}(.*)$/.exec(line);
     if (!match) return null;
@@ -57,6 +57,7 @@ function viewOf(line) {
         material: / material \d+/.test(match[6]),
         opacity: Number(/ alpha ([\d.]+)/.exec(match[6])?.[1] ?? 1),
         page,
+        part: / part( |$)/.test(match[6]),
         input,
     };
 }
@@ -82,7 +83,7 @@ function laidOf(found) {
             first ??= view;
             const depth = (line.length - line.trimStart().length) / 2;
             if (view.type === 'StageView') {
-                stages.push({ shown: !view.hidden, rect: view.rect, pages: [], layers: [], depth });
+                stages.push({ shown: !view.hidden, rect: view.rect, pages: [], layers: [], hits: [], depth });
                 origins[depth] = { x: 0, y: 0 };
                 continue;
             }
@@ -102,6 +103,14 @@ function laidOf(found) {
                     radius: view.radius,
                     opacity: view.opacity,
                 });
+            if (view.part && at)
+                stage.hits.push({
+                    id: null,
+                    rect: { ...view.rect, ...at },
+                    clips: around,
+                    hidden: view.hidden,
+                    input: view.input,
+                });
             if (!view.page || !inStage) continue;
             const [name, opener, keyed] = found.named[view.page] || ['', '', false];
             stage.layers.push({
@@ -118,6 +127,7 @@ function laidOf(found) {
                 scaled: scaled[depth],
             });
             stage.pages.push(stage.layers.at(-1));
+            stage.hits.push(stage.layers.at(-1));
         }
         return { id, width: first?.rect.width, height: first?.rect.height, stages };
     });
@@ -263,14 +273,16 @@ function connect({ port, shots, module }) {
     const putInput = (page, event) => main(`return webkit.putInput(${page}, ${JSON.stringify(event)})`);
     // Every window of WebKit's module: its content's size, and its stages from the bottom, each whether it is shown
     // and the pages on it, bottom to top, `{ id, width, height, stages: [{ shown, rect, pages: [{ id, url, name,
-    // opener, keyed, rect, clips, hidden, responder, input, scaled }] }] }`, a page's rect on its stage, through the
-    // clips it is drawn in, those clips' `{ rect, radius }` on the stage, outermost first, its name, opener and `keyed`
-    // those of a document a page opened beside itself (SURFACE), and `scaled` whether it or a clip it is in is drawn
-    // scaled. A page that waits on its dialog runs nothing: what it told last stands for it.
+    // opener, keyed, rect, clips, hidden, responder, input, scaled }], hits }] }`, a page's rect on its stage, through
+    // the clips it is drawn in, those clips' `{ rect, radius }` on the stage, outermost first, its name, opener and
+    // `keyed` those of a document a page opened beside itself (SURFACE), and `scaled` whether it or a clip it is in is
+    // drawn scaled, and `hits` the pages with the parts the host lays as pages of its own among them, each part `{ id:
+    // null, rect, clips, hidden, input }`. A page that waits on its dialog runs nothing: what it told last stands for
+    // it.
     const laidNow = async () => laidOf(await laid());
-    // The host window's desktop: its stage, `{ window, shown, rect, pages, layers, width, height }`, `window` the host
-    // window's id, its pages bottom to top, and `layers` them with the materials laid among them, each `{ material,
-    // rect, radius, opacity }`, or null.
+    // The host window's desktop: its stage, `{ window, shown, rect, pages, layers, hits, width, height }`, `window`
+    // the host window's id, its pages bottom to top, `layers` them with the materials laid among them, each
+    // `{ material, rect, radius, opacity }`, and `hits` as laidNow's, or null.
     const desktopLaid = async () => {
         for (const window of await laidNow())
             for (const stage of window.stages)

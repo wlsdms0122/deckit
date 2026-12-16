@@ -190,6 +190,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
             let driver = Driver(
                 port: driverPort,
                 desktop: attach.desktop,
+                stage: stage,
                 input: attach.input,
                 machine: machine
             ) { maker.open }
