@@ -1,0 +1,10 @@
+id = "native-version"
+name = "Native Version"
+version = "1.0.0"
+api = "1.0.0"
+main = "main.js"
+activationPolicy = "accessory"
+background = "to answer, from the start, the version of its main process module"
+
+[permissions]
+"system.main-process" = "to answer the version of its main process module"
