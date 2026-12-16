@@ -9,11 +9,13 @@ import Foundation
 import Deck
 import DeckitWire
 
-// A native mod's run in its process, as a page's runner runs a mod: it asks `load`, checks the contract's major, tells
-// what it read, asks the layers the app stacks over deckit, begins its connections, makes the instance once and starts
-// it, `web` handed where the web engine is one of the layers, gives the exports it registered, and tells the run
-// started with them; a problem is told against the run, and a start that fails tells it did not start. Asked to stop,
-// it stops the instance once, without waiting on a start still going, cuts its handles and leaves its connections.
+// A native mod's run in its process, as a page's runner runs a mod: it asks `load`, checks the contract's major, asks
+// the layers the app stacks over deckit, tells what it read with the lifecycles it stacks (`start`, and `attach` where
+// the shell is one of the layers), begins its connections, makes the instance once and starts it, `web` handed where
+// the web engine is one of the layers, attaches it where the shell is, gives the exports it registered, and tells the
+// run started with them; a problem is told against the run, and a start that fails tells it did not start. Asked to
+// stop, it ends its windows and detaches the instance where it attached, stops it once, without waiting on a start
+// still going, cuts its handles and leaves its connections.
 // What the app tells or asks the run of its connections goes to them, and any other tell to its handles.
 @MainActor
 final class ModHost {
@@ -95,9 +97,10 @@ final class ModHost {
         guard Int(api.prefix { $0 != "." }) == Self.major else {
             return notStarted("it needs api \(api), this kit speaks \(Self.major)")
         }
-        tell(Channels.DeckitRunner.described, ["run": run, "summary": .object([:]), "lifecycles": .number(1)])
         let layers = await layers()
         guard stopping == nil else { return }
+        let lifecycles: JSONValue = .number(layers.contains("shell") ? 2 : 1)
+        tell(Channels.DeckitRunner.described, ["run": run, "summary": .object([:]), "lifecycles": lifecycles])
         let name: String = if case let .string(name)? = manifest["name"] { name } else { id }
         let provides: Set<String> = if case let .object(provides)? = manifest["provides"] {
             Set(provides.keys.map(\.text))
