@@ -44,6 +44,17 @@ let package = Package(
             ],
             path: "deckit-wire/Sources/DeckitWire"
         ),
+        // The Mach calls of the surface carriers, in C: the app's end in DeckitNative, the process's in DeckitKit.
+        .target(
+            name: "DeckitMach",
+            path: "deckit-wire/Sources/DeckitMach",
+            sources: [
+                "DeckitMach.c"
+            ],
+            linkerSettings: [
+                .linkedLibrary("bsm")
+            ]
+        ),
         .target(
             name: "DeckitSystem",
             dependencies: [
@@ -92,7 +103,8 @@ let package = Package(
                 "Deck",
                 "Deckit",
                 "DeckitWire",
-                "DeckitSystem"
+                "DeckitSystem",
+                "DeckitMach"
             ],
             path: "deckit-native/Sources/DeckitNative"
         ),
@@ -112,7 +124,8 @@ let package = Package(
             name: "DeckitKit",
             dependencies: [
                 "Deck",
-                "DeckitWire"
+                "DeckitWire",
+                "DeckitMach"
             ],
             path: "deckit-kit/Sources/DeckitKit"
         ),
