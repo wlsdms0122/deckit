@@ -3521,9 +3521,9 @@ async function walk({
                 !!chosen && !!closed,
                 JSON.stringify({ ref: betaRef, pressed: betaPressed, window: await nativeWindow(), read: readNative() })
             );
-            // A seat's press on the probe's Move button moves its red block from 10 to 370 points across in a second,
-            // marked as animating while it moves: pictures taken meanwhile show it at places between, the last at its
-            // end, as the surface is rendered each tick the block runs.
+            // A seat's press on the probe's Move button moves its red block from 10 to 370 points across in three
+            // seconds, marked as animating while it moves: pictures taken meanwhile show it at places between, the
+            // last at its end, as the surface is rendered each tick the block runs.
             const blockAt = async () => {
                 const window = await nativeWindow();
                 const picture = window && (await surfacePicture(`deckit-window-${window.id}`));
@@ -3541,7 +3541,7 @@ async function walk({
             const blockBefore = await blockAt();
             await seatClick(40, 235);
             const blockPlaces = [];
-            const sweepEnd = Date.now() + 1800;
+            const sweepEnd = Date.now() + 3800;
             while (Date.now() < sweepEnd) {
                 blockPlaces.push(await blockAt());
                 await sleep(100);

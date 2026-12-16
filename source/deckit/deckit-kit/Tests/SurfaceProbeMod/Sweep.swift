@@ -9,7 +9,7 @@ import SwiftUI
 import DeckitKit
 
 // A white button 60 by 30 points at (10, 220), its middle (40, 235), that moves a red block of 20 points from (10,
-// 260) to (370, 260) in one second and back on the next press, marked as animating while it moves.
+// 260) to (370, 260) in three seconds and back on the next press, marked as animating while it moves.
 struct Sweep: View {
     // MARK: - Property
     @State private var place = 0.0
@@ -19,7 +19,7 @@ struct Sweep: View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
                 moving = true
-                withAnimation(.linear(duration: 1)) {
+                withAnimation(.linear(duration: 3)) {
                     place = place == 0 ? 360 : 0
                 } completion: {
                     moving = false
