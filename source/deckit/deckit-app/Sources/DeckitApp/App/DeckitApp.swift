@@ -115,7 +115,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
             ? data.appending(path: "downloads", directoryHint: .isDirectory)
             : URL.downloadsDirectory
         try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
-        let machine = HeldMachine(app: (name: "Deckit", version: version), data: data)
+        let machine = HeldMachine(app: (name: "Deckit", version: version))
         let key = try Self.key(in: data)
         let stage = makeStage()
         let dialogs = PageDialogs()
@@ -138,7 +138,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
                 sitting: machine,
                 transport: SocketTransport(),
                 dialogs: dialogs,
-                keeping: machine,
+                keeping: WebKeptFile(data: data),
                 reaching: nil,
                 maker: maker
             ),

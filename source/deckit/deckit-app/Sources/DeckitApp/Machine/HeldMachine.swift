@@ -16,10 +16,10 @@ import DeckitShell
 // The machine as Deckit.app gives it while it asks nothing of the person: it reads and writes no clipboard, shows no
 // notification, opens nothing, holds no chord, chooses no folder and reveals no path, holds each ask to sit as a box
 // until it is answered (`answer`) or the ask is cancelled, and floats each overlay window in a window off every screen,
-// never shown. What the web engine keeps is kept in a file of the data folder.
+// never shown.
 @MainActor
 final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening, MachineApp, MachineSitting,
-    WebKeeping, MachineFolders, MachineReveal, MachineScreen, MachineFloating, MachineKeys {
+    MachineFolders, MachineReveal, MachineScreen, MachineFloating, MachineKeys {
     // MARK: - Property
     let app: (name: String, version: String)
     let engines: [Engine] = []
@@ -30,17 +30,12 @@ final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening,
     let reducedMotion = false
     // The boxes held, in the order they were raised.
     private(set) var boxes: [HeldBox] = []
-
-    private let keptFile: URL
-    private var kept: [String: JSONValue]
     private var floating: [Int: (window: HostWindow, stage: Stage)] = [:]
     private var answering: [UUID: CheckedContinuation<Int, Never>] = [:]
 
     // MARK: - Initializer
-    init(app: (name: String, version: String), data: URL) {
+    init(app: (name: String, version: String)) {
         self.app = app
-        keptFile = data.appending(path: "web.json")
-        kept = (try? JSONDecoder().decode([String: JSONValue].self, from: Data(contentsOf: keptFile))) ?? [:]
     }
 
     // MARK: - Public
@@ -76,15 +71,6 @@ final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening,
             let index = box.buttons.firstIndex(of: button)
         else { return }
         answered(box.id, with: index)
-    }
-
-    func read(_ key: String) -> JSONValue? {
-        kept[key]
-    }
-
-    func write(_ key: String, _ value: JSONValue) {
-        kept[key] = value
-        if let data = try? JSONEncoder().encode(kept) { try? data.write(to: keptFile, options: .atomic) }
     }
 
     func chooseFolders(title: String, button: String, message: String, multiple: Bool) async -> [String] { [] }
