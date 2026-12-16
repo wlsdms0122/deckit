@@ -13,7 +13,7 @@ import AppKit
 final class SurfaceWindow: NSWindow {
     // MARK: - Property
     var onChange: (() -> Void)?
-    // Whether a key went through every responder untaken since it was last cleared.
+    // Whether a key went through every responder untaken, or was bound to no command, since it was last cleared.
     var missed = false
     override var canBecomeKey: Bool { true }
     override var viewsNeedDisplay: Bool {
@@ -25,5 +25,10 @@ final class SurfaceWindow: NSWindow {
     // MARK: - Public
     override func noResponder(for eventSelector: Selector) {
         missed = true
+    }
+
+    override func doCommand(by selector: Selector) {
+        if selector == NSSelectorFromString("noop:") { missed = true }
+        super.doCommand(by: selector)
     }
 }

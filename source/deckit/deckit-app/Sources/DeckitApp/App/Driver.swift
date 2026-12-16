@@ -102,7 +102,13 @@ final class Driver {
         "arrangeInFront:": "front",
         "toggleFullScreen:": "togglefullscreen"
     ]
-    private static let characters = ["Enter": "\r", "Tab": "\t", "Backspace": "\u{7F}", "Escape": "\u{1B}"]
+    private static let characters = [
+        "Enter": "\r", "Tab": "\t", "Backspace": "\u{7F}", "Escape": "\u{1B}",
+        "ArrowUp": String(UnicodeScalar(NSUpArrowFunctionKey)!),
+        "ArrowDown": String(UnicodeScalar(NSDownArrowFunctionKey)!),
+        "ArrowLeft": String(UnicodeScalar(NSLeftArrowFunctionKey)!),
+        "ArrowRight": String(UnicodeScalar(NSRightArrowFunctionKey)!)
+    ]
 
     var web: WebPages?
     // The window the desktop is drawn in.

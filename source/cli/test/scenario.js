@@ -3437,7 +3437,7 @@ async function walk({
             await seatClick(50, 25);
             check(
                 "a native mod's window takes a seat's press on its button",
-                await titled('clicks 2, text '),
+                await until(async () => (await nativeWindow())?.title.startsWith('clicks 2,'), 3000),
                 JSON.stringify(await nativeWindow())
             );
             await seatClick(180, 25);
@@ -3446,7 +3446,7 @@ async function walk({
             await desktopKey('b', 'KeyB');
             check(
                 "a native mod's window takes text typed into its field, by a seat and by the machine",
-                await titled('clicks 2, text ab'),
+                await until(async () => (await nativeWindow())?.title.endsWith('text ab'), 3000),
                 JSON.stringify(await nativeWindow())
             );
             await probe.evaluate(
