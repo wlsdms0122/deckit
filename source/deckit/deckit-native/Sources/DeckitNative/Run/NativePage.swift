@@ -108,7 +108,7 @@ final class NativePage: Page {
 
     // MARK: - Private
     private func spawn(_ executable: String) throws -> NativeProcess {
-        let relay = Relay()
+        let relay = ProcessRelay()
         let process = try NativeProcess(
             executable: executable,
             environment: ProcessInfo.processInfo.environment,
@@ -174,11 +174,4 @@ final class NativePage: Page {
         process.close()
         process.end(grace: grace)
     }
-}
-
-// What the process's threads hand on, set once the page that hears it has the process.
-@MainActor
-private final class Relay: Sendable {
-    var heard: ((Envelope) -> Void)?
-    var ended: (() -> Void)?
 }
