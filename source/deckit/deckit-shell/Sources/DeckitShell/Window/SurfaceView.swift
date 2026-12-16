@@ -26,6 +26,8 @@ public final class SurfaceView: OverlaySurface, ReadPage {
     public var onInput: ((JSONValue, String) async -> Bool)?
     public var onUnhandled: ((NSEvent) -> Void)?
     public var onRead: ((String) async -> JSONValue?)?
+    // The pid of the process that draws it, nil before one is known.
+    public var drawer: pid_t? { holder?.drawer }
 
     private let id: Int
     private let holder: (any SurfaceHolder)?

@@ -13,6 +13,7 @@ import DeckitShell
 final class HeldSurfaces: SurfaceHolder {
     // MARK: - Property
     var held: [Int: IOSurfaceRef] = [:]
+    var drawer: pid_t?
     private(set) var watchers: [Int: () -> Void] = [:]
     private(set) var dropped: [Int] = []
 

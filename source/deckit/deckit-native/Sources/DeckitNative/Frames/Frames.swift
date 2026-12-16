@@ -28,7 +28,7 @@ public final class Frames {
     }
 
     // The pid whose notes count; none are taken before it is known.
-    var child: pid_t?
+    public internal(set) var child: pid_t?
     private var receiver: FrameReceiver?
     private var buffers: [FrameBuffer: IOSurfaceRef] = [:]
     private var generations: [Int: UInt64] = [:]

@@ -24,7 +24,8 @@ import DeckitWeb
 // - `mouseAt { type, x, y, button, clicks }`: the machine's pointer at the point of the host window's content from
 //   its top left, handed to the view the window's hit test finds there, or to the view its press reached until the
 //   let go;
-// - `kill { page }`: the page's web process ended;
+// - `kill { page }`: the page's web process, or the process that draws a native window's surface view by its
+//   surface name, ended by `SIGKILL`, as a crash ends it;
 // - `snapshot { page }`: what the page draws, clear where it draws nothing, a PNG in base64; a native window's
 //   surface view is a page by its window's surface name, `deckit-window-<id>`, here and in `capture`, its picture the
 //   frame its process last told ready;
@@ -227,6 +228,10 @@ final class Driver {
             return .null
 
         case "kill":
+            if let name = Self.text(call["page"]), let surface = surfaceViews()[name] {
+                try end(surface)
+                return .null
+            }
             try end(view(of: call["page"]))
             return .null
 
@@ -696,6 +701,11 @@ final class Driver {
             throw Failure("no web process")
         }
 
+        kill(process, SIGKILL)
+    }
+
+    private func end(_ surface: SurfaceView) throws {
+        guard let process = surface.drawer, process > 0 else { throw Failure("no process draws the surface") }
         kill(process, SIGKILL)
     }
 
