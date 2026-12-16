@@ -3471,6 +3471,28 @@ async function walk({
                 await until(async () => (await nativeWindow())?.title.startsWith('clicks 3,'), 3000),
                 JSON.stringify({ ref: pressRef, pressed, window: await nativeWindow() })
             );
+            // A seat presses the field by its ref and types: the field's node answers the typed value and its selection.
+            const fieldLine = nativeRead ? lineOf(nativeRead, /\btextbox\b.*\bText\b/) : '';
+            const fieldRef = fieldLine.trim().split(' ').at(-1);
+            nativeReader.as('press', fieldRef);
+            nativeReader.as('type', 'Seen');
+            const fieldNode = () => {
+                try {
+                    return JSON.parse(nativeReader.as('read', 'node', fieldRef, '--json'));
+                } catch {
+                    return null;
+                }
+            };
+            const typedNode = await until(() => {
+                const node = fieldNode();
+                const value = node?.line?.states?.find((state) => state.startsWith('value '));
+                return value?.includes('Seen') && node.selection && node;
+            }, 3000);
+            check(
+                "a seat's node of a native field it typed in answers its value and its selection",
+                !!typedNode,
+                JSON.stringify({ ref: fieldRef, node: fieldNode() })
+            );
             await nativeReader.leaves();
             await probe.evaluate(
                 `delete document.documentElement.dataset.quit; document.dispatchEvent(new CustomEvent('test-quit', { detail: '${SURFACE_PROBE}' }))`

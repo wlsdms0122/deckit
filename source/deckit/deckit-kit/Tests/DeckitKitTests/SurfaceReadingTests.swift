@@ -68,13 +68,17 @@ struct SurfaceReadingTests {
         let reading = SurfaceReading(size: { CGSize(width: 300, height: 100) }) { _, count in sealed.append(count) }
         let left = CGRect(x: 0, y: 0, width: 8, height: 8)
         let right = CGRect(x: 9, y: 0, width: 8, height: 8)
-        let button = ReadPart(number: 1, role: "button", name: "Press", states: [], frame: left)
-        let field = ReadPart(number: 2, role: "textbox", name: "Text", states: [], frame: right)
+        let button = ReadPart(number: 1, role: "button", name: "Press", states: [], frame: left, parent: nil)
+        let field = ReadPart(number: 2, role: "textbox", name: "Text", states: [], frame: right, parent: nil)
         reading.update([button, field])
+        reading.frame()
         reading.update([button, field])
-        let pressed = ReadPart(number: 1, role: "button", name: "Pressed", states: [], frame: button.frame)
-        let toggle = ReadPart(number: 3, role: "checkbox", name: "On", states: [], frame: field.frame)
+        reading.frame()
+        let pressed = ReadPart(number: 1, role: "button", name: "Pressed", states: [], frame: left, parent: nil)
+        let toggle = ReadPart(number: 3, role: "checkbox", name: "On", states: [], frame: right, parent: nil)
         reading.update([pressed, toggle])
+        reading.update([pressed, toggle])
+        reading.frame()
         let key = Self.text(.string(reading.key))
 
         let changes = try #require(reading.answer("changes(\(key), 1)"))
@@ -89,7 +93,71 @@ struct SurfaceReadingTests {
         #expect(Self.member(reading.answer("node(\(key), 2, {})"), "error") == .string("GONE"))
     }
 
+    @Test("a toolbar's two buttons read under it, and a field with the focus as focused with what it selects")
+    func readsHeldPartsAndFocus() throws {
+        let window = SurfaceWindow(
+            contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 100),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let reading = SurfaceReading(size: { [window] in window.contentView?.bounds.size ?? .zero }) { _, _ in }
+        let root = VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Color.white
+                    .frame(width: 40, height: 20)
+                    .read(role: "button", name: "Back")
+                Color.white
+                    .frame(width: 40, height: 20)
+                    .read(role: "button", name: "Next")
+            }
+            .read(role: "toolbar", name: "Tools")
+            TextField("Text", text: .constant("hello"))
+                .frame(width: 160)
+                .read(role: "textbox", name: "Text", value: "hello")
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .coordinateSpace(.named(SurfaceReading.space))
+        .onPreferenceChange(ReadParts.self) { parts in
+            MainActor.assumeIsolated { reading.update(parts) }
+        }
+        let hosting = NSHostingView(rootView: root)
+        window.contentView = hosting
+        reading.view = hosting
+        hosting.layoutSubtreeIfNeeded()
+        defer { window.close() }
+        let outline = try #require(reading.answer("outline({})"))
+        let lines = try #require(Self.items(Self.member(outline, "lines")))
+        #expect(lines.map { Self.member($0, "name") } == ["Tools", "Back", "Next", "Text"].map(JSONValue.string))
+        #expect(lines.map { Self.member($0, "depth") } == [0, 1, 1, 0].map(JSONValue.number))
+        let key = try #require(Self.member(outline, "key"))
+        let tools = try #require(Self.member(lines.first, "number"))
+        let node = reading.answer("node(\(Self.text(key)), \(Self.text(tools)), {})")
+        let held = try #require(Self.items(Self.member(node, "lines")))
+        #expect(held.map { Self.member($0, "name") } == ["Back", "Next"].map(JSONValue.string))
+        #expect(held.map { Self.member($0, "depth") } == [1, 1].map(JSONValue.number))
+        let control = try #require(Self.field(in: hosting))
+        #expect(window.makeFirstResponder(control))
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.setSelectedRange(NSRange(location: 1, length: 3))
+        let field = try #require(Self.member(lines.last, "number"))
+        let read = try #require(reading.answer("node(\(Self.text(key)), \(Self.text(field)), {})"))
+        let states = Self.member(Self.member(read, "line"), "states")
+        #expect(states == .array([.string("focused"), .string("value \"hello\"")]))
+        #expect(Self.member(read, "selection") == .object(["start": .number(1), "end": .number(4)]))
+        #expect(Self.member(read, "caret") != nil)
+        #expect(Self.items(Self.member(read, "selected"))?.count == 1)
+    }
+
     // MARK: - Private
+    // The first text field in `view` or under it.
+    private static func field(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField { return field }
+        return view.subviews.lazy.compactMap { field(in: $0) }.first
+    }
+
     private static func member(_ value: JSONValue?, _ name: JSONName) -> JSONValue? {
         guard case let .object(members)? = value else { return nil }
         return members[name]
