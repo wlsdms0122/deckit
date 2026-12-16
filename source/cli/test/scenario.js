@@ -3338,8 +3338,8 @@ async function walk({
             })
         );
         // A native mod launched from the probe's page opens its window on the desktop, and a picture of the window's
-        // surface shows its SwiftUI view: the left half one colour, the right half another. A shell key tiles the
-        // window into the left half of the tile area, and a picture at its new size shows the halves at that size.
+        // surface shows its SwiftUI view: the left half one colour, the right half another. Its zoom button, pressed by a
+        // seat, fills the tile area with it, and a picture at its new size shows the halves at that size.
         // Electron runs no native mod (the seed ships none to it): the check runs on the native host only.
         if (host === 'swift') {
             const nativeWindow = async () => (await windowsNow()).find(({ mod }) => mod === SURFACE_PROBE);
@@ -3380,26 +3380,28 @@ async function walk({
                 !!drawn,
                 JSON.stringify(drawn || (nativeOpened && (await halvesAt(nativeOpened.rect))))
             );
-            const keyBeforeTile = await keyMod();
-            await desktopKey('ArrowLeft', 'ArrowLeft', CTRL | ALT);
-            const tiledNative = await until(async () => {
+            const keyBeforeZoom = await keyMod();
+            const zoomer = await sitting(home, 'native-reader', 'Native Reader');
+            zoomer.as('press', `w${nativeOpened?.id}.zoom`);
+            const zoomedNative = await until(async () => {
                 const now = await nativeWindow();
                 return now && now.rect.width !== nativeOpened?.rect.width && now;
             }, 3000);
             const redrawn = await until(async () => {
-                const halves = tiledNative && (await halvesAt(tiledNative.rect));
+                const halves = zoomedNative && (await halvesAt(zoomedNative.rect));
                 return halves?.ok && halves.width !== drawn?.width && halves;
             }, 5000);
             check(
                 "a native mod's window resized shows its view laid at the new size",
                 !!redrawn,
                 JSON.stringify({
-                    key: keyBeforeTile,
+                    key: keyBeforeZoom,
                     before: drawn,
-                    after: redrawn || (tiledNative && (await halvesAt(tiledNative.rect))),
-                    window: tiledNative || (await nativeWindow()),
+                    after: redrawn || (zoomedNative && (await halvesAt(zoomedNative.rect))),
+                    window: zoomedNative || (await nativeWindow()),
                 })
             );
+            await zoomer.leaves();
             await probe.evaluate(
                 `delete document.documentElement.dataset.quit; document.dispatchEvent(new CustomEvent('test-quit', { detail: '${SURFACE_PROBE}' }))`
             );
