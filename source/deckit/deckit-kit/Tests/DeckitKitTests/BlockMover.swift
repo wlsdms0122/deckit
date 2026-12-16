@@ -7,11 +7,10 @@
 
 import Observation
 
-// Where a moving block stands, from the left, and whether it is moving.
+// Where a moving block stands, from the left.
 @MainActor
 @Observable
 final class BlockMover {
     // MARK: - Property
     var place = 0.0
-    var moving = false
 }

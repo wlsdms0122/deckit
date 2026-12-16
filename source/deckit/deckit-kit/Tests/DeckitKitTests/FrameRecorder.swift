@@ -8,15 +8,14 @@
 import QuartzCore
 @testable import DeckitKit
 
-// A surface's target that takes each render of its layer at `width` by `height` points: how many, how many looked
-// different, and the leftmost red column at the middle row of the last.
+// A surface's target that takes each render of its layer at `width` by `height` points: how many, and the leftmost red
+// column at the middle row of the last.
 @MainActor
 final class FrameRecorder: SurfaceTarget {
     // MARK: - Property
     private let width: Int
     private let height: Int
     private(set) var renders = 0
-    private(set) var looks: Set<[UInt8]> = []
     private(set) var place: Int?
 
     // MARK: - Initializer
@@ -45,7 +44,6 @@ final class FrameRecorder: SurfaceTarget {
         context.scaleBy(x: 1, y: -1)
         layer.render(in: context)
         renders += 1
-        looks.insert(pixels)
         let row = height / 2
         place = (0..<width).first { column in
             let at = (row * width + column) * 4
@@ -57,9 +55,8 @@ final class FrameRecorder: SurfaceTarget {
 
     func forget(_ id: Int) {}
 
-    // The counts start again from now.
+    // The count starts again from now.
     func reset() {
         renders = 0
-        looks = []
     }
 }

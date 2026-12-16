@@ -3522,8 +3522,8 @@ async function walk({
                 JSON.stringify({ ref: betaRef, pressed: betaPressed, window: await nativeWindow(), read: readNative() })
             );
             // A seat's press on the probe's Move button moves its red block from 10 to 370 points across in three
-            // seconds, marked as animating while it moves: pictures taken meanwhile show it at places between, the
-            // last at its end, as the surface is rendered each tick the block runs.
+            // seconds: its animation lays the surface's content out each frame, so pictures taken meanwhile show it
+            // at places between, the last at its end, with no mark on it.
             const blockAt = async () => {
                 const window = await nativeWindow();
                 const picture = window && (await surfacePicture(`deckit-window-${window.id}`));
@@ -3548,7 +3548,7 @@ async function walk({
             }
             const blockBetween = new Set(blockPlaces.filter((x) => x > 10 && x < 370));
             check(
-                "a native mod's marked animation is drawn each tick: pictures show its block between, then at its end",
+                "a native mod's animation is drawn as it runs: pictures show its block between, then at its end",
                 blockBefore === 10 && blockBetween.size >= 2 && blockPlaces.at(-1) === 370,
                 JSON.stringify({ before: blockBefore, places: blockPlaces })
             );
