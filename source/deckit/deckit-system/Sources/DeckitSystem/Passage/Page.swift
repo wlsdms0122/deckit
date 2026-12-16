@@ -20,6 +20,8 @@ public protocol Page: AnyObject {
     var runsSource: Bool { get }
     // Whether it lays its own content, a document it opens by name, or the shell makes the surface its windows show.
     var laysContent: Bool { get }
+    // How its process is to send the pixels of its surfaces, told it in the answer to `load`; nil where it sends none.
+    var carrier: JSONValue? { get }
 
     func load()
     func tell(_ message: JSONValue)
@@ -29,4 +31,5 @@ public protocol Page: AnyObject {
 extension Page {
     public var runsSource: Bool { true }
     public var laysContent: Bool { true }
+    public var carrier: JSONValue? { nil }
 }

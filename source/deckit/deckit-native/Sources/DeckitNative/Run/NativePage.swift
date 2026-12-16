@@ -14,14 +14,17 @@ import DeckitSystem
 // anew, the process before it ended; what main tells and asks goes over its connection as envelopes, and what the
 // process tells and asks comes to the listener as a page's would, asked sync as its channel is answered. The
 // connection is who it is. A process that ends, or whose stream ends, unasked is the page gone; a close, or a load
-// again, ends its process and group, `SIGKILL` after `grace`.
+// again, ends its process and group, `SIGKILL` after `grace`. Each process gets a `frames` carrier of its own, named
+// in the answer to `load`, whose port ends with it.
 @MainActor
-final class NativePage: Page {
+final class NativePage: Page, FramesPage {
     // MARK: - Property
     weak var listener: (any PageListener)?
     private(set) var isGone = false
     let runsSource = false
     let laysContent = false
+    private(set) var frames: Frames?
+    var carrier: JSONValue? { frames?.carrier }
 
     private let executable: Result<String, CallError>
     private let name: String
@@ -60,15 +63,19 @@ final class NativePage: Page {
             listener?.page(self, ended: .replaced)
         }
         isGone = false
+        frames = Frames(name: "deckit.frames.\(getpid()).\(UUID().uuidString)")
+        if frames == nil { log(name, "its frames port did not check in") }
         do {
             let process = try spawn(try executable.get())
             self.process = process
+            frames?.child = process.id
             spawned(process)
             Task { [weak self] in
                 let status = await process.exited()
                 self?.lost(process, "its process ended with status \(status)")
             }
         } catch {
+            frames?.end()
             isGone = true
             let why = CallError(error).message
             Task { [weak self] in
@@ -169,7 +176,10 @@ final class NativePage: Page {
     }
 
     private func end(_ process: NativeProcess) {
-        if self.process === process { self.process = nil }
+        if self.process === process {
+            self.process = nil
+            frames?.end()
+        }
         asked = [:]
         process.close()
         process.end(grace: grace)

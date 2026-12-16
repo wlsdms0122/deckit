@@ -495,13 +495,16 @@ public final class Runner {
                 page.runsSource ? try String(contentsOf: entry, encoding: .utf8) : ""
             }
 
-            return .object([
+            var answer: [JSONName: JSONValue] = [
                 "manifest": try JSONValue(encoding: sandbox.mod.manifest),
                 "granted": .array(sandbox.granted.map(JSONValue.string)),
                 "end": .number(timeout.end * 1000),
                 "source": .string(source ?? ""),
                 "run": .number(Double(run.number))
-            ])
+            ]
+            if let carrier = page.carrier { answer["carrier"] = carrier }
+
+            return .object(answer)
         }
         passage.hear(Channels.DeckitRunner.described) { [weak self] payload, page in
             guard let sandbox = try? self?.sandbox(of: page, run: payload["run"]?.number.map(Int.init)) else { return }
