@@ -68,8 +68,9 @@ struct SurfaceSourceAnimationTests {
         #expect(end == 180)
     }
 
-    // A spinner shown a second, unmarked and marked: how many frames the surface renders and how many look apart.
-    @Test("a spinner's frames", arguments: [false, true])
+    // A spinner shown a second, unmarked and marked: its turn never lays its host out, and its layer's render shows
+    // none of it, so marked it renders each tick a picture that never changes.
+    @Test("a spinner's turn is in no render, unmarked or marked", arguments: [false, true])
     func spinner(marked: Bool) throws {
         let recorder = FrameRecorder(width: Self.width, height: Self.height)
         let source = Self.source(AnyView(Spinner(marked: marked)), recorder)
@@ -85,7 +86,9 @@ struct SurfaceSourceAnimationTests {
             "looks \(recorder.looks.count)"
         )
 
-        #expect(recorder.looks.count >= 1)
+        #expect(layouts.count == 0)
+        #expect(marked || recorder.renders == 0, "renders \(recorder.renders)")
+        #expect(recorder.looks.count <= 1, "looks \(recorder.looks.count)")
     }
 
     // MARK: - Private
