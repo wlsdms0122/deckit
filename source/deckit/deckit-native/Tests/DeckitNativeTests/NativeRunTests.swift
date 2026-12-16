@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/4/26.
 //
 
+import AppKit
 import Foundation
 import IOSurface
 import Network
@@ -541,8 +542,78 @@ struct NativeRunTests {
         await maker.endAll()
     }
 
-    @Test("under the switch a kit mod's surface is shown by a layer context, pictured by rendering a host naming it")
+    @Test("under the switch a kit mod's surface is shown by a layer context, held by a host naming it, no picture")
     func kitLayer() async throws {
+        try await layered { _, layers, context, shown in
+            // When
+            let layer = CALayer()
+            layer.frame = CGRect(x: 0, y: 0, width: 20, height: 10)
+            layers.show(7, on: layer)
+
+            // Then
+            #expect(shown["carrier"] == .string("layer"))
+            #expect(layers.frames.surface(of: 7) == nil)
+            #expect(layers.picture(of: 7, size: CGSize(width: 20, height: 10), scale: 2) == nil)
+            let host = try #require(layer.sublayers?.first)
+            #expect(NSStringFromClass(type(of: host)) == "CALayerHost")
+            #expect((host.value(forKey: "contextId") as? NSNumber)?.uint32Value == context)
+        }
+    }
+
+    // The owner's check on a screen: run only with DECKIT_ON_SCREEN=1 where the window server's capture is permitted.
+    @Test(
+        "under the switch a kit mod's surface is seen on a screen in its colour, and again once resized",
+        .enabled(if: Self.isOnScreen)
+    )
+    func kitLayerOnScreen() async throws {
+        try await layered { page, layers, _, _ in
+            // Given
+            let window = NSWindow(
+                contentRect: CGRect(x: 200, y: 200, width: 20, height: 10),
+                styleMask: .borderless,
+                backing: .buffered,
+                defer: false
+            )
+            window.isReleasedWhenClosed = false
+            let content = NSView(frame: CGRect(x: 0, y: 0, width: 20, height: 10))
+            content.wantsLayer = true
+            window.contentView = content
+            let layer = try #require(content.layer)
+            layers.show(7, on: layer)
+            let colour: [UInt8] = [0x20, 0x40, 0xC0, 0xFF]
+
+            // When
+            window.orderFrontRegardless()
+            let first = try await seen(window, at: CGPoint(x: 17, y: 5), near: colour)
+            window.setContentSize(CGSize(width: 40, height: 20))
+            try passage.layerChannels.tell(page, on: Channels.ShellSurface.size, Self.size(40, 20))
+            let resized = try await seen(window, at: CGPoint(x: 35, y: 15), near: colour)
+            window.orderOut(nil)
+
+            // Then
+            #expect(Self.near(first, colour, by: 8), "\(first)")
+            #expect(Self.near(resized, colour, by: 8), "\(resized)")
+        }
+    }
+
+    // MARK: - Private
+    nonisolated private static var isOnScreen: Bool {
+        ProcessInfo.processInfo.environment["DECKIT_ON_SCREEN"] == "1" && CGPreflightScreenCaptureAccess()
+    }
+
+    private static func near(_ pixel: [UInt8], _ colour: [UInt8], by most: Int) -> Bool {
+        pixel.count == 4 && zip(pixel, colour).allSatisfy { abs(Int($0) - Int($1)) <= most }
+    }
+
+    private static func size(_ width: Double, _ height: Double) -> JSONValue {
+        .object(["id": .number(7), "width": .number(width), "height": .number(height), "scale": .number(2)])
+    }
+
+    // A kit mod in `kit frames` run under the switch, its window 7 sized 20 by 10 points, until its process told the
+    // context of its surface: `body` is handed the page, its layers, that context and what was told.
+    private func layered(
+        _ body: (any Page, Layers, UInt32, [JSONName: JSONValue]) async throws -> Void
+    ) async throws {
         // Given
         let layered = NativeMaking(
             maker: web,
@@ -563,60 +634,66 @@ struct NativeRunTests {
         try passage.layerChannels.hear(Channels.ShellWindow.close) { _, _ in }
         var told: [JSONName: JSONValue]?
         try passage.layerChannels.hear(Channels.ShellSurface.show) { payload, _ in told = payload }
+        defer { withExtendedLifetime((records, setup)) {} }
 
         // When
         try await sut.launch("s")
         _ = try await record("s", "window")
         let page = try #require(opener)
         let layers = try #require((page as? any FramesPage)?.layers)
-        let size: JSONValue = .object([
-            "id": .number(7),
-            "width": .number(20),
-            "height": .number(10),
-            "scale": .number(2)
-        ])
-        try passage.layerChannels.tell(page, on: Channels.ShellSurface.size, size)
+        try passage.layerChannels.tell(page, on: Channels.ShellSurface.size, Self.size(20, 10))
         try await until { told != nil }
         let shown = try #require(told)
-        guard case let .number(number)? = shown["context"], let context = UInt32(exactly: number) else {
+        if case let .number(number)? = shown["context"], let context = UInt32(exactly: number) {
+            layers.shown(7, context: context)
+            try await body(page, layers, context, shown)
+        } else {
             Issue.record("no context told: \(shown)")
-            return
-        }
-        layers.shown(7, context: context)
-        let layer = CALayer()
-        layer.frame = CGRect(x: 0, y: 0, width: 20, height: 10)
-        layers.show(7, on: layer)
-        let colour: [UInt8] = [0x20, 0x40, 0xC0, 0xFF]
-        var pixel: [UInt8] = []
-        for _ in 0..<300 where !Self.near(pixel, colour) {
-            let picture = layers.picture(of: 7, size: CGSize(width: 20, height: 10), scale: 2)
-            pixel = picture.map { pixels(of: $0, x: 17, y: 5) } ?? []
-            try await Task.sleep(for: .milliseconds(10))
         }
         try await sut.quit("s")
-
-        // Then
-        #expect(shown["carrier"] == .string("layer"))
-        #expect(layers.frames.surface(of: 7) == nil)
-        let host = try #require(layer.sublayers?.first)
-        #expect(NSStringFromClass(type(of: host)) == "CALayerHost")
-        #expect((host.value(forKey: "contextId") as? NSNumber)?.uint32Value == context)
-        #expect(Self.near(pixel, colour), "\(pixel)")
-        withExtendedLifetime((records, setup)) {}
         await sut.end()
         await layered.endAll()
     }
 
-    // MARK: - Private
-    private static func near(_ pixel: [UInt8], _ colour: [UInt8]) -> Bool {
-        pixel.count == 4 && zip(pixel, colour).allSatisfy { abs(Int($0) - Int($1)) <= 2 }
+    // The RGBA bytes in sRGB at `point`, in points from its top left, of `window` as the window server draws it, once
+    // they are near `colour` or after three seconds.
+    private func seen(_ window: NSWindow, at point: CGPoint, near colour: [UInt8]) async throws -> [UInt8] {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        let found = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"))
+        let capture = unsafeBitCast(found, to: Capture.self)
+        let number = UInt32(window.windowNumber)
+        let including: UInt32 = 1 << 3
+        let unframed: UInt32 = 1 << 0
+        let best: UInt32 = 1 << 3
+        var pixel: [UInt8] = []
+        for _ in 0..<300 where !Self.near(pixel, colour, by: 8) {
+            let image = capture(.null, including, number, unframed | best)?.takeRetainedValue()
+            pixel = image.map { colour(of: $0, at: point, in: window.frame.size) } ?? []
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return pixel
     }
 
-    // The BGRA bytes of `image` at `x`, `y`.
-    private func pixels(of image: CGImage, x: Int, y: Int) -> [UInt8] {
-        guard let data = image.dataProvider?.data as Data? else { return [] }
-        let offset = y * image.bytesPerRow + x * 4
-        return Array(data[offset..<offset + 4])
+    // The RGBA bytes in sRGB of `image`, which shows `size` points, at `point` from its top left.
+    private func colour(of image: CGImage, at point: CGPoint, in size: CGSize) -> [UInt8] {
+        guard size.width > 0, size.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return [] }
+        var bytes: [UInt8] = [0, 0, 0, 0]
+        let scale = CGFloat(image.width) / size.width
+        let x = point.x * scale
+        let y = CGFloat(image.height) - point.y * scale
+        bytes.withUnsafeMutableBytes { pixel in
+            let context = CGContext(
+                data: pixel.baseAddress,
+                width: 1,
+                height: 1,
+                bitsPerComponent: 8,
+                bytesPerRow: 4,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+            context?.draw(image, in: CGRect(x: -x, y: -y, width: CGFloat(image.width), height: CGFloat(image.height)))
+        }
+        return bytes
     }
 
     // The BGRA bytes of `surface` at each pixel `points` names, as x and y.
