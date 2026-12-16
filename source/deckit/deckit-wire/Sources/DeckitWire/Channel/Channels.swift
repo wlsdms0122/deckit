@@ -616,7 +616,7 @@ public enum Channels {
             name: "deckit-shell:surface-input",
             to: .page,
             fields: [],
-            reply: false,
+            reply: true,
             sync: false,
             guard: nil
         )

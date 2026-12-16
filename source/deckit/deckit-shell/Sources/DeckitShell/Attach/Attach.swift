@@ -198,7 +198,8 @@ public final class Attach {
         self.keys = keys
         let passedKeys = PassedKeys(keys: keys)
         self.passedKeys = passedKeys
-        input = InputMonitor { [weak passedKeys] _ in passedKeys }
+        let input = InputMonitor { [weak passedKeys] _ in passedKeys }
+        self.input = input
         input.listeners.append { [weak desktop, weak keys] event, page in
             guard [.keyDown, .keyUp, .flagsChanged].contains(event.type) else { return }
             keys?.heard(event, in: page)
@@ -228,6 +229,7 @@ public final class Attach {
             switch page {
             case let page as ModPage: try page.put(put, source: source, putting: putting)
             case let page as SurfacePage: try page.put(put, source: source, putting: putting)
+            case let page as SurfaceView: try page.put(put, seat: seat?.id ?? source, putting: putting)
             default: break
             }
         }

@@ -8,13 +8,16 @@
 import AppKit
 
 // The view a SurfaceView lays: a plain layer over its bounds at its window's scale, which shows what it is given, and
-// tells its size in points and its scale at each layout and each change of its backing.
+// tells its size in points and its scale at each layout and each change of its backing. The machine's pointer and
+// keyboard it has go to `onInput`, a first press too.
 @MainActor
 final class SurfaceLayerView: NSView {
     // MARK: - Property
     let surfaceLayer = CALayer()
     var onLaid: ((CGSize, CGFloat) -> Void)?
+    var onInput: ((NSEvent) -> Void)?
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
 
     private var scale: CGFloat { window?.backingScaleFactor ?? 2 }
 
@@ -47,6 +50,19 @@ final class SurfaceLayerView: NSView {
         super.viewDidChangeBackingProperties()
         needsLayout = true
     }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func mouseDown(with event: NSEvent) { onInput?(event) }
+    override func mouseUp(with event: NSEvent) { onInput?(event) }
+    override func mouseDragged(with event: NSEvent) { onInput?(event) }
+    override func rightMouseDown(with event: NSEvent) { onInput?(event) }
+    override func rightMouseUp(with event: NSEvent) { onInput?(event) }
+    override func rightMouseDragged(with event: NSEvent) { onInput?(event) }
+    override func keyDown(with event: NSEvent) { onInput?(event) }
+    override func keyUp(with event: NSEvent) { onInput?(event) }
 
     // MARK: - Public
     // Shows `contents`, with no animation.

@@ -5,7 +5,7 @@
 //  Created by JSilver on 12/4/26.
 //
 
-import Foundation
+import AppKit
 import Deck
 import DeckitWire
 import DeckitSystem
@@ -272,6 +272,13 @@ public final class Windows {
                     "scale": .number(Double(scale))
                 ])
                 try? channels?.tell(page, on: Channels.ShellSurface.size, told)
+            }
+            surface.onInput = { [weak self, weak page] event, seat in
+                guard let channels = self?.channels, let page, !page.isGone else { return false }
+                let told: JSONValue = .object(["id": .number(Double(id)), "seat": .string(seat), "event": event])
+                let answer = try? await channels.ask(page, on: Channels.ShellSurface.input, told, timeout: 2)
+                guard case let .object(members)? = answer, case .bool(true)? = members["taken"] else { return false }
+                return true
             }
             held.surface = surface
             desktop.setContent(id, surface)

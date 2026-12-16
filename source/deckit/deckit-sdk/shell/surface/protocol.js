@@ -12,8 +12,9 @@ export const show = CHANNEL.pageToMain(
 );
 // `{ id, width, height, scale }`: its size in points and scale, as the window or region lays it.
 export const size = CHANNEL.mainToPage('deckit-shell:surface-size');
-// `{ id, seat, event }`: a pointer or key event in the surface's points, from a seat.
-export const input = CHANNEL.mainToPage('deckit-shell:surface-input');
+// `{ id, seat, event }`: a pointer or key event in the surface's points, from a seat; answers `{ taken }`, whether
+// the content took a key down.
+export const input = CHANNEL.mainToPage('deckit-shell:surface-input', { reply: true });
 // The surface's reading, as it changes.
 export const reading = CHANNEL.pageToMain(
     'deckit-shell:surface-reading',
