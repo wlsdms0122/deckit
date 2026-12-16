@@ -128,9 +128,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         let notifications: any MachineNotifications = if inactive { machine } else { AppNotifications() }
         let opening: any MachineOpening = if inactive { machine } else { Workspace() }
         let app: any MachineApp = if inactive { machine } else { AppAbout(app: about) }
-        let sitting: any MachineSitting = if inactive { machine } else {
-            SittingAlert { [weak self] in self?.window?.window }
-        }
+        let sitting: any MachineSitting = if inactive { machine } else { SittingAlert() }
         let key = try Self.key(in: data)
         let stage = makeStage()
         let dialogs = PageDialogs()
