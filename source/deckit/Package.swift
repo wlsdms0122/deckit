@@ -281,6 +281,14 @@ let package = Package(
             ]
         ),
         .testTarget(
+            name: "DeckitAppTests",
+            dependencies: [
+                "DeckitShell",
+                "DeckitApp"
+            ],
+            path: "deckit-app/Tests/DeckitAppTests"
+        ),
+        .testTarget(
             name: "DeckitShellTests",
             dependencies: [
                 "Deck",

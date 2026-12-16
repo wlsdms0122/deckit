@@ -31,7 +31,8 @@ import DeckitWeb
 //   address and title, whether it loads, can go back or forward, has loaded nothing and captures the camera or the
 //   microphone, and the id of its data store, lower case, or null where it keeps the default;
 // - `laid`: `{ windows: [{ id, tree }], urls, host }`, every window's views a line each, as WebKit's module writes
-//   its tree, every page's address by its id, and the id of the window the desktop is drawn in, or null;
+//   its tree, a view the stage lays as a page that is no web page marked `part`, every page's address by its id, and
+//   the id of the window the desktop is drawn in, or null;
 // - `putInput { page, event }`: the event put into a principal's page by its `source`, as the shell puts a seat's
 //   input;
 // - `pageAt { window, x, y }`: the id of the page a press at the point of the window's content reaches, or null;
@@ -52,7 +53,10 @@ import DeckitWeb
 // - `boxes`: the messages of the machine's boxes held unshown, in the order they were raised;
 // - `answer { message, button }`: the held box whose message is `message` answered with its button `button`;
 // - `inputTold`: `[{ event, type, page, key, buttons, x }]`, the machine's keys and pointer told since the last call,
-//   none at the first, which starts the telling.
+//   none at the first, which starts the telling;
+// - `process`: the app's process id;
+// - `quit`: the app quitting as a quit from its menu does, the mods stopping first;
+// - `restart`: the app restarting as a mod's restart does.
 // Input goes to the page's view alone, in the window it is in.
 @MainActor
 final class Driver {
@@ -102,6 +106,7 @@ final class Driver {
     // The window the desktop is drawn in.
     weak var host: NSWindow?
     private let desktop: Desktop
+    private let stage: Stage
     private let input: InputMonitor
     private let machine: HeldMachine
     private let modPages: @MainActor () -> [ModPage]
@@ -115,11 +120,13 @@ final class Driver {
     init(
         port: UInt16,
         desktop: Desktop,
+        stage: Stage,
         input: InputMonitor,
         machine: HeldMachine,
         modPages: @escaping @MainActor () -> [ModPage]
     ) {
         self.desktop = desktop
+        self.stage = stage
         self.input = input
         self.machine = machine
         self.modPages = modPages
@@ -196,6 +203,17 @@ final class Driver {
             defer { told = [] }
 
             return .array(told ?? [])
+
+        case "process":
+            return .number(Double(ProcessInfo.processInfo.processIdentifier))
+
+        case "quit":
+            NSApp.quit()
+            return .null
+
+        case "restart":
+            machine.restart()
+            return .null
 
         case "kill":
             try end(view(of: call["page"]))
@@ -313,7 +331,8 @@ final class Driver {
 
     private func tree(of view: NSView, pages open: [(id: JSONValue, view: WKWebView)], depth: Int = 0) -> String {
         let page = open.first { $0.view === view }
-        let region = stagePages().first { _, page in page.view === view }?.page.inputRegion
+        let part = page == nil ? partOf(view) : nil
+        let region = (stagePages().first { _, page in page.view === view }?.page ?? part)?.inputRegion
         let material = (view as? MaterialView)?.material ?? (view as? NSVisualEffectView)?.material
         let cut = view.layer.flatMap { $0.masksToBounds && $0.cornerRadius > 0 ? $0.cornerRadius : nil }
         let line = String(repeating: "  ", count: depth)
@@ -325,6 +344,7 @@ final class Driver {
             + (material.map { " material \($0.rawValue)" } ?? "")
             + (view.alphaValue < 1 ? " alpha \(view.alphaValue)" : "")
             + (page.map { " page \(Self.name($0.id))" } ?? "")
+            + (part == nil ? "" : " part")
             + (region.map { " input [\($0.map(NSStringFromRect).joined(separator: "|"))]" } ?? "")
         let inside = view is MaterialView ? [] : view.subviews
 
@@ -344,7 +364,24 @@ final class Driver {
             return .null
         }
 
-        return pages().first { hit.isDescendant(of: $0.view) }?.id ?? .null
+        // The innermost page holding the view: a web page lies in the view of the page it is laid in.
+        let open = pages()
+        var view: NSView? = hit
+        while let current = view {
+            if let found = open.first(where: { $0.view === current }) { return found.id }
+            view = current.superview
+        }
+
+        return .null
+    }
+
+    // The page the stage lays in `view` that is no web page: the shell's own, as a window's frame or buttons.
+    private func partOf(_ view: NSView) -> (any StagePage)? {
+        for case let .page(page, _, _, _, _, _) in stage.laid where page.view === view {
+            return page
+        }
+
+        return nil
     }
 
     // Every mod's page by its mod's id and every surface it opened by `<mod>/<name>`.

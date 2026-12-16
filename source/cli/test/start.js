@@ -74,8 +74,9 @@ function start({ seed, shots, log, port, limit, host = 'electron' }) {
 function startNative({ seed, shots, log, port, limit }) {
     const bundle = native.make();
     const folder = path.join(bundle, 'Contents', 'Resources');
-    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'deckit-test-data-'));
-    const held = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'deckit-test-files-')));
+    const base = process.env.DECKIT_TEST_FOLDER || os.tmpdir();
+    const data = fs.mkdtempSync(path.join(base, 'deckit-test-data-'));
+    const held = fs.realpathSync(fs.mkdtempSync(path.join(base, 'deckit-test-files-')));
     const files = path.join(held, 'deckit-test-files');
     fs.mkdirSync(files);
     seed({ data, files, app: folder });

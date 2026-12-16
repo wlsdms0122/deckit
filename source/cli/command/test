@@ -18,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..', '..', '..');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const { start } = require(path.join(root, 'source', 'cli', 'test', 'start.js'));
 const { until } = require(path.join(root, 'source', 'cli', 'test', 'devtools.js'));
 const SCENARIO = require(path.join(root, 'source', 'cli', 'test', 'scenario.js'));
@@ -138,6 +138,20 @@ const main = async () => {
     fs.rmSync(OUT, { recursive: true, force: true });
     fs.mkdirSync(OUT, { recursive: true });
     const log = path.join(OUT, 'log.txt');
+    // The native app's one instance on a data folder, its restart and its quit, on apps of their own (instance.js).
+    const instance =
+        native && runs('desktop')
+            ? spawnSync(
+                  process.execPath,
+                  [
+                      '--no-warnings',
+                      path.join(root, 'source', 'cli', 'test', 'instance.js'),
+                      '--port',
+                      String(port + 1),
+                  ],
+                  { stdio: 'inherit' }
+              )
+            : null;
     const app = start({ seed: SCENARIO.seed, shots: OUT, log, port, limit: LIMIT, host });
     // Each check a line of checks.txt as it is made, a failed one with its detail, so a run ended by its limit shows
     // how far it went.
@@ -145,6 +159,8 @@ const main = async () => {
     const told = ({ name, ok, detail }) =>
         fs.appendFileSync(made, ok ? `ok ${name}\n` : `FAIL ${name}${detail ? ': ' + detail.slice(0, 300) : ''}\n`);
     const report = await SCENARIO.run({ ...app, told }, chosen);
+    if (instance)
+        report.push({ name: "instance: the native app's instance checks pass", ok: instance.status === 0, detail: '' });
     app.stop();
     // The app quits with its core ended, as the core area left it, and is killed 5 s after it was asked to: the socket
     // is held to be gone only where both areas ran, as an app whose core still runs may take longer to quit.

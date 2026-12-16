@@ -59,6 +59,10 @@ const FOUND = 'source/quick-open-target.js';
 const BROKEN = 'opens-everything';
 // Where the region child's next revision is, which the window probe installs over the one there.
 const NEXT_CHILD = 'region-child-next';
+// A mod with a main process module, the probe's, beside which it is written which version of the mod it is, and where
+// its next revision is, which the window probe installs over the one there.
+const NATIVE_VERSION = 'native-version';
+const NATIVE_NEXT = 'native-version-next';
 // A mod that joins the status bar, which the window probe installs.
 const JOINS = 'status-item';
 // A mod with a band in the bar and a view under an anchor it tells there, opened as its checks come and its windows
@@ -100,6 +104,7 @@ function seed({ data, files, app }) {
     const next = path.join(data, NEXT_CHILD);
     fs.cpSync(path.join(__dirname, 'mods', 'region-child'), next, { recursive: true });
     fs.appendFileSync(path.join(next, 'main.js'), '// The next revision.\n');
+    versionNative({ data, mods, app });
     fs.mkdirSync(path.join(mods, BROKEN), { recursive: true });
     fs.writeFileSync(
         path.join(mods, BROKEN, 'manifest.toml'),
@@ -182,6 +187,30 @@ function shipProbe({ app }) {
     const listed = path.join(app, 'config', 'ships.json');
     const ships = JSON.parse(fs.readFileSync(listed, 'utf8'));
     fs.writeFileSync(listed, JSON.stringify([...ships, PROBE], null, 4) + '\n');
+}
+
+// NATIVE_VERSION with the probe's module and version 1 written beside it, and its next revision at NATIVE_NEXT, whose
+// code and module's version are 2.
+function versionNative({ data, mods, app }) {
+    const module = path.join(app, 'deckit', 'mods', PROBE, 'native', PROBE_MODULE.name);
+    const next = path.join(data, NATIVE_NEXT);
+    fs.cpSync(path.join(mods, NATIVE_VERSION), next, { recursive: true });
+    for (const [folder, version] of [
+        [path.join(mods, NATIVE_VERSION), '1'],
+        [next, '2'],
+    ]) {
+        fs.mkdirSync(path.join(folder, 'native'), { recursive: true });
+        fs.copyFileSync(module, path.join(folder, 'native', PROBE_MODULE.name));
+        fs.chmodSync(path.join(folder, 'native', PROBE_MODULE.name), 0o755);
+        fs.writeFileSync(path.join(folder, 'native', 'version'), version);
+    }
+    for (const [file, from, to] of [
+        ['manifest.toml', 'version = "1.0.0"', 'version = "2.0.0"'],
+        ['main.js', "REVISION = '1'", "REVISION = '2'"],
+    ]) {
+        const at = path.join(next, file);
+        fs.writeFileSync(at, fs.readFileSync(at, 'utf8').replace(from, to));
+    }
 }
 
 // The data store WebKit keeps the session `partition` spells in, for the app whose data folder is `data`: a UUID made
@@ -3265,6 +3294,23 @@ async function walk({
             return typeof now === 'number' && now !== was;
         }, 8000);
         check("a shown mod's next revision loads in a page of its own", loaded, '');
+        // A mod with a main process module, its next revision installed while it runs and the mod restarted from
+        // Settings, runs its new code: its page's and its module's, with no restart of the app.
+        const versionOf = async () =>
+            (await page(`deckit://${NATIVE_VERSION}.mod`))?.evaluate('document.documentElement.dataset.version');
+        const nativeBefore = await until(versionOf, 6000);
+        const nextNative = JSON.stringify(path.join(home, '..', NATIVE_NEXT));
+        await probe.evaluate(`document.dispatchEvent(new CustomEvent('test-install-from', { detail: ${nextNative} }))`);
+        await probe.evaluate('delete document.documentElement.dataset.installed');
+        await probeWindow.press('#install');
+        const nativeInstalled = await until(async () => (await mark(probe, 'installed')) || false, 8000);
+        await settings?.evaluate(`${rowOf('Native Version')}.querySelector('[title^="Restart this mod"]').click()`);
+        const nativeAfter = await until(async () => ((await versionOf()) === '2 2' ? '2 2' : false), 8000);
+        check(
+            'a mod with a main process module, its next revision installed and restarted from Settings, runs its new code',
+            nativeBefore === '1 1' && nativeInstalled === NATIVE_VERSION && nativeAfter === '2 2',
+            JSON.stringify({ nativeBefore: nativeBefore ?? null, nativeInstalled, nativeAfter: nativeAfter || (await versionOf()) })
+        );
         // A mod installed and launched that sets an item joins the status bar: a glyph's item left of the clock, the
         // capsule wider by it and a gap. What it sets anew is drawn and named, and an item of another shape is refused.
         const unjoined = await capsuleNow();

@@ -282,10 +282,11 @@ async function run({ check, putInput, pageAt, mouse, mouseAt, inputTold, laidNow
         );
     } else check('input: a key window is on the desktop', false, JSON.stringify(await windowsNow()));
 
-    // The page a press reaches, read from the layers, is the one the host window finds.
+    // The page a press reaches, read from the layers, is the one the host window finds: no page where a part the host
+    // lays of its own takes the press.
     const { hitIn } = await import(HIT);
     const laid = await desktopLaid();
-    const layers = laid.pages.map(({ id, rect, clips, hidden, input }) => ({
+    const layers = laid.hits.map(({ id, rect, clips, hidden, input }) => ({
         page: id,
         ...(hidden ? { hidden } : { frame: rect }),
         clips: clips.map((clip) => ({ ...clip.rect, cornerRadius: clip.radius })),

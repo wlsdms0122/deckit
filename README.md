@@ -18,6 +18,12 @@ source/cli/deckit build app
 
 makes `.build/Deckit.app` from it too, the way any host app embeds it. Deckit keeps its folder in `~/.config/deckit`; where its windows were left is in `~/Library/Application Support/Deckit`, and what its pages and the sites they show store is WebKit's, in `~/Library/WebKit/dev.deckit.app`.
 
+```
+source/cli/deckit build native
+```
+
+makes the native Deckit.app from it instead, in `.build/native-release/Deckit.app`, signed ad hoc.
+
 ## Commands
 
 `source/cli/deckit`, run with no command, lists its commands and what each takes.

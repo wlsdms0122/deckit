@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[ $# -eq 0 ] || [ "$*" = app ] || { echo "usage: deckit build [app]" >&2; exit 2; }
+[ $# -eq 0 ] || [ "$*" = app ] || [ "$*" = native ] || { echo "usage: deckit build [app | native]" >&2; exit 2; }
 cd "$(dirname "$0")/../../.."
 
 # DeckitWire's channels, from every protocol.js.
@@ -103,7 +103,12 @@ ARCHIVE="$OUT/$NAME"
 echo "built deckit $VERSION (sources $SOURCE_HASH, $SWIFT)"
 echo "  $ARCHIVE  $(cut -c1-12 < "$ARCHIVE.sha256")  $(du -h "$ARCHIVE" | cut -f1 | tr -d ' ')"
 
-# With app, Deckit.app too, from the archive just made.
+# With app, Deckit.app too, from the archive just made; with native, the native Deckit.app, its executable built as
+# the core is.
 if [ "${1:-}" = app ]; then
   node source/cli/app.js
+fi
+if [ "${1:-}" = native ]; then
+  "${CORE_SWIFT[@]}" --product DeckitApp --quiet || { echo "the native app could not be built: stopping" >&2; exit 1; }
+  node source/cli/native.js "$("${CORE_SWIFT[@]}" --product DeckitApp --show-bin-path)/DeckitApp"
 fi
