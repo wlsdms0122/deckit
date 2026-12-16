@@ -58,7 +58,7 @@ const WORKSPACE_SEARCH_STYLE = `
     .editor-search-hit { background: color-mix(in srgb, var(--deckit-warn) 35%, transparent); border-radius: var(--deckit-radius-small); }
 `;
 
-// Find and replace in the files of a workspace, asked of the main process module. `head` stays put and `element`
+// Find and replace in the files of a workspace, asked of its module FileSystem. `head` stays put and `element`
 // scrolls under it, so the field never scrolls away with its results. Folders are kept out of the include field: there
 // a top-level name would match every folder of that name, and a comma or a bracket in a path would be read as syntax.
 function workspaceSearch({ ui, fileSystem, root, folders, onOpen, onReplaceAll }) {
@@ -386,7 +386,7 @@ function workspaceSearch({ ui, fileSystem, root, folders, onOpen, onReplaceAll }
             running = false;
             last = null;
             draw();
-            // A GONE message from the main process module is already a sentence naming the folders.
+            // A GONE message from FileSystem is already a sentence naming the folders.
             summaryText.textContent = error.kind === 'GONE' ? error.message : 'Could not search: ' + error.message;
             return;
         }

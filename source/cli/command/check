@@ -400,12 +400,12 @@ function checkFolder(folder, rootFiles, { scripts }) {
     for (const name of folders) checkFolder(`${folder}/${name}`, null, { scripts });
 }
 
-// A mod keeps the packages' shape: src/ holds its entry and its concepts' folders, and main-process/ its modules, each
-// folder a module or a group; what it requires by a relative path is its own, and its folders beside each other use
-// each other one way.
+// A mod keeps the packages' shape: src/ holds its entry and its concepts' folders, each folder a module or a group;
+// what it requires by a relative path is its own, and its folders beside each other use each other one way. Its
+// native modules' Swift, under native/, is held by the package that builds it.
 function checkMods() {
     const mods = LIBRARY.mods().map((name) => `mods/${name}`);
-    // src/ is bundled for the sandbox and main-process/ runs in the app's main process, so neither reaches the other.
+    // src/ is bundled for the sandbox, so it reaches nothing outside it.
     const sideOf = (file) => file.split('/').slice(0, 3).join('/');
     const modImports = new Map();
     for (const mod of mods) {
@@ -415,8 +415,6 @@ function checkMods() {
         }
         const main = TOML_MAIN.exec(fs.readFileSync(path.join(LIBRARY.DECKIT, mod, 'manifest.toml'), 'utf8'));
         checkFolder(`${mod}/src`, [main ? main[1] : 'main.js'], { scripts: false });
-        if (fs.existsSync(path.join(LIBRARY.DECKIT, mod, 'main-process')))
-            checkFolder(`${mod}/main-process`, null, { scripts: false });
         for (const file of scriptsOf(mod)) {
             const targets = requiresOf(file);
             modImports.set(file, targets);
@@ -431,7 +429,7 @@ function checkMods() {
     checkSiblings(modImports, sideOf);
 }
 
-// A mod's scripts, by their paths under source/deckit: what is in its src/ and main-process/.
+// A mod's scripts, by their paths under source/deckit: what is in its src/.
 function scriptsOf(mod) {
     const walk = (folder) =>
         fs.readdirSync(path.join(LIBRARY.DECKIT, folder), { withFileTypes: true }).flatMap((entry) => {
@@ -439,10 +437,7 @@ function scriptsOf(mod) {
             if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : walk(relative);
             return /\.m?js$/.test(entry.name) ? [relative] : [];
         });
-    return ['src', 'main-process']
-        .map((name) => `${mod}/${name}`)
-        .filter((folder) => fs.existsSync(path.join(LIBRARY.DECKIT, folder)))
-        .flatMap(walk);
+    return walk(`${mod}/src`);
 }
 
 // What a mod's script requires by a relative path, with the file it names.
