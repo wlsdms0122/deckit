@@ -14,13 +14,13 @@ import DeckitWire
 public final class ShellWindows {
     // MARK: - Property
     private unowned let handle: DeckitHandle
-    private let frames: SurfaceFrames?
+    private let carrier: (any SurfaceCarrier)?
     private var open: [Int: WindowHandle] = [:]
 
     // MARK: - Initializer
-    init(_ handle: DeckitHandle, frames: SurfaceFrames?) {
+    init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?) {
         self.handle = handle
-        self.frames = frames
+        self.carrier = carrier
     }
 
     // MARK: - Lifecycle
@@ -91,7 +91,7 @@ public final class ShellWindows {
             title: options.title ?? "",
             content: options.content,
             handle: handle,
-            frames: frames
+            carrier: carrier
         )
         open[id] = window
 

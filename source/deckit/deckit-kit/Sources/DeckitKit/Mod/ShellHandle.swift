@@ -15,8 +15,8 @@ public final class ShellHandle {
     public let windows: ShellWindows
 
     // MARK: - Initializer
-    init(_ handle: DeckitHandle, frames: SurfaceFrames?) {
-        windows = ShellWindows(handle, frames: frames)
+    init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?) {
+        windows = ShellWindows(handle, carrier: carrier)
     }
 
     // MARK: - Lifecycle

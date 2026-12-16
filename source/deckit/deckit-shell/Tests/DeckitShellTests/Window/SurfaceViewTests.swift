@@ -18,7 +18,7 @@ struct SurfaceViewTests {
     func picture() async throws {
         // Given
         let holder = HeldSurfaces()
-        let sut = SurfaceView(id: 3, holder: holder) { _, _ in }
+        let sut = SurfaceView(id: 3, carrier: holder) { _, _ in }
         let surface = try #require(Self.surface(width: 4, height: 2, pixel: [0x20, 0x40, 0xC0, 0xFF]))
 
         // When
@@ -37,7 +37,7 @@ struct SurfaceViewTests {
     func closed() async throws {
         // Given
         let holder = HeldSurfaces()
-        let sut = SurfaceView(id: 3, holder: holder) { _, _ in }
+        let sut = SurfaceView(id: 3, carrier: holder) { _, _ in }
         holder.held[3] = try #require(Self.surface(width: 4, height: 2, pixel: [0, 0, 0, 0xFF]))
 
         // When

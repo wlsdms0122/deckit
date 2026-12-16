@@ -144,7 +144,7 @@ final class ModHost {
         }
         guard stopping == nil else { return }
         if layers.contains("shell") {
-            let shell = ShellHandle(handle, frames: frames(members["carrier"]))
+            let shell = ShellHandle(handle, carrier: carrier(members["carrier"]))
             self.shell = shell
             do {
                 try await instance.attach(shell, handle, Frameworks(web: web))
@@ -178,7 +178,7 @@ final class ModHost {
     }
 
     // The carrier the answer to `load` named, where it is `frames` and its port is found.
-    private func frames(_ carrier: JSONValue?) -> SurfaceFrames? {
+    private func carrier(_ carrier: JSONValue?) -> (any SurfaceCarrier)? {
         guard let carrier else { return nil }
         let frames = SurfaceFrames(carrier)
         if frames == nil { log("its carrier is not taken: \(carrier)") }

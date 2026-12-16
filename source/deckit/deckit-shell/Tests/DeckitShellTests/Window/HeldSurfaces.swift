@@ -8,9 +8,9 @@
 import IOSurface
 import DeckitShell
 
-// A surface holder a test fills by hand: what it holds, what it watches and what it dropped.
+// A buffer carrier a test fills by hand: what it holds, what it watches and what it dropped.
 @MainActor
-final class HeldSurfaces: SurfaceHolder {
+final class HeldSurfaces: BufferCarrier {
     // MARK: - Property
     var held: [Int: IOSurfaceRef] = [:]
     var drawer: pid_t?

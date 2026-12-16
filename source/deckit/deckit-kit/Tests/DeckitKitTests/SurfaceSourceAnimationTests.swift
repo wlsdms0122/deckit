@@ -57,7 +57,7 @@ struct SurfaceSourceAnimationTests {
 
     // MARK: - Private
     private static func source(_ root: AnyView, _ recorder: FrameRecorder) -> SurfaceSource {
-        SurfaceSource(id: 1, content: .view(root), frames: recorder) { _, _ in }
+        SurfaceSource(id: 1, content: .view(root), carrier: recorder) { _, _ in }
     }
 
     // Runs the main run loop for `seconds`, `source` ticked each sixtieth of a second as its fallback timer ticks it:

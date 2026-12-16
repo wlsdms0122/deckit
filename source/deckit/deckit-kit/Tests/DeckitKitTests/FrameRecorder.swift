@@ -11,7 +11,7 @@ import QuartzCore
 // A surface's target that takes each render of its layer at `width` by `height` points: how many, and the leftmost red
 // column at the middle row of the last.
 @MainActor
-final class FrameRecorder: SurfaceTarget {
+final class FrameRecorder: SurfaceCarrier {
     // MARK: - Property
     private let width: Int
     private let height: Int
@@ -25,6 +25,8 @@ final class FrameRecorder: SurfaceTarget {
     }
 
     // MARK: - Public
+    func show(_ id: Int, _ layer: CALayer) -> UInt32? { nil }
+
     func size(_ id: Int, width: Double, height: Double, scale: Double) throws {}
 
     func render(_ id: Int, _ layer: CALayer) throws -> Bool {

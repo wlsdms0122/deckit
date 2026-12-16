@@ -17,7 +17,7 @@ import DeckitWire
 // port. A frame goes into the buffer not sent last, never while the app still uses one it was told ready, and a note
 // tells the app it is ready.
 @MainActor
-final class SurfaceFrames: SurfaceTarget {
+final class SurfaceFrames: SurfaceCarrier {
     // MARK: - Property
     private static let pixelFormat = 0x4247_5241
     private static let timeout: Int32 = 1000
@@ -41,6 +41,9 @@ final class SurfaceFrames: SurfaceTarget {
     }
 
     // MARK: - Public
+    // The app is told no context: it shows the buffers.
+    func show(_ id: Int, _ layer: CALayer) -> UInt32? { nil }
+
     // A new generation for the surface `id` at `width` by `height` points times `scale`, unless that is its size now.
     func size(_ id: Int, width: Double, height: Double, scale: Double) throws {
         let pixelWidth = max(1, Int((width * scale).rounded()))

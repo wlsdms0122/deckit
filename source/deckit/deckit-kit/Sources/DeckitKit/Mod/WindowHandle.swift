@@ -10,7 +10,8 @@ import Deck
 import DeckitWire
 
 // A window the mod opened, by the id the app gave it: closed by the mod, by a person, or at the lifecycle's end.
-// `onClosed` hears it once it closes, whoever closed it. With a frames carrier, a source draws its content. `title`
+// `onClosed` hears it once it closes, whoever closed it. With a carrier, a source draws its content, and the app is
+// told the context it is shown by where it has one. `title`
 // is the one the mod last gave it.
 @MainActor
 public final class WindowHandle {
@@ -23,12 +24,12 @@ public final class WindowHandle {
     private var source: SurfaceSource?
 
     // MARK: - Initializer
-    init(id: Int, title: String, content: WindowContent, handle: DeckitHandle, frames: SurfaceFrames?) {
+    init(id: Int, title: String, content: WindowContent, handle: DeckitHandle, carrier: (any SurfaceCarrier)?) {
         self.id = id
         self.title = title
         self.handle = handle
-        source = frames.map { frames in
-            SurfaceSource(id: id, content: content, frames: frames) { [weak handle] key, count in
+        source = carrier.map { carrier in
+            SurfaceSource(id: id, content: content, carrier: carrier) { [weak handle] key, count in
                 let reading: JSONValue = .object(["key": .string(key), "count": .number(Double(count))])
                 try? handle?.tell(Channels.ShellSurface.reading, ["id": .number(Double(id)), "reading": reading])
             }

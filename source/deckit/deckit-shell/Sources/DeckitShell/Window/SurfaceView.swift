@@ -6,13 +6,12 @@
 //
 
 import AppKit
-import IOSurface
 import Deck
 import DeckitSystem
 import DeckitWeb
 
-// The content of a window whose page lays none of its own: the IOSurface its process last told ready for the surface
-// `id`, held by the page's frames carrier (`holder`), shown on a plain layer each time it changes. Each layout and
+// The content of a window whose page lays none of its own: what the page's carrier last showed for the surface `id`,
+// put on a plain layer each time it changes, and pictured by the carrier. Each layout and
 // change of backing tells `sized` its size in points and its scale; closed with the window, what the holder keeps for
 // it is dropped. The machine's pointer and keyboard on it, and what a seat puts into it, go to `onInput` in its points
 // with the seat, which answers whether the content took it; a key down it did not take goes to `onUnhandled`. It is
@@ -27,10 +26,10 @@ public final class SurfaceView: OverlaySurface, ReadPage {
     public var onUnhandled: ((NSEvent) -> Void)?
     public var onRead: ((String) async -> JSONValue?)?
     // The pid of the process that draws it, nil before one is known.
-    public var drawer: pid_t? { holder?.drawer }
+    public var drawer: pid_t? { carrier?.drawer }
 
     private let id: Int
-    private let holder: (any SurfaceHolder)?
+    private let carrier: (any SurfaceCarrier)?
     private let layerView = SurfaceLayerView()
     private var told: CGSize?
     private var toldScale: CGFloat?
@@ -44,9 +43,9 @@ public final class SurfaceView: OverlaySurface, ReadPage {
     ]
 
     // MARK: - Initializer
-    public init(id: Int, holder: (any SurfaceHolder)?, sized: @escaping (CGSize, CGFloat) -> Void) {
+    public init(id: Int, carrier: (any SurfaceCarrier)?, sized: @escaping (CGSize, CGFloat) -> Void) {
         self.id = id
-        self.holder = holder
+        self.carrier = carrier
         layerView.onLaid = { [weak self] size, scale in
             guard let self, !isClosed, size.width > 0, size.height > 0 else { return }
             guard size != told || scale != toldScale else { return }
@@ -55,14 +54,13 @@ public final class SurfaceView: OverlaySurface, ReadPage {
             sized(size, scale)
         }
         layerView.onInput = { [weak self] event in self?.take(event, seat: Desktop.local) }
-        holder?.watch(id) { [weak self] in self?.show() }
+        carrier?.watch(id) { [weak self] in self?.show() }
         show()
     }
 
     // MARK: - Public
     public func picture() async -> CGImage? {
-        guard let surface = holder?.surface(of: id) else { return nil }
-        return Self.image(of: surface)
+        carrier?.picture(of: id, size: layerView.bounds.size, scale: layerView.window?.backingScaleFactor ?? 2)
     }
 
     // `put`, put by `seat`, as the machine's would be: each key down made is handed to `putting` first.
@@ -95,8 +93,8 @@ public final class SurfaceView: OverlaySurface, ReadPage {
     public func close() {
         guard !isClosed else { return }
         isClosed = true
-        holder?.drop(id)
-        layerView.show(nil)
+        carrier?.drop(id)
+        layerView.clear()
     }
 
     // MARK: - Private
@@ -135,35 +133,6 @@ public final class SurfaceView: OverlaySurface, ReadPage {
 
     private func show() {
         guard !isClosed else { return }
-        layerView.show(holder?.surface(of: id))
-    }
-
-    // A copy of the BGRA pixels of `surface`.
-    private static func image(of surface: IOSurfaceRef) -> CGImage? {
-        IOSurfaceLock(surface, .readOnly, nil)
-        defer { IOSurfaceUnlock(surface, .readOnly, nil) }
-        let width = IOSurfaceGetWidth(surface)
-        let height = IOSurfaceGetHeight(surface)
-        let stride = IOSurfaceGetBytesPerRow(surface)
-        let data = Data(bytes: IOSurfaceGetBaseAddress(surface), count: stride * height)
-        guard let provider = CGDataProvider(data: data as CFData),
-            let space = CGColorSpace(name: CGColorSpace.sRGB)
-        else { return nil }
-
-        return CGImage(
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bitsPerPixel: 32,
-            bytesPerRow: stride,
-            space: space,
-            bitmapInfo: CGBitmapInfo(
-                rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-            ),
-            provider: provider,
-            decode: nil,
-            shouldInterpolate: false,
-            intent: .defaultIntent
-        )
+        layerView.show { [carrier, id] layer in carrier?.show(id, on: layer) }
     }
 }

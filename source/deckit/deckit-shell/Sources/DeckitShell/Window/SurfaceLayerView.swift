@@ -65,11 +65,18 @@ final class SurfaceLayerView: NSView {
     override func keyUp(with event: NSEvent) { onInput?(event) }
 
     // MARK: - Public
-    // Shows `contents`, with no animation.
-    func show(_ contents: Any?) {
+    // `put` puts what is shown on the surface's layer, with no animation; `clear` takes all of it off.
+    func show(_ put: (CALayer) -> Void) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        surfaceLayer.contents = contents
+        put(surfaceLayer)
         CATransaction.commit()
+    }
+
+    func clear() {
+        show { layer in
+            layer.contents = nil
+            layer.sublayers = nil
+        }
     }
 }

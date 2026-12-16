@@ -10,10 +10,10 @@ import SwiftUI
 import Deck
 
 // What draws the surface of a window: its content hosted in a borderless window of its own, far off any screen,
-// ordered in but never activated, at the size the app lays the surface. Each tick, once something changed, its layer
-// tree is rendered into the surface's back buffer; while the app still uses that buffer, it stays changed and the next
-// tick tries again. What its SwiftUI content marks is read by `reading`, settled each tick, each count it seals told
-// to `sealed`.
+// ordered in but never activated, at the size the app lays the surface. Its layer is handed to `carrier` once,
+// `context` the id it is shown by where the carrier has one. Each tick, once something changed, its layer tree is
+// rendered to the carrier; while the carrier did not take it, it stays changed and the next tick tries again. What
+// its SwiftUI content marks is read by `reading`, settled each tick, each count it seals told to `sealed`.
 @MainActor
 final class SurfaceSource {
     // MARK: - Property
@@ -32,8 +32,9 @@ final class SurfaceSource {
     ]
 
     let reading: SurfaceReading?
+    private(set) var context: UInt32?
     private let id: Int
-    private let frames: any SurfaceTarget
+    private let carrier: any SurfaceCarrier
     private let window: SurfaceWindow
     private let view: NSView
     private let presentations: OpenPresentations
@@ -41,9 +42,9 @@ final class SurfaceSource {
     private var changed = true
 
     // MARK: - Initializer
-    init(id: Int, content: WindowContent, frames: any SurfaceTarget, sealed: @escaping (String, Int) -> Void) {
+    init(id: Int, content: WindowContent, carrier: any SurfaceCarrier, sealed: @escaping (String, Int) -> Void) {
         self.id = id
-        self.frames = frames
+        self.carrier = carrier
         window = SurfaceWindow(
             contentRect: CGRect(origin: Self.origin, size: Self.size),
             styleMask: .borderless,
@@ -79,6 +80,7 @@ final class SurfaceSource {
         window.contentView = view
         window.onChange = { [weak self] in self?.changed = true }
         window.orderFrontRegardless()
+        context = view.layer.flatMap { carrier.show(id, $0) }
         let ticker = SurfaceTicker { [weak self] in self?.tick() }
         self.ticker = ticker
         ticker.start()
@@ -87,7 +89,7 @@ final class SurfaceSource {
     // MARK: - Public
     // The app laid the surface at `width` by `height` points times `scale`.
     func sized(width: Double, height: Double, scale: Double) throws {
-        try frames.size(id, width: width, height: height, scale: scale)
+        try carrier.size(id, width: width, height: height, scale: scale)
         window.setFrame(CGRect(origin: Self.origin, size: CGSize(width: width, height: height)), display: false)
         changed = true
     }
@@ -154,7 +156,7 @@ final class SurfaceSource {
     func end() {
         ticker?.stop()
         ticker = nil
-        frames.forget(id)
+        carrier.forget(id)
         window.orderOut(nil)
         window.close()
     }
@@ -166,7 +168,7 @@ final class SurfaceSource {
         view.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
         do {
-            if try frames.render(id, layer) { changed = false }
+            if try carrier.render(id, layer) { changed = false }
         } catch {
             log("surface \(id) not rendered: \(error)")
         }
