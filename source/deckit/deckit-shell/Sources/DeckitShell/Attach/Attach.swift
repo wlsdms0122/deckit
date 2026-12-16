@@ -94,6 +94,8 @@ public final class Attach {
     // window's of none, and every key pressed going by the shell's keys. The host app starts it, or hands it each
     // event itself.
     public let input: InputMonitor
+    // The surface views of native windows, by their windows' surface names.
+    public var surfaceViews: [String: SurfaceView] { windows.surfaceViews }
 
     // `onTitled(title)`: the host app's window is titled `title` from now on, the name of the mod of the desktop's key
     // window, or the app's where none is key.

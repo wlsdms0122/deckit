@@ -25,7 +25,9 @@ import DeckitWeb
 //   its top left, handed to the view the window's hit test finds there, or to the view its press reached until the
 //   let go;
 // - `kill { page }`: the page's web process ended;
-// - `snapshot { page }`: what the page draws, clear where it draws nothing, a PNG in base64;
+// - `snapshot { page }`: what the page draws, clear where it draws nothing, a PNG in base64; a native window's
+//   surface view is a page by its window's surface name, `deckit-window-<id>`, here and in `capture`, its picture the
+//   frame its process last told ready;
 // - `reload { page }`: the page loaded again;
 // - `state { page }`: `{ url, title, loading, canGoBack, canGoForward, blank, camera, microphone, store }`, the page's
 //   address and title, whether it loads, can go back or forward, has loaded nothing and captures the camera or the
@@ -109,6 +111,7 @@ final class Driver {
     private let stage: Stage
     private let input: InputMonitor
     private let machine: HeldMachine
+    private let surfaceViews: @MainActor () -> [String: SurfaceView]
     private let modPages: @MainActor () -> [ModPage]
     private var socket: DriverSocket?
     // The machine's input told since `inputTold` was last called, nil until it first is.
@@ -123,12 +126,14 @@ final class Driver {
         stage: Stage,
         input: InputMonitor,
         machine: HeldMachine,
+        surfaceViews: @escaping @MainActor () -> [String: SurfaceView],
         modPages: @escaping @MainActor () -> [ModPage]
     ) {
         self.desktop = desktop
         self.stage = stage
         self.input = input
         self.machine = machine
+        self.surfaceViews = surfaceViews
         self.modPages = modPages
         socket = DriverSocket(port: port, heard: { [weak self] message in self?.answer(message) }, closed: {})
     }
@@ -220,6 +225,9 @@ final class Driver {
             return .null
 
         case "snapshot":
+            if let name = Self.text(call["page"]), let surface = surfaceViews()[name] {
+                return try await snapshot(surface)
+            }
             return try await snapshot(view(of: call["page"]))
 
         case "reload":
@@ -384,13 +392,16 @@ final class Driver {
         return nil
     }
 
-    // Every mod's page by its mod's id and every surface it opened by `<mod>/<name>`.
+    // Every mod's page by its mod's id, every surface it opened by `<mod>/<name>` and every native window's surface
+    // view by its surface name.
     private func stagePages() -> [(id: JSONValue, page: any StagePage)] {
-        modPages().flatMap { mod in
+        let opened = modPages().flatMap { mod in
             [(JSONValue.string(mod.mod), mod as any StagePage)] + mod.surfaces.map { name, surface in
                 (JSONValue.string("\(mod.mod)/\(name)"), surface as any StagePage)
             }
         }
+
+        return opened + surfaceViews().map { name, view in (JSONValue.string(name), view as any StagePage) }
     }
 
     // A mod's page or a surface by its string id, a web page by its number id, as `pages` names them.
@@ -642,6 +653,15 @@ final class Driver {
         guard let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
               let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else {
             throw Failure("the page drew nothing to take")
+        }
+
+        return .string(png.base64EncodedString())
+    }
+
+    private func snapshot(_ surface: SurfaceView) async throws -> JSONValue {
+        guard let picture = await surface.picture(),
+              let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else {
+            throw Failure("the surface holds no frame to take")
         }
 
         return .string(png.base64EncodedString())

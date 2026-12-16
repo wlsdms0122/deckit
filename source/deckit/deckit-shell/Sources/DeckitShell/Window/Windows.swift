@@ -67,6 +67,13 @@ public final class Windows {
     }
 
     // MARK: - Public
+    // The surface views the windows of pages that lay no content of their own show, by their windows' surface names.
+    var surfaceViews: [String: SurfaceView] {
+        Dictionary(uniqueKeysWithValues: windows.compactMap { id, held in
+            (held.surface as? SurfaceView).map { (Self.surfaceName(id), $0) }
+        })
+    }
+
     func bind(_ channels: LayerChannels) throws {
         self.channels = channels
         desktop.onState = { [weak self] id, state in self?.tell(id, state) }
