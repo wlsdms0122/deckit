@@ -22,6 +22,7 @@ final class SurfaceSource {
     private static let modifiers: [String: NSEvent.ModifierFlags] = [
         "alt": .option, "control": .control, "meta": .command, "shift": .shift
     ]
+    private static let escape: UInt16 = 53
     // The event of each kind of the pointer's, by the button: the left, the right, any other.
     private static let pointers: [String: [NSEvent.EventType]] = [
         "down": [.leftMouseDown, .rightMouseDown, .otherMouseDown],
@@ -35,6 +36,7 @@ final class SurfaceSource {
     private let frames: SurfaceFrames
     private let window: SurfaceWindow
     private let view: NSView
+    private let presentations: OpenPresentations
     private var ticker: SurfaceTicker?
     private var changed = true
 
@@ -49,6 +51,8 @@ final class SurfaceSource {
             defer: false
         )
         window.isReleasedWhenClosed = false
+        let presentations = OpenPresentations()
+        self.presentations = presentations
         switch content {
         case let .view(root):
             let reading = SurfaceReading(
@@ -57,6 +61,7 @@ final class SurfaceSource {
             )
             self.reading = reading
             let read = root
+                .modifier(PresentationLayer(open: presentations))
                 .coordinateSpace(.named(SurfaceReading.space))
                 .onPreferenceChange(ReadParts.self) { parts in
                     MainActor.assumeIsolated { reading.update(parts) }
@@ -89,7 +94,7 @@ final class SurfaceSource {
 
     // An event of the pointer or keyboard the app put, in the surface's points from its top left: a press, a move or
     // a let go is posted into the app's queue, so a control's tracking loop hears what follows; a key goes to the
-    // window at once. Whether a key down was taken.
+    // window at once, but Escape closes the last presentation open, if any. Whether a key down was taken.
     func input(_ event: [JSONName: JSONValue]) -> Bool {
         changed = true
         var flags = NSEvent.ModifierFlags()
@@ -112,6 +117,9 @@ final class SurfaceSource {
                 isARepeat: event["repeat"] == .bool(true),
                 keyCode: UInt16(Self.number(event["code"]) ?? 0)
             ) else { return false }
+            if type == "keyDown", made.keyCode == Self.escape || characters == "\u{1B}", presentations.closeLast() {
+                return true
+            }
             window.missed = false
             window.sendEvent(made)
             return type == "keyDown" && !window.missed
