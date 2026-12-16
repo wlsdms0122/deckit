@@ -173,14 +173,3 @@ final class ModFixture: NativeMod {
         return members[name] ?? .null
     }
 }
-
-private struct Refused: Error, CustomStringConvertible {
-    var description: String { "it refuses" }
-}
-
-@main
-struct Main {
-    static func main() {
-        NativeEntry.run(ModFixture.self)
-    }
-}
