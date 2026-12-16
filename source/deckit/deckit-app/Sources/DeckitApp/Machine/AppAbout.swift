@@ -14,16 +14,19 @@ final class AppAbout: MachineApp {
     // MARK: - Property
     let app: (name: String, version: String)
     let engines: [Engine]
+    private let instance: AppInstance
 
     // MARK: - Initializer
-    init(app: (name: String, version: String)) {
+    init(app: (name: String, version: String), instance: AppInstance) {
         self.app = app
+        self.instance = instance
         let version = Bundle(path: "/Applications/Safari.app")?
             .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         engines = [Engine(key: "webkit", name: "WebKit", version: version ?? "")]
     }
 
     // MARK: - Public
-    // A restart is not the native app's yet.
-    func restart() {}
+    func restart() {
+        instance.restart()
+    }
 }

@@ -32,12 +32,15 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
     private var shell: Attach?
     private var driver: Driver?
     private var quitting = false
+    private let instance: AppInstance
+    private var terminating: DispatchSourceSignal?
 
     // MARK: - Initializer
     init(configuration: Configuration, inactive: Bool, driverPort: UInt16?) {
         self.configuration = configuration
         self.inactive = inactive
         self.driverPort = driverPort
+        instance = AppInstance(data: configuration.data, inactive: inactive)
     }
 
     // MARK: - Public
@@ -50,6 +53,10 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
             driverPort: environment["DECKIT_DRIVER"].flatMap { port in UInt16(port) }
         )
         running = app
+        app.instance.take { [weak app] in
+            guard let app, !app.inactive else { return }
+            app.window?.show()
+        }
         if app.inactive { NSApplication.shared.setActivationPolicy(.accessory) }
         NSApplication.shared.delegate = app
         NSApplication.shared.run()
@@ -57,6 +64,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = NSMenu.menuBar()
+        terminating = Self.quitOnTerminate()
         do {
             let deckit = try connect()
             self.deckit = deckit
@@ -87,10 +95,11 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let deckit, !quitting else { return .terminateNow }
+        guard !quitting else { return .terminateNow }
         quitting = true
         Task {
-            await deckit.quit()
+            await deckit?.quit()
+            await instance.end()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -117,7 +126,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
         let about = (name: "Deckit", version: version)
         // The machine's own, inactive the one held.
-        let machine = HeldMachine(app: about)
+        let machine = HeldMachine(app: about, instance: instance)
         let floating: any MachineFloating & MachineScreen = if inactive { machine } else {
             FloatingPanels(screen: Screens())
         }
@@ -127,7 +136,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         let clipboard: any MachineClipboard = if inactive { machine } else { Pasteboard() }
         let notifications: any MachineNotifications = if inactive { machine } else { AppNotifications() }
         let opening: any MachineOpening = if inactive { machine } else { Workspace() }
-        let app: any MachineApp = if inactive { machine } else { AppAbout(app: about) }
+        let app: any MachineApp = if inactive { machine } else { AppAbout(app: about, instance: instance) }
         let sitting: any MachineSitting = if inactive { machine } else { SittingAlert() }
         let key = try Self.key(in: data)
         let stage = makeStage()
@@ -189,6 +198,17 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
         }
 
         return deckit
+    }
+
+    // SIGTERM quits the app as a quit does, the mods stopping first; a second one while it quits ends it at once.
+    private static func quitOnTerminate() -> DispatchSourceSignal {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler {
+            MainActor.assumeIsolated { NSApp.terminate(nil) }
+        }
+        source.resume()
+        return source
     }
 
     // A stage that fills the host window. Inactive, the window is off every screen, in front and never key, so that

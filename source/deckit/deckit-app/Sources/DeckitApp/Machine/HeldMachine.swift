@@ -16,7 +16,7 @@ import DeckitShell
 // The machine as Deckit.app gives it while it asks nothing of the person: it reads and writes no clipboard, shows no
 // notification, opens nothing, holds no chord, chooses no folder and reveals no path, holds each ask to sit as a box
 // until it is answered (`answer`) or the ask is cancelled, and floats each overlay window in a window off every screen,
-// never shown.
+// never shown. A restart is the app's own, as the Electron app's test mode restarts.
 @MainActor
 final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening, MachineApp, MachineSitting,
     MachineFolders, MachineReveal, MachineScreen, MachineFloating, MachineKeys {
@@ -32,10 +32,12 @@ final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening,
     private(set) var boxes: [HeldBox] = []
     private var floating: [Int: (window: HostWindow, stage: Stage)] = [:]
     private var answering: [UUID: CheckedContinuation<Int, Never>] = [:]
+    private let instance: AppInstance
 
     // MARK: - Initializer
-    init(app: (name: String, version: String)) {
+    init(app: (name: String, version: String), instance: AppInstance) {
         self.app = app
+        self.instance = instance
     }
 
     // MARK: - Public
@@ -55,7 +57,9 @@ final class HeldMachine: MachineClipboard, MachineNotifications, MachineOpening,
 
     func open(app address: String) async throws {}
 
-    func restart() {}
+    func restart() {
+        instance.restart()
+    }
 
     // Allow answers yes, and Deny, or the box put away, no.
     func ask(toSit user: User) async throws -> Bool {
