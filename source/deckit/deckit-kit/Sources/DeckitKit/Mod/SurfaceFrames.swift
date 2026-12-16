@@ -17,7 +17,7 @@ import DeckitWire
 // port. A frame goes into the buffer not sent last, never while the app still uses one it was told ready, and a note
 // tells the app it is ready.
 @MainActor
-final class SurfaceFrames {
+final class SurfaceFrames: SurfaceTarget {
     // MARK: - Property
     private static let pixelFormat = 0x4247_5241
     private static let timeout: Int32 = 1000

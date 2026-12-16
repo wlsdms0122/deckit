@@ -34,7 +34,7 @@ final class SurfaceSource {
     let reading: SurfaceReading?
     private let animation: SurfaceAnimation
     private let id: Int
-    private let frames: SurfaceFrames
+    private let frames: any SurfaceTarget
     private let window: SurfaceWindow
     private let view: NSView
     private let presentations: OpenPresentations
@@ -42,7 +42,7 @@ final class SurfaceSource {
     private var changed = true
 
     // MARK: - Initializer
-    init(id: Int, content: WindowContent, frames: SurfaceFrames, sealed: @escaping (String, Int) -> Void) {
+    init(id: Int, content: WindowContent, frames: any SurfaceTarget, sealed: @escaping (String, Int) -> Void) {
         self.id = id
         self.frames = frames
         window = SurfaceWindow(
@@ -165,18 +165,8 @@ final class SurfaceSource {
         window.close()
     }
 
-    // MARK: - Private
-    private static func number(_ value: JSONValue?) -> Double? {
-        guard case let .number(number)? = value else { return nil }
-        return number
-    }
-
-    private static func text(_ value: JSONValue?) -> String? {
-        guard case let .string(text)? = value else { return nil }
-        return text
-    }
-
-    private func tick() {
+    // Renders the layer once something changed: its ticker calls it each tick.
+    func tick() {
         reading?.frame()
         if animation.due() { changed = true }
         guard changed, let layer = view.layer else { return }
@@ -187,5 +177,16 @@ final class SurfaceSource {
         } catch {
             log("surface \(id) not rendered: \(error)")
         }
+    }
+
+    // MARK: - Private
+    private static func number(_ value: JSONValue?) -> Double? {
+        guard case let .number(number)? = value else { return nil }
+        return number
+    }
+
+    private static func text(_ value: JSONValue?) -> String? {
+        guard case let .string(text)? = value else { return nil }
+        return text
     }
 }
