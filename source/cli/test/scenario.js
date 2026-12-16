@@ -3449,6 +3449,29 @@ async function walk({
                 await until(async () => (await nativeWindow())?.title.endsWith('text ab'), 3000),
                 JSON.stringify(await nativeWindow())
             );
+            // A seat reads the window's content as it reads a page's, the button and the field the probe marks each a
+            // line with its name and a ref, and a press by the button's ref counts.
+            const nativeReader = await sitting(home, 'native-surface-reader', 'Native Surface Reader');
+            const readNative = () => nativeReader.as('read', 'window', `w${nativeOpened?.id}`);
+            const lineOf = (read, pattern) => read.split('\n').find((line) => pattern.test(line));
+            const nativeRead = await until(() => {
+                const read = readNative();
+                return lineOf(read, /\bbutton\b.*\bPress\b/) && lineOf(read, /\btextbox\b.*\bText\b/) && read;
+            }, 3000);
+            check(
+                "a seat reads a native mod's window, its button and its field each by name",
+                !!nativeRead,
+                readNative()
+            );
+            const pressLine = nativeRead ? lineOf(nativeRead, /\bbutton\b.*\bPress\b/) : '';
+            const pressRef = pressLine.trim().split(' ').at(-1);
+            const pressed = nativeReader.as('press', pressRef);
+            check(
+                "a seat's press by the ref of a native mod's button counts",
+                await until(async () => (await nativeWindow())?.title.startsWith('clicks 3,'), 3000),
+                JSON.stringify({ ref: pressRef, pressed, window: await nativeWindow() })
+            );
+            await nativeReader.leaves();
             await probe.evaluate(
                 `delete document.documentElement.dataset.quit; document.dispatchEvent(new CustomEvent('test-quit', { detail: '${SURFACE_PROBE}' }))`
             );
