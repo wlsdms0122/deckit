@@ -1,9 +1,9 @@
-// The native app's one instance on a data folder, its restart and its quit, each on Deckit.app started in the background
-// with data of its own that is thrown away, through its driver socket: a second instance on the folder ends and the
-// first still answers; a restart brings back an app that answers on the same port with a new process; after a quit
-// by the driver and after SIGTERM no process of the app or of a mod's module is left. Electron's launcher holds one
-// instance by Electron's own lock and is not driven here. The folders are made under DECKIT_TEST_FOLDER where that is
-// set. Exits 1 with a line for each check that failed.
+// The native app's one instance on a data folder, its restart and its quit, each on Deckit.app started in the
+// background with data of its own that is thrown away, through its driver socket: a second instance on the folder
+// ends and the first still answers; a restart brings back an app that answers on the same port with a new process;
+// after a quit by the driver and after SIGTERM no process of the app or of a mod's module is left. Electron's launcher
+// holds one instance by Electron's own lock and is not driven here. The folders are made under DECKIT_TEST_FOLDER
+// where that is set. Exits 1 with a line for each check that failed.
 
 const fs = require('fs');
 const net = require('net');
