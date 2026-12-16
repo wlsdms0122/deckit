@@ -6,9 +6,10 @@
 //
 
 import SwiftUI
+import DeckitKit
 
 // The probe's controls at the top left of its window: a button 80 by 30 points at (10, 10), its middle (50, 25), and a
-// text field 160 by 30 at (100, 10), its middle (180, 25), each white.
+// text field 160 by 30 at (100, 10), its middle (180, 25), each white and each read by a seat.
 struct Controls: View {
     // MARK: - Property
     @ObservedObject var input: ProbeInput
@@ -23,10 +24,12 @@ struct Controls: View {
                     .background(Color.white)
             }
             .buttonStyle(.plain)
+            .read(role: "button", name: "Press")
             TextField("Text", text: $input.text)
                 .textFieldStyle(.plain)
                 .frame(width: 160, height: 30)
                 .background(Color.white)
+                .read(role: "textbox", name: "Text", value: input.text)
         }
         .padding(10)
     }
