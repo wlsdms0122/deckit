@@ -13,7 +13,7 @@ import Deck
 // ordered in but never activated, at the size the app lays the surface. Each tick, once something changed, its layer
 // tree is rendered into the surface's back buffer; while the app still uses that buffer, it stays changed and the next
 // tick tries again. What its SwiftUI content marks is read by `reading`, settled each tick, each count it seals told
-// to `sealed`; while a part it marks as animating runs, `animation` makes each tick render.
+// to `sealed`.
 @MainActor
 final class SurfaceSource {
     // MARK: - Property
@@ -32,7 +32,6 @@ final class SurfaceSource {
     ]
 
     let reading: SurfaceReading?
-    private let animation: SurfaceAnimation
     private let id: Int
     private let frames: any SurfaceTarget
     private let window: SurfaceWindow
@@ -54,8 +53,6 @@ final class SurfaceSource {
         window.isReleasedWhenClosed = false
         let presentations = OpenPresentations()
         self.presentations = presentations
-        let animation = SurfaceAnimation()
-        self.animation = animation
         switch content {
         case let .view(root):
             let reading = SurfaceReading(
@@ -68,9 +65,6 @@ final class SurfaceSource {
                 .coordinateSpace(.named(SurfaceReading.space))
                 .onPreferenceChange(ReadParts.self) { parts in
                     MainActor.assumeIsolated { reading.update(parts) }
-                }
-                .onPreferenceChange(Animating.self) { running in
-                    MainActor.assumeIsolated { animation.update(running) }
                 }
             let hosting = SurfaceHostingView(rootView: AnyView(read))
             reading.view = hosting
@@ -168,7 +162,6 @@ final class SurfaceSource {
     // Renders the layer once something changed: its ticker calls it each tick.
     func tick() {
         reading?.frame()
-        if animation.due() { changed = true }
         guard changed, let layer = view.layer else { return }
         view.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
