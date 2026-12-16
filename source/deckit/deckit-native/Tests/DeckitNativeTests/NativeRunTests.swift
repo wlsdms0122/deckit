@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import IOSurface
 import Network
 import Testing
 import Deck
@@ -483,7 +484,59 @@ struct NativeRunTests {
         await maker.endAll()
     }
 
+    @Test("a mod made with the kit sends its surface's pixels over the frames carrier, held by the app at its size")
+    func kitFrames() async throws {
+        // Given
+        let sut = try await runner(["s": "kit frames"])
+        let records = Records(core: core, passage: passage, identity: identity)
+        let setup = Setup(passage: passage, identity: identity)
+        setup.stack(Layer(name: "shell"))
+        var opener: (any Page)?
+        try passage.layerChannels.answer(Channels.ShellWindow.open) { _, page in
+            opener = page
+            return .object(["id": .number(7), "surface": .string("deckit-window-7")])
+        }
+        try passage.layerChannels.hear(Channels.ShellWindow.close) { _, _ in }
+
+        // When
+        try await sut.launch("s")
+        _ = try await record("s", "window")
+        let page = try #require(opener)
+        let frames = try #require((page as? any FramesPage)?.frames)
+        let size: JSONValue = .object([
+            "id": .number(7),
+            "width": .number(20),
+            "height": .number(10),
+            "scale": .number(2)
+        ])
+        try passage.layerChannels.tell(page, on: Channels.ShellSurface.size, size)
+        try await until { frames.surface(of: 7) != nil }
+        let surface = try #require(frames.surface(of: 7))
+        let pixels = pixels(of: surface, at: [(0, 0), (39, 19), (17, 5)])
+        try await sut.quit("s")
+
+        // Then
+        #expect(IOSurfaceGetWidth(surface) == 40)
+        #expect(IOSurfaceGetHeight(surface) == 20)
+        #expect(pixels == Array(repeating: [0x20, 0x40, 0xC0, 0xFF], count: 3))
+        #expect(frames.surface(of: 7) === surface)
+        withExtendedLifetime((records, setup)) {}
+        await sut.end()
+        await maker.endAll()
+    }
+
     // MARK: - Private
+    // The BGRA bytes of `surface` at each pixel `points` names, as x and y.
+    private func pixels(of surface: IOSurfaceRef, at points: [(Int, Int)]) -> [[UInt8]] {
+        IOSurfaceLock(surface, .readOnly, nil)
+        defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+        let base = IOSurfaceGetBaseAddress(surface)
+        let stride = IOSurfaceGetBytesPerRow(surface)
+        return points.map { x, y in
+            (0..<4).map { base.load(fromByteOffset: y * stride + x * 4 + $0, as: UInt8.self) }
+        }
+    }
+
     // A runner over the mods named, each native with the fixture in the mode given, the kit's for a mode `kit <mode>`,
     // or a web mod for none; each native one asks for system.main-process unless `permitted` leaves it out, and each
     // `reaching` names is a system mod granted deckit.reach-mods, and each asks for what `asking` names for it.

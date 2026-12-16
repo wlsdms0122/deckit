@@ -18,9 +18,12 @@ import DeckitKit
 // or it calls its web session `main` on the address its second argument names and its downloads, keeping what each
 // answered, or the kind it was refused with, in the record `web`, or "none" where it has no `web`, and a download it
 // is told of in `told` (web), or, where the shell is stacked, it opens the window `main` as it attaches and keeps its
-// id in the record `window` (windows).
+// id in the record `window` (windows), and fills its surface with `colour` at each size (frames).
 final class ModFixture: NativeMod {
     // MARK: - Property
+    // The BGRA bytes of the colour the frames mode fills with.
+    static let colour: [UInt8] = [0x20, 0x40, 0xC0, 0xFF]
+
     private let mode = CommandLine.arguments.dropFirst().first ?? "runs"
     private var heard: Off?
 
@@ -132,9 +135,12 @@ final class ModFixture: NativeMod {
     }
 
     override func attach(_ shell: ShellHandle, _ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {
-        guard mode == "windows" else { return }
+        guard mode == "windows" || mode == "frames" else { return }
         let options = WindowOptions(name: "main", title: "Main", content: .appKit(NSView()))
         let window = try await shell.windows.open(options)
+        if mode == "frames" {
+            window.onSize = { [weak window] in _ = try? window?.fill(Self.colour) }
+        }
         try await deckit.storage.records.set("window", .number(Double(window.id)))
     }
 
