@@ -7,6 +7,7 @@
 
 import Foundation
 import IOSurface
+import QuartzCore
 import Deck
 import DeckitMach
 import DeckitWire
@@ -71,23 +72,30 @@ final class SurfaceFrames {
         }
     }
 
-    // Fills the buffer of the surface `id` not sent last with `bytes`, repeated, and tells it ready: false before a
-    // size, or while the app still uses that buffer, told ready before.
-    func fill(_ id: Int, _ bytes: [UInt8]) throws -> Bool {
-        guard var current = surfaces[id], !bytes.isEmpty else { return false }
+    // Renders `layer`, flipped, into the buffer of the surface `id` not sent last at its scale, and tells it ready:
+    // false before a size, or while the app still uses that buffer, told ready before.
+    func render(_ id: Int, _ layer: CALayer) throws -> Bool {
+        guard var current = surfaces[id] else { return false }
         let index = current.sent == 0 ? 1 : 0
         let buffer = current.buffers[index]
         guard !current.readied.contains(index) || !IOSurfaceIsInUse(buffer) else { return false }
-        let row = (0..<(current.width * 4)).map { bytes[$0 % bytes.count] }
         IOSurfaceLock(buffer, [], nil)
-        let base = IOSurfaceGetBaseAddress(buffer)
-        let stride = IOSurfaceGetBytesPerRow(buffer)
-        row.withUnsafeBytes { row in
-            for line in 0..<current.height {
-                (base + line * stride).copyMemory(from: row.baseAddress!, byteCount: row.count)
-            }
-        }
-        IOSurfaceUnlock(buffer, [], nil)
+        defer { IOSurfaceUnlock(buffer, [], nil) }
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(
+                data: IOSurfaceGetBaseAddress(buffer),
+                width: current.width,
+                height: current.height,
+                bitsPerComponent: 8,
+                bytesPerRow: IOSurfaceGetBytesPerRow(buffer),
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            )
+        else { return false }
+        context.clear(CGRect(x: 0, y: 0, width: current.width, height: current.height))
+        context.translateBy(x: 0, y: CGFloat(current.height))
+        context.scaleBy(x: current.scale, y: -current.scale)
+        layer.render(in: context)
         try send(.ready, of: id, current, index: index, port: mach_port_t(MACH_PORT_NULL))
         current.sent = index
         current.readied.insert(index)
