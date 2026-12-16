@@ -620,6 +620,14 @@ public enum Channels {
             sync: false,
             guard: nil
         )
+        public static let read = Channel(
+            name: "deckit-shell:surface-read",
+            to: .page,
+            fields: [],
+            reply: true,
+            sync: false,
+            guard: nil
+        )
         public static let reading = Channel(
             name: "deckit-shell:surface-reading",
             to: .main,
@@ -1567,6 +1575,7 @@ public enum Channels {
         ShellSurface.act,
         ShellSurface.cursor,
         ShellSurface.input,
+        ShellSurface.read,
         ShellSurface.reading,
         ShellSurface.show,
         ShellSurface.size,

@@ -12,7 +12,7 @@ import Deck
 // What draws the surface of a window: its content hosted in a borderless window of its own, far off any screen,
 // ordered in but never activated, at the size the app lays the surface. Each tick, once something changed, its layer
 // tree is rendered into the surface's back buffer; while the app still uses that buffer, it stays changed and the next
-// tick tries again.
+// tick tries again. What its SwiftUI content marks is read by `reading`, each count it seals told to `sealed`.
 @MainActor
 final class SurfaceSource {
     // MARK: - Property
@@ -29,6 +29,7 @@ final class SurfaceSource {
         "move": [.mouseMoved, .mouseMoved, .mouseMoved]
     ]
 
+    let reading: SurfaceReading?
     private let id: Int
     private let frames: SurfaceFrames
     private let window: SurfaceWindow
@@ -37,7 +38,7 @@ final class SurfaceSource {
     private var changed = true
 
     // MARK: - Initializer
-    init(id: Int, content: WindowContent, frames: SurfaceFrames) {
+    init(id: Int, content: WindowContent, frames: SurfaceFrames, sealed: @escaping (String, Int) -> Void) {
         self.id = id
         self.frames = frames
         window = SurfaceWindow(
@@ -49,11 +50,22 @@ final class SurfaceSource {
         window.isReleasedWhenClosed = false
         switch content {
         case let .view(root):
-            let hosting = SurfaceHostingView(rootView: root)
+            let reading = SurfaceReading(
+                size: { [window] in window.contentView?.bounds.size ?? .zero },
+                sealed: sealed
+            )
+            self.reading = reading
+            let read = root
+                .coordinateSpace(.named(SurfaceReading.space))
+                .onPreferenceChange(ReadParts.self) { parts in
+                    MainActor.assumeIsolated { reading.update(parts) }
+                }
+            let hosting = SurfaceHostingView(rootView: AnyView(read))
             view = hosting
             hosting.onChange = { [weak self] in self?.changed = true }
 
         case let .appKit(appKit):
+            reading = nil
             view = appKit
         }
         view.wantsLayer = true

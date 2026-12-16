@@ -46,12 +46,24 @@ public final class ShellWindows {
     }
 
     // `surface-input`: the event put into the window's content, answered with whether a key down was taken.
+    // `surface-read`: what the reader of the window's content answers a call, null where nothing reads it.
     func asked(_ channel: String, _ body: JSONValue) -> JSONValue? {
-        guard channel == Channels.ShellSurface.input.name else { return nil }
-        guard case let .object(members) = body, case let .number(number)? = members["id"],
-            case let .object(event)? = members["event"]
-        else { return .object(["taken": .bool(false)]) }
-        return .object(["taken": .bool(open[Int(number)]?.input(event) ?? false)])
+        switch channel {
+        case Channels.ShellSurface.input.name:
+            guard case let .object(members) = body, case let .number(number)? = members["id"],
+                case let .object(event)? = members["event"]
+            else { return .object(["taken": .bool(false)]) }
+            return .object(["taken": .bool(open[Int(number)]?.input(event) ?? false)])
+
+        case Channels.ShellSurface.read.name:
+            guard case let .object(members) = body, case let .number(number)? = members["id"],
+                case let .string(call)? = members["call"]
+            else { return .null }
+            return open[Int(number)]?.read(call) ?? .null
+
+        default:
+            return nil
+        }
     }
 
     // Each window open closed, as the lifecycle ends.

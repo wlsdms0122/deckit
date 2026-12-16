@@ -27,7 +27,12 @@ public final class WindowHandle {
         self.id = id
         self.title = title
         self.handle = handle
-        source = frames.map { SurfaceSource(id: id, content: content, frames: $0) }
+        source = frames.map { frames in
+            SurfaceSource(id: id, content: content, frames: frames) { [weak handle] key, count in
+                let reading: JSONValue = .object(["key": .string(key), "count": .number(Double(count))])
+                try? handle?.tell(Channels.ShellSurface.reading, ["id": .number(Double(id)), "reading": reading])
+            }
+        }
     }
 
     // MARK: - Lifecycle
@@ -50,6 +55,12 @@ public final class WindowHandle {
     func input(_ event: [JSONName: JSONValue]) -> Bool {
         guard let source, !isClosed else { return false }
         return source.input(event)
+    }
+
+    // What the reader of its content answers `call`, one of a page reader's calls; nil where nothing reads it.
+    func read(_ call: String) -> JSONValue? {
+        guard let source, !isClosed else { return nil }
+        return source.reading?.answer(call)
     }
 
     // MARK: - Public
