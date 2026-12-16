@@ -47,6 +47,11 @@ public struct LayerChannels {
         return try await passage.question(page, on: channel, payload, timeout: timeout)
     }
 
+    // The principal a page runs, whichever kind of page it is, or nil for one that runs none.
+    public func principal(of page: any Page) -> String? {
+        passage.identity.mod(of: page)?.id
+    }
+
     // What a layer set up for the page's current document lasts as long as it (Identity.whenEnds).
     @discardableResult
     public func whenEnds(_ page: any Page, undo: @escaping (PageEnding) -> Void) -> () -> Void {

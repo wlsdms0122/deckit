@@ -130,6 +130,7 @@ public final class Attach {
     private let seats: ShellSeats
     private let spaces: ShellSpaces
     private let drop = Drop()
+    private let principals: Principals
     // How the pages that open a document beside them are read.
     let read: PageRead
     private let keys: Keys
@@ -149,6 +150,8 @@ public final class Attach {
         stage: any DesktopStage
     ) {
         let read = PageRead()
+        let principals = Principals()
+        self.principals = principals
         let allowSurface: Overlay.AllowSurface = { page, name, onOpen in Self.allowSurface(page, name, onOpen) }
         let took = Self.taking(read)
         let overlay = Overlay(allowSurface: allowSurface)
@@ -162,14 +165,14 @@ public final class Attach {
         self.fonts = fonts
         let theme = Theme(screen: floating, fonts: fonts)
         self.theme = theme
-        let style = Style { page in (page as? ModPage)?.mod }
+        let style = Style(modOf: principals.of)
         self.style = style
         look = Look(theme: theme, fonts: fonts, style: style, desktop: desktop)
         self.overlay = overlay
         self.read = read
         self.state = state
         self.desktop = desktop
-        let windows = Windows(desktop: desktop, allowSurface: allowSurface) { page in (page as? ModPage)?.mod }
+        let windows = Windows(desktop: desktop, allowSurface: allowSurface, modOf: principals.of)
         overlay.keyboardOf = { [weak windows] page in windows?.keyboardOf(page) ?? page }
         windows.took = took
         self.windows = windows
@@ -177,17 +180,19 @@ public final class Attach {
         self.apps = apps
         let seats = ShellSeats(desktop: desktop)
         self.seats = seats
-        spaces = ShellSpaces(desktop: desktop, idOf: { [weak seats] seat in seats?.idOf(seat) }) { page in
-            (page as? ModPage)?.mod
-        }
-        let region = Region(icons: { [weak apps] in await apps?.icons() ?? [:] }) { page in (page as? ModPage)?.mod }
+        spaces = ShellSpaces(
+            desktop: desktop,
+            idOf: { [weak seats] seat in seats?.idOf(seat) },
+            modOf: principals.of
+        )
+        let region = Region(icons: { [weak apps] in await apps?.icons() ?? [:] }, modOf: principals.of)
         region.took = took
         self.region = region
         apps.onRead = { [weak region] in region?.read() }
         region.onChange = { [weak desktop] in desktop?.pagePlaced() }
         desktop.children = { [weak region] mod in region?.laid(mod) ?? [] }
         desktop.onChildren = { [weak region] pages in region?.show(pages) }
-        let keys = Keys(desktop: desktop, machine: machineKeys, state: state) { page in (page as? ModPage)?.mod }
+        let keys = Keys(desktop: desktop, machine: machineKeys, state: state, modOf: principals.of)
         self.keys = keys
         let passedKeys = PassedKeys(keys: keys)
         self.passedKeys = passedKeys
@@ -235,6 +240,7 @@ public final class Attach {
     }
 
     public func bind(_ channels: LayerChannels) throws {
+        principals.channels = channels
         try files.bind(channels)
         try overlay.bind(channels)
         try windows.bind(channels)
