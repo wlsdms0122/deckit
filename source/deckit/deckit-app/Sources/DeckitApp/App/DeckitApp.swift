@@ -115,11 +115,26 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
             ? data.appending(path: "downloads", directoryHint: .isDirectory)
             : URL.downloadsDirectory
         try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
-        let machine = HeldMachine(app: (name: "Deckit", version: version))
+        let about = (name: "Deckit", version: version)
+        // The machine's own, inactive the one held.
+        let machine = HeldMachine(app: about)
+        let floating: any MachineFloating & MachineScreen = if inactive { machine } else {
+            FloatingPanels(screen: Screens())
+        }
+        let folders: any MachineFolders = if inactive { machine } else { FolderPanel() }
+        let reveal: any MachineReveal = if inactive { machine } else { FileViewer() }
+        let keys: any MachineKeys = if inactive { machine } else { HotKeys() }
+        let clipboard: any MachineClipboard = if inactive { machine } else { Pasteboard() }
+        let notifications: any MachineNotifications = if inactive { machine } else { AppNotifications() }
+        let opening: any MachineOpening = if inactive { machine } else { Workspace() }
+        let app: any MachineApp = if inactive { machine } else { AppAbout(app: about) }
+        let sitting: any MachineSitting = if inactive { machine } else {
+            SittingAlert { [weak self] in self?.window?.window }
+        }
         let key = try Self.key(in: data)
         let stage = makeStage()
         let dialogs = PageDialogs()
-        let attach = Attach(folders: machine, reveal: machine, floating: machine, keys: machine, stage: stage)
+        let attach = Attach(folders: folders, reveal: reveal, floating: floating, keys: keys, stage: stage)
         attach.desktop.controls = HostWindow.bar.controlsWidth
         attach.desktop.bar = HostWindow.bar.height
         let maker = PageMaking(
@@ -131,11 +146,11 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
 
         let deckit = Connected.connect(
             machine: Connected.Machine(
-                clipboard: machine,
-                notifications: machine,
-                opening: machine,
-                app: machine,
-                sitting: machine,
+                clipboard: clipboard,
+                notifications: notifications,
+                opening: opening,
+                app: app,
+                sitting: sitting,
                 transport: SocketTransport(),
                 dialogs: dialogs,
                 keeping: WebKeptFile(data: data),
