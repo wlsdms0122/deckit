@@ -3522,8 +3522,9 @@ async function walk({
                 JSON.stringify({ ref: betaRef, pressed: betaPressed, window: await nativeWindow(), read: readNative() })
             );
             // The window, moved by a drag of its title bar, is left at a frame. Its process killed, as a crash ends it,
-            // the window closes and the run comes back in a new process, the app and its other windows going on: the
-            // window opens again at the frame it was left at, drawn anew, and a seat's press on it counts.
+            // the run crashes and the window closes, the app and its other windows going on. The mod is no background
+            // mod, so whether it runs again is its asker's: launched again it runs in a new process, whose window
+            // opens at the frame the one before was left at, drawn anew, and a seat's press on it counts.
             const movedFrom = await nativeWindow();
             const grip = movedFrom && { x: movedFrom.rect.x + movedFrom.rect.width - 60, y: movedFrom.rect.y - 20 };
             if (grip) {
@@ -3556,6 +3557,9 @@ async function walk({
                 !!movedNative && nativeClosed,
                 JSON.stringify({ killed, windows: await windowsNow() })
             );
+            await probe.evaluate(
+                `delete document.documentElement.dataset.loaded; document.dispatchEvent(new CustomEvent('test-load', { detail: ['${SURFACE_PROBE}'] }))`
+            );
             const reopened = await until(async () => {
                 const now = await nativeWindow();
                 return now && now.id !== movedNative?.id && now;
@@ -3564,7 +3568,7 @@ async function walk({
             const appAfter = await probe.evaluate('location.href');
             const goneOn = othersBefore.every((id) => othersAfter.includes(id)) && !!appAfter && appAfter === appBefore;
             check(
-                "a native mod's run whose process is killed comes back, the app and its other windows going on",
+                "a native mod's run whose process is killed, launched again, comes back, the app and its windows going on",
                 !!reopened && goneOn,
                 JSON.stringify({ reopened, othersBefore, othersAfter, appBefore, appAfter })
             );
