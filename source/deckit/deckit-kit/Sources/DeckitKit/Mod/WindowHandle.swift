@@ -10,19 +10,22 @@ import Deck
 import DeckitWire
 
 // A window the mod opened, by the id the app gave it: closed by the mod, by a person, or at the lifecycle's end.
-// `onClosed` hears it once it closes, whoever closed it. With a frames carrier, a source draws its content.
+// `onClosed` hears it once it closes, whoever closed it. With a frames carrier, a source draws its content. `title`
+// is the one the mod last gave it.
 @MainActor
 public final class WindowHandle {
     // MARK: - Property
     public let id: Int
     public private(set) var isClosed = false
+    public private(set) var title: String
     public var onClosed: (() -> Void)?
     private unowned let handle: DeckitHandle
     private var source: SurfaceSource?
 
     // MARK: - Initializer
-    init(id: Int, content: WindowContent, handle: DeckitHandle, frames: SurfaceFrames?) {
+    init(id: Int, title: String, content: WindowContent, handle: DeckitHandle, frames: SurfaceFrames?) {
         self.id = id
+        self.title = title
         self.handle = handle
         source = frames.map { SurfaceSource(id: id, content: content, frames: $0) }
     }
@@ -50,6 +53,13 @@ public final class WindowHandle {
     }
 
     // MARK: - Public
+    // Its title, as its bar shows it.
+    public func setTitle(_ title: String) throws {
+        guard !isClosed else { return }
+        try handle.tell(Channels.ShellWindow.setTitle, ["id": .number(Double(id)), "title": .string(title)])
+        self.title = title
+    }
+
     public func close() throws {
         guard !isClosed else { return }
         try handle.tell(Channels.ShellWindow.close, ["id": .number(Double(id))])

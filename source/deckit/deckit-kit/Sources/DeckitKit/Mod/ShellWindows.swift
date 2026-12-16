@@ -74,7 +74,13 @@ public final class ShellWindows {
         }
         let id = Int(number)
         if let window = open[id] { return window }
-        let window = WindowHandle(id: id, content: options.content, handle: handle, frames: frames)
+        let window = WindowHandle(
+            id: id,
+            title: options.title ?? "",
+            content: options.content,
+            handle: handle,
+            frames: frames
+        )
         open[id] = window
 
         return window

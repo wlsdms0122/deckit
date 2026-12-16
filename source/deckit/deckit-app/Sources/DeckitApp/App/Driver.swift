@@ -286,6 +286,7 @@ final class Driver {
             return .object([
                 "id": .number(Double(fact.id)),
                 "mod": .string(fact.mod),
+                "title": .string(fact.title),
                 "url": Self.address(content.page),
                 "rect": Self.rect(content.rect),
                 "key": .bool(fact.key.contains(Desktop.local)),

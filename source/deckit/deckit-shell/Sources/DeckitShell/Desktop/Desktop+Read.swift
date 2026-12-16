@@ -33,7 +33,7 @@ extension Desktop {
         let zoomed: Bool
         let tile: String?
         let bar: Layout.Bar?
-        let title: String
+        public let title: String
     }
 
     // A page a window shows: the part of the window it is, a child's mod, where it lies on the desktop, and the seats
