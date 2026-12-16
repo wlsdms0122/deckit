@@ -3493,6 +3493,33 @@ async function walk({
                 !!typedNode,
                 JSON.stringify({ ref: fieldRef, node: fieldNode() })
             );
+            // A press on the probe's menu button opens its menu over the content, past the toolbar that clips its row:
+            // a seat reads the menu and its items and presses one by its ref, and the menu runs it and closes.
+            const menuLine = nativeRead ? lineOf(nativeRead, /\bbutton\b.*\bMenu\b/) : '';
+            const menuRef = menuLine.trim().split(' ').at(-1);
+            const menuPressed = nativeReader.as('press', menuRef);
+            const menuRead = await until(() => {
+                const read = readNative();
+                return lineOf(read, /\bmenu\b.*\bMenu\b/) && lineOf(read, /\bmenuitem\b.*\bBeta\b/) && read;
+            }, 3000);
+            check(
+                "a seat's press on a native mod's menu button opens its menu, read with its items",
+                !!menuRead,
+                JSON.stringify({ ref: menuRef, pressed: menuPressed, read: readNative() })
+            );
+            const betaLine = menuRead ? lineOf(menuRead, /\bmenuitem\b.*\bBeta\b/) : '';
+            const betaRef = betaLine.trim().split(' ').at(-1);
+            const betaPressed = nativeReader.as('press', betaRef);
+            const chosen = await titled('menu Beta');
+            const closed = await until(() => {
+                const read = readNative();
+                return !lineOf(read, /\bmenuitem\b/) && read;
+            }, 3000);
+            check(
+                "a seat's press by the ref of a native menu's item runs it and closes the menu",
+                !!chosen && !!closed,
+                JSON.stringify({ ref: betaRef, pressed: betaPressed, window: await nativeWindow(), read: readNative() })
+            );
             await nativeReader.leaves();
             await probe.evaluate(
                 `delete document.documentElement.dataset.quit; document.dispatchEvent(new CustomEvent('test-quit', { detail: '${SURFACE_PROBE}' }))`
