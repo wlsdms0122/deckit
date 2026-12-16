@@ -14,19 +14,35 @@ import DeckitWire
 public final class ShellWindows {
     // MARK: - Property
     private unowned let handle: DeckitHandle
+    private let frames: SurfaceFrames?
     private var open: [Int: WindowHandle] = [:]
 
     // MARK: - Initializer
-    init(_ handle: DeckitHandle) {
+    init(_ handle: DeckitHandle, frames: SurfaceFrames?) {
         self.handle = handle
+        self.frames = frames
     }
 
     // MARK: - Lifecycle
     func heard(_ channel: String, _ body: JSONValue) {
-        guard channel == Channels.ShellWindow.closed.name, case let .object(members) = body,
-            case let .number(number)? = members["id"]
-        else { return }
-        open.removeValue(forKey: Int(number))?.closed()
+        guard case let .object(members) = body, case let .number(number)? = members["id"] else { return }
+        switch channel {
+        case Channels.ShellWindow.closed.name:
+            open.removeValue(forKey: Int(number))?.closed()
+
+        case Channels.ShellSurface.size.name:
+            guard case let .number(width)? = members["width"], case let .number(height)? = members["height"],
+                case let .number(scale)? = members["scale"]
+            else { return }
+            do {
+                try open[Int(number)]?.sized(width: width, height: height, scale: scale)
+            } catch {
+                log("surface \(Int(number)) not sized: \(error)")
+            }
+
+        default:
+            break
+        }
     }
 
     // Each window open closed, as the lifecycle ends.
@@ -49,7 +65,7 @@ public final class ShellWindows {
         }
         let id = Int(number)
         if let window = open[id] { return window }
-        let window = WindowHandle(id: id, content: options.content, handle: handle)
+        let window = WindowHandle(id: id, content: options.content, handle: handle, frames: frames)
         open[id] = window
 
         return window

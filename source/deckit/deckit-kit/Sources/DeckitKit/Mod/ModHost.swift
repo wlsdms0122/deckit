@@ -142,7 +142,7 @@ final class ModHost {
         }
         guard stopping == nil else { return }
         if layers.contains("shell") {
-            let shell = ShellHandle(handle)
+            let shell = ShellHandle(handle, frames: frames(members["carrier"]))
             self.shell = shell
             do {
                 try await instance.attach(shell, handle, Frameworks(web: web))
@@ -173,6 +173,14 @@ final class ModHost {
         }
         self.stopping = stopping
         await stopping.value
+    }
+
+    // The carrier the answer to `load` named, where it is `frames` and its port is found.
+    private func frames(_ carrier: JSONValue?) -> SurfaceFrames? {
+        guard let carrier else { return nil }
+        let frames = SurfaceFrames(carrier)
+        if frames == nil { log("its carrier is not taken: \(carrier)") }
+        return frames
     }
 
     // The names of the layers the app stacks over deckit on the mod's page; none where it answers none.
