@@ -612,7 +612,7 @@ struct NativeRunTests {
     // A kit mod in `kit frames` run under the switch, its window 7 sized 20 by 10 points, until its process told the
     // context of its surface: `body` is handed the page, its layers, that context and what was told.
     private func layered(
-        _ body: (any Page, Layers, UInt32, [JSONName: JSONValue]) async throws -> Void
+        _ body: @MainActor (any Page, Layers, UInt32, [JSONName: JSONValue]) async throws -> Void
     ) async throws {
         // Given
         let layered = NativeMaking(
