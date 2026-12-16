@@ -668,14 +668,14 @@ struct NativeRunTests {
         var pixel: [UInt8] = []
         for _ in 0..<300 where !Self.near(pixel, colour, by: 8) {
             let image = capture(.null, including, number, unframed | best)?.takeRetainedValue()
-            pixel = image.map { colour(of: $0, at: point, in: window.frame.size) } ?? []
+            pixel = image.map { rgba(of: $0, at: point, in: window.frame.size) } ?? []
             try await Task.sleep(for: .milliseconds(10))
         }
         return pixel
     }
 
     // The RGBA bytes in sRGB of `image`, which shows `size` points, at `point` from its top left.
-    private func colour(of image: CGImage, at point: CGPoint, in size: CGSize) -> [UInt8] {
+    private func rgba(of image: CGImage, at point: CGPoint, in size: CGSize) -> [UInt8] {
         guard size.width > 0, size.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return [] }
         var bytes: [UInt8] = [0, 0, 0, 0]
         let scale = CGFloat(image.width) / size.width
