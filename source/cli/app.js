@@ -38,6 +38,30 @@ function assemble(archive, to) {
     return to;
 }
 
+// The icon put in `resources` as the system draws it now (Assets.car), and as an older one does (Deckit.icns).
+function icon(resources) {
+    const partial = path.join(resources, 'icon.plist');
+    execFileSync(
+        'xcrun',
+        [
+            'actool',
+            path.join(APP, 'Deckit.icon'),
+            '--compile',
+            resources,
+            '--platform',
+            'macosx',
+            '--minimum-deployment-target',
+            '12.0',
+            '--app-icon',
+            'Deckit',
+            '--output-partial-info-plist',
+            partial,
+        ],
+        { stdio: ['ignore', 'ignore', 'inherit'] }
+    );
+    fs.rmSync(partial, { force: true });
+}
+
 // Deckit.app in .build/, from the archive the last build made: Electron's app named and drawn as Deckit, the archive
 // put together inside it, signed ad hoc. The app made before stays until the new one verifies. Answers what it made.
 function make() {
@@ -57,27 +81,7 @@ function make() {
         execFileSync('cp', ['-R', electron, made]);
     }
     for (const file of ['default_app.asar', 'electron.icns']) fs.rmSync(path.join(resources, file), { force: true });
-    // The icon as the system draws it now (Assets.car), and as an older one does (Deckit.icns).
-    const icon = made + '.icon.plist';
-    execFileSync(
-        'xcrun',
-        [
-            'actool',
-            path.join(APP, 'Deckit.icon'),
-            '--compile',
-            resources,
-            '--platform',
-            'macosx',
-            '--minimum-deployment-target',
-            '12.0',
-            '--app-icon',
-            'Deckit',
-            '--output-partial-info-plist',
-            icon,
-        ],
-        { stdio: ['ignore', 'ignore', 'inherit'] }
-    );
-    fs.rmSync(icon, { force: true });
+    icon(resources);
     const { version } = JSON.parse(
         fs.readFileSync(path.join(assemble(archive, path.join(resources, 'app')), 'package.json'), 'utf8')
     );
@@ -102,7 +106,7 @@ function make() {
     return `made .build/Deckit.app (deckit ${version}, Electron ${ELECTRON.VERSION}, dev.deckit.app, signed ad hoc)`;
 }
 
-module.exports = { builtArchive, assemble, make };
+module.exports = { builtArchive, assemble, icon, make };
 if (require.main === module) {
     try {
         console.log(make());
