@@ -358,7 +358,15 @@ final class Driver {
             return .null
         }
 
-        return pages().first { hit.isDescendant(of: $0.view) }?.id ?? .null
+        // The innermost page holding the view: a web page lies in the view of the page it is laid in.
+        let open = pages()
+        var view: NSView? = hit
+        while let current = view {
+            if let found = open.first(where: { $0.view === current }) { return found.id }
+            view = current.superview
+        }
+
+        return .null
     }
 
     // Every mod's page by its mod's id and every surface it opened by `<mod>/<name>`.
