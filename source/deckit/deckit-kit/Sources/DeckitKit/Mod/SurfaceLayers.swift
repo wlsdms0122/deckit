@@ -21,6 +21,7 @@ final class SurfaceLayers: SurfaceCarrier {
 
     private static let everywhere = UnsafeMutableRawPointer(bitPattern: -2)
     private static let making = NSSelectorFromString("contextWithCGSConnection:options:")
+    private static let called = ["setLayer:", "contextId"].map(NSSelectorFromString)
 
     private let type: AnyClass
     private let make: Make
@@ -29,10 +30,11 @@ final class SurfaceLayers: SurfaceCarrier {
     private var contexts: [Int: NSObject] = [:]
 
     // MARK: - Initializer
-    // Nil where `CAContext`, its making or `CGSMainConnectionID` is not found.
+    // Nil where `CAContext`, its making, `setLayer:`, `contextId` or `CGSMainConnectionID` is not found.
     init?() {
         guard let type = NSClassFromString("CAContext"), let meta = object_getClass(type),
             class_respondsToSelector(meta, Self.making),
+            Self.called.allSatisfy({ class_respondsToSelector(type, $0) }),
             let implementation = class_getMethodImplementation(meta, Self.making),
             let connection = dlsym(Self.everywhere, "CGSMainConnectionID")
         else { return nil }
@@ -51,10 +53,7 @@ final class SurfaceLayers: SurfaceCarrier {
     // A new context of `layer` for the surface `id`, and its id; nil where it is not made.
     func show(_ id: Int, _ layer: CALayer) -> UInt32? {
         forget(id)
-        guard let context = make(type, Self.making, connection(), options)?.takeUnretainedValue(),
-            context.responds(to: NSSelectorFromString("setLayer:")),
-            context.responds(to: NSSelectorFromString("contextId"))
-        else { return nil }
+        guard let context = make(type, Self.making, connection(), options)?.takeUnretainedValue() else { return nil }
         context.setValue(layer, forKey: "layer")
         guard let number = context.value(forKey: "contextId") as? NSNumber else { return nil }
         contexts[id] = context
