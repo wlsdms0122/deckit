@@ -13,8 +13,8 @@ import DeckitWire
 
 // The process's end of the `frames` carrier: a send right to the port the answer to `load` named. Each size of a
 // surface makes a new generation of two IOSurfaces at its size times its scale, each handed to the app once as a Mach
-// port. A frame goes into the buffer not sent last, never while the app still uses it, and a note tells the app it is
-// ready.
+// port. A frame goes into the buffer not sent last, never while the app still uses one it was told ready, and a note
+// tells the app it is ready.
 @MainActor
 final class SurfaceFrames {
     // MARK: - Property
@@ -72,12 +72,12 @@ final class SurfaceFrames {
     }
 
     // Fills the buffer of the surface `id` not sent last with `bytes`, repeated, and tells it ready: false before a
-    // size, or while the app still uses that buffer.
+    // size, or while the app still uses that buffer, told ready before.
     func fill(_ id: Int, _ bytes: [UInt8]) throws -> Bool {
         guard var current = surfaces[id], !bytes.isEmpty else { return false }
         let index = current.sent == 0 ? 1 : 0
         let buffer = current.buffers[index]
-        guard !IOSurfaceIsInUse(buffer) else { return false }
+        guard !current.readied.contains(index) || !IOSurfaceIsInUse(buffer) else { return false }
         let row = (0..<(current.width * 4)).map { bytes[$0 % bytes.count] }
         IOSurfaceLock(buffer, [], nil)
         let base = IOSurfaceGetBaseAddress(buffer)
@@ -90,6 +90,7 @@ final class SurfaceFrames {
         IOSurfaceUnlock(buffer, [], nil)
         try send(.ready, of: id, current, index: index, port: mach_port_t(MACH_PORT_NULL))
         current.sent = index
+        current.readied.insert(index)
         surfaces[id] = current
 
         return true

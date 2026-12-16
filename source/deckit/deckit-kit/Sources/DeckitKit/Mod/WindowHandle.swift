@@ -42,7 +42,7 @@ public final class WindowHandle {
 
     // The app laid its surface at `width` by `height` points times `scale`.
     func sized(width: Double, height: Double, scale: Double) throws {
-        guard let frames, !isClosed else { return }
+        guard let frames, !isClosed else { return log("surface \(id) sized with no carrier") }
         try frames.size(id, width: width, height: height, scale: scale)
         onSize?()
     }

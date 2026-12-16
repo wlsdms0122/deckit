@@ -8,7 +8,7 @@
 import Foundation
 import IOSurface
 
-// The two buffers of a surface's generation, at its size in pixels, and the index of the one sent last.
+// The two buffers of a surface's generation, at its size in pixels, the index of the one sent last and of each sent.
 struct SurfaceBuffers {
     let generation: UInt64
     let width: Int
@@ -16,4 +16,5 @@ struct SurfaceBuffers {
     let scale: Double
     let buffers: [IOSurfaceRef]
     var sent: Int?
+    var readied: Set<Int> = []
 }
