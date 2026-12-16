@@ -6,7 +6,9 @@ usage() {
   cat <<TEXT
 deckit: a library a host app embeds to take mods, the way a game does
 
-  build [app]      the deckit archive, into .build/: what an app embeds; with app, Deckit.app from it too
+  build [app | native]
+                   the deckit archive, into .build/: what an app embeds; with app, Deckit.app from it too; with
+                   native, the native Deckit.app from it, into .build/native-release/
   check            hold the packages' files to how they are laid out
   style            hold the styles deckit writes to the rules of its look: a line for each problem, by its rule
   dev [<Electron's arguments>]
