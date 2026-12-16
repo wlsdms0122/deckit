@@ -139,7 +139,15 @@ final class ModFixture: NativeMod {
         let options = WindowOptions(name: "main", title: "Main", content: .appKit(NSView()))
         let window = try await shell.windows.open(options)
         if mode == "frames" {
-            window.onSize = { [weak window] in _ = try? window?.fill(Self.colour) }
+            window.onSize = { [weak window] in
+                Task {
+                    for _ in 0..<50 {
+                        guard let window, (try? window.fill(Self.colour)) != true else { return }
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
+                    FileHandle.standardError.write(Data("not filled\n".utf8))
+                }
+            }
         }
         try await deckit.storage.records.set("window", .number(Double(window.id)))
     }

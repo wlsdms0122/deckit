@@ -41,6 +41,7 @@ struct NativeRunTests {
     private let log: Log
     private let passage: Passage
     private let maker: NativeMaking
+    private let lines = ProcessLines()
     // The services each runner carries its connections through, kept while the test lasts.
     private let services = Services()
 
@@ -48,7 +49,8 @@ struct NativeRunTests {
     init() {
         log = Log(folder: root.appending(path: "logs"), name: "test")
         passage = Passage(identity: identity, log: log)
-        maker = NativeMaking(maker: web, passage: passage, grace: .milliseconds(200), log: { _, _ in })
+        let lines = lines
+        maker = NativeMaking(maker: web, passage: passage, grace: .milliseconds(200), log: lines.add)
     }
 
     // MARK: - Test
@@ -510,8 +512,14 @@ struct NativeRunTests {
             "scale": .number(2)
         ])
         try passage.layerChannels.tell(page, on: Channels.ShellSurface.size, size)
-        try await until { frames.surface(of: 7) != nil }
-        let surface = try #require(frames.surface(of: 7))
+        for _ in 0..<500 where frames.surface(of: 7) == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let process = maker.processes("s").first
+        let held = frames.surface(of: 7)
+        let seen = "child \(String(describing: frames.child)), process \(String(describing: process)), \(lines.all)"
+        #expect(held != nil, "\(seen)")
+        let surface = try #require(held)
         let pixels = pixels(of: surface, at: [(0, 0), (39, 19), (17, 5)])
         try await sut.quit("s")
 
