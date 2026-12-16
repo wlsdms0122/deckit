@@ -33,6 +33,7 @@ public final class Frames {
     private var buffers: [FrameBuffer: IOSurfaceRef] = [:]
     private var generations: [Int: UInt64] = [:]
     private var held: [Int: IOSurfaceRef] = [:]
+    private var watchers: [Int: () -> Void] = [:]
 
     // MARK: - Initializer
     // Nil where the port does not check in.
@@ -73,6 +74,7 @@ public final class Frames {
             deckit_mach_release(port)
             guard note.generation == latest, let surface = buffers[buffer] else { return }
             held[note.surface] = surface
+            watchers[note.surface]?()
             onFrame?(note.surface)
         }
     }
@@ -83,9 +85,15 @@ public final class Frames {
         held[id]
     }
 
-    // Drops what is held and kept for the surface `id`.
+    // `heard` hears each change of what is held for the surface `id`, until it is dropped.
+    public func watch(_ id: Int, _ heard: @escaping () -> Void) {
+        watchers[id] = heard
+    }
+
+    // Drops what is held and kept for the surface `id`, and its watcher.
     public func drop(_ id: Int) {
         held[id] = nil
+        watchers[id] = nil
         generations[id] = nil
         buffers = buffers.filter { $0.key.surface != id }
     }

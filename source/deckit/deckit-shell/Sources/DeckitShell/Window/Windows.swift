@@ -10,6 +10,7 @@ import Deck
 import DeckitWire
 import DeckitSystem
 import DeckitWeb
+import DeckitNative
 
 // The windows mods open, each a run's, on the desktop: a window's content is a document its mod's page opens beside
 // itself by the name the open answers (`allowSurface`), or for a page that lays no content of its own a surface the
@@ -254,7 +255,17 @@ public final class Windows {
             )
         }
         if !page.laysContent {
-            let surface = SurfaceView()
+            let frames = (page as? any FramesPage)?.frames
+            let surface = SurfaceView(id: id, frames: frames) { [weak self, weak page] size, scale in
+                guard let self, let page, !page.isGone else { return }
+                let told: JSONValue = .object([
+                    "id": .number(Double(id)),
+                    "width": .number(Double(size.width)),
+                    "height": .number(Double(size.height)),
+                    "scale": .number(Double(scale))
+                ])
+                try? channels?.tell(page, on: Channels.ShellSurface.size, told)
+            }
             held.surface = surface
             desktop.setContent(id, surface)
         }
