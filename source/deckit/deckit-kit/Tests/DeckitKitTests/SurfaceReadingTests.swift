@@ -151,6 +151,52 @@ struct SurfaceReadingTests {
         #expect(Self.items(Self.member(read, "selected"))?.count == 1)
     }
 
+    @Test("an open menu reads as a menu of its items, placed under its anchor past the row that clips the anchor")
+    func readsOpenMenu() throws {
+        let window = NSWindow(
+            contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 200),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let reading = SurfaceReading(size: { [window] in window.contentView?.bounds.size ?? .zero }) { _, _ in }
+        let menu = MenuList(name: "Menu", items: [MenuItem("Alpha") {}, MenuItem("Beta") {}]) { _ in }
+        let root = HStack {
+            Color.white
+                .frame(width: 80, height: 30)
+                .anchorPreference(key: Presentations.self, value: .bounds) { anchor in
+                    [Presentation(id: UUID(), anchor: anchor, content: AnyView(menu), close: {})]
+                }
+        }
+        .frame(height: 30)
+        .clipped()
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .modifier(PresentationLayer(open: OpenPresentations()))
+        .coordinateSpace(.named(SurfaceReading.space))
+        .onPreferenceChange(ReadParts.self) { parts in
+            MainActor.assumeIsolated { reading.update(parts) }
+        }
+        window.contentView = NSHostingView(rootView: root)
+        window.contentView?.layoutSubtreeIfNeeded()
+        defer { window.close() }
+
+        let outline = try #require(reading.answer("outline({})"))
+        let lines = try #require(Self.items(Self.member(outline, "lines")))
+        #expect(lines.map { Self.member($0, "role") } == ["menu", "menuitem", "menuitem"].map { .string($0) })
+        #expect(lines.map { Self.member($0, "name") } == ["Menu", "Alpha", "Beta"].map { .string($0) })
+        #expect(Self.member(lines.last, "depth") == .number(1))
+        let key = try #require(Self.member(outline, "key"))
+        let item = try #require(Self.member(lines[1], "number"))
+        let place = reading.answer("place(\(Self.text(key)), \(Self.text(item)))")
+        guard case let .number(top)? = Self.member(Self.member(place, "rect"), "y") else {
+            Issue.record("no rect: \(String(describing: place))")
+            return
+        }
+        #expect(top >= 44)
+    }
+
     // MARK: - Private
     // The first text field in `view` or under it.
     private static func field(in view: NSView) -> NSTextField? {

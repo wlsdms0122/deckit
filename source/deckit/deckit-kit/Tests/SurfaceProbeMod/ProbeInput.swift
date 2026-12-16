@@ -8,7 +8,7 @@
 import Foundation
 
 // What the probe's controls took: the presses of its button and the text typed into its field, told to `onChange` as
-// `clicks <n>, text <text>` at each change.
+// `clicks <n>, text <text>` at each change, and an item chosen from its menu, told as `menu <item>`.
 @MainActor
 final class ProbeInput: ObservableObject {
     // MARK: - Property
@@ -26,5 +26,9 @@ final class ProbeInput: ObservableObject {
 
     // MARK: - Initializer
     // MARK: - Public
+    func choose(_ item: String) {
+        onChange?("menu \(item)")
+    }
+
     // MARK: - Private
 }
