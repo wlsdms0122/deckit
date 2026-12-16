@@ -10,6 +10,7 @@ const READ = require('./read.js');
 const KIT = require('./kit.js');
 const VIEWS = require('./views.js');
 const OUTSIDE = require('./outside.js');
+const { readPng } = require('./png.js');
 
 // A user `id` named `name` sat from a terminal at the app whose folder is `home`, unasked, as outside.js's seats sit:
 // `{ as, leaves }`, `as(...words)` what `deckit seat <words> --as <id>` prints, and `leaves()` the seat detached and
@@ -359,6 +360,8 @@ async function walk({
     desktopKey,
     endDesktop,
     endCore,
+    host,
+    surfacePicture,
 }) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
     const { stagePicture } = local;
@@ -562,12 +565,13 @@ async function walk({
                 windowsAtStart.at(-1).key,
             JSON.stringify(windowsAtStart.map(({ mod, key }) => mod + (key ? ' key' : '')))
         );
-        // Every app mod, the shipped ones and the test's, open or not, and no accessory, each open marked.
+        // Every app mod, the shipped ones and the test's, the surface probe among them on the native host, open or not,
+        // and no accessory, each open marked.
         const apps = await appsNow();
         const ids = apps.map(({ id }) => id);
         check(
             `the apps are the ${SHIPPED.length} shipped and the ${TEST_APPS} of the test's, and no accessory`,
-            ids.length === SHIPPED.length + TEST_APPS &&
+            ids.length === SHIPPED.length + TEST_APPS + (host === 'swift' ? 1 : 0) &&
                 [...SHIPPED, PROBE, 'region-parent', 'window-user', 'web-user', BROKEN].every((id) =>
                     ids.includes(id)
                 ) &&
@@ -3327,8 +3331,80 @@ async function walk({
         check(
             'a mod with a main process module, its next revision installed and restarted from Settings, runs its new code',
             nativeBefore === '1 1' && nativeInstalled === NATIVE_VERSION && nativeAfter === '2 2',
-            JSON.stringify({ nativeBefore: nativeBefore ?? null, nativeInstalled, nativeAfter: nativeAfter || (await versionOf()) })
+            JSON.stringify({
+                nativeBefore: nativeBefore ?? null,
+                nativeInstalled,
+                nativeAfter: nativeAfter || (await versionOf()),
+            })
         );
+        // A native mod launched from the probe's page opens its window on the desktop, and a picture of the window's
+        // surface shows its SwiftUI view: the left half one colour, the right half another. A shell key tiles the
+        // window into the left half of the tile area, and a picture at its new size shows the halves at that size.
+        // Electron runs no native mod (the seed ships none to it): the check runs on the native host only.
+        if (host === 'swift') {
+            const nativeWindow = async () => (await windowsNow()).find(({ mod }) => mod === SURFACE_PROBE);
+            await probe.evaluate(
+                `delete document.documentElement.dataset.loaded; document.dispatchEvent(new CustomEvent('test-load', { detail: ['${SURFACE_PROBE}'] }))`
+            );
+            const nativeOpened = await until(nativeWindow, 8000);
+            check(
+                'a native mod launched opens its window on the desktop',
+                !!nativeOpened,
+                JSON.stringify({ loaded: await mark(probe, 'loaded'), windows: await windowsNow() })
+            );
+            const halvesAt = async (rect) => {
+                const picture = await surfacePicture(`deckit-window-${nativeOpened?.id}`);
+                if (typeof picture !== 'string') return { error: picture?.error };
+                const { width, height, pixels } = readPng(Buffer.from(picture, 'base64'));
+                const at = (x, y) => [...pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)];
+                const scale = width / rect.width;
+                const middle = Math.round(height / 2);
+                const colours = [width / 4, width / 2 - 3, width / 2 + 2, (width * 3) / 4].map((x) =>
+                    at(Math.round(x), middle)
+                );
+                const like = (colour, expected) => colour.every((byte, index) => Math.abs(byte - expected[index]) <= 4);
+                const halves =
+                    like(colours[0], [0x20, 0x60, 0xc0]) &&
+                    like(colours[1], [0x20, 0x60, 0xc0]) &&
+                    like(colours[2], [0xe0, 0xa0, 0x20]) &&
+                    like(colours[3], [0xe0, 0xa0, 0x20]);
+                const sized = scale >= 1 && Math.abs(height - rect.height * scale) <= 2;
+                return { ok: halves && sized, width, height, rect, colours };
+            };
+            const drawn = await until(async () => {
+                const halves = nativeOpened && (await halvesAt(nativeOpened.rect));
+                return halves?.ok && halves;
+            }, 5000);
+            check(
+                "a native mod's window shows its SwiftUI view, the left half one colour and the right half another",
+                !!drawn,
+                JSON.stringify(drawn || (nativeOpened && (await halvesAt(nativeOpened.rect))))
+            );
+            const keyBeforeTile = await keyMod();
+            await desktopKey('ArrowLeft', 'ArrowLeft', CTRL | ALT);
+            const tiledNative = await until(async () => {
+                const now = await nativeWindow();
+                return now && now.rect.width !== nativeOpened?.rect.width && now;
+            }, 3000);
+            const redrawn = await until(async () => {
+                const halves = tiledNative && (await halvesAt(tiledNative.rect));
+                return halves?.ok && halves.width !== drawn?.width && halves;
+            }, 5000);
+            check(
+                "a native mod's window resized shows its view laid at the new size",
+                !!redrawn,
+                JSON.stringify({
+                    key: keyBeforeTile,
+                    before: drawn,
+                    after: redrawn || (tiledNative && (await halvesAt(tiledNative.rect))),
+                    window: tiledNative || (await nativeWindow()),
+                })
+            );
+            await probe.evaluate(
+                `delete document.documentElement.dataset.quit; document.dispatchEvent(new CustomEvent('test-quit', { detail: '${SURFACE_PROBE}' }))`
+            );
+            await until(async () => !(await nativeWindow()), 4000);
+        }
         // A mod installed and launched that sets an item joins the status bar: a glyph's item left of the clock, the
         // capsule wider by it and a gap. What it sets anew is drawn and named, and an item of another shape is refused.
         const unjoined = await capsuleNow();

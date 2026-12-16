@@ -344,6 +344,8 @@ function connect({ port, shots }) {
         pageAt,
         putInput,
         capture,
+        // What a native window's surface view `name`, `deckit-window-<id>`, holds, a PNG in base64, or `{ error }`.
+        surfacePicture: async (name) => valueOf(await call('snapshot', { page: name })),
         mouse,
         mouseAt,
         inputTold,
