@@ -362,6 +362,8 @@ async function walk({
     endCore,
     host,
     surfacePicture,
+    mouseAt,
+    putInput,
 }) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
     const { stagePicture } = local;
@@ -3402,6 +3404,51 @@ async function walk({
                 })
             );
             await zoomer.leaves();
+            // Its button and field take input, the probe titling its window `clicks <n>, text <text>`: a click of the
+            // machine's pointer on the button counts and makes it key, where the tile chord moves it; a seat's press
+            // put into its surface counts too, and text typed into the field, by a seat and by the machine, arrives.
+            const surface = `deckit-window-${nativeOpened?.id}`;
+            const titled = (title) => until(async () => (await nativeWindow())?.title === title, 3000);
+            const seated = (event) => putInput(surface, { ...event, source: 'native-input' });
+            const seatClick = async (x, y) => {
+                await seated({ event: 'pointer', type: 'down', x, y });
+                await seated({ event: 'pointer', type: 'up', x, y });
+            };
+            const beforeClick = await nativeWindow();
+            for (const type of ['down', 'up']) {
+                await mouseAt(type, { x: (beforeClick?.rect.x ?? 0) + 50, y: (beforeClick?.rect.y ?? 0) + 25 });
+            }
+            check(
+                "a native mod's window takes a click of the machine's pointer on its button",
+                await titled('clicks 1, text '),
+                JSON.stringify(await nativeWindow())
+            );
+            const beforeTile = await nativeWindow();
+            await desktopKey('ArrowLeft', 'ArrowLeft', CTRL | ALT);
+            const tiled = await until(async () => {
+                const now = await nativeWindow();
+                return now && (now.rect.x !== beforeTile?.rect.x || now.rect.width !== beforeTile?.rect.width) && now;
+            }, 3000);
+            check(
+                "the tile chord moves a native mod's window while it is key",
+                !!tiled,
+                JSON.stringify({ before: beforeTile, after: await nativeWindow() })
+            );
+            await seatClick(50, 25);
+            check(
+                "a native mod's window takes a seat's press on its button",
+                await titled('clicks 2, text '),
+                JSON.stringify(await nativeWindow())
+            );
+            await seatClick(180, 25);
+            await seated({ event: 'key', type: 'down', key: 'a', code: 'KeyA' });
+            await seated({ event: 'key', type: 'up', key: 'a', code: 'KeyA' });
+            await desktopKey('b', 'KeyB');
+            check(
+                "a native mod's window takes text typed into its field, by a seat and by the machine",
+                await titled('clicks 2, text ab'),
+                JSON.stringify(await nativeWindow())
+            );
             await probe.evaluate(
                 `delete document.documentElement.dataset.quit; document.dispatchEvent(new CustomEvent('test-quit', { detail: '${SURFACE_PROBE}' }))`
             );
