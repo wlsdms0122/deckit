@@ -25,8 +25,10 @@ final class FrameView: NSView {
     private let id: Int
     private let bar: Layout.Bar
     private weak var hand: (any FrameHand)?
-    private var downs: [String: (at: Point, edge: Layout.Edge?, bar: Bool)] = [:] // by seat, `at` on the stage
+    // by seat, `at` on the stage and `origin` the frame's top left on it as it was pressed
+    private var downs: [String: (at: Point, origin: Point, edge: Layout.Edge?, bar: Bool)] = [:]
     private var resizing: [String: Rect] = [:] // by seat, the frame the window had as it pressed an edge's reach
+    private var carrying: Set<String> = [] // the seats whose title bar drag has begun to move the window
     // The reaches that resize the window as it is drawn, none where it is not resizable.
     var reaches: [Layout.Reach] { bar.enabled[.zoom] == true ? Layout.partsOf(shown.frame).edges : [] }
 
@@ -94,22 +96,25 @@ final class FrameView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         machinePointed(event)
-        pointed("move", at: pointOf(event), count: 1, by: Desktop.local)
+        pointed("move", at: heldPointOf(event), count: 1, by: Desktop.local)
     }
 
     override func mouseUp(with event: NSEvent) {
         machinePointed(event)
-        pointed("up", at: pointOf(event), count: 1, by: Desktop.local)
+        pointed("up", at: heldPointOf(event), count: 1, by: Desktop.local)
     }
 
     // MARK: - Public
     // A press (`down`), move with it held (`move`) or let go (`up`) of the main button of `seat` at `point` from the
-    // top left, `count` the press's, on the window at `frame`, or as it is drawn where nil: each seat's press is held
-    // apart until its let go, and an edge's reach pressed resizes the window as it moves.
+    // top left as it was pressed, `count` the press's, on the window at `frame`, or as it is drawn where nil: each
+    // seat's press is held apart until its let go, and an edge's reach pressed resizes the window as it moves, its
+    // title bar moves it.
     func pointed(_ type: String, at point: Point, count: Int, by seat: String, frame: Rect? = nil) {
         let frame = frame ?? shown.frame
         let origin = Layout.partsOf(frame).rect
-        let onStage = Point(x: point.x + origin.x, y: point.y + origin.y)
+        let from = type == "down" ? Point(x: origin.x, y: origin.y) : downs[seat]?.origin
+        guard let from else { return }
+        let onStage = Point(x: point.x + from.x, y: point.y + from.y)
         if type == "down" {
             let edge = Layout.partsOf(frame).edges.first { $0.rect.contains(point) }?.edge
             let onBar = edge == nil && Layout.titleBarOf(frame, bar: bar).contains(point)
@@ -118,7 +123,7 @@ final class FrameView: NSView {
                 hand?.doubleClick(id, by: seat)
                 return
             }
-            downs[seat] = (onStage, edge, onBar)
+            downs[seat] = (onStage, from, edge, onBar)
             resizing[seat] = edge == nil ? nil : frame
             if edge == nil, !onBar { hand?.press(id, by: seat) }
             return
@@ -128,10 +133,22 @@ final class FrameView: NSView {
             hand?.resize(id, edge: edge, from: resizing[seat], by: by, phase: .changed, seat: seat)
             return
         }
+        if type == "move", let down = downs[seat], down.bar {
+            let by = Point(x: (onStage.x - down.at.x).rounded(), y: (onStage.y - down.at.y).rounded())
+            if !carrying.contains(seat) {
+                guard by != Point(x: 0, y: 0) else { return }
+                carrying.insert(seat)
+                hand?.move(id, .began, by: Point(x: 0, y: 0), pressed: nil, seat: seat)
+            }
+            hand?.move(id, .changed, by: by, pressed: nil, seat: seat)
+            return
+        }
         guard type == "up", let down = downs.removeValue(forKey: seat) else { return }
         let by = Point(x: (onStage.x - down.at.x).rounded(), y: (onStage.y - down.at.y).rounded())
         if let edge = down.edge {
             hand?.resize(id, edge: edge, from: resizing.removeValue(forKey: seat), by: by, phase: .ended, seat: seat)
+        } else if carrying.remove(seat) != nil {
+            hand?.move(id, .ended, by: by, pressed: nil, seat: seat)
         } else if down.bar {
             if by == Point(x: 0, y: 0) { hand?.press(id, by: seat) } else { hand?.move(id, by: by, seat: seat) }
         }
@@ -210,6 +227,14 @@ final class FrameView: NSView {
     private func machinePointed(_ event: NSEvent) {
         let at = pointOf(event)
         hand?.machinePointed(id, at: Point(x: at.x - Layout.shadow, y: at.y - Layout.shadow))
+    }
+
+    // The pointer of `event`, held from the person's press, from the top left of the frame as it was pressed.
+    private func heldPointOf(_ event: NSEvent) -> Point {
+        let at = pointOf(event)
+        let origin = Layout.partsOf(shown.frame).rect
+        guard let pressed = downs[Desktop.local]?.origin else { return at }
+        return Point(x: at.x + origin.x - pressed.x, y: at.y + origin.y - pressed.y)
     }
 
     private func pointOf(_ event: NSEvent) -> Point {
