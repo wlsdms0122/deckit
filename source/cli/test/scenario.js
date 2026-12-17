@@ -4076,15 +4076,14 @@ async function walk({
                 const keyed = /\[key ([^\],]*)/.exec(view?.line ?? '')?.[1].split(' ') ?? [];
                 return view && { id: view.id, rect: view.rect, responder: keyed.includes(you(lines).split(' ')[1]) };
             };
-            // The bar's bottom and the item's right edge on the desktop, where the seat reads them.
-            const barSeen = () => {
+            // The ref of the Notifications item where the seat reads the bar.
+            const bellRef = () => {
                 const bar = panelOf(desktopRead(), 'status-bar');
-                const item =
-                    bar &&
-                    elementsOf(bar.id).find(({ role, name }) => role === 'button' && /^Notifications\b/.test(name));
-                const rect = item && rectOf(reader.as('read', 'node', item.ref).split('\n')[0]);
                 return (
-                    bar && rect && { bottom: bar.rect.y + bar.rect.height, right: rect.x + rect.width, ref: item.ref }
+                    (bar &&
+                        elementsOf(bar.id).find(({ role, name }) => role === 'button' && /^Notifications\b/.test(name))
+                            ?.ref) ??
+                    null
                 );
             };
             const centerNow = async () =>
@@ -4122,7 +4121,7 @@ async function walk({
                 reader
                     ? reader.as('key', modifiers === META ? `Meta+${code}` : code)
                     : (await centerPage())?.key(code, code, modifiers, keyCode);
-            const pressBell = async () => (reader ? reader.as('press', barSeen()?.ref) : pressItem('notifications'));
+            const pressBell = async () => (reader ? reader.as('press', bellRef()) : pressItem('notifications'));
             const rowsNow = async () =>
                 reader
                     ? seatRows()
@@ -4136,9 +4135,8 @@ async function walk({
             await pressBell();
             const centerOpened = await until(async () => {
                 const [now, bar, rows] = [await centerNow(), (await capsuleNow()).bar, await rowsNow()];
-                const seen = reader && barSeen();
-                const right = reader ? seen?.right : bar && bellAt && bar.x + bellAt.x + bellAt.width;
-                const top = reader ? seen && seen.bottom + 8 : 60;
+                const right = bar && bellAt && bar.x + bellAt.x + bellAt.width;
+                const top = 60;
                 const high = rows && 4 + 32 + 4 + rows.high + 4 + 4;
                 const under = now &&
                     right &&
@@ -4152,7 +4150,13 @@ async function walk({
                 centerOpened &&
                     centerOpened.rows.titles.join() === NOTED.map(([, title]) => title).join() &&
                     bellAt?.name === 'Notifications, 2',
-                JSON.stringify({ centerOpened, center: await centerNow(), rows: await rowsNow(), bellAt })
+                JSON.stringify({
+                    centerOpened,
+                    center: await centerNow(),
+                    rows: await rowsNow(),
+                    bellAt,
+                    bar: (await capsuleNow()).bar,
+                })
             );
             // Its keys: the arrows move along the rows from the first, Command-Delete removes the row they are on,
             // and Return runs the row's command on its sender and takes it away; the item counts what is left.
@@ -4370,7 +4374,7 @@ async function walk({
                         ? Number(/^desktop (\d+)x/.exec(desktopRead()[0])?.[1])
                         : (await desktopLaid())?.rect.width;
                     const right = wide && wide - 8;
-                    const top = reader ? (barSeen()?.bottom ?? NaN) + 8 : 60;
+                    const top = 60;
                     return (
                         now &&
                         toast &&
