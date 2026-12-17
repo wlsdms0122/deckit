@@ -95,6 +95,38 @@ struct PartTests {
         ])
     }
 
+    @Test("a listbox reads as the web listbox does: by its name, each option by its name, the picked one selected")
+    func listboxReads() throws {
+        let reading = SurfaceReading(size: { CGSize(width: 200, height: 100) }) { _, _ in }
+        let root = DeckitListbox(
+            ["One", "Two"],
+            key: \.self,
+            active: .constant("Two"),
+            name: "Spaces",
+            label: { $0 }
+        ) { space, _ in
+            DeckitRow(space)
+        }
+        .frame(width: 200, alignment: .topLeading)
+        .coordinateSpace(.named(SurfaceReading.space))
+        .onPreferenceChange(ReadParts.self) { parts in
+            MainActor.assumeIsolated { reading.update(parts) }
+        }
+        let window = Self.window(NSHostingView(rootView: root))
+        defer { window.close() }
+
+        let outline = try #require(reading.answer("outline({})"))
+        let lines = try #require(Self.items(Self.member(outline, "lines")))
+        let read = lines.map { line in
+            [Self.member(line, "role"), Self.member(line, "name"), Self.member(line, "states")]
+        }
+        #expect(read.filter { $0[0] != .string("text") } == [
+            [.string("listbox"), .string("Spaces"), .array([])],
+            [.string("option"), .string("One"), .array([])],
+            [.string("option"), .string("Two"), .array([.string("selected")])]
+        ])
+    }
+
     @Test("the parts Mods uses read as the web parts do: each by its role, name and states, their words as text")
     func partsRead() throws {
         let reading = SurfaceReading(size: { CGSize(width: 400, height: 600) }) { _, _ in }
