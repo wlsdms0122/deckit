@@ -192,7 +192,8 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
                 desktop: attach.desktop,
                 stage: stage,
                 input: attach.input,
-                machine: machine
+                machine: machine,
+                surfaceViews: { [weak attach] in attach?.surfaceViews ?? [:] }
             ) { maker.open }
             driver.host = window?.window
             driver.start()

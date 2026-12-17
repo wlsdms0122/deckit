@@ -44,6 +44,17 @@ let package = Package(
             ],
             path: "deckit-wire/Sources/DeckitWire"
         ),
+        // The Mach calls of the surface carriers, in C: the app's end in DeckitNative, the process's in DeckitKit.
+        .target(
+            name: "DeckitMach",
+            path: "deckit-wire/Sources/DeckitMach",
+            sources: [
+                "DeckitMach.c"
+            ],
+            linkerSettings: [
+                .linkedLibrary("bsm")
+            ]
+        ),
         .target(
             name: "DeckitSystem",
             dependencies: [
@@ -92,7 +103,8 @@ let package = Package(
                 "Deck",
                 "Deckit",
                 "DeckitWire",
-                "DeckitSystem"
+                "DeckitSystem",
+                "DeckitMach"
             ],
             path: "deckit-native/Sources/DeckitNative"
         ),
@@ -112,7 +124,8 @@ let package = Package(
             name: "DeckitKit",
             dependencies: [
                 "Deck",
-                "DeckitWire"
+                "DeckitWire",
+                "DeckitMach"
             ],
             path: "deckit-kit/Sources/DeckitKit"
         ),
@@ -139,6 +152,14 @@ let package = Package(
                 "DeckitKit"
             ],
             path: "deckit-kit/Tests/WindowProbeWindow"
+        ),
+        // The surface probe, a native mod the test ships with the app, its executable placed as native/Mod.
+        .executableTarget(
+            name: "SurfaceProbeMod",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "deckit-kit/Tests/SurfaceProbeMod"
         ),
         // Packages' module, which deckit build places in that mod's folder as native/Package.
         .executableTarget(
@@ -271,6 +292,7 @@ let package = Package(
                 "DeckitSystem",
                 "DeckitWeb",
                 "DeckitNative",
+                "DeckitShell",
                 "DeckitKitFixture",
                 "DeckitKitModFixture"
             ],

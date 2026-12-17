@@ -121,6 +121,25 @@ struct WindowsTests {
         )
     }
 
+    @Test("a page that lays no content of its own has a surface in its window, closed with the window at its end")
+    func surface() async {
+        // Given
+        desktop.input("a")
+        page.laysContent = false
+        let opening = JSONValue.object(["name": .string("w"), "level": .string("normal")])
+        // When
+        _ = await page.ask(Channels.ShellWindow.open.name, opening, sync: true)
+        let shown = surfacesLaid()
+        let open = desktop.windowsNow().map(\.id)
+        passage.page(page, ended: .destroyed)
+        // Then
+        #expect(
+            shown.count == 1 && open == [1] && shown.allSatisfy(\.isClosed) && desktop.windowsNow().isEmpty
+                && surfacesLaid().isEmpty,
+            "a page that lays no content of its own has a surface in its window, closed with the window at its end"
+        )
+    }
+
     // MARK: - Private
     // Where a dialog stands in its window: its ask, its rect and whether it covers the whole content.
     private struct Standing: Equatable {
@@ -195,6 +214,15 @@ struct WindowsTests {
         stage.laid.flatMap { layer -> [Dialog<Int, Int>] in
             guard case let .page(page, _, _, _, _, _) = layer, let view = page as? WindowDialog else { return [] }
             return view.dialogs
+        }
+    }
+
+    // The surfaces laid as windows' contents of pages that lay none of their own.
+    private func surfacesLaid() -> [SurfaceView] {
+        stage.laid.compactMap { layer in
+            guard case let .page(page, _, _, _, _, _) = layer else { return nil }
+
+            return page as? SurfaceView
         }
     }
 

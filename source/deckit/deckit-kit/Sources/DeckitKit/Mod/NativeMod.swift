@@ -17,24 +17,11 @@ open class NativeMod {
 
     // MARK: - Public
     open func start(_ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {}
+    // Where the app stacks the shell over deckit, after start: what it shows. Its windows close before detach.
+    open func attach(_ shell: ShellHandle, _ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {}
     open func stop() async {}
     open func detach() async {}
     open func open() {}
 
-    // MARK: - Private
-}
-
-// What the layers hand a native mod's start beside its handle: `web` where the app puts the web engine on deckit.
-@MainActor
-public struct Frameworks {
-    // MARK: - Property
-    public let web: WebHandle?
-
-    // MARK: - Initializer
-    init(web: WebHandle?) {
-        self.web = web
-    }
-
-    // MARK: - Public
     // MARK: - Private
 }

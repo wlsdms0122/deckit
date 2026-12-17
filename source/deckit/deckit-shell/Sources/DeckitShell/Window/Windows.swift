@@ -5,17 +5,19 @@
 //  Created by JSilver on 12/4/26.
 //
 
-import Foundation
+import AppKit
 import Deck
 import DeckitWire
 import DeckitSystem
 import DeckitWeb
+import DeckitNative
 
 // The windows mods open, each a run's, on the desktop: a window's content is a document its mod's page opens beside
-// itself by the name the open answers (`allowSurface`), and it closes with the page's document. One window of a name
-// per run: opening the one open orders it front. Each page is told of its windows as they change, and of each it had
-// that closed, unless the page is what went. A web page a mod's page shows apart is shown in a window of the mod's
-// too, which no page is told of. One it lays in its page is of the window whose content it is laid over.
+// itself by the name the open answers (`allowSurface`), or for a page that lays no content of its own a surface the
+// shell makes, and it closes with the page's document. One window of a name per run: opening the one open orders it
+// front. Each page is told of its windows as they change, and of each it had that closed, unless the page is what
+// went. A web page a mod's page shows apart is shown in a window of the mod's too, which no page is told of. One it
+// lays in its page is of the window whose content it is laid over.
 @MainActor
 public final class Windows {
     // MARK: - Property
@@ -42,6 +44,10 @@ public final class Windows {
     var placeOf: (any Page) -> (over: AnyObject, frame: Rect)? = { _ in nil }
     // A page that opens a window is taken.
     var took: (any Page) -> Void = { _ in }
+    // A key down a surface's content did not take.
+    var unhandled: (NSEvent) -> Void = { _ in }
+    // The count the reader of a surface's content sealed, with the key of its reading.
+    var sealed: (any ReadPage, String, Int) -> Void = { _, _, _ in }
 
     private let desktop: Desktop
     private let allowSurface: Overlay.AllowSurface
@@ -65,6 +71,13 @@ public final class Windows {
     }
 
     // MARK: - Public
+    // The surface views the windows of pages that lay no content of their own show, by their windows' surface names.
+    var surfaceViews: [String: SurfaceView] {
+        Dictionary(uniqueKeysWithValues: windows.compactMap { id, held in
+            (held.surface as? SurfaceView).map { (Self.surfaceName(id), $0) }
+        })
+    }
+
     func bind(_ channels: LayerChannels) throws {
         self.channels = channels
         desktop.onState = { [weak self] id, state in self?.tell(id, state) }
@@ -85,6 +98,20 @@ public final class Windows {
             (Channels.ShellWindow.doubleClick, { [weak self] id, _ in self?.desktop.doubleClick(id) }),
             (Channels.ShellWindow.setTitle, { [weak self] id, told in
                 self?.desktop.setTitle(id, told["title"]?.string ?? "")
+            }),
+            (Channels.ShellSurface.reading, { [weak self] id, told in
+                guard let self, let surface = windows[id]?.surface as? SurfaceView,
+                    let key = told["reading"]?["key"]?.string,
+                    let count = told["reading"]?["count"]?.finite
+                else { return }
+                sealed(surface, key, Int(count))
+            }),
+            (Channels.ShellSurface.show, { [weak self] id, told in
+                guard let layers = (self?.windows[id]?.page as? any FramesPage)?.layers,
+                    told["carrier"]?.string == Layers.name,
+                    let context = told["context"]?.finite.flatMap({ UInt32(exactly: $0) })
+                else { return }
+                layers.shown(id, context: context)
             }),
             // An overlay window is on no stage of the desktop's: the desktop keeps no anchors of it.
             (Channels.ShellWindow.setAnchors, { [weak self] id, told in
@@ -209,14 +236,17 @@ public final class Windows {
         let held = Held(id: id, page: page, name: name)
         windows[id] = held
         closesWith(page)
-        _ = allowSurface(page, Self.surfaceName(id)) { [weak self, weak held] surface in
-            guard let self, let held, windows[id] === held else { return surface.close() }
-            held.surface = surface
-            desktop.setContent(id, surface)
+        if page.laysContent {
+            _ = allowSurface(page, Self.surfaceName(id)) { [weak self, weak held] surface in
+                guard let self, let held, windows[id] === held else { return surface.close() }
+                held.surface = surface
+                desktop.setContent(id, surface)
+            }
         }
         let number = { (field: String) in options[field]?.finite }
         let size = Size(width: number("width") ?? Self.size.width, height: number("height") ?? Self.size.height)
-        if level == "panel" {
+        switch level {
+        case "panel":
             desktop.openPanel(
                 id,
                 mod: mod,
@@ -227,9 +257,7 @@ public final class Windows {
                 anchor: anchor,
                 activates: activates
             )
-            return Self.answer(id)
-        }
-        if level == "overlay" {
+        case "overlay":
             desktop.openFloating(
                 id,
                 mod: mod,
@@ -238,19 +266,48 @@ public final class Windows {
                 size: size,
                 activates: activates
             )
-            return Self.answer(id)
+        default:
+            desktop.open(
+                id,
+                mod: mod,
+                name: name,
+                page: page as? any StagePage,
+                size: size,
+                minimum: Size(width: number("minWidth") ?? 0, height: number("minHeight") ?? 0),
+                bar: Self.barOf(options),
+                title: options["title"]?.string ?? "",
+                activates: activates
+            )
         }
-        desktop.open(
-            id,
-            mod: mod,
-            name: name,
-            page: page as? any StagePage,
-            size: size,
-            minimum: Size(width: number("minWidth") ?? 0, height: number("minHeight") ?? 0),
-            bar: Self.barOf(options),
-            title: options["title"]?.string ?? "",
-            activates: activates
-        )
+        if !page.laysContent {
+            let carried = page as? any FramesPage
+            let carrier: (any SurfaceCarrier)? = carried?.layers.map { $0 as any SurfaceCarrier } ?? carried?.frames
+            let surface = SurfaceView(id: id, carrier: carrier) { [weak self, weak page] size, scale in
+                guard let self, let page, !page.isGone else { return }
+                let told: JSONValue = .object([
+                    "id": .number(Double(id)),
+                    "width": .number(Double(size.width)),
+                    "height": .number(Double(size.height)),
+                    "scale": .number(Double(scale))
+                ])
+                try? channels?.tell(page, on: Channels.ShellSurface.size, told)
+            }
+            surface.onInput = { [weak self, weak page] event, seat in
+                guard let channels = self?.channels, let page, !page.isGone else { return false }
+                let told: JSONValue = .object(["id": .number(Double(id)), "seat": .string(seat), "event": event])
+                let answer = try? await channels.ask(page, on: Channels.ShellSurface.input, told, timeout: 2)
+                guard case let .object(members)? = answer, case .bool(true)? = members["taken"] else { return false }
+                return true
+            }
+            surface.onRead = { [weak self, weak page] call in
+                guard let channels = self?.channels, let page, !page.isGone else { return nil }
+                let told: JSONValue = .object(["id": .number(Double(id)), "call": .string(call)])
+                return try? await channels.ask(page, on: Channels.ShellSurface.read, told, timeout: 2)
+            }
+            surface.onUnhandled = { [weak self] event in self?.unhandled(event) }
+            held.surface = surface
+            desktop.setContent(id, surface)
+        }
 
         return Self.answer(id)
     }

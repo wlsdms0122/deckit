@@ -1,0 +1,9 @@
+id = "surface-probe"
+name = "Surface Probe"
+version = "1.0.0"
+api = "1.0.0"
+native = true
+main = "native/Mod"
+
+[permissions]
+"system.main-process" = "to run as a native mod, whose window shows a SwiftUI view"

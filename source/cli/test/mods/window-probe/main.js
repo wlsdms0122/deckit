@@ -34,6 +34,12 @@ class WindowProbe {
                 (error) => (marks.loaded = 'failed: ' + error.message)
             )
         );
+        document.addEventListener('test-quit', ({ detail: id }) =>
+            shell.mods.quit(id).then(
+                () => (marks.quit = id),
+                (error) => (marks.quit = 'failed: ' + error.message)
+            )
+        );
         document.addEventListener('test-apps', async () => {
             const apps = await shell.mods.list();
             marks.apps = JSON.stringify(apps.map(({ id, open, attention }) => ({ id, open, attention })));

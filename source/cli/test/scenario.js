@@ -10,6 +10,7 @@ const READ = require('./read.js');
 const KIT = require('./kit.js');
 const VIEWS = require('./views.js');
 const OUTSIDE = require('./outside.js');
+const { readPng } = require('./png.js');
 
 // A user `id` named `name` sat from a terminal at the app whose folder is `home`, unasked, as outside.js's seats sit:
 // `{ as, leaves }`, `as(...words)` what `deckit seat <words> --as <id>` prints, and `leaves()` the seat detached and
@@ -52,6 +53,10 @@ const PROBE = 'window-probe';
 // The probe's native module: the core package's product, built where the test's builds go, and its name in the mod.
 const PROBE_MODULE = { product: 'WindowProbeWindow', name: 'Window' };
 const TEST_APPS = 5;
+// The surface probe, a native mod the test ships with the app on the native host, its executable the core package's
+// product placed at native/Mod in its folder.
+const SURFACE_PROBE = 'surface-probe';
+const SURFACE_PROBE_MODULE = { product: 'SurfaceProbeMod', name: 'Mod' };
 // The test's own mods the person opens from the window probe's page, and no work asks for them.
 const OPENED = ['broker-user', 'broker-refused', 'open-user', 'window-user', 'web-user'];
 const LINES = 'lines.txt';
@@ -95,12 +100,14 @@ const TOAST = {
     actions: [{ title: 'Later', command: 'noted', args: { word: 'later' } }],
 };
 
-function seed({ data, files, app }) {
+function seed({ data, files, app, host = 'electron' }) {
     const mods = path.join(data, 'deckit', 'mods');
     fs.cpSync(path.join(__dirname, 'mods'), mods, { recursive: true });
-    fs.rmSync(path.join(mods, PROBE), { recursive: true });
+    for (const shipped of [PROBE, SURFACE_PROBE]) fs.rmSync(path.join(mods, shipped), { recursive: true });
     fs.renameSync(path.join(mods, JOINS), path.join(data, JOINS));
     shipProbe({ app });
+    // Electron runs no native mod: the surface probe is shipped only to the native app.
+    if (host === 'swift') shipSurfaceProbe({ app });
     const next = path.join(data, NEXT_CHILD);
     fs.cpSync(path.join(__dirname, 'mods', 'region-child'), next, { recursive: true });
     fs.appendFileSync(path.join(next, 'main.js'), '// The next revision.\n');
@@ -174,19 +181,31 @@ function seed({ data, files, app }) {
 // The window probe, shipped with the app assembled in `app` after the mods it ships, a system mod: what it asks for is
 // granted only to one. Its native module is built and placed at native/<name> in its folder.
 function shipProbe({ app }) {
-    const folder = path.join(app, 'deckit', 'mods', PROBE);
-    fs.cpSync(path.join(__dirname, 'mods', PROBE), folder, { recursive: true });
+    shipWithModule({ app, id: PROBE, module: PROBE_MODULE });
+}
+
+// The surface probe, shipped with the app assembled in `app` as the window probe is: a native mod runs only with
+// system.main-process, granted only to a system mod.
+function shipSurfaceProbe({ app }) {
+    shipWithModule({ app, id: SURFACE_PROBE, module: SURFACE_PROBE_MODULE });
+}
+
+// The test's mod `id` shipped with the app assembled in `app`, listed in its ships, with the core package's product
+// `module.product` built and placed at native/<module.name> in its folder.
+function shipWithModule({ app, id, module }) {
+    const folder = path.join(app, 'deckit', 'mods', id);
+    fs.cpSync(path.join(__dirname, 'mods', id), folder, { recursive: true });
     const core = path.join(__dirname, '..', '..', 'deckit');
     const scratch = path.join(__dirname, '..', '..', '..', '.build', 'core-test');
-    const swift = ['--quiet', '--package-path', core, '--scratch-path', scratch, '--product', PROBE_MODULE.product];
+    const swift = ['--quiet', '--package-path', core, '--scratch-path', scratch, '--product', module.product];
     execFileSync('swift', ['build', ...swift], { stdio: 'inherit' });
     const bin = execFileSync('swift', ['build', '--show-bin-path', ...swift], { encoding: 'utf8' }).trim();
     fs.mkdirSync(path.join(folder, 'native'), { recursive: true });
-    fs.copyFileSync(path.join(bin, PROBE_MODULE.product), path.join(folder, 'native', PROBE_MODULE.name));
-    fs.chmodSync(path.join(folder, 'native', PROBE_MODULE.name), 0o755);
+    fs.copyFileSync(path.join(bin, module.product), path.join(folder, 'native', module.name));
+    fs.chmodSync(path.join(folder, 'native', module.name), 0o755);
     const listed = path.join(app, 'config', 'ships.json');
     const ships = JSON.parse(fs.readFileSync(listed, 'utf8'));
-    fs.writeFileSync(listed, JSON.stringify([...ships, PROBE], null, 4) + '\n');
+    fs.writeFileSync(listed, JSON.stringify([...ships, id], null, 4) + '\n');
 }
 
 // NATIVE_VERSION with the probe's module and version 1 written beside it, and its next revision at NATIVE_NEXT, whose
@@ -341,6 +360,11 @@ async function walk({
     desktopKey,
     endDesktop,
     endCore,
+    host,
+    surfacePicture,
+    surfaceKill,
+    mouseAt,
+    putInput,
 }) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
     const { stagePicture } = local;
@@ -544,12 +568,13 @@ async function walk({
                 windowsAtStart.at(-1).key,
             JSON.stringify(windowsAtStart.map(({ mod, key }) => mod + (key ? ' key' : '')))
         );
-        // Every app mod, the shipped ones and the test's, open or not, and no accessory, each open marked.
+        // Every app mod, the shipped ones and the test's, the surface probe among them on the native host, open or not,
+        // and no accessory, each open marked.
         const apps = await appsNow();
         const ids = apps.map(({ id }) => id);
         check(
             `the apps are the ${SHIPPED.length} shipped and the ${TEST_APPS} of the test's, and no accessory`,
-            ids.length === SHIPPED.length + TEST_APPS &&
+            ids.length === SHIPPED.length + TEST_APPS + (host === 'swift' ? 1 : 0) &&
                 [...SHIPPED, PROBE, 'region-parent', 'window-user', 'web-user', BROKEN].every((id) =>
                     ids.includes(id)
                 ) &&
@@ -3309,8 +3334,308 @@ async function walk({
         check(
             'a mod with a main process module, its next revision installed and restarted from Settings, runs its new code',
             nativeBefore === '1 1' && nativeInstalled === NATIVE_VERSION && nativeAfter === '2 2',
-            JSON.stringify({ nativeBefore: nativeBefore ?? null, nativeInstalled, nativeAfter: nativeAfter || (await versionOf()) })
+            JSON.stringify({
+                nativeBefore: nativeBefore ?? null,
+                nativeInstalled,
+                nativeAfter: nativeAfter || (await versionOf()),
+            })
         );
+        // A native mod launched from the probe's page opens its window on the desktop, and a picture of the window's
+        // surface shows its SwiftUI view: the left half one colour, the right half another. Its zoom button, pressed by a
+        // seat, fills the tile area with it, and a picture at its new size shows the halves at that size.
+        // Electron runs no native mod (the seed ships none to it): the check runs on the native host only.
+        if (host === 'swift') {
+            const nativeWindow = async () => (await windowsNow()).find(({ mod }) => mod === SURFACE_PROBE);
+            await probe.evaluate(
+                `delete document.documentElement.dataset.loaded; document.dispatchEvent(new CustomEvent('test-load', { detail: ['${SURFACE_PROBE}'] }))`
+            );
+            const nativeOpened = await until(nativeWindow, 8000);
+            check(
+                'a native mod launched opens its window on the desktop',
+                !!nativeOpened,
+                JSON.stringify({ loaded: await mark(probe, 'loaded'), windows: await windowsNow() })
+            );
+            const halvesAt = async (rect, id = nativeOpened?.id) => {
+                const picture = await surfacePicture(`deckit-window-${id}`);
+                if (typeof picture !== 'string') return { error: picture?.error };
+                const { width, height, pixels } = readPng(Buffer.from(picture, 'base64'));
+                const at = (x, y) => [...pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)];
+                const scale = width / rect.width;
+                const middle = Math.round(height / 2);
+                const colours = [width / 4, width / 2 - 3, width / 2 + 2, (width * 3) / 4].map((x) =>
+                    at(Math.round(x), middle)
+                );
+                const like = (colour, expected) => colour.every((byte, index) => Math.abs(byte - expected[index]) <= 4);
+                const halves =
+                    like(colours[0], [0x20, 0x60, 0xc0]) &&
+                    like(colours[1], [0x20, 0x60, 0xc0]) &&
+                    like(colours[2], [0xe0, 0xa0, 0x20]) &&
+                    like(colours[3], [0xe0, 0xa0, 0x20]);
+                const sized = scale >= 1 && Math.abs(height - rect.height * scale) <= 2;
+                return { ok: halves && sized, width, height, rect, colours };
+            };
+            const drawn = await until(async () => {
+                const halves = nativeOpened && (await halvesAt(nativeOpened.rect));
+                return halves?.ok && halves;
+            }, 5000);
+            check(
+                "a native mod's window shows its SwiftUI view, the left half one colour and the right half another",
+                !!drawn,
+                JSON.stringify(drawn || (nativeOpened && (await halvesAt(nativeOpened.rect))))
+            );
+            const keyBeforeZoom = await keyMod();
+            const zoomer = await sitting(home, 'native-reader', 'Native Reader');
+            zoomer.as('press', `w${nativeOpened?.id}.zoom`);
+            const zoomedNative = await until(async () => {
+                const now = await nativeWindow();
+                return now && now.rect.width !== nativeOpened?.rect.width && now;
+            }, 3000);
+            const redrawn = await until(async () => {
+                const halves = zoomedNative && (await halvesAt(zoomedNative.rect));
+                return halves?.ok && halves.width !== drawn?.width && halves;
+            }, 5000);
+            check(
+                "a native mod's window resized shows its view laid at the new size",
+                !!redrawn,
+                JSON.stringify({
+                    key: keyBeforeZoom,
+                    before: drawn,
+                    after: redrawn || (zoomedNative && (await halvesAt(zoomedNative.rect))),
+                    window: zoomedNative || (await nativeWindow()),
+                })
+            );
+            await zoomer.leaves();
+            // Its button and field take input, the probe titling its window `clicks <n>, text <text>`: a click of the
+            // machine's pointer on the button counts and makes it key, where the tile chord moves it; a seat's press
+            // put into its surface counts too, and text typed into the field, by a seat and by the machine, arrives.
+            const surface = `deckit-window-${nativeOpened?.id}`;
+            const titled = (title) => until(async () => (await nativeWindow())?.title === title, 3000);
+            const seated = (event) => putInput(surface, { ...event, source: 'native-input' });
+            const seatClick = async (x, y) => {
+                await seated({ event: 'pointer', type: 'down', x, y });
+                await seated({ event: 'pointer', type: 'up', x, y });
+            };
+            const beforeClick = await nativeWindow();
+            for (const type of ['down', 'up']) {
+                await mouseAt(type, { x: (beforeClick?.rect.x ?? 0) + 50, y: (beforeClick?.rect.y ?? 0) + 25 });
+            }
+            check(
+                "a native mod's window takes a click of the machine's pointer on its button",
+                await titled('clicks 1, text '),
+                JSON.stringify(await nativeWindow())
+            );
+            const beforeTile = await nativeWindow();
+            await desktopKey('ArrowLeft', 'ArrowLeft', CTRL | ALT);
+            const tiled = await until(async () => {
+                const now = await nativeWindow();
+                return now && (now.rect.x !== beforeTile?.rect.x || now.rect.width !== beforeTile?.rect.width) && now;
+            }, 3000);
+            check(
+                "the tile chord moves a native mod's window while it is key",
+                !!tiled,
+                JSON.stringify({ before: beforeTile, after: await nativeWindow() })
+            );
+            await seatClick(50, 25);
+            check(
+                "a native mod's window takes a seat's press on its button",
+                await until(async () => (await nativeWindow())?.title.startsWith('clicks 2,'), 3000),
+                JSON.stringify(await nativeWindow())
+            );
+            await seatClick(180, 25);
+            await seated({ event: 'key', type: 'down', key: 'a', code: 'KeyA' });
+            await seated({ event: 'key', type: 'up', key: 'a', code: 'KeyA' });
+            await desktopKey('b', 'KeyB');
+            check(
+                "a native mod's window takes text typed into its field, by a seat and by the machine",
+                await until(async () => (await nativeWindow())?.title.endsWith('text ab'), 3000),
+                JSON.stringify(await nativeWindow())
+            );
+            // A seat reads the window's content as it reads a page's, the button and the field the probe marks each a
+            // line with its name and a ref, and a press by the button's ref counts.
+            const nativeReader = await sitting(home, 'native-surface-reader', 'Native Surface Reader');
+            const readNative = () => nativeReader.as('read', 'window', `w${nativeOpened?.id}`);
+            const lineOf = (read, pattern) => read.split('\n').find((line) => pattern.test(line));
+            const nativeRead = await until(() => {
+                const read = readNative();
+                return lineOf(read, /\bbutton\b.*\bPress\b/) && lineOf(read, /\btextbox\b.*\bText\b/) && read;
+            }, 3000);
+            check(
+                "a seat reads a native mod's window, its button and its field each by name",
+                !!nativeRead,
+                readNative()
+            );
+            const pressLine = nativeRead ? lineOf(nativeRead, /\bbutton\b.*\bPress\b/) : '';
+            const pressRef = pressLine.trim().split(' ').at(-1);
+            const pressed = nativeReader.as('press', pressRef);
+            check(
+                "a seat's press by the ref of a native mod's button counts",
+                await until(async () => (await nativeWindow())?.title.startsWith('clicks 3,'), 3000),
+                JSON.stringify({ ref: pressRef, pressed, window: await nativeWindow() })
+            );
+            // A seat presses the field by its ref and types: the field's node answers the typed value and its selection.
+            const fieldLine = nativeRead ? lineOf(nativeRead, /\btextbox\b.*\bText\b/) : '';
+            const fieldRef = fieldLine.trim().split(' ').at(-1);
+            nativeReader.as('press', fieldRef);
+            nativeReader.as('type', 'Seen');
+            const fieldNode = () => {
+                try {
+                    return JSON.parse(nativeReader.as('read', 'node', fieldRef, '--json'));
+                } catch {
+                    return null;
+                }
+            };
+            const typedNode = await until(() => {
+                const node = fieldNode();
+                const value = node?.node?.states?.find((state) => state.startsWith('value '));
+                return value?.includes('Seen') && node.selection && node;
+            }, 3000);
+            check(
+                "a seat's node of a native field it typed in answers its value and its selection",
+                !!typedNode,
+                JSON.stringify({ ref: fieldRef, node: fieldNode() })
+            );
+            // A press on the probe's menu button opens its menu over the content, past the toolbar that clips its row:
+            // a seat reads the menu and its items and presses one by its ref, and the menu runs it and closes.
+            const menuLine = nativeRead ? lineOf(nativeRead, /\bbutton\b.*\bMenu\b/) : '';
+            const menuRef = menuLine.trim().split(' ').at(-1);
+            const menuPressed = nativeReader.as('press', menuRef);
+            const menuRead = await until(() => {
+                const read = readNative();
+                return lineOf(read, /\bmenu\b.*\bMenu\b/) && lineOf(read, /\bmenuitem\b.*\bBeta\b/) && read;
+            }, 3000);
+            check(
+                "a seat's press on a native mod's menu button opens its menu, read with its items",
+                !!menuRead,
+                JSON.stringify({ ref: menuRef, pressed: menuPressed, read: readNative() })
+            );
+            const betaLine = menuRead ? lineOf(menuRead, /\bmenuitem\b.*\bBeta\b/) : '';
+            const betaRef = betaLine.trim().split(' ').at(-1);
+            const betaPressed = nativeReader.as('press', betaRef);
+            const chosen = await titled('menu Beta');
+            const closed = await until(() => {
+                const read = readNative();
+                return !lineOf(read, /\bmenuitem\b/) && read;
+            }, 3000);
+            check(
+                "a seat's press by the ref of a native menu's item runs it and closes the menu",
+                !!chosen && !!closed,
+                JSON.stringify({ ref: betaRef, pressed: betaPressed, window: await nativeWindow(), read: readNative() })
+            );
+            // A seat's press on the probe's Move button moves its red block from 10 to 370 points across in three
+            // seconds: its animation lays the surface's content out each frame, so pictures taken meanwhile show it
+            // at places between, the last at its end, with no mark on it.
+            const blockAt = async () => {
+                const window = await nativeWindow();
+                const picture = window && (await surfacePicture(`deckit-window-${window.id}`));
+                if (typeof picture !== 'string') return null;
+                const { width, height, pixels } = readPng(Buffer.from(picture, 'base64'));
+                const scale = width / window.rect.width;
+                const row = Math.round(270 * scale);
+                if (row >= height) return null;
+                for (let x = 0; x < width; x += 1) {
+                    const at = (row * width + x) * 4;
+                    if (pixels[at] > 200 && pixels[at + 1] < 60 && pixels[at + 2] < 60) return Math.round(x / scale);
+                }
+                return null;
+            };
+            const blockBefore = await blockAt();
+            await seatClick(40, 235);
+            const blockPlaces = [];
+            const sweepEnd = Date.now() + 3800;
+            while (Date.now() < sweepEnd) {
+                blockPlaces.push(await blockAt());
+                await sleep(100);
+            }
+            const blockBetween = new Set(blockPlaces.filter((x) => x > 10 && x < 370));
+            check(
+                "a native mod's animation is drawn as it runs: pictures show its block between, then at its end",
+                blockBefore === 10 && blockBetween.size >= 2 && blockPlaces.at(-1) === 370,
+                JSON.stringify({ before: blockBefore, places: blockPlaces })
+            );
+            // The window, moved by a drag of its title bar, is left at a frame. Its process killed, as a crash ends it,
+            // the run crashes and the window closes, the app and its other windows going on. The mod is no background
+            // mod, so whether it runs again is its asker's: launched again it runs in a new process, whose window
+            // opens at the frame the one before was left at, drawn anew, and a seat's press on it counts.
+            const movedFrom = await nativeWindow();
+            const grip = movedFrom && { x: movedFrom.rect.x + movedFrom.rect.width - 60, y: movedFrom.rect.y - 20 };
+            if (grip) {
+                await mouseAt('down', grip);
+                for (let step = 1; step <= 6; step++) {
+                    await mouseAt('dragged', { x: grip.x - step * 10, y: grip.y + step * 6 });
+                }
+                await mouseAt('up', { x: grip.x - 60, y: grip.y + 36 });
+            }
+            const movedNative = await until(async () => {
+                const now = await nativeWindow();
+                return now && now.rect.y !== movedFrom?.rect.y && now;
+            }, 3000);
+            check(
+                "a native mod's window is moved by a drag of its title bar",
+                !!movedNative,
+                JSON.stringify({ grip, before: movedFrom, after: await nativeWindow() })
+            );
+            const others = async () =>
+                (await windowsNow()).filter(({ mod }) => mod !== SURFACE_PROBE).map(({ id }) => id);
+            const othersBefore = await others();
+            const appBefore = await probe.evaluate('location.href');
+            const killed = movedNative ? await surfaceKill(`deckit-window-${movedNative.id}`) : null;
+            const nativeClosed = await until(
+                async () => !(await windowsNow()).some(({ id }) => id === movedNative?.id),
+                3000
+            );
+            check(
+                "a native mod's window closes when its process is killed",
+                !!movedNative && nativeClosed,
+                JSON.stringify({ killed, windows: await windowsNow() })
+            );
+            await probe.evaluate(
+                `delete document.documentElement.dataset.loaded; document.dispatchEvent(new CustomEvent('test-load', { detail: ['${SURFACE_PROBE}'] }))`
+            );
+            const reopened = await until(async () => {
+                const now = await nativeWindow();
+                return now && now.id !== movedNative?.id && now;
+            }, 8000);
+            const othersAfter = await others();
+            const appAfter = await probe.evaluate('location.href');
+            const goneOn = othersBefore.every((id) => othersAfter.includes(id)) && !!appAfter && appAfter === appBefore;
+            check(
+                "a native mod's run whose process is killed, launched again, comes back, the app and its windows going on",
+                !!reopened && goneOn,
+                JSON.stringify({ reopened, othersBefore, othersAfter, appBefore, appAfter })
+            );
+            check(
+                "a native mod's window opened again stands at the frame it was left at",
+                !!reopened && near(reopened.rect, movedNative?.rect),
+                JSON.stringify({ left: movedNative?.rect, now: reopened?.rect })
+            );
+            const drawnAgain = await until(async () => {
+                const halves = reopened && (await halvesAt(reopened.rect, reopened.id));
+                return halves?.ok && halves;
+            }, 5000);
+            check(
+                "a native mod's window opened again shows its view, drawn by its new process",
+                !!drawnAgain,
+                JSON.stringify(drawnAgain || (reopened && (await halvesAt(reopened.rect, reopened.id))))
+            );
+            const readAgain = () => nativeReader.as('read', 'window', `w${reopened?.id}`);
+            const againRead = await until(() => {
+                const read = readAgain();
+                return lineOf(read, /\bbutton\b.*\bPress\b/) && read;
+            }, 3000);
+            const againLine = againRead ? lineOf(againRead, /\bbutton\b.*\bPress\b/) : '';
+            const againRef = againLine.trim().split(' ').at(-1);
+            const againPressed = againRef ? nativeReader.as('press', againRef) : null;
+            check(
+                "a seat's press on a native mod's window opened again counts",
+                await until(async () => (await nativeWindow())?.title.startsWith('clicks 1,'), 3000),
+                JSON.stringify({ ref: againRef, pressed: againPressed, window: await nativeWindow() })
+            );
+            await nativeReader.leaves();
+            await probe.evaluate(
+                `delete document.documentElement.dataset.quit; document.dispatchEvent(new CustomEvent('test-quit', { detail: '${SURFACE_PROBE}' }))`
+            );
+            await until(async () => !(await nativeWindow()), 4000);
+        }
         // A mod installed and launched that sets an item joins the status bar: a glyph's item left of the clock, the
         // capsule wider by it and a gap. What it sets anew is drawn and named, and an item of another shape is refused.
         const unjoined = await capsuleNow();

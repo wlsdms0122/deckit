@@ -28,12 +28,40 @@ public enum Put {
         }
 
         let kind: Kind
-        let point: CGPoint
+        public let point: CGPoint
         let button: Int
         let buttons: [Int]?
         let modifiers: NSEvent.ModifierFlags
         let count: Int
         let delta: CGVector
+
+        // MARK: - Public
+        // The event of the machine's pointer this is at `location` in the window `number`: none for a scroll.
+        public func event(at location: CGPoint, window number: Int) -> NSEvent? {
+            let held = buttons ?? []
+            let type: NSEvent.EventType? = switch (kind, button) {
+            case (.down, 0): .leftMouseDown
+            case (.down, 2): .rightMouseDown
+            case (.down, _): .otherMouseDown
+            case (.up, 0): .leftMouseUp
+            case (.up, 2): .rightMouseUp
+            case (.up, _): .otherMouseUp
+            case (.move, _): held.contains(0) ? .leftMouseDragged : held.contains(2) ? .rightMouseDragged : .mouseMoved
+            case (.scroll, _): nil
+            }
+            guard let type else { return nil }
+            return NSEvent.mouseEvent(
+                with: type,
+                location: location,
+                modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: number,
+                context: nil,
+                eventNumber: 0,
+                clickCount: max(count, kind == .move ? 0 : 1),
+                pressure: kind == .down ? 1 : 0
+            )
+        }
     }
 
     // A key pressed or let go, typing `key`, with `modifiers` held.
@@ -43,6 +71,29 @@ public enum Put {
         let key: String
         let modifiers: NSEvent.ModifierFlags
         let isRepeat: Bool
+
+        // MARK: - Public
+        // The event of the machine's keyboard this is in the window `number`: a change of the modifiers for a key that
+        // is one.
+        @MainActor public func event(window number: Int) -> NSEvent? {
+            let modifier = Put.modifierKeys[code.name]
+            let type: NSEvent.EventType = modifier != nil ? .flagsChanged : isDown ? .keyDown : .keyUp
+            let characters = modifier != nil ? "" : WebPageView.characters[key] ?? key
+            var flags = modifiers
+            if let modifier { if isDown { flags.insert(modifier) } else { flags.remove(modifier) } }
+            return NSEvent.keyEvent(
+                with: type,
+                location: .zero,
+                modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: number,
+                context: nil,
+                characters: characters,
+                charactersIgnoringModifiers: characters,
+                isARepeat: isRepeat,
+                keyCode: code.value
+            )
+        }
     }
 
     // Text committed, the composition as it is now, and the composition committed as it is or given up.

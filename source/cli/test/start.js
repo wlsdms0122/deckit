@@ -27,11 +27,12 @@ function listing(folder) {
     return fs.existsSync(folder) ? fs.readdirSync(folder) : [];
 }
 
-// `seed({ data, files, app })` writes what the app finds as it starts; `shots` is where the client's pictures go, `log`
-// the app's log, `port` its main process's inspector's, and `limit` how long the process may run, in ms. What the app
-// was started with and the client's calls, with `endCore()`, which kills the app's core as a crash would, `logged()`,
-// the app's log so far, `home`, the app's folder, `id`, the id it runs under, and `stop()`. `host` is the app's:
-// `electron`, or `swift`, the native app, driven through its driver socket (driver.js) on `port`.
+// `seed({ data, files, app, host })` writes what the app finds as it starts, for the host given; `shots` is where the
+// client's pictures go, `log` the app's log, `port` its main process's inspector's, and `limit` how long the process
+// may run, in ms. What the app was started with and the client's calls, with `endCore()`, which kills the app's core
+// as a crash would, `logged()`, the app's log so far, `home`, the app's folder, `id`, the id it runs under, `stop()`
+// and `host`, the app's: `electron`, or `swift`, the native app, driven through its driver socket (driver.js) on
+// `port`.
 function start({ seed, shots, log, port, limit, host = 'electron' }) {
     if (host === 'swift') return startNative({ seed, shots, log, port, limit });
     const archive = APP.builtArchive();
@@ -66,7 +67,7 @@ function start({ seed, shots, log, port, limit, host = 'electron' }) {
         devtools.close();
         app.stop();
     };
-    return { ...devtools, endCore, logged, home: path.join(data, 'deckit'), data, files, id, stop };
+    return { ...devtools, endCore, logged, home: path.join(data, 'deckit'), data, files, id, stop, host: 'electron' };
 }
 
 // The native app, made from the archive (native.js), started as a child that is never the active app, ended with
@@ -79,7 +80,7 @@ function startNative({ seed, shots, log, port, limit }) {
     const held = fs.realpathSync(fs.mkdtempSync(path.join(base, 'deckit-test-files-')));
     const files = path.join(held, 'deckit-test-files');
     fs.mkdirSync(files);
-    seed({ data, files, app: folder });
+    seed({ data, files, app: folder, host: 'swift' });
     const devtools = driver.connect({ port, shots });
     const output = fs.openSync(log, 'w');
     const env = { ...process.env, DECKIT_DATA: data, DECKIT_INACTIVE: '1', DECKIT_DRIVER: String(port) };
@@ -102,7 +103,7 @@ function startNative({ seed, shots, log, port, limit }) {
     const logged = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '');
     process.env.DECKIT_DATA = data;
     const { id } = require(path.join(folder, 'config', 'config.js')).config;
-    return { ...devtools, logged, home: path.join(data, 'deckit'), data, files, id, stop };
+    return { ...devtools, logged, home: path.join(data, 'deckit'), data, files, id, stop, host: 'swift' };
 }
 
 module.exports = { start };

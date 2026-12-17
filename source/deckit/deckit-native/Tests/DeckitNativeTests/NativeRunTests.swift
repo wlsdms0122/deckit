@@ -5,13 +5,17 @@
 //  Created by JSilver on 12/4/26.
 //
 
+import AppKit
 import Foundation
+import IOSurface
 import Network
+import QuartzCore
 import Testing
 import Deck
 import Deckit
 import DeckitSystem
 import DeckitWire
+import DeckitShell
 @testable import DeckitWeb
 @testable import DeckitNative
 
@@ -40,6 +44,7 @@ struct NativeRunTests {
     private let log: Log
     private let passage: Passage
     private let maker: NativeMaking
+    private let lines = ProcessLines()
     // The services each runner carries its connections through, kept while the test lasts.
     private let services = Services()
 
@@ -47,7 +52,8 @@ struct NativeRunTests {
     init() {
         log = Log(folder: root.appending(path: "logs"), name: "test")
         passage = Passage(identity: identity, log: log)
-        maker = NativeMaking(maker: web, passage: passage, grace: .milliseconds(200), log: { _, _ in })
+        let lines = lines
+        maker = NativeMaking(maker: web, passage: passage, grace: .milliseconds(200), layered: false, log: lines.add)
     }
 
     // MARK: - Test
@@ -372,7 +378,7 @@ struct NativeRunTests {
             "web https://example.com/ true",
             "file /a b/c#d false",
             "show t b false",
-            "web https://example.com/ true",
+            "web https://example.com/ true"
         ])
         for member in ["write", "read", "open", "list", "onChange", "show"] {
             #expect(refused[JSONName(member)] == .string("NOT_PERMITTED"), "\(member)")
@@ -451,7 +457,256 @@ struct NativeRunTests {
         await web.erase("n")
     }
 
+    @Test("a mod made with the kit opens a window as it attaches where the shell is stacked, closed at its run's end")
+    func kitWindows() async throws {
+        // Given
+        let sut = try await runner(["s": "kit windows"])
+        let records = Records(core: core, passage: passage, identity: identity)
+        let setup = Setup(passage: passage, identity: identity)
+        setup.stack(Layer(name: "shell"))
+        var opened: [[JSONName: JSONValue]] = []
+        var closed: [[JSONName: JSONValue]] = []
+        try passage.layerChannels.answer(Channels.ShellWindow.open) { payload, _ in
+            opened.append(payload)
+            return .object(["id": .number(7), "surface": .string("deckit-window-7")])
+        }
+        try passage.layerChannels.hear(Channels.ShellWindow.close) { payload, _ in closed.append(payload) }
+
+        // When
+        try await sut.launch("s")
+        let window = try await record("s", "window")
+        let closedBefore = closed
+        try await sut.quit("s")
+        try await until { !closed.isEmpty }
+
+        // Then
+        #expect(opened.map { $0["name"] } == [.string("main")])
+        #expect(window == .number(7))
+        #expect(closedBefore.isEmpty)
+        #expect(closed == [["id": .number(7)]])
+        withExtendedLifetime((records, setup)) {}
+        await sut.end()
+        await maker.endAll()
+    }
+
+    @Test("a mod made with the kit renders its SwiftUI view over the frames carrier, held by the app at its size")
+    func kitFrames() async throws {
+        // Given
+        let sut = try await runner(["s": "kit frames"])
+        let records = Records(core: core, passage: passage, identity: identity)
+        let setup = Setup(passage: passage, identity: identity)
+        setup.stack(Layer(name: "shell"))
+        var opener: (any Page)?
+        try passage.layerChannels.answer(Channels.ShellWindow.open) { _, page in
+            opener = page
+            return .object(["id": .number(7), "surface": .string("deckit-window-7")])
+        }
+        try passage.layerChannels.hear(Channels.ShellWindow.close) { _, _ in }
+
+        // When
+        try await sut.launch("s")
+        _ = try await record("s", "window")
+        let page = try #require(opener)
+        let frames = try #require((page as? any FramesPage)?.frames)
+        let size: JSONValue = .object([
+            "id": .number(7),
+            "width": .number(20),
+            "height": .number(10),
+            "scale": .number(2)
+        ])
+        try passage.layerChannels.tell(page, on: Channels.ShellSurface.size, size)
+        let shown = { (surface: IOSurfaceRef?) -> Bool in
+            surface.map { self.pixels(of: $0, at: [(17, 5)])[0][3] != 0 } ?? false
+        }
+        for _ in 0..<500 where !shown(frames.surface(of: 7)) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let process = maker.processes("s").first
+        let held = frames.surface(of: 7)
+        let seen = "child \(String(describing: frames.child)), process \(String(describing: process)), \(lines.all)"
+        #expect(held != nil, "\(seen)")
+        let surface = try #require(held)
+        let pixels = pixels(of: surface, at: [(0, 0), (39, 19), (17, 5)])
+        try await sut.quit("s")
+
+        // Then
+        #expect(IOSurfaceGetWidth(surface) == 40)
+        #expect(IOSurfaceGetHeight(surface) == 20)
+        let colour: [UInt8] = [0x20, 0x40, 0xC0, 0xFF]
+        let near = pixels.allSatisfy { pixel in zip(pixel, colour).allSatisfy { abs(Int($0) - Int($1)) <= 2 } }
+        #expect(near, "\(pixels)")
+        #expect(frames.surface(of: 7) === surface)
+        #expect((page as? any FramesPage)?.layers == nil)
+        withExtendedLifetime((records, setup)) {}
+        await sut.end()
+        await maker.endAll()
+    }
+
+    @Test("under the switch a kit mod's surface is shown by a layer context, held by a host naming it, no picture")
+    func kitLayer() async throws {
+        try await layered { _, layers, context, shown in
+            // When
+            let layer = CALayer()
+            layer.frame = CGRect(x: 0, y: 0, width: 20, height: 10)
+            layers.show(7, on: layer)
+
+            // Then
+            #expect(shown["carrier"] == .string("layer"))
+            #expect(layers.frames.surface(of: 7) == nil)
+            #expect(layers.picture(of: 7, size: CGSize(width: 20, height: 10), scale: 2) == nil)
+            let host = try #require(layer.sublayers?.first)
+            #expect(NSStringFromClass(type(of: host)) == "CALayerHost")
+            #expect((host.value(forKey: "contextId") as? NSNumber)?.uint32Value == context)
+        }
+    }
+
+    // The owner's check on a screen: run only with DECKIT_ON_SCREEN=1 where the window server's capture is permitted.
+    @Test(
+        "under the switch a kit mod's surface is seen on a screen in its colour, and again once resized",
+        .enabled(if: Self.isOnScreen)
+    )
+    func kitLayerOnScreen() async throws {
+        try await layered { page, layers, _, _ in
+            // Given
+            let window = NSWindow(
+                contentRect: CGRect(x: 200, y: 200, width: 20, height: 10),
+                styleMask: .borderless,
+                backing: .buffered,
+                defer: false
+            )
+            window.isReleasedWhenClosed = false
+            let content = NSView(frame: CGRect(x: 0, y: 0, width: 20, height: 10))
+            content.wantsLayer = true
+            window.contentView = content
+            let layer = try #require(content.layer)
+            layers.show(7, on: layer)
+            let colour: [UInt8] = [0x20, 0x40, 0xC0, 0xFF]
+
+            // When
+            window.orderFrontRegardless()
+            let first = try await seen(window, at: CGPoint(x: 17, y: 5), near: colour)
+            window.setContentSize(CGSize(width: 40, height: 20))
+            try passage.layerChannels.tell(page, on: Channels.ShellSurface.size, Self.size(40, 20))
+            let resized = try await seen(window, at: CGPoint(x: 35, y: 15), near: colour)
+            window.orderOut(nil)
+
+            // Then
+            #expect(Self.near(first, colour, by: 8), "\(first)")
+            #expect(Self.near(resized, colour, by: 8), "\(resized)")
+        }
+    }
+
     // MARK: - Private
+    nonisolated private static var isOnScreen: Bool {
+        ProcessInfo.processInfo.environment["DECKIT_ON_SCREEN"] == "1" && CGPreflightScreenCaptureAccess()
+    }
+
+    private static func near(_ pixel: [UInt8], _ colour: [UInt8], by most: Int) -> Bool {
+        pixel.count == 4 && zip(pixel, colour).allSatisfy { abs(Int($0) - Int($1)) <= most }
+    }
+
+    private static func size(_ width: Double, _ height: Double) -> JSONValue {
+        .object(["id": .number(7), "width": .number(width), "height": .number(height), "scale": .number(2)])
+    }
+
+    // A kit mod in `kit frames` run under the switch, its window 7 sized 20 by 10 points, until its process told the
+    // context of its surface: `body` is handed the page, its layers, that context and what was told.
+    private func layered(
+        _ body: @MainActor (any Page, Layers, UInt32, [JSONName: JSONValue]) async throws -> Void
+    ) async throws {
+        // Given
+        let layered = NativeMaking(
+            maker: web,
+            passage: passage,
+            grace: .milliseconds(200),
+            layered: true,
+            log: lines.add
+        )
+        let sut = try await runner(["s": "kit frames"], maker: layered)
+        let records = Records(core: core, passage: passage, identity: identity)
+        let setup = Setup(passage: passage, identity: identity)
+        setup.stack(Layer(name: "shell"))
+        var opener: (any Page)?
+        try passage.layerChannels.answer(Channels.ShellWindow.open) { _, page in
+            opener = page
+            return .object(["id": .number(7), "surface": .string("deckit-window-7")])
+        }
+        try passage.layerChannels.hear(Channels.ShellWindow.close) { _, _ in }
+        var told: [JSONName: JSONValue]?
+        try passage.layerChannels.hear(Channels.ShellSurface.show) { payload, _ in told = payload }
+        defer { withExtendedLifetime((records, setup)) {} }
+
+        // When
+        try await sut.launch("s")
+        _ = try await record("s", "window")
+        let page = try #require(opener)
+        let layers = try #require((page as? any FramesPage)?.layers)
+        try passage.layerChannels.tell(page, on: Channels.ShellSurface.size, Self.size(20, 10))
+        try await until { told != nil }
+        let shown = try #require(told)
+        if case let .number(number)? = shown["context"], let context = UInt32(exactly: number) {
+            layers.shown(7, context: context)
+            try await body(page, layers, context, shown)
+        } else {
+            Issue.record("no context told: \(shown)")
+        }
+        try await sut.quit("s")
+        await sut.end()
+        await layered.endAll()
+    }
+
+    // The RGBA bytes in sRGB at `point`, in points from its top left, of `window` as the window server draws it, once
+    // they are near `colour` or after three seconds.
+    private func seen(_ window: NSWindow, at point: CGPoint, near colour: [UInt8]) async throws -> [UInt8] {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        let found = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"))
+        let capture = unsafeBitCast(found, to: Capture.self)
+        let number = UInt32(window.windowNumber)
+        let including: UInt32 = 1 << 3
+        let unframed: UInt32 = 1 << 0
+        let best: UInt32 = 1 << 3
+        var pixel: [UInt8] = []
+        for _ in 0..<300 where !Self.near(pixel, colour, by: 8) {
+            let image = capture(.null, including, number, unframed | best)?.takeRetainedValue()
+            pixel = image.map { rgba(of: $0, at: point, in: window.frame.size) } ?? []
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return pixel
+    }
+
+    // The RGBA bytes in sRGB of `image`, which shows `size` points, at `point` from its top left.
+    private func rgba(of image: CGImage, at point: CGPoint, in size: CGSize) -> [UInt8] {
+        guard size.width > 0, size.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return [] }
+        var bytes: [UInt8] = [0, 0, 0, 0]
+        let scale = CGFloat(image.width) / size.width
+        let x = point.x * scale
+        let y = CGFloat(image.height) - point.y * scale
+        bytes.withUnsafeMutableBytes { pixel in
+            let context = CGContext(
+                data: pixel.baseAddress,
+                width: 1,
+                height: 1,
+                bitsPerComponent: 8,
+                bytesPerRow: 4,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+            context?.draw(image, in: CGRect(x: -x, y: -y, width: CGFloat(image.width), height: CGFloat(image.height)))
+        }
+        return bytes
+    }
+
+    // The BGRA bytes of `surface` at each pixel `points` names, as x and y.
+    private func pixels(of surface: IOSurfaceRef, at points: [(Int, Int)]) -> [[UInt8]] {
+        IOSurfaceLock(surface, .readOnly, nil)
+        defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+        let base = IOSurfaceGetBaseAddress(surface)
+        let stride = IOSurfaceGetBytesPerRow(surface)
+        return points.map { x, y in
+            (0..<4).map { base.load(fromByteOffset: y * stride + x * 4 + $0, as: UInt8.self) }
+        }
+    }
+
     // A runner over the mods named, each native with the fixture in the mode given, the kit's for a mode `kit <mode>`,
     // or a web mod for none; each native one asks for system.main-process unless `permitted` leaves it out, and each
     // `reaching` names is a system mod granted deckit.reach-mods, and each asks for what `asking` names for it.
@@ -461,7 +716,8 @@ struct NativeRunTests {
         reaching: Set<String> = [],
         asking: [String: [String]] = [:],
         launch: TimeInterval = 20,
-        end: TimeInterval = 5
+        end: TimeInterval = 5,
+        maker: NativeMaking? = nil
     ) async throws -> Runner {
         let fixture = try #require(Bundle.module.url(forResource: "mod", withExtension: "sh"))
         let (sources, shipped) = (root.appending(path: "source"), root.appending(path: "ship"))
@@ -509,7 +765,7 @@ struct NativeRunTests {
             core: core,
             passage: passage,
             identity: identity,
-            maker: maker,
+            maker: maker ?? self.maker,
             timeout: RunTimeout(launch: launch, end: end),
             log: log
         )
@@ -546,124 +802,5 @@ struct NativeRunTests {
         } catch {
             return error as? CallError
         }
-    }
-}
-
-@MainActor
-private final class Services {
-    var kept: [AnyObject] = []
-}
-
-// What the web engine keeps, in memory.
-@MainActor
-private final class Keeping: WebKeeping {
-    var values: [String: JSONValue] = [:]
-
-    func read(_ key: String) -> JSONValue? {
-        values[key]
-    }
-
-    func write(_ key: String, _ value: JSONValue) {
-        values[key] = value
-    }
-}
-
-// A server of the test's own on the machine's loopback, a connection a request: `/set` sets the cookie `a=1`, and any
-// other path answers the cookies and `x-asked` header it was sent.
-private final class Loopback: @unchecked Sendable {
-    // MARK: - Property
-    let address: String
-    private let listener: NWListener
-
-    // MARK: - Initializer
-    private init(listener: NWListener, port: UInt16) {
-        self.listener = listener
-        self.address = "http://127.0.0.1:\(port)"
-    }
-
-    // MARK: - Public
-    static func start() async throws -> Loopback {
-        let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        let listener = try NWListener(using: parameters)
-        listener.newConnectionHandler = { connection in
-            connection.start(queue: .global())
-            answer(connection, Data())
-        }
-        let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
-            listener.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    listener.stateUpdateHandler = nil
-                    continuation.resume(returning: listener.port?.rawValue ?? 0)
-
-                case let .failed(error):
-                    listener.stateUpdateHandler = nil
-                    continuation.resume(throwing: error)
-
-                default:
-                    break
-                }
-            }
-            listener.start(queue: .global())
-        }
-
-        return Loopback(listener: listener, port: port)
-    }
-
-    func stop() {
-        listener.cancel()
-    }
-
-    // MARK: - Private
-    private static func answer(_ connection: NWConnection, _ read: Data) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, _ in
-            let read = read + (data ?? Data())
-            let text = String(decoding: read, as: UTF8.self)
-            guard text.contains("\r\n\r\n") || done else { return answer(connection, read) }
-            let lines = text.components(separatedBy: "\r\n")
-            let path = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
-            let header = { (name: String) in
-                lines.first { line in line.lowercased().hasPrefix(name + ":") }
-                    .map { line in line.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) } ?? ""
-            }
-            let (head, body) = if path == "/set" {
-                ("200 OK\r\nSet-Cookie: a=1; Path=/; Max-Age=600", Data("set".utf8))
-            } else {
-                ("200 OK", Data("cookie: \(header("cookie")); asked: \(header("x-asked"))".utf8))
-            }
-            let answer = Data("HTTP/1.1 \(head)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
-            connection.send(content: answer + body, completion: .contentProcessed { _ in connection.cancel() })
-        }
-    }
-}
-
-// Makes a page for each web mod, keeping which mods it was asked for: a stand-in for a mod `standing` names, exporting
-// what it maps the mod to, and a page that never loads for any other.
-@MainActor
-private final class WebMaker: PageMaker {
-    var standing: [String: JSONValue] = [:]
-    private(set) var asked: [String] = []
-    private(set) var pages: [String: StandIn] = [:]
-
-    func page(for mod: Mod) -> any Page {
-        let id = mod.manifest.id
-        asked.append(id)
-        guard let exports = standing[id] else { return Unloaded() }
-        let page = StandIn(own: id, exports: exports)
-        pages[id] = page
-        return page
-    }
-}
-
-@MainActor
-private final class Unloaded: Page {
-    weak var listener: (any PageListener)?
-    var isGone = false
-
-    func load() {}
-    func tell(_ message: JSONValue) {}
-    func close() {
-        isGone = true
     }
 }

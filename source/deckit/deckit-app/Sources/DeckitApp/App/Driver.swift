@@ -24,8 +24,11 @@ import DeckitWeb
 // - `mouseAt { type, x, y, button, clicks }`: the machine's pointer at the point of the host window's content from
 //   its top left, handed to the view the window's hit test finds there, or to the view its press reached until the
 //   let go;
-// - `kill { page }`: the page's web process ended;
-// - `snapshot { page }`: what the page draws, clear where it draws nothing, a PNG in base64;
+// - `kill { page }`: the page's web process, or the process that draws a native window's surface view by its
+//   surface name, ended by `SIGKILL`, as a crash ends it;
+// - `snapshot { page }`: what the page draws, clear where it draws nothing, a PNG in base64; a native window's
+//   surface view is a page by its window's surface name, `deckit-window-<id>`, here and in `capture`, its picture the
+//   frame its process last told ready;
 // - `reload { page }`: the page loaded again;
 // - `state { page }`: `{ url, title, loading, canGoBack, canGoForward, blank, camera, microphone, store }`, the page's
 //   address and title, whether it loads, can go back or forward, has loaded nothing and captures the camera or the
@@ -100,7 +103,13 @@ final class Driver {
         "arrangeInFront:": "front",
         "toggleFullScreen:": "togglefullscreen"
     ]
-    private static let characters = ["Enter": "\r", "Tab": "\t", "Backspace": "\u{7F}", "Escape": "\u{1B}"]
+    private static let characters = [
+        "Enter": "\r", "Tab": "\t", "Backspace": "\u{7F}", "Escape": "\u{1B}",
+        "ArrowUp": String(UnicodeScalar(NSUpArrowFunctionKey)!),
+        "ArrowDown": String(UnicodeScalar(NSDownArrowFunctionKey)!),
+        "ArrowLeft": String(UnicodeScalar(NSLeftArrowFunctionKey)!),
+        "ArrowRight": String(UnicodeScalar(NSRightArrowFunctionKey)!)
+    ]
 
     var web: WebPages?
     // The window the desktop is drawn in.
@@ -109,6 +118,7 @@ final class Driver {
     private let stage: Stage
     private let input: InputMonitor
     private let machine: HeldMachine
+    private let surfaceViews: @MainActor () -> [String: SurfaceView]
     private let modPages: @MainActor () -> [ModPage]
     private var socket: DriverSocket?
     // The machine's input told since `inputTold` was last called, nil until it first is.
@@ -123,12 +133,14 @@ final class Driver {
         stage: Stage,
         input: InputMonitor,
         machine: HeldMachine,
+        surfaceViews: @escaping @MainActor () -> [String: SurfaceView],
         modPages: @escaping @MainActor () -> [ModPage]
     ) {
         self.desktop = desktop
         self.stage = stage
         self.input = input
         self.machine = machine
+        self.surfaceViews = surfaceViews
         self.modPages = modPages
         socket = DriverSocket(port: port, heard: { [weak self] message in self?.answer(message) }, closed: {})
     }
@@ -216,10 +228,17 @@ final class Driver {
             return .null
 
         case "kill":
+            if let name = Self.text(call["page"]), let surface = surfaceViews()[name] {
+                try end(surface)
+                return .null
+            }
             try end(view(of: call["page"]))
             return .null
 
         case "snapshot":
+            if let name = Self.text(call["page"]), let surface = surfaceViews()[name] {
+                return try await snapshot(surface)
+            }
             return try await snapshot(view(of: call["page"]))
 
         case "reload":
@@ -278,6 +297,7 @@ final class Driver {
             return .object([
                 "id": .number(Double(fact.id)),
                 "mod": .string(fact.mod),
+                "title": .string(fact.title),
                 "url": Self.address(content.page),
                 "rect": Self.rect(content.rect),
                 "key": .bool(fact.key.contains(Desktop.local)),
@@ -384,13 +404,16 @@ final class Driver {
         return nil
     }
 
-    // Every mod's page by its mod's id and every surface it opened by `<mod>/<name>`.
+    // Every mod's page by its mod's id, every surface it opened by `<mod>/<name>` and every native window's surface
+    // view by its surface name.
     private func stagePages() -> [(id: JSONValue, page: any StagePage)] {
-        modPages().flatMap { mod in
+        let opened = modPages().flatMap { mod in
             [(JSONValue.string(mod.mod), mod as any StagePage)] + mod.surfaces.map { name, surface in
                 (JSONValue.string("\(mod.mod)/\(name)"), surface as any StagePage)
             }
         }
+
+        return opened + surfaceViews().map { name, view in (JSONValue.string(name), view as any StagePage) }
     }
 
     // A mod's page or a surface by its string id, a web page by its number id, as `pages` names them.
@@ -647,6 +670,18 @@ final class Driver {
         return .string(png.base64EncodedString())
     }
 
+    private func snapshot(_ surface: SurfaceView) async throws -> JSONValue {
+        if surface.isLayered {
+            throw Failure("the surface is shown by a layer context, which only the window server draws: no snapshot")
+        }
+        guard let picture = await surface.picture(),
+              let png = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else {
+            throw Failure("the surface holds no frame to take")
+        }
+
+        return .string(png.base64EncodedString())
+    }
+
     private func state(of view: WKWebView) -> JSONValue {
         let store = view.configuration.websiteDataStore.identifier?.uuidString.lowercased()
         return .object([
@@ -669,6 +704,11 @@ final class Driver {
             throw Failure("no web process")
         }
 
+        kill(process, SIGKILL)
+    }
+
+    private func end(_ surface: SurfaceView) throws {
+        guard let process = surface.drawer, process > 0 else { throw Failure("no process draws the surface") }
         kill(process, SIGKILL)
     }
 

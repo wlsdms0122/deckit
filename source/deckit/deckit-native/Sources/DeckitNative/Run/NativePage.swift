@@ -14,17 +14,24 @@ import DeckitSystem
 // anew, the process before it ended; what main tells and asks goes over its connection as envelopes, and what the
 // process tells and asks comes to the listener as a page's would, asked sync as its channel is answered. The
 // connection is who it is. A process that ends, or whose stream ends, unasked is the page gone; a close, or a load
-// again, ends its process and group, `SIGKILL` after `grace`.
+// again, ends its process and group, `SIGKILL` after `grace`. Each process gets a `frames` carrier of its own, named
+// in the answer to `load`, whose port ends with it; where `layered` and its classes are found, the `layer` carrier
+// over it.
 @MainActor
-final class NativePage: Page {
+final class NativePage: Page, FramesPage {
     // MARK: - Property
     weak var listener: (any PageListener)?
     private(set) var isGone = false
     let runsSource = false
+    let laysContent = false
+    private(set) var frames: Frames?
+    private(set) var layers: Layers?
+    var carrier: JSONValue? { layers?.carrier ?? frames?.carrier }
 
     private let executable: Result<String, CallError>
     private let name: String
     private let grace: Duration
+    private let layered: Bool
     private let sync: (String) -> Bool
     private let spawned: (NativeProcess) -> Void
     private let log: @Sendable (_ name: String, _ line: String) -> Void
@@ -39,6 +46,7 @@ final class NativePage: Page {
         executable: Result<String, CallError>,
         name: String,
         grace: Duration,
+        layered: Bool,
         sync: @escaping (String) -> Bool,
         spawned: @escaping (NativeProcess) -> Void,
         log: @escaping @Sendable (_ name: String, _ line: String) -> Void
@@ -46,6 +54,7 @@ final class NativePage: Page {
         self.executable = executable
         self.name = name
         self.grace = grace
+        self.layered = layered
         self.sync = sync
         self.spawned = spawned
         self.log = log
@@ -59,15 +68,20 @@ final class NativePage: Page {
             listener?.page(self, ended: .replaced)
         }
         isGone = false
+        frames = Frames(name: "deckit.frames.\(getpid()).\(UUID().uuidString)")
+        if frames == nil { log(name, "its frames port did not check in") }
+        layers = layered && Layers.isFound ? frames.map(Layers.init) : nil
         do {
             let process = try spawn(try executable.get())
             self.process = process
+            frames?.child = process.id
             spawned(process)
             Task { [weak self] in
                 let status = await process.exited()
                 self?.lost(process, "its process ended with status \(status)")
             }
         } catch {
+            frames?.end()
             isGone = true
             let why = CallError(error).message
             Task { [weak self] in
@@ -107,7 +121,7 @@ final class NativePage: Page {
 
     // MARK: - Private
     private func spawn(_ executable: String) throws -> NativeProcess {
-        let relay = Relay()
+        let relay = ProcessRelay()
         let process = try NativeProcess(
             executable: executable,
             environment: ProcessInfo.processInfo.environment,
@@ -168,16 +182,12 @@ final class NativePage: Page {
     }
 
     private func end(_ process: NativeProcess) {
-        if self.process === process { self.process = nil }
+        if self.process === process {
+            self.process = nil
+            frames?.end()
+        }
         asked = [:]
         process.close()
         process.end(grace: grace)
     }
-}
-
-// What the process's threads hand on, set once the page that hears it has the process.
-@MainActor
-private final class Relay: Sendable {
-    var heard: ((Envelope) -> Void)?
-    var ended: (() -> Void)?
 }

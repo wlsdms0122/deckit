@@ -8,6 +8,7 @@ import * as SEATS_PERMISSION from '../../../deckit-sdk/shell/seats/model/permiss
 import * as SPACES_PERMISSION from '../../../deckit-sdk/shell/spaces/model/permission.js';
 import * as ENVIRONMENT from '../environment/index.js';
 import { createDrop } from '../drop/main.js';
+import { createSurface } from '../surface/main.js';
 import { createPage } from '../page/main.js';
 import * as SHELL_LAYER from '../../../deckit-sdk/shell/mod/model/layer.js';
 import { createRegion } from '../region/main.js';
@@ -70,6 +71,7 @@ function attach(deckit, environment, { host, web } = {}) {
     const ICONS = createIcons({ deckit });
     const REGION = createRegion({ deckit, ICONS });
     const DROP = createDrop({ deckit, PAGES });
+    const SURFACE = createSurface({ deckit });
     const DESKTOP = createDesktop({
         REGION,
         PAGES,
@@ -118,6 +120,7 @@ function attach(deckit, environment, { host, web } = {}) {
         OVERLAY.start({ keyboardOf: WINDOWS.keyboardOf });
         REGION.start();
         DROP.start();
+        SURFACE.start();
         DESKTOP.start({ WINDOWS });
         SEATS.start();
         SPACES.start();

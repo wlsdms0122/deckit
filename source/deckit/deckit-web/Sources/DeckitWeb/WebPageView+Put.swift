@@ -43,26 +43,8 @@ extension WebPageView {
             try put(pointer, source: source, in: window, handing: handing)
 
         case let .key(key):
-            let modifier = Put.modifierKeys[key.code.name]
-            let type: NSEvent.EventType = modifier != nil ? .flagsChanged : key.isDown ? .keyDown : .keyUp
-            let characters = modifier != nil ? "" : Self.characters[key.key] ?? key.key
-            var flags = key.modifiers
-            if let modifier { if key.isDown { flags.insert(modifier) } else { flags.remove(modifier) } }
-            guard let made = NSEvent.keyEvent(
-                with: type,
-                location: .zero,
-                modifierFlags: flags,
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber,
-                context: nil,
-                characters: characters,
-                charactersIgnoringModifiers: characters,
-                isARepeat: key.isRepeat,
-                keyCode: key.code.value
-            ) else {
-                throw PutError("no event of the key")
-            }
-            switch type {
+            guard let made = key.event(window: window.windowNumber) else { throw PutError("no event of the key") }
+            switch made.type {
             case .flagsChanged:
                 flagsChanged(with: made)
 
