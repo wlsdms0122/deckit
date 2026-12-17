@@ -14,15 +14,17 @@ const { readPng } = require('./png.js');
 
 // A user `id` named `name` sat from a terminal at the app whose folder is `home`, unasked, as outside.js's seats sit:
 // `{ as, rises, leaves }`, `as(...words)` what `deckit seat <words> --as <id>` prints, `rises()` the seat detached and
-// the host asking again as it did before, the user kept, and `leaves()` that and the user removed.
+// the host asking again as it did before, the user kept, and `leaves()` that and the user removed with its key, so the
+// user can sit again.
 async function sitting(home, id, name) {
     const command = path.join(__dirname, '..', 'deckit');
     const cli = (...args) =>
         execFileSync(command, [...args, '--home', home], { encoding: 'utf8', stdio: 'pipe', timeout: 30000 });
     const asked = cli('seat', 'asking').trim();
     cli('seat', 'asking', 'off');
-    cli('user', 'add', id, '--name', name, '--key', path.join(home, '..', `${id}.key`));
-    const sits = spawn(command, ['seat', 'attach', id, '--key', path.join(home, '..', `${id}.key`), '--home', home]);
+    const key = path.join(home, '..', `${id}.key`);
+    cli('user', 'add', id, '--name', name, '--key', key);
+    const sits = spawn(command, ['seat', 'attach', id, '--key', key, '--home', home]);
     let told = '';
     sits.stdout.on('data', (chunk) => (told += chunk));
     const gone = new Promise((resolve) => sits.once('exit', resolve));
@@ -45,6 +47,7 @@ async function sitting(home, id, name) {
     const leaves = async () => {
         await rises();
         cli('user', 'remove', id);
+        fs.rmSync(key, { force: true });
     };
     return { as, rises, leaves };
 }
@@ -76,6 +79,16 @@ const NATIVE_VERSION = 'native-version';
 const NATIVE_NEXT = 'native-version-next';
 // A mod that joins the status bar, which the window probe installs.
 const JOINS = 'status-item';
+// The items of the status bar by the first words of their names, and the ones fixed as a machine starts
+// (StatusBarModel.fixedAtFirst, model/bar.js), which the walk keeps so: a seat's reading of the bar names neither.
+const BAR_ITEMS = {
+    Switcher: 'switcher',
+    Spaces: 'spaces',
+    Notifications: 'notifications',
+    Clock: 'clock',
+    Star: JOINS,
+};
+const FIXED_AT_FIRST = ['clock', 'notifications', 'spaces', 'switcher'];
 // A mod with a band in the bar and a view under an anchor it tells there, opened as its checks come and its windows
 // closed after them, so the bar holds the status bar alone before and after.
 const ANCHORS = 'anchor-user';
@@ -287,27 +300,92 @@ async function atRest(probe, ms = 3000) {
 // is called, and the clock's item and the joining mod's, `{ id, name, region, x, y, width, height }` each as its button
 // is drawn in the capsule, `region` the one it stands in, `fixed` or `scrolled`, or null, and every item so, in the
 // order they are drawn. `countedWide(text)` is how wide an item of a glyph and the count `text` is laid: its text as
-// wide as the capsule's document draws it.
-function statusBar({ pages, desktopLaid }) {
+// wide as the capsule's document draws it. `pressItem(id)` presses an item as the local seat, `itemNow(id)` reads its
+// `{ name, disabled }` or null, `itemAt(id)` its rect on the desktop, and `leaves()` ends what reads it.
+// On the native host the bar has no page: a seat, sat as it first reads, reads the bar's panel window in its reading of
+// the desktop, its toolbar and buttons in that window's, each button's rect from its node's, and the local seat presses
+// an item at the middle of that rect (`pressAt`). Its reading names no item's id nor region: an item is known by its
+// name's first words (BAR_ITEMS), fixed where it is fixed at first. No seat measures a text: `countedWide` answers null
+// there.
+function statusBar({ pages, desktopLaid, home, host, pressAt }) {
+    let seat = null;
+    const seated = async () => (seat ??= await sitting(home, 'bar-reader', 'Bar Reader'));
+    const rectIn = (line) => {
+        const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(line ?? '') ?? [];
+        return x === undefined ? null : { x: +x, y: +y, width: +width, height: +height };
+    };
+    // The bar's panel window as a seat reads it: `{ bar, name, items }`, each item `{ id, name, ref, disabled }`.
+    const seatBar = async () => {
+        const reader = await seated();
+        const panel = reader
+            .as('read', 'desktop')
+            .split('\n')
+            .find((line) => /^panel w\d+ .* status-bar(?: \S+)? at /.test(line));
+        const parts = (panel ? reader.as('read', 'window', panel.split(' ')[1]).split('\n') : [])
+            .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?) (\S+)$/))
+            .filter(Boolean)
+            .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
+        return {
+            bar: rectIn(panel),
+            name: parts.find(({ role }) => role === 'toolbar')?.name ?? null,
+            items: parts
+                .filter(({ role }) => role === 'button')
+                .map(({ name, states, ref }) => ({
+                    id: BAR_ITEMS[name.split(', ')[0]] ?? null,
+                    name,
+                    ref,
+                    disabled: /\[[^\]]*\bdisabled\b/.test(states),
+                })),
+        };
+    };
+    // The capsule as the seat reads it, less the Seats item its sitting brings (`Seats, Bar Reader, 2`: the seat's
+    // name, two with the local seat): the items it stood left of laid where they would be, the capsule as much
+    // narrower at its left.
+    const seatCapsule = async () => {
+        const { bar, name, items } = await seatBar();
+        const laid = items.map(({ id, name: label, ref }) => {
+            const at = rectIn(seat.as('read', 'node', ref).split('\n')[0]);
+            const region = FIXED_AT_FIRST.includes(id) ? 'fixed' : 'scrolled';
+            return at && bar
+                ? { id, name: label, region, x: at.x - bar.x, y: at.y - bar.y, width: at.width, height: at.height }
+                : { id, name: label, region, x: null, y: null, width: null, height: null };
+        });
+        const mine = laid.find((item) => /^Seats\b.*\b2$/.test(item.name) && item.x !== null);
+        if (!mine || !bar) return { bar, name, items: laid };
+        const next = laid.filter(({ x }) => x !== null && x > mine.x).sort((one, other) => one.x - other.x)[0];
+        const freed = next ? next.x - mine.x : mine.width;
+        return {
+            bar: { ...bar, x: bar.x + freed, width: bar.width - freed },
+            name,
+            items: laid
+                .filter((item) => item !== mine)
+                .map((item) => (item.x === null ? item : { ...item, x: item.x > mine.x ? item.x - freed : item.x })),
+        };
+    };
     const barPage = async () => {
         for (const each of await pages('about:blank'))
             if (await each.evaluate(`!!document.querySelector('.status-bar')`)) return each;
         return null;
     };
     const capsuleNow = async () => {
-        const bar = ((await desktopLaid())?.pages || []).find(
-            ({ opener, name }) => opener.startsWith('deckit://status-bar.mod') && /^deckit-window-/.test(name)
-        );
-        const drawn = await (
-            await barPage()
-        )?.evaluate(`(() => ({
+        const seen = host === 'swift' ? await seatCapsule() : null;
+        const bar = seen
+            ? { rect: seen.bar }
+            : ((await desktopLaid())?.pages || []).find(
+                  ({ opener, name }) => opener.startsWith('deckit://status-bar.mod') && /^deckit-window-/.test(name)
+              );
+        const drawn =
+            seen ??
+            (await (
+                await barPage()
+            )?.evaluate(`(() => ({
             name: document.querySelector('.status-bar').getAttribute('aria-label'),
             items: [...document.querySelectorAll('.status-bar-item')].map((item) => {
                 const { x, y, width, height } = item.getBoundingClientRect();
                 const region = item.closest('.status-bar-fixed') ? 'fixed' : 'scrolled';
                 return { id: item.dataset.item, name: item.getAttribute('aria-label'), region, x, y, width, height };
             }),
-        }))()`);
+        }))()`));
         const item = (id) => drawn?.items.find((each) => each.id === id) ?? null;
         const kept = (drawn?.items ?? []).filter(({ id, region }) => region === 'fixed' && id !== JOINS);
         const left = Math.min(...kept.map(({ x }) => x));
@@ -321,6 +399,7 @@ function statusBar({ pages, desktopLaid }) {
         };
     };
     const countedWide = async (text) => {
+        if (host === 'swift') return null;
         const drawn = await (
             await barPage()
         )?.evaluate(`(() => {
@@ -334,7 +413,38 @@ function statusBar({ pages, desktopLaid }) {
         })()`);
         return drawn ? 2 * 8 + 16 + 4 + Math.ceil(drawn) : null;
     };
-    return { barPage, capsuleNow, countedWide };
+    // The rect of item `id` on the desktop as the seat reads it, its own Seats item standing, or null; null on a host
+    // whose bar is a page.
+    const itemAt = async (id) => {
+        if (host !== 'swift') return null;
+        const ref = (await seatBar()).items.find((item) => item.id === id)?.ref;
+        return ref ? rectIn(seat.as('read', 'node', ref).split('\n')[0]) : null;
+    };
+    const itemSelector = (id) => `.status-bar-item[data-item="${id}"]`;
+    const pressItem = async (id) => {
+        if (host !== 'swift') return (await barPage())?.press(itemSelector(id));
+        const at = await itemAt(id);
+        return at ? pressAt({ x: Math.round(at.x + at.width / 2), y: Math.round(at.y + at.height / 2) }) : null;
+    };
+    const itemNow = async (id) => {
+        if (host === 'swift') {
+            const item = (await seatBar()).items.find((each) => each.id === id);
+            return item ? { name: item.name, disabled: item.disabled } : null;
+        }
+        for (const each of await pages('about:blank')) {
+            const item = await each.evaluate(`(() => {
+                const item = document.querySelector(${JSON.stringify(itemSelector(id))});
+                return item && { name: item.getAttribute('aria-label'), disabled: item.disabled };
+            })()`);
+            if (item) return item;
+        }
+        return null;
+    };
+    const leaves = async () => {
+        await seat?.leaves();
+        seat = null;
+    };
+    return { barPage, capsuleNow, countedWide, pressItem, itemNow, itemAt, leaves };
 }
 
 // The desktop and the shipped apps, as a person walks through them from the app's start. `logged()` is the app's log so
@@ -448,15 +558,15 @@ async function walk({
     // seeded, which only the running owner of deckit/notifications sets.
     let launchedAtStart = [];
     const runsAtStart = (id) => launchedAtStart.some((url) => url.startsWith(`deckit://${id}.mod`));
-    const notificationsItem = async () => {
-        for (const each of await pages('about:blank')) {
-            const name = await each.evaluate(
-                `document.querySelector('.status-bar-item[data-item="notifications"]')?.getAttribute('aria-label')`
-            );
-            if (name) return name;
-        }
-        return null;
-    };
+    const { capsuleNow, countedWide, pressItem, itemNow, itemAt, leaves } = statusBar({
+        pages,
+        desktopLaid,
+        home,
+        host,
+        pressAt: local.pressAt,
+    });
+    if (host === 'swift') local.pressesBar(pressItem);
+    const notificationsItem = async () => (await itemNow('notifications'))?.name ?? null;
     let notificationsRuns = false;
     await until(async () => {
         launchedAtStart = (await targets()).map(({ url }) => url);
@@ -492,7 +602,6 @@ async function walk({
     // The status bar: a capsule 28 high in the host's bar, 8 in from its right end and centred on it, one button an
     // item in its document, 24 high, the Switcher's the leftmost, then the Spaces item named with the space it says, and
     // the clock's the rightmost, its label wider than a glyph's item.
-    const { barPage, capsuleNow, countedWide } = statusBar({ pages, desktopLaid });
     const screenWidth = (await desktopLaid())?.rect.width;
     const capsule =
         (await until(async () => {
@@ -2899,7 +3008,7 @@ async function walk({
             await show('window-user');
             const one = await atRest(async () => {
                 const [first] = await userWindows();
-                return first?.key && first;
+                return first?.key ? first : null;
             }, 4000);
             check(
                 'an app opened as the person opens it brings its window front as the key window and puts its mark ' +
@@ -2923,7 +3032,7 @@ async function walk({
             await send('test-window-open', { name: 'two', width: 420, height: 300 });
             const two = await atRest(async () => {
                 const found = (await userWindows()).find(({ id }) => id !== one?.id);
-                return found?.key && found;
+                return found?.key ? found : null;
             }, 4000);
             await sleep(300);
             const toldTwo = await toldNow();
@@ -2962,6 +3071,9 @@ async function walk({
             );
             const goingIn = (await userWindows()).find(({ id }) => id === two?.id);
             const goingPages = await pagesOfWindow(two?.id);
+            // A window is shown while a seat in its space has not minimized it: the bar's reader leaves first, so the
+            // window minimized is off every screen.
+            await leaves();
             await (await keyContent())?.key('m', 'KeyM', META, 77);
             const minimized = await until(async () => {
                 const left = await userWindows();
@@ -3987,13 +4099,15 @@ async function walk({
             );
         await setItem({ name: 'Star', icon: 'star', command: 'show', count: 120, tone: 'attention' });
         const star = await countedWide('99+');
-        // The bar's window is resized after its page drew the item: the item counts once both are laid.
+        // The bar's window is resized after its page drew the item: the item counts once both are laid. Where no text
+        // is measured, the item is as wide as it is read, wider than the glyph's alone.
         const itemCounted = await until(async () => {
             const now = await capsuleNow();
+            const wide = star ?? (host === 'swift' && now.joined?.width > 32 ? now.joined.width : null);
             return (
                 now.joined?.name === 'Star, 99+, attention' &&
-                now.joined.width === star &&
-                besideClock(now)?.room === besideClock(unjoined)?.room + star + 4 &&
+                now.joined.width === wide &&
+                besideClock(now)?.room === besideClock(unjoined)?.room + wide + 4 &&
                 now
             );
         }, 4000);
@@ -4016,11 +4130,10 @@ async function walk({
                 .flatMap(({ stages }) => stages.flatMap(({ pages: laid }) => laid))
                 .find(({ opener, name }) => opener.startsWith(`deckit://${JOINS}.mod`) && /^deckit-window-/.test(name))
                 ?.rect ?? null;
-        const pressItem = async (id) => (await barPage())?.press(`.status-bar-item[data-item="${id}"]`);
         await pressItem(JOINS);
         const viewUnder = await until(async () => {
-            const [view, now] = [await itemView(), await capsuleNow()];
-            const right = now.bar && now.joined && now.bar.x + now.joined.x + now.joined.width;
+            const [view, now, at] = [await itemView(), await capsuleNow(), await itemAt(JOINS)];
+            const right = at ? at.x + at.width : now.bar && now.joined && now.bar.x + now.joined.x + now.joined.width;
             return view && near(view, { x: right - 320, y: 60, width: 320, height: 200 }) && view;
         }, 6000);
         check(
@@ -4251,16 +4364,11 @@ async function walk({
             );
             await reader?.leaves();
             // The clock says the time: a press on it runs nothing.
-            const clockTakes = await (
-                await barPage()
-            )?.evaluate(`document.querySelector('.status-bar-item[data-item="clock"]').disabled`);
+            const clockTakes = (await itemNow('clock'))?.disabled;
             check('the clock takes no press', clockTakes === true, JSON.stringify({ clockTakes }));
             // Spaces: the map's last cell adds a space, a press on its miniature goes there, which puts the map away and
             // has the item name it, and the shell's key goes back to the first.
-            const spacesSays = async () =>
-                (await barPage())?.evaluate(
-                    `document.querySelector('.status-bar-item[data-item="spaces"]')?.getAttribute('aria-label')`
-                );
+            const spacesSays = async () => (await itemNow('spaces'))?.name;
             // On the native host a seat reads the map, a panel window of the mod's in its reading of the desktop: an
             // `option` a cell, named by its space or "Add Space".
             const spacesSeat = host === 'swift' ? await sitting(home, 'spaces-reader', 'Spaces Reader') : null;
@@ -4683,6 +4791,7 @@ async function walk({
     } catch (error) {
         check('scenario ran', false, error.stack);
     }
+    await leaves();
     check('no page threw', !thrown.length, thrown.slice(0, 3).join(' | '));
 }
 

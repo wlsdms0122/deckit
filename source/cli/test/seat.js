@@ -75,11 +75,13 @@ function seat({
         await until(async () => !(await switcherLaid()), 2000);
     };
     // The mod `id` opened as the person opens it: the Switcher's list opened by the machine's press on its item in the
-    // status bar, the mod's name (NAMES) typed, which ranks its cell first in the row of apps, and that cell pressed.
+    // status bar, or by what presses the bar's items where one is told (`pressesBar`), the mod's name (NAMES) typed,
+    // which ranks its cell first in the row of apps, and that cell pressed.
+    let pressItem = null;
     const pick = async (id) => {
         await switcherAway();
-        const [bar] = await laidOf('status-bar');
-        await pressIn(bar, '.status-bar-item[data-item="switcher"]');
+        if (pressItem) await pressItem('switcher');
+        else await pressIn((await laidOf('status-bar'))[0], '.status-bar-item[data-item="switcher"]');
         const list = await until(switcherLaid, 3000);
         const session = list && (await pageById(list.id));
         const cell = `document.querySelector('.switcher-cell[data-mod-id=${JSON.stringify(id)}]')`;
@@ -259,6 +261,7 @@ function seat({
         allowed,
         laidOf,
         pressIn,
+        pressesBar: (press) => (pressItem = press),
         seatsView: { item: seatsItem, shown: seatsShown, away: seatsAway, rows: seatsRows, pressIn },
     };
 }
