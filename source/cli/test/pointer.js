@@ -18,6 +18,8 @@ execFileSync(
     [
         path.join(web, 'WebPageView.swift'),
         path.join(web, 'PointerRelay.swift'),
+        path.join(web, 'TrackingGate.swift'),
+        path.join(web, 'Model', 'PageMove.swift'),
         path.join(out, 'main.swift'),
         '-o',
         path.join(out, 'pointer'),
