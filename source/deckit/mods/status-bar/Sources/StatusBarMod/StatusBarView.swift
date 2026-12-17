@@ -9,7 +9,8 @@ import SwiftUI
 import DeckitKit
 
 // The capsule: the scrolled region left of the fixed one, each item a button where the model lays it, read as the
-// toolbar "Status Bar" with its buttons as they show, left to right.
+// toolbar "Status Bar" with its buttons as they show, the scrolled region's left to right and then the fixed one's. An
+// item is one view in either region, so it keeps its ref as it is kept or no longer kept.
 struct StatusBarView: View {
     // MARK: - Property
     @ObservedObject var board: StatusBarBoard
@@ -20,20 +21,16 @@ struct StatusBarView: View {
             Capsule()
                 .fill(Color.primary.opacity(0.08))
                 .frame(width: layout.width, height: layout.height)
-            if let scrolled = layout.scrolled {
-                ZStack(alignment: .topLeading) {
-                    ForEach(layout.shown(in: .scrolled), id: \.id) { laid in
-                        button(laid).offset(x: laid.at.minX - layout.scroll)
+            ForEach(layout.shown(in: .scrolled) + layout.shown(in: .fixed), id: \.id) { laid in
+                let drawn = Self.drawn(laid, in: layout)
+                button(laid)
+                    .mask(alignment: .topLeading) {
+                        Rectangle()
+                            .frame(width: drawn.shown.width, height: drawn.shown.height)
+                            .offset(x: drawn.shown.minX - drawn.at.minX, y: drawn.shown.minY - drawn.at.minY)
                     }
-                }
-                .frame(width: scrolled.width, height: scrolled.height, alignment: .topLeading)
-                .clipped()
-                .offset(x: scrolled.minX, y: scrolled.minY)
-            }
-            if let fixed = layout.fixed {
-                ForEach(layout.shown(in: .fixed), id: \.id) { laid in
-                    button(laid).offset(x: fixed.minX + laid.at.minX, y: fixed.minY)
-                }
+                    .allowsHitTesting(!drawn.shown.isEmpty)
+                    .offset(x: drawn.at.minX, y: drawn.at.minY)
             }
         }
         .frame(width: layout.width, height: layout.height, alignment: .topLeading)
@@ -41,6 +38,29 @@ struct StatusBarView: View {
     }
 
     // MARK: - Private
+    // Where an item is drawn in the capsule, and the part of it its region shows: a scrolled item shifted by the scroll
+    // and cut to the scrolled region, a fixed one whole.
+    private static func drawn(_ laid: StatusBarLaidItem, in layout: StatusBarLayout) -> StatusBarDrawnItem {
+        guard laid.region == .scrolled, let scrolled = layout.scrolled else {
+            let fixed = layout.fixed ?? .zero
+            let at = CGRect(
+                x: fixed.minX + laid.at.minX,
+                y: fixed.minY,
+                width: laid.at.width,
+                height: laid.at.height
+            )
+            return StatusBarDrawnItem(at: at, shown: at)
+        }
+        let at = CGRect(
+            x: scrolled.minX + laid.at.minX - layout.scroll,
+            y: scrolled.minY,
+            width: laid.at.width,
+            height: laid.at.height
+        )
+        let shown = at.intersection(scrolled)
+        return StatusBarDrawnItem(at: at, shown: shown.isNull ? CGRect(origin: at.origin, size: .zero) : shown)
+    }
+
     @ViewBuilder
     private func button(_ laid: StatusBarLaidItem) -> some View {
         if let item = board.items[laid.id] {
