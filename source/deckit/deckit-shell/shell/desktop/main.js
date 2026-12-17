@@ -974,9 +974,10 @@ export function createDesktop({
     }
 
     // A pointer event the environment carried: the pointer is there, and a press in a window's page is the seat's
-    // press on that window.
+    // press on that window. A press in a page not laid on the desktop is at no point of it.
     function arrived(seat, hand, event) {
-        if (Number.isFinite(event.x)) hand.pointer = { x: event.x, y: event.y };
+        const placed = Number.isFinite(event.x);
+        if (placed) hand.pointer = { x: event.x, y: event.y };
         reaching(seat, hand);
         if (ROUTING.hovers(event, hand.buttons))
             pointers = ROUTING.hovered(pointers, seat, event.page && windowAt(event.page) ? event.page : null).placed;
@@ -985,7 +986,7 @@ export function createDesktop({
             if (event.type === 'down') follow(null);
             return { over: null };
         }
-        if (event.type === 'down') pressedDown(seat, hand, event.page);
+        if (event.type === 'down') pressedDown(seat, placed ? hand : { ...hand, pointer: null }, event.page);
         const window = event.type === 'down' && event.page ? windowAt(event.page) : null;
         if (!window || !windows.has(window.id) || MANAGER.isMinimized(seat, window.id)) return { over: null };
         return reached(seat, window);

@@ -170,6 +170,16 @@ async function main() {
         keptByPress === 'b' && !shell.windows.keyOverlay(),
         { keptByPress, after: shell.windows.keyOverlay()?.mod }
     );
+    // A press in a page not laid on the stage after it took the keyboard, with the machine's pointer on its item.
+    shown.control.focus();
+    desktop.localPress = { count: desktop.localPress.count + 1, at: null };
+    shown.control.didResignKey({ x: 10, y: 4 });
+    check(
+        'an overlay window that loses the keyboard after a local press at no point of the stage gives it up, though ' +
+            "the machine's pointer is on its item",
+        !shell.windows.keyOverlay(),
+        { after: shell.windows.keyOverlay()?.mod }
+    );
     const keptBefore = shown.control.keptFrame;
     shown.control.didMove({ x: 40, y: 60, width: 400, height: 300 });
     check(

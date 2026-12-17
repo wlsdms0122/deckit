@@ -363,11 +363,12 @@ export function createWindows({
             },
             // The host window lost the keyboard, with the machine's pointer at the stage's `pointer`, or at none it
             // knows: a press on an item the bar told for the window's mod leaves the window its key. A local press
-            // down the desktop heard since the window took the keyboard is where that press was, put or the machine's.
+            // down the desktop heard since the window took the keyboard is where that press was, put or the machine's,
+            // and one in a page not laid on the stage is on no item.
             didResignKey: (pointer = null) => {
                 host.giving = false;
                 const press = DESKTOP.localPress();
-                const at = press.count > host.pressed && press.at ? press.at : pointer;
+                const at = press.count > host.pressed ? press.at : pointer;
                 if (!DESKTOP.anchoredAt(window.mod, at)) setKey(window, false);
             },
             didMove: (frame) => DESKTOP.remember(window, frame),

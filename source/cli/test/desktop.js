@@ -1679,6 +1679,21 @@ function seatChecks({ LAYOUT, createDesktop }, check) {
         JSON.stringify(localToo)
     );
     carried(all[2].surface);
+    const placedPress = desk.desktop.localPress();
+    desk.enter(desk.seats.open[0], {
+        event: 'pointer',
+        type: 'down',
+        button: 0,
+        count: 1,
+        page: all[2].surface,
+        carried: true,
+    });
+    const pointless = desk.desktop.localPress();
+    check(
+        "the machine's press the environment tells at no point is a local press at none, not where the last one was",
+        !!placedPress.at && pointless.count === placedPress.count + 1 && pointless.at === null,
+        JSON.stringify({ placedPress, pointless })
+    );
 
     desk.seats.idle.add('s1');
     const pressed = desk.enter(you, pointer('down', middle(1)));
