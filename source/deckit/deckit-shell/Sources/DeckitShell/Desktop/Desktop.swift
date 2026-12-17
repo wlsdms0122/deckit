@@ -273,7 +273,10 @@ public final class Desktop {
     var listened = 0
     private var titled: String? // the mod the host app's window was titled by last
     var hands: [String: Hand<Int, any StagePage>] = [:] { // each seat's, by its id
-        didSet { seatCursors.cursors = cursors }
+        didSet {
+            seatCursors.cursors = cursors
+            drawHandles()
+        }
     }
     var waits: [String: Task<JSONValue, any Error>] = [:] // each seat's last event that waits its turn, by its id
     private var folding: Set<String> = [] // the seats the fold of whose cursor's name is due
@@ -892,6 +895,37 @@ public final class Desktop {
         acted(Self.local)
     }
 
+    // Each window's handles drawn on its frame: one for each seat in the space the host window shows whose pointer is
+    // over a reach of the window's frame, or whose press on one holds it, at the pointer or where it pressed.
+    func drawHandles() {
+        let space = manager.spaceOfSeat(followed ?? Self.local)
+        var handles: [Int: [WindowHandle]] = [:]
+        for seat in hands.keys.sorted() where manager.spaceOfSeat(seat) == space {
+            guard let pointed = pointedOf(seat),
+                let window = windows.values.first(where: { $0.frame === pointed.page }),
+                let edge = window.frame.reaches.first(where: { $0.rect.contains(pointed.at) })?.edge
+            else { continue }
+            let point = Point(x: pointed.at.x - Layout.shadow, y: pointed.at.y - Layout.shadow)
+            let handle = WindowHandle(seat: seat, colour: colours.of(seat) ?? "", edge: edge, point: point)
+            handles[window.id, default: []].append(handle)
+        }
+        for window in windows.values {
+            window.frame.show(handles: handles[window.id] ?? [], reduced: drawing.reduced ?? true)
+        }
+    }
+
+    // The page `seat`'s pointer is over and the pointer in it, or, while its press holds a page, that page and where
+    // it pressed in it.
+    private func pointedOf(_ seat: String) -> (page: any StagePage, at: Point)? {
+        guard let hand = hands[seat] else { return nil }
+        if let down = hand.down {
+            return hand.press.map { press in
+                (down.page, Point(x: press.x - down.origin.x, y: press.y - down.origin.y))
+            }
+        }
+        return hand.pointer.flatMap { pointer in stage.hit(layers(of: seat), at: pointer) }
+    }
+
     // `seat`'s pointer did something now: its cursor's name shows from then, and its fold is due once.
     func acted(_ seat: String) {
         hands[seat]?.acted = clock.now
@@ -1058,6 +1092,7 @@ public final class Desktop {
             + followingLaid
         seatCursors.cursors = self.cursors
         stage.lay(laidLayers)
+        drawHandles()
         for (one, layers) in over {
             one.laid = layers
             one.stage.lay(overlay.withOverlays(layers))

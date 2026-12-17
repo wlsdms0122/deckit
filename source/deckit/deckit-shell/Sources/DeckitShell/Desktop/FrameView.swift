@@ -29,6 +29,11 @@ final class FrameView: NSView {
     private var downs: [String: (at: Point, origin: Point, edge: Layout.Edge?, bar: Bool)] = [:]
     private var resizing: [String: Rect] = [:] // by seat, the frame the window had as it pressed an edge's reach
     private var carrying: Set<String> = [] // the seats whose title bar drag has begun to move the window
+    // The handles the window shows (WindowHandle), drawn as they come, move and go (drawHandles).
+    private(set) var handles: [WindowHandle] = []
+    private var reducedMotion = true
+    private var lines: [String: CAShapeLayer] = [:] // by seat, the line its handle is drawn in
+    private var alongs: [String: Double] = [:] // by seat, how far along the outline its handle's middle is drawn
     // The reaches that resize the window as it is drawn, none where it is not resizable.
     var reaches: [Layout.Reach] { bar.enabled[.zoom] == true ? Layout.partsOf(shown.frame).edges : [] }
 
@@ -38,6 +43,15 @@ final class FrameView: NSView {
         self.bar = bar
         self.hand = hand
         super.init(frame: .zero)
+        wantsLayer = true
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+        )
     }
 
     @available(*, unavailable)
@@ -104,7 +118,75 @@ final class FrameView: NSView {
         pointed("up", at: heldPointOf(event), count: 1, by: Desktop.local)
     }
 
+    override func mouseMoved(with event: NSEvent) {
+        machinePointed(event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        machinePointed(event)
+    }
+
     // MARK: - Public
+    // The window shows `handles`, each moving as Electron's does unless `reduced` motion is asked for.
+    func show(handles: [WindowHandle], reduced: Bool) {
+        reducedMotion = reduced
+        guard handles != self.handles else { return }
+        self.handles = handles
+        drawHandles()
+    }
+
+    // Each handle a dash of the window's outline (Layout.outlineOf) in its seat's colour about where its pointer is:
+    // one that comes thickens in there, one shown goes there the short way round, or stands there at once on an
+    // outline of another size, and one gone thins out where it was. Nothing moves while reduced motion is asked for.
+    func drawHandles() {
+        guard let layer else { return }
+        let size = Size(width: shown.frame.width, height: shown.frame.height)
+        let length = Layout.outlineOf(size).length
+        let path = Self.outlinePathOf(size)
+        let shownBySeat = Dictionary(handles.map { ($0.seat, $0) }) { first, _ in first }
+        for seat in shownBySeat.keys where lines[seat] == nil {
+            let line = CAShapeLayer()
+            line.fillColor = nil
+            line.lineCap = .round
+            line.lineWidth = 0
+            line.opacity = 0
+            layer.addSublayer(line)
+            lines[seat] = line
+        }
+        for (seat, line) in lines {
+            let handle = shownBySeat[seat]
+            let resized = line.path != path
+            CATransaction.begin()
+            CATransaction.setDisableActions(reducedMotion || (resized && handle != nil))
+            CATransaction.setAnimationDuration(Self.fade)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+            Self.still {
+                line.frame = CGRect(x: Layout.shadow, y: Layout.shadow, width: size.width, height: size.height)
+                line.path = path
+            }
+            if let handle {
+                let along = Layout.alongOf(size, edge: handle.edge, point: handle.point)
+                let comes = line.opacity == 0
+                let turns = comes || length == 0 ? 0 : (((alongs[seat] ?? along) - along) / length).rounded()
+                alongs[seat] = along + turns * length
+                let place = {
+                    line.strokeColor = (self.shown.look.seats[handle.colour] ?? .controlAccentColor).cgColor
+                    line.lineDashPattern = [
+                        NSNumber(value: Layout.handleLength),
+                        NSNumber(value: max(0, length - Layout.handleLength))
+                    ]
+                    line.lineDashPhase = Layout.handleLength / 2 - along - turns * length
+                }
+                if comes { Self.still(place) } else { place() }
+                line.lineWidth = Layout.handleThickness
+                line.opacity = 1
+            } else {
+                line.lineWidth = 0
+                line.opacity = 0
+            }
+            CATransaction.commit()
+        }
+    }
     // A press (`down`), move with it held (`move`) or let go (`up`) of the main button of `seat` at `point` from the
     // top left as it was pressed, `count` the press's, on the window at `frame`, or as it is drawn where nil: each
     // seat's press is held apart until its let go, and an edge's reach pressed resizes the window as it moves, its
@@ -170,6 +252,32 @@ final class FrameView: NSView {
     }
 
     // MARK: - Private
+    // How long a handle takes to come, go and move: the kit's press fade (--deckit-press-fade).
+    private static let fade: Double = 0.127
+
+    // `change` made at once, in the transaction it is made in.
+    private static func still(_ change: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        change()
+        CATransaction.commit()
+    }
+
+    // The line of Layout.outlineOf for a window `size` big, from its top left: closed, clockwise from the left end of
+    // its top side.
+    private static func outlinePathOf(_ size: Size) -> CGPath {
+        let (inset, radius) = (Layout.handleIn, Layout.handleRadius)
+        let (left, top) = (inset, inset)
+        let (right, bottom) = (size.width - inset, size.height - inset)
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: left + radius, y: top))
+        path.addArc(tangent1End: CGPoint(x: right, y: top), tangent2End: CGPoint(x: right, y: bottom), radius: radius)
+        path.addArc(tangent1End: CGPoint(x: right, y: bottom), tangent2End: CGPoint(x: left, y: bottom), radius: radius)
+        path.addArc(tangent1End: CGPoint(x: left, y: bottom), tangent2End: CGPoint(x: left, y: top), radius: radius)
+        path.addArc(tangent1End: CGPoint(x: left, y: top), tangent2End: CGPoint(x: right, y: top), radius: radius)
+        path.closeSubpath()
+        return path
+    }
     @available(macOS 15.0, *)
     private static func position(_ edge: Layout.Edge) -> NSCursor.FrameResizePosition {
         switch edge {
