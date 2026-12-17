@@ -150,11 +150,13 @@ final class WebPageView: WKWebView {
 
     // MARK: - Public
     // The press the left button holds drags the window the page is in, as the page tells: told begun where it went
-    // down, then as it follows the pointer. Nothing where no press is held.
-    func drags() {
-        guard let press, !dragging else { return }
+    // down, then as it follows the pointer. Nothing where no press is held. Whether it drags.
+    @discardableResult
+    func drags() -> Bool {
+        guard let press, !dragging else { return dragging }
         dragging = true
         onMove?(.began(pressed: press.inView))
+        return true
     }
 
     // Whether `responder` may have the keyboard of the window it is in: anything but a page that may not take it now.
