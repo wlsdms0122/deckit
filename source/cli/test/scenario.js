@@ -365,6 +365,7 @@ async function walk({
     surfaceKill,
     mouseAt,
     putInput,
+    panels,
 }) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
     const { stagePicture } = local;
@@ -686,6 +687,68 @@ async function walk({
                 first && second && first !== second && third === first,
                 `${first} -> ${second} -> ${third}`
             );
+            // After the arrows, as the seat's last move lands on the list and points a row's cell there. Its field is
+            // its drag region: a seat's press on it, moved and let go, drags its window live, by what
+            // the pointer went from the press; a double click on it leaves the window where it is, an overlay having
+            // no title bar. The page tells the drag after the press, so the moves go on until the window follows.
+            {
+                const frameNow = async () =>
+                    (await panels()).find(({ kind, mod }) => kind === 'overlay' && mod === 'switcher')?.rect ?? null;
+                const field = await switcher.evaluate(`(() => {
+                    const rect = document.querySelector('.deckit-quick-pick-field')?.getBoundingClientRect();
+                    return rect && { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
+                })()`);
+                const pointer = (type, at, more = {}) =>
+                    putInput(switcher.id, { event: 'pointer', type, ...at, source: 'seat-a', ...more });
+                const movedFrom = (from, by) => async () => {
+                    const frame = await frameNow();
+                    const off = frame && { x: frame.x - from.x, y: frame.y - from.y };
+                    return off && (by ? Math.abs(off.x - by.x) + Math.abs(off.y - by.y) <= 2 : off.x || off.y) && off;
+                };
+                const drag = async (step) => {
+                    const from = await frameNow();
+                    const at = (count) => ({ x: field.x + step.x * count, y: field.y + step.y * count });
+                    await pointer('down', field);
+                    let live = null;
+                    for (let count = 1; count <= 20 && !live; count++) {
+                        await pointer('move', at(count), { buttons: [0] });
+                        live = await until(movedFrom(from), 150);
+                    }
+                    await pointer('move', at(25), { buttons: [0] });
+                    await pointer('up', at(25));
+                    const by = { x: step.x * 25, y: step.y * 25 };
+                    return { from, live, by, end: await until(movedFrom(from, by), 2000), frame: await frameNow() };
+                };
+                const there = field && (await frameNow()) && (await drag({ x: 4, y: 3 }));
+                check(
+                    "the switcher's field drags its window by a seat's press, live, by the pointer's way",
+                    there && there.live && there.end,
+                    JSON.stringify({ field, there })
+                );
+                if (there) {
+                    const before = await frameNow();
+                    for (const count of [1, 2]) {
+                        await pointer('down', field, { count });
+                        await pointer('up', field, { count });
+                    }
+                    const moved = await until(movedFrom(before), 400);
+                    check(
+                        "a double click on the switcher's field leaves its window where it is",
+                        before &&
+                            !moved &&
+                            (await switcher.evaluate(
+                                `document.querySelectorAll('.switcher-row, .switcher-cell').length`
+                            )),
+                        JSON.stringify({ before, moved, after: await frameNow() })
+                    );
+                    const back = await drag({ x: -4, y: -3 });
+                    check(
+                        "the switcher's field drags its window back",
+                        back.end && Math.abs(back.frame.x - there.from.x) + Math.abs(back.frame.y - there.from.y) <= 2,
+                        JSON.stringify({ was: there.from, back })
+                    );
+                }
+            }
             const asOpen = await keyboardNow(switcher);
             await switcher.type('Notes');
             // The cell of the app typed is the one picked once the row ranked the apps by it.
@@ -2841,7 +2904,7 @@ async function walk({
             // Opening, drawn scaled up from a little smaller, the window takes no press, even at its middle, until it
             // rests: read scaled before and after the press is asked of the host, so it was all along.
             const opening = [];
-            for (const end = Date.now() + 2000; Date.now() < end; ) {
+            for (const end = Date.now() + 2000; Date.now() < end;) {
                 const [found] = await userWindows();
                 if (!found) continue;
                 const middle = {
