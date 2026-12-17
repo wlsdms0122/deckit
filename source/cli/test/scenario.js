@@ -4047,21 +4047,20 @@ async function walk({
             // their right edges in line, 8 under the bar, as high as the record's two rows, and it takes the keyboard.
             // On the native host Notifications is a native mod, with no page: a seat reads its views, panel windows of
             // the mod's in its reading of the desktop, presses the item in the bar's panel window, and sends its keys
-            // to its key window, which a view is while it has the keyboard. The seat that presses is the one that
-            // reads.
-            const seated = () => sitting(home, 'notifications-reader', 'Notifications Reader');
-            let reader = host === 'swift' ? await seated() : null;
+            // to the view that has its keyboard, whose line says `[key <seats>]`. The seat that presses is the one that
+            // reads; the toasts are read by a seat of their own.
+            let reader = host === 'swift' ? await sitting(home, 'notifications-reader', 'Notifications Reader') : null;
             const rectOf = (line) => {
                 const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(line ?? '') ?? [];
                 return x === undefined ? null : { x: +x, y: +y, width: +width, height: +height };
             };
             const desktopRead = () => reader.as('read', 'desktop').split('\n');
-            const seatKey = (lines) =>
-                /\bkey (w\d+)/.exec(lines.find((line) => /^seat .*\(you\)$/.test(line)) ?? '')?.[1] ?? null;
+            const you = (lines) => lines.find((line) => /^seat .*\(you\)$/.test(line)) ?? '';
+            const seatKey = (lines) => /\bkey (w\d+)/.exec(you(lines))?.[1] ?? null;
             // A panel window of a mod's, its edge after the mod where it has one.
             const panelOf = (lines, mod) => {
                 const line = lines.find((each) => new RegExp(`^panel w\\d+ .* ${mod}(?: \\S+)? at `).test(each));
-                return line ? { id: line.split(' ')[1], rect: rectOf(line) } : null;
+                return line ? { id: line.split(' ')[1], rect: rectOf(line), line } : null;
             };
             // The lines of a window's reading, `{ role, name, states, ref }` each.
             const elementsOf = (id) =>
@@ -4074,7 +4073,8 @@ async function walk({
             const viewSeen = () => {
                 const lines = desktopRead();
                 const view = panelOf(lines, 'notifications');
-                return view && { ...view, responder: seatKey(lines) === view.id };
+                const keyed = /\[key ([^\],]*)/.exec(view?.line ?? '')?.[1].split(' ') ?? [];
+                return view && { id: view.id, rect: view.rect, responder: keyed.includes(you(lines).split(' ')[1]) };
             };
             // The bar's bottom and the item's right edge on the desktop, where the seat reads them.
             const barSeen = () => {
@@ -4345,7 +4345,7 @@ async function walk({
             const quiet = (await systemNotifications()) === false;
             check("a run raises none of the system's notifications", quiet, JSON.stringify({ quiet }));
             if (quiet) {
-                reader = host === 'swift' ? await seated() : null;
+                reader = host === 'swift' ? await sitting(home, 'toasts-reader', 'Toasts Reader') : null;
                 // The toasts a seat reads, an `alert` each in the mod's view, named by its title and body.
                 const alerts = () => {
                     const view = viewSeen();
