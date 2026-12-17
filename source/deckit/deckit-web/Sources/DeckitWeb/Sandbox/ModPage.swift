@@ -76,6 +76,7 @@ public final class ModPage: Page, ReadPage {
         if let reader { content.addUserScript(PageReader.script(reader)) }
         web = WebPageView(frame: .zero, configuration: configuration)
         web.runWhileCovered()
+        web.drawNoBackground()
         content.add(
             MessageHandler(messages) { [weak self] view, key, count in
                 self?.heard(from: view, key: key, count: count)
