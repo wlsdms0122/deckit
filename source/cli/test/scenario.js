@@ -13,8 +13,8 @@ const OUTSIDE = require('./outside.js');
 const { readPng } = require('./png.js');
 
 // A user `id` named `name` sat from a terminal at the app whose folder is `home`, unasked, as outside.js's seats sit:
-// `{ as, leaves }`, `as(...words)` what `deckit seat <words> --as <id>` prints, and `leaves()` the seat detached and
-// the user removed, the host asking again as it did before.
+// `{ as, rises, leaves }`, `as(...words)` what `deckit seat <words> --as <id>` prints, `rises()` the seat detached and
+// the host asking again as it did before, the user kept, and `leaves()` that and the user removed.
 async function sitting(home, id, name) {
     const command = path.join(__dirname, '..', 'deckit');
     const cli = (...args) =>
@@ -34,13 +34,19 @@ async function sitting(home, id, name) {
             return String(error.stderr).trim();
         }
     };
-    const leaves = async () => {
+    let seated = true;
+    const rises = async () => {
+        if (!seated) return;
+        seated = false;
         as('detach');
         await Promise.race([gone, sleep(3000)]);
-        cli('user', 'remove', id);
         cli('seat', 'asking', asked);
     };
-    return { as, leaves };
+    const leaves = async () => {
+        await rises();
+        cli('user', 'remove', id);
+    };
+    return { as, rises, leaves };
 }
 
 // The mods Deckit.app ships that are apps, each opened as a person opens it at the start: every one but the
@@ -571,7 +577,7 @@ async function walk({
         modsSeat.as('press', await modsRef('button', 'Clear'));
         const item = await until(() => modsRef('button', modNames['region-parent']), 4000);
         modsSeat.as('press', item);
-        await modsSeat.leaves();
+        await modsSeat.rises();
     } else {
         await allMods?.evaluate(`document.querySelector('.mods-search .deckit-field-clear')?.click()`);
         await local.openFromMods('region-parent');
@@ -1033,6 +1039,8 @@ async function walk({
             JSON.stringify(JSON.parse(fs.readFileSync(path.join(home, 'deck.json'), 'utf8')).uncleared ?? []);
         const erased = await until(() => !left().length && uncleared() === '[]', 4000);
         check('what a mod removed with its data left is erased at start', erased, `${left()} ${uncleared()}`);
+        // The Mods reader, risen, is removed once that is read: a user removed is noted to erase at the next start.
+        await modsSeat?.leaves();
         await note?.shot('note');
         const noteOverlay = await overlayOf(notePage);
         check(
