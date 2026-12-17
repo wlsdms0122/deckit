@@ -67,7 +67,7 @@ function createApp({ WINDOW, THEME }) {
         function pointerOnStage() {
             const window = live(state.window);
             if (!window) return null;
-            const { x, y } = require('electron').screen.getCursorScreenPoint();
+            const { x, y } = WINDOW.pointer();
             const frame = window.frame();
             return frame && { x: x - frame.x, y: y - frame.y };
         }
