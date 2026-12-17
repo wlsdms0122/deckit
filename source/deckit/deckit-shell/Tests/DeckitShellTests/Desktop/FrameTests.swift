@@ -117,6 +117,32 @@ struct FrameTests {
         )
     }
 
+    @Test("a title bar dragged moves the window before the let go")
+    func movedLive() throws {
+        // Given
+        open(1)
+        let frame = try #require(stage.laid.lazy.compactMap { layer -> WindowFrame? in
+            guard case let .page(page as WindowFrame, _, _, _, _, _) = layer else { return nil }
+            return page
+        }.first)
+        let bar = Layout.titleBarOf(self.frame(1))
+        let at = Point(x: bar.x + bar.width / 2, y: bar.y + bar.height / 2)
+        let to = Point(x: at.x - 40, y: at.y + 30)
+
+        // When
+        frame.pointed("down", at: at, count: 1, by: Desktop.local)
+        frame.pointed("move", at: to, count: 1, by: Desktop.local)
+        let dragged = self.frame(1)
+        frame.pointed("up", at: to, count: 1, by: Desktop.local)
+
+        // Then
+        let moved = Rect(x: 240, y: 137, width: 720, height: 480)
+        #expect(
+            [dragged, self.frame(1)] == [moved, moved],
+            "a title bar dragged moves the window before the let go"
+        )
+    }
+
     @Test("a window dragged to a side of the desktop takes that half, and leaves it at its frame as it moves again")
     func tiled() {
         // Given
