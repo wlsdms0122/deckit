@@ -25,7 +25,10 @@ final class FrameView: NSView {
     private let id: Int
     private let bar: Layout.Bar
     private weak var hand: (any FrameHand)?
-    private var downs: [String: (at: Point, edge: Layout.Edge?, bar: Bool)] = [:] // by seat
+    private var downs: [String: (at: Point, edge: Layout.Edge?, bar: Bool)] = [:] // by seat, `at` on the stage
+    private var resizing: [String: Rect] = [:] // by seat, the frame the window had as it pressed an edge's reach
+    // The reaches that resize the window as it is drawn, none where it is not resizable.
+    var reaches: [Layout.Reach] { bar.enabled[.zoom] == true ? Layout.partsOf(shown.frame).edges : [] }
 
     // MARK: - Initializer
     init(id: Int, bar: Layout.Bar, hand: any FrameHand) {
@@ -80,9 +83,18 @@ final class FrameView: NSView {
         return self
     }
 
+    override func resetCursorRects() {
+        for reach in reaches { addCursorRect(reach.rect.cg, cursor: Self.cursor(reach.edge)) }
+    }
+
     override func mouseDown(with event: NSEvent) {
         machinePointed(event)
         pointed("down", at: pointOf(event), count: event.clickCount, by: Desktop.local)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        machinePointed(event)
+        pointed("move", at: pointOf(event), count: 1, by: Desktop.local)
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -91,11 +103,14 @@ final class FrameView: NSView {
     }
 
     // MARK: - Public
-    // A press (`down`) or let go (`up`) of the main button of `seat` at `point` from the top left, `count` the
-    // press's, on the window at `frame`, or as it is drawn where nil: each seat's press is held apart until its let go.
+    // A press (`down`), move with it held (`move`) or let go (`up`) of the main button of `seat` at `point` from the
+    // top left, `count` the press's, on the window at `frame`, or as it is drawn where nil: each seat's press is held
+    // apart until its let go, and an edge's reach pressed resizes the window as it moves.
     func pointed(_ type: String, at point: Point, count: Int, by seat: String, frame: Rect? = nil) {
+        let frame = frame ?? shown.frame
+        let origin = Layout.partsOf(frame).rect
+        let onStage = Point(x: point.x + origin.x, y: point.y + origin.y)
         if type == "down" {
-            let frame = frame ?? shown.frame
             let edge = Layout.partsOf(frame).edges.first { $0.rect.contains(point) }?.edge
             let onBar = edge == nil && Layout.titleBarOf(frame, bar: bar).contains(point)
             if onBar, count == 2 {
@@ -103,20 +118,55 @@ final class FrameView: NSView {
                 hand?.doubleClick(id, by: seat)
                 return
             }
-            downs[seat] = (point, edge, onBar)
+            downs[seat] = (onStage, edge, onBar)
+            resizing[seat] = edge == nil ? nil : frame
             if edge == nil, !onBar { hand?.press(id, by: seat) }
             return
         }
+        if type == "move", let down = downs[seat], let edge = down.edge {
+            let by = Point(x: (onStage.x - down.at.x).rounded(), y: (onStage.y - down.at.y).rounded())
+            hand?.resize(id, edge: edge, from: resizing[seat], by: by, phase: .changed, seat: seat)
+            return
+        }
         guard type == "up", let down = downs.removeValue(forKey: seat) else { return }
-        let by = Point(x: (point.x - down.at.x).rounded(), y: (point.y - down.at.y).rounded())
+        let by = Point(x: (onStage.x - down.at.x).rounded(), y: (onStage.y - down.at.y).rounded())
         if let edge = down.edge {
-            hand?.resize(id, edge: edge, by: by, seat: seat)
+            hand?.resize(id, edge: edge, from: resizing.removeValue(forKey: seat), by: by, phase: .ended, seat: seat)
         } else if down.bar {
             if by == Point(x: 0, y: 0) { hand?.press(id, by: seat) } else { hand?.move(id, by: by, seat: seat) }
         }
     }
 
+    // The cursor the pointer shows on the reach of `edge`.
+    static func cursor(_ edge: Layout.Edge) -> NSCursor {
+        if #available(macOS 15.0, *) { return .frameResize(position: position(edge), directions: .all) }
+        switch edge {
+        case .left, .right:
+            return .resizeLeftRight
+
+        case .top, .bottom:
+            return .resizeUpDown
+
+        default:
+            return .crosshair
+        }
+    }
+
     // MARK: - Private
+    @available(macOS 15.0, *)
+    private static func position(_ edge: Layout.Edge) -> NSCursor.FrameResizePosition {
+        switch edge {
+        case .top: .top
+        case .bottom: .bottom
+        case .left: .left
+        case .right: .right
+        case .topLeft: .topLeft
+        case .topRight: .topRight
+        case .bottomLeft: .bottomLeft
+        case .bottomRight: .bottomRight
+        }
+    }
+
     // Each ring round the window's top edge, as tall as its title bar and fading out down it, in its seat's colour: the
     // seats that share it side by side along it, each over its share (Marks.sharesOf).
     private func drawRings() {

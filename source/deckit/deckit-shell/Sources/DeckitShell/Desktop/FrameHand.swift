@@ -13,7 +13,7 @@ protocol FrameHand: AnyObject {
     func press(_ id: Int, by seat: String)
     func click(_ id: Int, _ button: Layout.Button, by seat: String)
     func move(_ id: Int, by: Point, seat: String)
-    func resize(_ id: Int, edge: Layout.Edge, by: Point, seat: String)
+    func resize(_ id: Int, edge: Layout.Edge, from: Rect?, by: Point, phase: Desktop.Phase, seat: String)
     func doubleClick(_ id: Int, by seat: String)
     func machinePointed(_ id: Int, at point: Point)
 }

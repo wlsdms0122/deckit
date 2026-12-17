@@ -1445,14 +1445,22 @@ extension Desktop: FrameHand {
         remember(id)
     }
 
-    // A drag of its edge or corner `edge` by `by`, let go: the sides it moves land on the edges they come within
-    // Layout.snap of, under the host's bar, never below the window's minimum, the window kept where its title bar can
-    // be reached. A window that is not resizable takes none.
-    public func resize(_ id: Int, edge: Layout.Edge, by: Point, seat: String = Desktop.local) {
+    // A drag of its edge or corner `edge` by `by` from `from`, the frame it had as it was pressed, its own where nil,
+    // the window following as it is dragged (`changed`) and as it is let go (`ended`): the sides it moves land on the
+    // edges they come within Layout.snap of, under the host's bar, never below the window's minimum, the window kept
+    // where its title bar can be reached. A window that is not resizable takes none.
+    public func resize(
+        _ id: Int,
+        edge: Layout.Edge,
+        from: Rect? = nil,
+        by: Point,
+        phase: Phase = .ended,
+        seat: String = Desktop.local
+    ) {
         inHand.insert(id)
-        defer { inHand.remove(id) }
+        defer { if phase == .ended { inHand.remove(id) } }
         byHand(id, by: seat) { window in
-            guard window.bar.enabled[.zoom] == true, let from = manager.frameOf(id) else { return }
+            guard window.bar.enabled[.zoom] == true, let from = from ?? manager.frameOf(id) else { return }
             let minimum = manager.minimumOf(id) ?? Layout.minimum
             let resized = Layout.resized(from, edge: edge, dx: by.x, dy: by.y, minimum: minimum)
             let met = Layout.snapped(
@@ -1464,7 +1472,7 @@ extension Desktop: FrameHand {
             )
             let frame = Layout.underBar(met, desktop: area, moved: false)
             manager.setFrame(by: seat, id, Layout.kept(frame, desktop: area, bar: window.bar.height))
-            remember(id)
+            if phase == .ended { remember(id) }
         }
     }
 
