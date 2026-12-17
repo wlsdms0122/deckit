@@ -31,7 +31,7 @@ function switcher(shell, deckit, given, { notifications = () => null, commands =
 
     function toggle() {
         if (open) return putAway();
-        show();
+        return show();
     }
 
     // The window comes once the list is drawn over it, and closes once the list has gone: the list's card is all it

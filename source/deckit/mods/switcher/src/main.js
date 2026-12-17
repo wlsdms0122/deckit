@@ -12,18 +12,21 @@ class Switcher {
     apps = null;
 
     // The commands its manifest declares to `deckit/commands`, run from the exports for its id. `show` opens the list
-    // attach made, and `next-app` and `previous-app` press on through the apps until the chord held for the run is
-    // let go; one run while attach has made none says so.
+    // attach made, `toggle` (its bar item's) opens it or puts it away when it is open, and `next-app` and
+    // `previous-app` press on through the apps until the chord held for the run is let go; one run while attach has
+    // made none says so.
     start(deckit) {
         const apps = (back, released) => {
             if (!this.apps) throw new Error('Switcher has no apps to go through');
             this.apps.press(back, released());
         };
+        const list = () => {
+            if (!this.list) throw new Error('Switcher has no window to open');
+            return this.list;
+        };
         const commands = {
-            show: () => {
-                if (!this.list) throw new Error('Switcher has no window to open');
-                return this.list.show();
-            },
+            show: () => list().show(),
+            toggle: () => list().toggle(),
             'next-app': ({ released }) => apps(false, released),
             'previous-app': ({ released }) => apps(true, released),
         };
