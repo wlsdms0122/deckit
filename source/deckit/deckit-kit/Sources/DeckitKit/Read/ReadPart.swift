@@ -12,11 +12,11 @@ import CoreGraphics
 // it is held in, nil for none. `focused` where it is a pressable part that holds its window's focus.
 struct ReadPart: Equatable {
     // MARK: - Property
-    let number: Int
+    var number: Int
     let role: String
     let name: String
     let states: [String]
     let frame: CGRect
-    let parent: Int?
+    var parent: Int?
     var focused = false
 }

@@ -10,8 +10,9 @@ import Deck
 
 // The reading of a surface's content, its marked parts, answered as a page's reader answers: `outline`, `node`,
 // `changes` and `place`, by a call's text. `key` names this reading and `count` rises each time its parts or the part
-// with the focus of `view`'s window change, told to `sealed` at most once a frame. A part's number is its ref's; a
-// part gone answers `GONE`. A part held in a part reads under it, a depth deeper.
+// with the focus of `view`'s window change, told to `sealed` at most once a frame. A part's number is its ref's, the
+// next of this reading in reading order as it is first read; a part gone answers `GONE`. A part held in a part reads
+// under it, a depth deeper, and one that holds items tells how many and how many of them are in view.
 @MainActor
 final class SurfaceReading {
     // MARK: - Property
@@ -21,6 +22,11 @@ final class SurfaceReading {
     static let text = "text"
     // The roles of a field whose node answers what is selected in it.
     private static let fields: Set<String> = ["textbox", "searchbox", "combobox", "spinbutton"]
+    // The roles of a part counted as an item of the part that holds it.
+    private static let items: Set<String> = [
+        "listitem", "row", "option", "treeitem", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "cell",
+        "gridcell", "columnheader", "rowheader"
+    ]
 
     let key = UUID().uuidString
     private(set) var count = 0
@@ -34,6 +40,8 @@ final class SurfaceReading {
     private var told = 0
     private var changed: [Int: Int] = [:] // the count each part last changed at, gone or not
     private var born: [Int: Int] = [:] // the count each part was first read at
+    private var numbers: [Int: Int] = [:] // a part's number as its view keeps it -> its number in this reading
+    private var last = 0
 
     // MARK: - Initializer
     // `size`: the surface's size in points.
@@ -135,7 +143,7 @@ final class SurfaceReading {
 
     // The parts read now and the part with the focus: a count where either reads otherwise.
     private func settle() {
-        let now = pending ?? parts
+        let now = pending.map(numbered) ?? parts
         pending = nil
         let before = focus?.number
         focus = focus(in: now)
@@ -150,6 +158,21 @@ final class SurfaceReading {
         }
         for number in was.keys where new[number] == nil { changed[number] = count }
         parts = now
+    }
+
+    // The parts with their numbers in this reading: a part read first takes the next, in reading order. A text part
+    // keeps its own.
+    private func numbered(_ marked: [ReadPart]) -> [ReadPart] {
+        for part in Self.ordered(marked) where part.number > 0 && numbers[part.number] == nil {
+            last += 1
+            numbers[part.number] = last
+        }
+        return marked.map { part in
+            var mine = part
+            mine.number = part.number > 0 ? numbers[part.number] ?? part.number : part.number
+            mine.parent = part.parent.flatMap { numbers[$0] }
+            return mine
+        }
     }
 
     // What has the focus of the window `view` is in: the pressable part that holds it, else the innermost of `parts`
@@ -223,6 +246,11 @@ final class SurfaceReading {
             line["number"] = .number(Double(part.number))
         }
         if part.name.count > text { line["length"] = .number(Double(part.name.count)) }
+        let items = parts.filter { $0.parent == part.number && Self.items.contains($0.role) }
+        if !items.isEmpty {
+            line["items"] = .number(Double(items.count))
+            line["inView"] = .number(Double(items.filter(shown).count))
+        }
         return line
     }
 
@@ -276,13 +304,24 @@ final class SurfaceReading {
     private func node(_ part: ReadPart, _ knobs: [JSONName: JSONValue]) -> JSONValue {
         let text = Self.text(knobs, or: 200)
         let depth = Self.depth(part, in: Self.byNumber(parts))
+        let under = lines(under: part.number, from: depth, knobs, text: text)
+        var listed = under
+        if case let .number(most)? = knobs["lines"] {
+            var texts = 0
+            listed = under.filter { line in
+                guard case let .object(members) = line, members["role"] == .string(Self.text) else { return true }
+                texts += 1
+                return texts <= Int(most)
+            }
+        }
         var answer: [JSONName: JSONValue] = [
             "key": .string(key),
             "count": .number(Double(count)),
             "line": .object(line(part, text: text, depth: 0)),
             "rect": Self.rect(part.frame),
-            "lines": .array(lines(under: part.number, from: depth, knobs, text: text))
+            "lines": .array(listed)
         ]
+        if under.count > listed.count { answer["more"] = .number(Double(under.count - listed.count)) }
         if let focus, focus.number == part.number, let selection = focus.selection {
             answer["selection"] = .object([
                 "start": .number(Double(selection.location)),
