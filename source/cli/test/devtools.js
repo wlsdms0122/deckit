@@ -316,20 +316,40 @@ function connect({ port, shots, module }) {
     };
     // The panel windows the host window lays: each page a mod's page opened as a window over the desktop's page, the
     // local seat's screen, or as the overlay on any stage, `{ kind, mod, ...page }`, `kind` `window` or `overlay`, the
-    // page as `desktopLaid` has it.
+    // page as `desktopLaid` has it; an overlay in a window of its own, its rect from the desktop's content's top left.
     const panels = async () => {
         const modOf = (page) => /^deckit:\/\/([^./]+)\.mod/.exec(page.opener ?? '')?.[1];
-        const laid = (await desktopLaid())?.pages ?? [];
+        const desktop = await desktopLaid();
+        const laid = desktop?.pages ?? [];
         const over = laid.findIndex(({ url }) => /^deckit:\/\/desktop\//.test(url ?? ''));
         const windowed = laid.slice(over + 1).filter((page) => modOf(page) && /^deckit-window-/.test(page.name));
-        const overlays = (await laidNow()).flatMap(({ stages }) =>
-            stages.flatMap(({ pages }) => pages.filter((page) => modOf(page) && page.name === 'deckit-overlay'))
-        );
+        const overlays = [];
+        for (const { id, stages } of await laidNow()) {
+            const shown = stages.flatMap(({ pages }) =>
+                pages.filter((page) => modOf(page) && page.name === 'deckit-overlay')
+            );
+            if (!shown.length) continue;
+            const off = desktop && id !== desktop.window ? await offsetOf(id, desktop.window) : { x: 0, y: 0 };
+            overlays.push(
+                ...shown.map((page) => ({
+                    ...page,
+                    rect: page.rect && { ...page.rect, x: page.rect.x + off.x, y: page.rect.y + off.y },
+                }))
+            );
+        }
         return [
             ...windowed.map((page) => ({ kind: 'window', mod: modOf(page), ...page })),
             ...overlays.map((page) => ({ kind: 'overlay', mod: modOf(page), ...page })),
         ];
     };
+    // How far the content of the window `window` is from that of the window `from`, rightward and down.
+    const offsetOf = (window, from) =>
+        main(`const content = (id) => {
+                const frame = webkit.windowFrame(id);
+                return { x: frame.x, y: frame.y + frame.height - webkit.windowSize(id).height };
+            };
+            const [one, other] = [content(${window}), content(${from})];
+            return { x: one.x - other.x, y: one.y - other.y };`);
     // A picture of `layers`, WebKit's module's capture's, `rect` of them at `scale` pixels a point: a PNG in base64.
     const capture = (layers, options) =>
         main(`return webkit.capture(${JSON.stringify(layers)}, ${JSON.stringify(options)})`);
