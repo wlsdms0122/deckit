@@ -93,6 +93,36 @@ struct PanelOverlayTests {
         #expect(read?.rect == full, "a panel's content has its overlay read over the whole stage, where it is laid")
     }
 
+    @Test("a content laid unseen has its overlay laid unseen at its spread, taking no pointer")
+    func unseen() async {
+        // Given
+        await shown()
+        let full = Rect(x: 0, y: 0, size: stage.size)
+        let unseen = Stage.Layer.page(
+            content,
+            rect: Rect(x: 40, y: 0, width: 200, height: 28),
+            input: [],
+            opacity: 0
+        )
+
+        // When
+        let layers = overlay.withOverlays([unseen], spreads: [ObjectIdentifier(content): full])
+
+        // Then
+        let laid = layers.first { layer in
+            guard case let .page(laid, _, _, _, _, _) = layer else { return false }
+            return laid === surface
+        }
+        guard case let .page(_, rect, clip, input, opacity, _) = laid else {
+            Issue.record("a content laid unseen has its overlay laid")
+            return
+        }
+        #expect(
+            rect == full && clip == nil && input == [] && opacity == 0,
+            "a content laid unseen has its overlay laid unseen at its spread, taking no pointer"
+        )
+    }
+
     // MARK: - Private
     // The panel `w1`, 200 by 28, with its content, whose overlay shows.
     private func shown() async {

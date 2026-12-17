@@ -1074,7 +1074,8 @@ public final class Desktop {
                 + (panel.content.map { [Stage.Layer.page($0, rect: frame, clip: clip)] } ?? []) + children
         }
         let inBar = panelsStanding(Self.local).flatMap { panel, _ in placed[panel.id] ?? [] }
-        // The content of each view on other seats' screens alone, laid unseen at the bottom to take their input.
+        // The content of each view on other seats' screens alone, laid unseen at the bottom to take their input, and
+        // its overlay laid unseen at its spread.
         let local = Set(panelsStanding(Self.local).map(\.panel.id))
         let elsewhere = panelsStanding().filter { !local.contains($0.panel.id) }.compactMap { panel, frame in
             panel.content.map { Stage.Layer.page($0, rect: frame, input: [], opacity: 0) }
@@ -1124,7 +1125,7 @@ public final class Desktop {
         following.shown = followed.map { seat in
             Following.Shown(name: names[seat] ?? seat, colour: colours.of(seat) ?? "", bar: bar)
         }
-        laidLayers = elsewhere + overlay.withOverlays(under + windows + marked + inBar, spreads: spreads) + cursors
+        laidLayers = overlay.withOverlays(elsewhere + under + windows + marked + inBar, spreads: spreads) + cursors
             + followingLaid
         seatCursors.cursors = self.cursors
         stage.lay(laidLayers)

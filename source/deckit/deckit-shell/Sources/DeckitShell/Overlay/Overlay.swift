@@ -92,18 +92,21 @@ public final class Overlay {
 
     // `layers`, and over them the overlay of each page laid that shows anything, at the page's rect and cut to its
     // clip, or uncut at its spread, a wider rect on the stage (`spreads`, by page), taking the pointer where it draws
-    // what takes it, each over the materials of what it draws as glass, cut to it, each at the opacity it told. Each
-    // page laid with an overlay hears where that is.
+    // what takes it, each over the materials of what it draws as glass, cut to it, each at the opacity it told; the
+    // overlay of a page laid unseen is laid unseen, without glass, taking no pointer. Each page laid with an overlay
+    // hears where that is.
     public func withOverlays(_ layers: [Stage.Layer], spreads: [ObjectIdentifier: Rect] = [:]) -> [Stage.Layer] {
         let over = layers.flatMap { layer -> [Stage.Layer] in
-            guard case let .page(page, rect, clip, _, _, _) = layer else { return [] }
+            guard case let .page(page, rect, clip, _, opacity, _) = layer else { return [] }
             let spread = spreads[ObjectIdentifier(page)]
             let at = spread ?? rect
             tellFrame(page, Rect(x: at.x - rect.x, y: at.y - rect.y, width: at.width, height: at.height))
             guard let held = overlays[ObjectIdentifier(page)], let surface = shown(held) else { return [] }
+            let cut = spread == nil ? clip : nil
+            guard opacity > 0 else { return [.page(surface, rect: at, clip: cut, input: [], opacity: 0)] }
             let glass = held.materials.compactMap { glass in Self.material(glass, in: at) }
 
-            return glass + [.page(surface, rect: at, clip: spread == nil ? clip : nil, input: held.regions)]
+            return glass + [.page(surface, rect: at, clip: cut, input: held.regions)]
         }
 
         return layers + over
