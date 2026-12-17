@@ -66,10 +66,16 @@ struct StatusBarView: View {
                     .frame(width: StatusBarModel.glyph, height: StatusBarModel.glyph)
             }
             if !item.label.isEmpty {
-                Text(item.label).lineLimit(1).fixedSize()
+                Text(item.label)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .read(role: "text", name: item.label)
             }
             if let count = item.count {
-                Text(StatusBarModel.countText(count)).lineLimit(1).fixedSize()
+                Text(StatusBarModel.countText(count))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .read(role: "text", name: StatusBarModel.countText(count))
             }
         }
         .font(.system(size: StatusBarScreen.textSize))
