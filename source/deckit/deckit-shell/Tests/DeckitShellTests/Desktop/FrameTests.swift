@@ -90,6 +90,33 @@ struct FrameTests {
         )
     }
 
+    @Test("a corner's reach dragged resizes the window before the let go, and each edge and corner has a reach")
+    func resizedLive() throws {
+        // Given
+        open(1)
+        let frame = try #require(stage.laid.lazy.compactMap { layer -> WindowFrame? in
+            guard case let .page(page as WindowFrame, _, _, _, _, _) = layer else { return nil }
+            return page
+        }.first)
+        let corner = try #require(frame.reaches.first { $0.edge == .bottomRight }?.rect)
+        let at = Point(x: corner.x + corner.width / 2, y: corner.y + corner.height / 2)
+        let to = Point(x: at.x + 30, y: at.y + 20)
+
+        // When
+        frame.pointed("down", at: at, count: 1, by: Desktop.local)
+        frame.pointed("move", at: to, count: 1, by: Desktop.local)
+        let dragged = self.frame(1)
+        frame.pointed("up", at: to, count: 1, by: Desktop.local)
+
+        // Then
+        let resized = Rect(x: 280, y: 107, width: 750, height: 500)
+        #expect(
+            [dragged, self.frame(1)] == [resized, resized]
+                && Set(frame.reaches.map(\.edge)) == Set(Layout.Edge.allCases),
+            "a corner's reach dragged resizes the window before the let go, and each edge and corner has a reach"
+        )
+    }
+
     @Test("a window dragged to a side of the desktop takes that half, and leaves it at its frame as it moves again")
     func tiled() {
         // Given
