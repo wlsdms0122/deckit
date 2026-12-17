@@ -61,17 +61,9 @@ struct PanelOverlayTests {
     @Test("a panel's content has its overlay over the whole stage, uncut")
     func spread() async {
         // Given
-        desktop.openPanel(1, mod: "bar", name: "w1", size: Size(width: 200, height: 28))
-        desktop.setContent(1, content)
-        _ = await page.ask(Channels.ShellOverlay.open.name, .object(["id": .number(1)]), sync: true)
+        await shown()
 
         // When
-        let state = JSONValue.object([
-            "id": .number(1), "shows": .bool(true), "focused": .bool(false), "regions": .array([]),
-            "materials": .array([])
-        ])
-        passage.page(page, told: .object(["channel": .string(Channels.ShellOverlay.state.name), "payload": state]))
-        await Task.yield()
         desktop.update()
 
         // Then
@@ -85,5 +77,33 @@ struct PanelOverlayTests {
             return
         }
         #expect(rect == full && clip == nil, "a panel's content has its overlay over the whole stage, uncut")
+    }
+
+    @Test("a panel's content has its overlay read over the whole stage, where it is laid")
+    func read() async {
+        // Given
+        await shown()
+
+        // When
+        desktop.update()
+
+        // Then
+        let full = Rect(x: 0, y: 0, size: stage.size)
+        let read = desktop.pagesRead(1).first { fact in fact.page === surface }
+        #expect(read?.rect == full, "a panel's content has its overlay read over the whole stage, where it is laid")
+    }
+
+    // MARK: - Private
+    // The panel `w1`, 200 by 28, with its content, whose overlay shows.
+    private func shown() async {
+        desktop.openPanel(1, mod: "bar", name: "w1", size: Size(width: 200, height: 28))
+        desktop.setContent(1, content)
+        _ = await page.ask(Channels.ShellOverlay.open.name, .object(["id": .number(1)]), sync: true)
+        let state = JSONValue.object([
+            "id": .number(1), "shows": .bool(true), "focused": .bool(false), "regions": .array([]),
+            "materials": .array([])
+        ])
+        passage.page(page, told: .object(["channel": .string(Channels.ShellOverlay.state.name), "payload": state]))
+        await Task.yield()
     }
 }
