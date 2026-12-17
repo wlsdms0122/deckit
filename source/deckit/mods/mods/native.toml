@@ -1,0 +1,21 @@
+id = "mods"
+name = "Mods"
+version = "1.0.0"
+api = "1.0.0"
+native = true
+main = "native/Mod"
+icon = "icon.svg"
+keywords = ["모드", "전체", "앱", "mods", "all", "apps", "launcher"]
+
+[permissions]
+"system.main-process" = "to run as a native mod, whose window is a SwiftUI view"
+"deckit.mods" = "Lists every mod you can open and opens the one you pick."
+
+[[contributes."deckit/commands"]]
+id = "show"
+title = "Show All Mods"
+
+[[contributes."switcher/actions"]]
+label = "Show All Mods"
+keywords = ["모드", "전체", "all"]
+command = "show"

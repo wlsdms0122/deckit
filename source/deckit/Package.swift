@@ -24,7 +24,8 @@ let package = Package(
         .executable(name: "note-NotesFolder", targets: ["NoteNotesFolder"]),
         .executable(name: "bot-Bot", targets: ["BotBot"]),
         .executable(name: "forge-Forge", targets: ["ForgeForge"]),
-        .executable(name: "seats-Mod", targets: ["SeatsMod"])
+        .executable(name: "seats-Mod", targets: ["SeatsMod"]),
+        .executable(name: "mods-Mod", targets: ["ModsMod"])
     ],
     targets: [
         .target(
@@ -227,6 +228,14 @@ let package = Package(
             ],
             path: "mods/seats/Sources/SeatsMod"
         ),
+        // The Mods mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "ModsMod",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "mods/mods/Sources/ModsMod"
+        ),
         .executableTarget(
             name: "DeckitApp",
             dependencies: [
@@ -272,6 +281,14 @@ let package = Package(
                 "SeatsMod"
             ],
             path: "mods/seats/Tests/SeatsModTests"
+        ),
+        .testTarget(
+            name: "ModsModTests",
+            dependencies: [
+                "DeckitKit",
+                "ModsMod"
+            ],
+            path: "mods/mods/Tests/ModsModTests"
         ),
         .testTarget(
             name: "DeckitWireTests",
