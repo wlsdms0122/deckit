@@ -8,7 +8,8 @@
 import SwiftUI
 import DeckitKit
 
-// What the capsule draws: the bar laid, its items by id and the fixed ids, and what a press and the menu's entry do.
+// What the capsule draws: the bar laid, its items by id and the fixed ids, and what a press, the menu's entry and a
+// turn of the wheel over the strip do.
 @MainActor
 final class StatusBarBoard: ObservableObject {
     // MARK: - Property
@@ -17,6 +18,7 @@ final class StatusBarBoard: ObservableObject {
     @Published var fixed: [String] = []
     var onPress: (StatusBarItem) -> Void = { _ in }
     var onFix: (String, Bool) -> Void = { _, _ in }
+    var onTurn: (CGFloat) -> Void = { _ in }
 
     // MARK: - Public
     // The one entry of an item's menu: it fixes the item, or fixes it no more.

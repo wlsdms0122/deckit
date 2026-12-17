@@ -12,11 +12,11 @@ import DeckitSystem
 import DeckitWeb
 
 // The content of a window whose page lays none of its own: what the page's carrier last showed for the surface `id`,
-// put on a plain layer each time it changes, and pictured by the carrier. Each layout and
-// change of backing tells `sized` its size in points and its scale; closed with the window, what the holder keeps for
-// it is dropped. The machine's pointer and keyboard on it, and what a seat puts into it, go to `onInput` in its points
-// with the seat, which answers whether the content took it; a key down it did not take goes to `onUnhandled`. It is
-// read as a page is, by what `onRead` answers a reader's call with.
+// put on a plain layer each time it changes, and pictured by the carrier. Each layout and change of backing tells
+// `sized` its size in points and its scale; closed with the window, what the holder keeps for it is dropped. The
+// machine's pointer, wheel and keyboard on it, and what a seat puts into it, go to `onInput` in its points with the
+// seat, which answers whether the content took it; a key down it did not take goes to `onUnhandled`. It is read as a
+// page is, by what `onRead` answers a reader's call with.
 @MainActor
 public final class SurfaceView: OverlaySurface, ReadPage {
     // MARK: - Property
@@ -39,6 +39,8 @@ public final class SurfaceView: OverlaySurface, ReadPage {
     private static let modifiers: [String: NSEvent.ModifierFlags] = [
         "alt": .option, "control": .control, "meta": .command, "shift": .shift
     ]
+    // How far a turn of a wheel that turns by lines goes for each line, in points.
+    private static let line: CGFloat = 10
     private static let pointers: [NSEvent.EventType: String] = [
         .leftMouseDown: "down", .rightMouseDown: "down", .otherMouseDown: "down",
         .leftMouseUp: "up", .rightMouseUp: "up", .otherMouseUp: "up",
@@ -71,6 +73,7 @@ public final class SurfaceView: OverlaySurface, ReadPage {
         guard let window = layerView.window else { throw CallError("the surface \(id) is shown in no window") }
         switch put {
         case let .pointer(pointer):
+            if let delta = pointer.scroll { return turned(by: delta, at: pointer.point, seat: seat) }
             let location = layerView.convert(pointer.point, to: nil)
             guard let made = pointer.event(at: location, window: window.windowNumber) else { return }
             take(made, seat: seat)
@@ -117,6 +120,16 @@ public final class SurfaceView: OverlaySurface, ReadPage {
         let modifiers = Self.modifiers.filter { event.modifierFlags.contains($0.value) }.keys.sorted()
         var told: [JSONName: JSONValue] = ["modifiers": .array(modifiers.map(JSONValue.string))]
         switch event.type {
+        case .scrollWheel:
+            let point = layerView.convert(event.locationInWindow, from: nil)
+            let line = event.hasPreciseScrollingDeltas ? 1 : Self.line
+            return turned(
+                by: CGVector(dx: -event.scrollingDeltaX * line, dy: -event.scrollingDeltaY * line),
+                at: point,
+                seat: seat,
+                modifiers: modifiers
+            )
+
         case .keyDown, .keyUp:
             told["type"] = .string(event.type == .keyDown ? "keyDown" : "keyUp")
             told["code"] = .number(Double(event.keyCode))
@@ -133,6 +146,19 @@ public final class SurfaceView: OverlaySurface, ReadPage {
             told["count"] = .number(Double(event.clickCount))
         }
         send(.object(told), seat: seat, key: event.type == .keyDown ? event : nil)
+    }
+
+    // A turn of the wheel by `delta`, down and to the right, at `point`, sent to the content for `seat`.
+    private func turned(by delta: CGVector, at point: CGPoint, seat: String, modifiers: [String] = []) {
+        let told: JSONValue = .object([
+            "type": .string("scroll"),
+            "x": .number(Double(point.x)),
+            "y": .number(Double(point.y)),
+            "deltaX": .number(Double(delta.dx)),
+            "deltaY": .number(Double(delta.dy)),
+            "modifiers": .array(modifiers.map(JSONValue.string))
+        ])
+        send(told, seat: seat, key: nil)
     }
 
     // `told` sent to the content for `seat`; `key`, a key down, goes on to `onUnhandled` once the content did not take

@@ -37,6 +37,7 @@ final class StatusBarScreen {
         self.commands = commands
         board.onPress = { [weak self] item in self?.press(item) }
         board.onFix = { [weak items] id, on in items?.fix(id, on: on) }
+        board.onTurn = { [weak self] by in self?.turn(by) }
     }
 
     // MARK: - Public
@@ -97,6 +98,12 @@ final class StatusBarScreen {
         if anchors != toldAnchors { try? window.setAnchors(anchors) }
         told = laid
         toldAnchors = anchors
+    }
+
+    // The strip scrolled `by` further, held in its range as the items are laid anew.
+    private func turn(_ by: CGFloat) {
+        scroll += by
+        lay()
     }
 
     private func open(_ laid: StatusBarLayout) {

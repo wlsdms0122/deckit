@@ -39,6 +39,7 @@ final class SurfaceSource {
     private let window: SurfaceWindow
     private let view: NSView
     private let presentations: OpenPresentations
+    private let wheel = SurfaceWheel()
     private var ticker: SurfaceTicker?
     private var changed = true
 
@@ -71,6 +72,7 @@ final class SurfaceSource {
             let read = root
                 .modifier(PresentationLayer(open: presentations, overlay: overlay))
                 .coordinateSpace(.named(SurfaceReading.space))
+                .environment(\.surfaceWheel, wheel)
                 .onPreferenceChange(ReadParts.self) { parts in
                     MainActor.assumeIsolated { reading.update(parts) }
                 }
@@ -103,7 +105,9 @@ final class SurfaceSource {
 
     // An event of the pointer or keyboard the app put, in the surface's points from its top left: a press, a move or
     // a let go is posted into the app's queue, so a control's tracking loop hears what follows; a key goes to the
-    // window at once, but Escape closes the last presentation open, if any. Whether a key down was taken.
+    // window at once, but Escape closes the last presentation open, if any; a turn of the wheel, `deltaX` and `deltaY`
+    // down and to the right, goes to the part that takes it there, else scrolls the scroll view laid last there.
+    // Whether a key down was taken.
     func input(_ event: [JSONName: JSONValue]) -> Bool {
         changed = true
         var flags = NSEvent.ModifierFlags()
@@ -127,6 +131,14 @@ final class SurfaceSource {
             window.missed = false
             window.sendEvent(made)
             return type == "keyDown" && !window.missed
+
+        case "scroll":
+            let point = CGPoint(x: Self.number(event["x"]) ?? 0, y: Self.number(event["y"]) ?? 0)
+            let delta = CGVector(dx: Self.number(event["deltaX"]) ?? 0, dy: Self.number(event["deltaY"]) ?? 0)
+            if !wheel.turn(at: point, by: delta), let scroll = scrollView(at: point) {
+                Self.scroll(scroll, by: delta)
+            }
+            return false
 
         case "text":
             guard let client = window.firstResponder as? NSTextInputClient else { return false }
@@ -184,6 +196,38 @@ final class SurfaceSource {
     }
 
     // MARK: - Private
+    // The scroll view laid last of those over `point`, from the surface's top left.
+    private func scrollView(at point: CGPoint) -> NSScrollView? {
+        let inView = view.isFlipped ? point : CGPoint(x: point.x, y: view.bounds.height - point.y)
+        var found: NSScrollView?
+        var next = [view]
+        while let one = next.popLast() {
+            if let scroll = one as? NSScrollView, !scroll.isHidden,
+                scroll.convert(scroll.bounds, to: view).contains(inView) {
+                found = scroll
+            }
+            next += one.subviews.reversed()
+        }
+        return found
+    }
+
+    // `scroll` scrolled by `delta` points, down and to the right, held between its content's ends.
+    private static func scroll(_ scroll: NSScrollView, by delta: CGVector) {
+        guard let document = scroll.documentView else { return }
+        let clip = scroll.contentView
+        let most = CGPoint(
+            x: max(0, document.frame.width - clip.bounds.width),
+            y: max(0, document.frame.height - clip.bounds.height)
+        )
+        let down = document.isFlipped ? delta.dy : -delta.dy
+        let to = CGPoint(
+            x: min(max(0, clip.bounds.minX + delta.dx), most.x),
+            y: min(max(0, clip.bounds.minY + down), most.y)
+        )
+        clip.scroll(to: to)
+        scroll.reflectScrolledClipView(clip)
+    }
+
     private static func number(_ value: JSONValue?) -> Double? {
         guard case let .number(number)? = value else { return nil }
         return number

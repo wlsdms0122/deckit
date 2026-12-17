@@ -8,9 +8,10 @@
 import SwiftUI
 import DeckitKit
 
-// The capsule: the scrolled region left of the fixed one, each item a button where the model lays it, read as the
-// toolbar "Status Bar" with its buttons as they show, the scrolled region's left to right and then the fixed one's. An
-// item is one view in either region, so it keeps its ref as it is kept or no longer kept.
+// The capsule: the scrolled region left of the fixed one, which a turn of the wheel over it scrolls, each item a
+// button where the model lays it, read as the toolbar "Status Bar" with its buttons as they show, the scrolled
+// region's left to right and then the fixed one's. An item is one view in either region, so it keeps its ref as it is
+// kept or no longer kept.
 struct StatusBarView: View {
     // MARK: - Property
     // How far from an end of the scrolled region what goes on past that end fades.
@@ -24,6 +25,12 @@ struct StatusBarView: View {
             Capsule()
                 .fill(Color.primary.opacity(0.08))
                 .frame(width: layout.width, height: layout.height)
+            if let scrolled = layout.scrolled {
+                Color.clear
+                    .frame(width: scrolled.width, height: scrolled.height)
+                    .wheel { delta in board.onTurn(StatusBarModel.turn(dx: delta.dx, dy: delta.dy)) }
+                    .offset(x: scrolled.minX, y: scrolled.minY)
+            }
             ForEach(layout.shown(in: .scrolled) + layout.shown(in: .fixed), id: \.id) { laid in
                 let drawn = Self.drawn(laid, in: layout)
                 button(laid, opening: Self.opening(laid, drawn: drawn, in: layout))

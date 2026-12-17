@@ -8,8 +8,8 @@
 import AppKit
 
 // The view a SurfaceView lays: a plain layer over its bounds at its window's scale, which shows what it is given, and
-// tells its size in points and its scale at each layout and each change of its backing. The machine's pointer and
-// keyboard it has go to `onInput`, a first press too.
+// tells its size in points and its scale at each layout and each change of its backing. The machine's pointer, wheel
+// and keyboard it has go to `onInput`, a first press too.
 @MainActor
 final class SurfaceLayerView: NSView {
     // MARK: - Property
@@ -61,6 +61,7 @@ final class SurfaceLayerView: NSView {
     override func rightMouseDown(with event: NSEvent) { onInput?(event) }
     override func rightMouseUp(with event: NSEvent) { onInput?(event) }
     override func rightMouseDragged(with event: NSEvent) { onInput?(event) }
+    override func scrollWheel(with event: NSEvent) { onInput?(event) }
     override func keyDown(with event: NSEvent) { onInput?(event) }
     override func keyUp(with event: NSEvent) { onInput?(event) }
 
