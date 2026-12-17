@@ -77,6 +77,11 @@ public final class Stage {
         guarded()
     }
 
+    // Heard at each press of the machine's pointer on the stage where no page lies, with its point in the stage.
+    public func whenPressed(_ listener: @escaping (Point) -> Void) {
+        (view as? StageView)?.pressed = listener
+    }
+
     // Heard each time the stage changes size: answers its off.
     @discardableResult
     public func whenResized(_ listener: @escaping () -> Void) -> () -> Void {

@@ -18,6 +18,8 @@ public protocol DesktopStage: AnyObject {
     func capture(_ layers: [Stage.Layer], rect: Rect, scale: Double) async throws -> Data
     // A view in it takes the keyboard of the window it is in only as `mayTake(view, pressed)` lets it.
     func gate(_ mayTake: @escaping (NSView, NSView?) -> Bool)
+    // Heard at each press of the machine's pointer on it where no page lies, with its point in it.
+    func whenPressed(_ listener: @escaping (Point) -> Void)
     @discardableResult
     func whenResized(_ listener: @escaping () -> Void) -> () -> Void
 }

@@ -312,6 +312,7 @@ public final class Desktop {
         showing.addSeat(Self.local)
         colours.take(Self.local)
         stage.whenResized { [weak self] in self?.resized() }
+        stage.whenPressed { [weak self] point in self?.pressedDesktop(by: Self.local, at: point) }
         stage.gate { [weak self] view, pressed in self?.mayTake(view, pressed) ?? true }
         _ = overlay.onChange { [weak self] _ in self?.layout() }
         following.onPress = { [weak self] in _ = self?.follow(nil) }
@@ -820,9 +821,11 @@ public final class Desktop {
         return panel.id
     }
 
-    // `seat`'s press on the desktop where no window lies: its input reached no mod.
+    // `seat`'s press on the desktop where no window lies: its input reached no mod, and the local seat's takes the
+    // keyboard from an overlay window, which resigns key.
     func pressedDesktop(by seat: String, at point: Point? = nil) {
         activation.input(seat, nil)
+        if seat == Self.local { floatingKey = nil }
         _ = showing.pressed(seat, spared: underAnchorAt(point))
         update()
     }

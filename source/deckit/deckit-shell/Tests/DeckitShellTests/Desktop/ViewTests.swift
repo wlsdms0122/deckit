@@ -14,12 +14,20 @@ import DeckitSystem
 @MainActor
 struct ViewTests {
     // MARK: - Property
-    private let desktop = Desktop(
-        stage: RecordingStage(),
-        machine: RecordingMachine(),
-        overlay: Overlay { _, _, _ in false },
-        state: KeptState(folder: "shell")
-    )
+    private let stage: RecordingStage
+    private let desktop: Desktop
+
+    // MARK: - Initializer
+    init() {
+        let stage = RecordingStage()
+        self.stage = stage
+        desktop = Desktop(
+            stage: stage,
+            machine: RecordingMachine(),
+            overlay: Overlay { _, _, _ in false },
+            state: KeptState(folder: "shell")
+        )
+    }
 
     // MARK: - Test
     @Test("a view opened where its mod acts for no seat is on no screen and told not shown")
@@ -204,6 +212,19 @@ struct ViewTests {
         // Then
         #expect(shown == [Desktop.local])
         #expect(following && on(5) == [], "put away")
+    }
+
+    @Test("the machine's press on the stage where no page lies is the local seat's press on the desktop")
+    func stagePressed() {
+        // Given
+        window(1)
+        desktop.pressed(by: Desktop.local, 1)
+        view(5)
+        let shown = on(5)
+        // When
+        stage.press(at: Point(x: 600, y: 700))
+        // Then
+        #expect(shown == [Desktop.local] && on(5) == [], "put away for the local seat")
     }
 
     @Test("a press down on the desktop ends what a seat handed: no toggle nor show that follows shows it the view")

@@ -16,6 +16,7 @@ final class RecordingStage: DesktopStage {
     private(set) var laid: [Stage.Layer] = []
     private(set) var pictures: [(layers: [Stage.Layer], rect: Rect, scale: Double)] = [] // each picture asked for
     private var resized: [() -> Void] = []
+    private var pressed: (Point) -> Void = { _ in }
 
     // MARK: - Initializer
     // MARK: - Lifecycle
@@ -47,12 +48,21 @@ final class RecordingStage: DesktopStage {
 
     func gate(_ mayTake: @escaping (NSView, NSView?) -> Bool) {}
 
+    func whenPressed(_ listener: @escaping (Point) -> Void) {
+        pressed = listener
+    }
+
     func whenResized(_ listener: @escaping () -> Void) -> () -> Void {
         resized.append(listener)
         return {}
     }
 
     // MARK: - Public
+    // The machine's press at `point` of the stage where no page lies.
+    func press(at point: Point) {
+        pressed(point)
+    }
+
     func resize(_ size: Size) {
         self.size = size
         resized.forEach { $0() }
