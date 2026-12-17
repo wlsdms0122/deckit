@@ -7,12 +7,13 @@
 
 import SwiftUI
 
-// The menu of a view, opened at a press of the secondary button on it, a seat's too, with the items `items` gives
-// then, read as a `menu` of `menuitem`s: a press on an item runs it and closes the menu, as a press outside it, a
-// second secondary press or Escape does. Nothing opens where `items` gives none.
+// The menu of a view, opened at a press of the secondary button on it, a seat's too, at `opening` or where the press
+// fell, with the items `items` gives then, read as a `menu` of `menuitem`s: a press on an item runs it and closes the
+// menu, as a press outside it, a second secondary press or Escape does. Nothing opens where `items` gives none.
 struct ContextMenuModifier: ViewModifier {
     // MARK: - Property
     let items: () -> [MenuItem]
+    let opening: CGPoint?
     @State private var id = UUID()
     @State private var point: CGPoint?
     @State private var shown: [MenuItem] = []
@@ -53,6 +54,6 @@ struct ContextMenuModifier: ViewModifier {
         let listed = items()
         guard !listed.isEmpty else { return }
         shown = listed
-        point = place
+        point = opening ?? place
     }
 }

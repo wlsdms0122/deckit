@@ -67,10 +67,55 @@ struct PresentationOverlayTests {
         #expect(told.allSatisfy { $0.isEmpty })
     }
 
+    @Test("a context menu opens at the point it is given, or where the secondary press fell without one")
+    func contextMenuOpening() throws {
+        let given = try #require(Self.contextOpened(at: CGPoint(x: 5, y: 24)))
+        let fell = try #require(Self.contextOpened(at: nil))
+
+        #expect(given.origin == CGPoint(x: 10 + 5, y: 10 + 24 - 4))
+        #expect(fell.origin == CGPoint(x: 10 + 50, y: 10 + 15 - 4))
+    }
+
     // MARK: - Private
     private static func settle(_ view: NSView) {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         view.layoutSubtreeIfNeeded()
+    }
+
+    // Where the menu of a view 80 by 20 at 10, 10 opens, `point` given to it, as a secondary press falls at 50, 15
+    // in the view.
+    private static func contextOpened(at point: CGPoint?) -> CGRect? {
+        let overlay = PresentationOverlay()
+        let root = Color.white
+            .frame(width: 80, height: 20)
+            .deckitContextMenu(at: point) { [MenuItem("Alpha") {}] }
+            .padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(PresentationLayer(open: OpenPresentations(), overlay: overlay))
+        let content = HostedSurface(root)
+        defer { content.window.close() }
+        settle(content.hosting)
+        guard let click = clickView(in: content.hosting) else { return nil }
+        let location = click.convert(CGPoint(x: 50, y: 15), to: nil)
+        guard let event = NSEvent.mouseEvent(
+            with: .rightMouseDown,
+            location: location,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: content.window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        ) else { return nil }
+        click.rightMouseDown(with: event)
+        settle(content.hosting)
+        return overlay.placed.first?.bounds
+    }
+
+    private static func clickView(in view: NSView) -> SecondaryClickView? {
+        if let click = view as? SecondaryClickView { return click }
+        return view.subviews.lazy.compactMap { clickView(in: $0) }.first
     }
 
     private static func member(_ value: JSONValue?, _ name: JSONName) -> JSONValue? {

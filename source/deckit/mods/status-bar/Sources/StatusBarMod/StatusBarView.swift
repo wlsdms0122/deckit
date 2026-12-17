@@ -23,7 +23,7 @@ struct StatusBarView: View {
                 .frame(width: layout.width, height: layout.height)
             ForEach(layout.shown(in: .scrolled) + layout.shown(in: .fixed), id: \.id) { laid in
                 let drawn = Self.drawn(laid, in: layout)
-                button(laid)
+                button(laid, opening: Self.opening(laid, drawn: drawn, in: layout))
                     .mask(alignment: .topLeading) {
                         Rectangle()
                             .frame(width: drawn.shown.width, height: drawn.shown.height)
@@ -61,8 +61,21 @@ struct StatusBarView: View {
         return StatusBarDrawnItem(at: at, shown: shown.isNull ? CGRect(origin: at.origin, size: .zero) : shown)
     }
 
+    // Where the menu of an item opens in it: under the capsule at the left end of what shows of it, as the model has
+    // it, or nil for an item scrolled out.
+    private static func opening(
+        _ laid: StatusBarLaidItem,
+        drawn: StatusBarDrawnItem,
+        in layout: StatusBarLayout
+    ) -> CGPoint? {
+        guard let rect = laid.rect,
+              let menu = StatusBarModel.menu(layout, fixed: [], at: CGPoint(x: rect.midX, y: rect.midY))
+        else { return nil }
+        return CGPoint(x: menu.point.x - drawn.at.minX, y: menu.point.y - drawn.at.minY)
+    }
+
     @ViewBuilder
-    private func button(_ laid: StatusBarLaidItem) -> some View {
+    private func button(_ laid: StatusBarLaidItem, opening: CGPoint?) -> some View {
         if let item = board.items[laid.id] {
             Button {
                 board.onPress(item)
@@ -75,7 +88,7 @@ struct StatusBarView: View {
             .disabled(item.command == nil)
             .help(item.title)
             .read(role: "button", name: item.title, states: item.command == nil ? ["disabled"] : [])
-            .deckitContextMenu { board.menu(laid.id) }
+            .deckitContextMenu(at: opening) { board.menu(laid.id) }
         }
     }
 
