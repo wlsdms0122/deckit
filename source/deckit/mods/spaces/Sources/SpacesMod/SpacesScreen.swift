@@ -115,15 +115,13 @@ final class SpacesScreen {
             guard let order = SpacesModel.moved(spaces, id, step) else { continue }
             items.append(MenuItem(label) { [weak self] in self?.act { try await $0.reorder(order) } })
         }
-        for colour in SpacesModel.colours {
-            let value = SpacesModel.background(colour)
-            guard space.background != value else { continue }
-            items.append(MenuItem("Background \(colour.capitalized)") { [weak self] in
+        let backgrounds = [("No Background", nil)] + SpacesModel.colours.map { colour in
+            ("Background \(colour.capitalized)", Optional(SpacesModel.background(colour)))
+        }
+        for (label, value) in backgrounds {
+            items.append(MenuItem(label, isChecked: space.background == value) { [weak self] in
                 self?.act { try await $0.setBackground(id, value) }
             })
-        }
-        if space.background != nil {
-            items.append(MenuItem("No Background") { [weak self] in self?.act { try await $0.setBackground(id, nil) } })
         }
         if spaces.count > 1 {
             items.append(MenuItem("Remove") { [weak self] in self?.act { try await $0.remove(id) } })
@@ -143,9 +141,9 @@ final class SpacesScreen {
         }
     }
 
-    // The map is one cell to a row, as the listbox lays it.
+    // The map's size for its cells in the grid, as the listbox lays it.
     private static func size(_ count: Int) -> CGSize {
-        SpacesModel.size(max(count, 1), columns: 1)
+        SpacesModel.size(max(count, 1))
     }
 
     private static func log(_ what: String, _ error: Error) {

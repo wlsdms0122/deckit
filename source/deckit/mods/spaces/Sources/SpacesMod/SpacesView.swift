@@ -9,7 +9,8 @@ import SwiftUI
 import Deck
 import DeckitKit
 
-// The map: a listbox of the spaces' miniatures, each with its windows' icons and its seats, then the cell that adds.
+// The map: a listbox of the spaces' miniatures in a grid of `SpacesModel.columns`, each with its windows' icons and
+// its seats, then the cell that adds.
 struct SpacesView: View {
     // MARK: - Property
     private static let kind = "spaces-window"
@@ -24,14 +25,15 @@ struct SpacesView: View {
             active: $board.active,
             name: SpacesModel.name,
             label: \.name,
-            choose: board.choose
+            choose: board.choose,
+            columns: SpacesModel.columns,
+            spacing: SpacesModel.gap
         ) { cell, _ in
             VStack(spacing: 0) {
                 miniature(cell)
                 name(cell)
                     .frame(height: SpacesModel.nameHeight)
             }
-            .padding(.bottom, SpacesModel.gap)
             .deckitContextMenu { board.onMenu(cell) }
         }
         .padding(SpacesModel.padding)
