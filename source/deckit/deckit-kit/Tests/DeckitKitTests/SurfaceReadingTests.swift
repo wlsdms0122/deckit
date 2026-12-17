@@ -241,6 +241,8 @@ struct SurfaceReadingTests {
         defer { window.close() }
         let row = try #require(Self.items(Self.member(reading.answer("outline({})"), "lines"))?.first)
         #expect(Self.member(row, "states") == .array([.string("not pressed")]))
+        window.orderFrontRegardless()
+        window.makeKey()
         let middle = CGPoint(x: 140, y: hosting.bounds.height - 10)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = try #require(
