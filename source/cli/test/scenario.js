@@ -507,9 +507,40 @@ async function walk({
     await show('mods');
     const allMods = await windowOf('mods');
     const gridIds = `[...document.querySelectorAll('.mods-item')].map((item) => item.dataset.modId)`;
-    const grid = await until(
-        async () => ((await allMods?.evaluate(gridIds)) || []).length && allMods.evaluate(gridIds)
-    );
+    // On the native host the Mods window is read and pressed as a seat does: a list "Mods" whose items are each a
+    // button named for its mod, a textbox "Search" with its button "Clear". Electron reads its web mod's page.
+    const modsSeat = host === 'swift' ? await sitting(home, 'mods-reader', 'Mods Reader') : null;
+    const modNames = {
+        editor: 'Editor',
+        switcher: 'Switcher',
+        'region-parent': 'Region Parent',
+        'region-child': 'Region Child',
+        [PROBE]: 'Window Probe',
+    };
+    // Each line of the Mods window's reading, `{ role, name, ref }`.
+    const modsLines = async () => {
+        const id = (await windowsNow()).find(({ mod }) => mod === 'mods')?.id;
+        return modsSeat
+            .as('read', 'window', `w${id}`)
+            .split('\n')
+            .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?.*? (\S+)$/))
+            .filter(Boolean)
+            .map(([, role, name, ref]) => ({ role, name, ref }));
+    };
+    const modsRef = async (role, name) =>
+        (await modsLines()).find((line) => line.role === role && line.name === name)?.ref;
+    // The ids of the mods the Mods window lists, in order: a seat reads each item's button by its mod's name.
+    const modsListed = async () => {
+        if (!modsSeat) return (await allMods?.evaluate(gridIds)) || [];
+        const lines = await modsLines();
+        return lines
+            .filter((line, at) => line.role === 'button' && lines[at - 1]?.role === 'listitem')
+            .map(({ name }) => Object.keys(modNames).find((id) => modNames[id] === name) ?? name);
+    };
+    const grid = await until(async () => {
+        const listed = await modsListed();
+        return listed.length && listed;
+    });
     check(
         'the Mods mod lists every app, and no accessory',
         Array.isArray(grid) &&
@@ -517,20 +548,34 @@ async function walk({
             !['region-child', 'switcher'].some((id) => grid.includes(id)),
         JSON.stringify(grid)
     );
-    await allMods?.evaluate(`(() => {
-        const field = document.querySelector('.mods-search input');
-        field.value = 'probe';
-        field.dispatchEvent(new Event('input'));
-    })()`);
-    const searched = await allMods?.evaluate(gridIds);
+    if (modsSeat) {
+        modsSeat.as('press', await modsRef('textbox', 'Search'));
+        modsSeat.as('type', 'probe');
+    } else
+        await allMods?.evaluate(`(() => {
+            const field = document.querySelector('.mods-search input');
+            field.value = 'probe';
+            field.dispatchEvent(new Event('input'));
+        })()`);
+    const searched = modsSeat
+        ? (await until(async () => ((await modsListed()).includes('editor') ? false : modsListed()), 4000)) ||
+          (await modsListed())
+        : await allMods?.evaluate(gridIds);
     check(
         'the Mods mod finds a mod by its name, best first',
         searched?.[0] === 'window-probe' && !searched.includes('editor'),
         JSON.stringify(searched)
     );
     await allMods?.shot('mods');
-    await allMods?.evaluate(`document.querySelector('.mods-search .deckit-field-clear')?.click()`);
-    await local.openFromMods('region-parent');
+    if (modsSeat) {
+        modsSeat.as('press', await modsRef('button', 'Clear'));
+        const item = await until(() => modsRef('button', modNames['region-parent']), 4000);
+        modsSeat.as('press', item);
+        await modsSeat.leaves();
+    } else {
+        await allMods?.evaluate(`document.querySelector('.mods-search .deckit-field-clear')?.click()`);
+        await local.openFromMods('region-parent');
+    }
     await until(() => page('deckit://region-parent.mod'), 4000);
     await sleep(300);
     const parentRuns = await until(async () => (await appsNow()).find(({ id }) => id === 'region-parent')?.open, 4000);
