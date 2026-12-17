@@ -8,12 +8,14 @@
 import SwiftUI
 
 // The rows of an open menu named `name`, each 28 points tall, as wide as its widest label. Where a row is checked, each
-// row keeps room for the check before its label, and the checked one reads `checked`.
+// row keeps room for the check before its label, and the checked one reads `checked`. A row is chosen as the pointer
+// goes down on it, once an opening.
 struct MenuList: View {
     // MARK: - Property
     let name: String
     let items: [MenuItem]
     let choose: (MenuItem) -> Void
+    @State private var isChosen = false
 
     private var isMarked: Bool {
         items.contains { $0.isChecked }
@@ -24,7 +26,7 @@ struct MenuList: View {
             ForEach(items.indices, id: \.self) { index in
                 let item = items[index]
                 Button {
-                    choose(item)
+                    pick(item)
                 } label: {
                     HStack(spacing: 4) {
                         if isMarked {
@@ -40,6 +42,7 @@ struct MenuList: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in pick(item) })
                 .read(role: "menuitem", name: item.label, states: item.isChecked ? ["checked"] : [])
             }
         }
@@ -52,5 +55,13 @@ struct MenuList: View {
                 .shadow(radius: 4)
         )
         .read(role: "menu", name: name)
+        .onAppear { isChosen = false }
+    }
+
+    // MARK: - Private
+    private func pick(_ item: MenuItem) {
+        guard !isChosen else { return }
+        isChosen = true
+        choose(item)
     }
 }
