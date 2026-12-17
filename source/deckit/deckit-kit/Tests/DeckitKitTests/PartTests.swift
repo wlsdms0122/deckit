@@ -61,6 +61,19 @@ struct PartTests {
         #expect(theme.look.token == DeckitToken.light)
     }
 
+    @Test("the look's text font is the first installed family it lists, the system's for a generic one or none")
+    func lookTextFont() {
+        let listed = ShellLook(dark: true, textFont: "'No Such Family', Helvetica, sans-serif", textSize: nil)
+        let generic = ShellLook(dark: true, textFont: "system-ui, Helvetica", textSize: nil)
+        let none = ShellLook(dark: true, textFont: nil, textSize: nil)
+        let system = NSFont.systemFont(ofSize: 12)
+
+        #expect(listed.textFont(size: 12).familyName == "Helvetica")
+        #expect(listed.textFont(size: 12).pointSize == 12)
+        #expect(generic.textFont(size: 12).familyName == system.familyName)
+        #expect(none.textFont(size: 12).familyName == system.familyName)
+    }
+
     @Test("a theme listener let go by its off hears no change after, and the others still hear")
     func lookListenerOff() {
         let theme = ShellTheme(nil)

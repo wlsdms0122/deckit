@@ -16,6 +16,7 @@ struct StatusBarView: View {
     // How far from an end of the scrolled region what goes on past that end fades.
     private static let fade: CGFloat = 12
     @ObservedObject var board: StatusBarBoard
+    @Environment(\.shellLook) private var look
 
     var body: some View {
         let layout = board.layout
@@ -140,7 +141,7 @@ struct StatusBarView: View {
                     .read(role: "text", name: StatusBarModel.countText(count))
             }
         }
-        .font(.system(size: StatusBarScreen.textSize))
+        .font(Font(look.textFont(size: StatusBarScreen.textSize)))
         .foregroundStyle(item.tone == .attention ? Color.accentColor : Color.primary)
     }
 }

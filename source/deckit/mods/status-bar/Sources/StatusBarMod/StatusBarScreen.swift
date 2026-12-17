@@ -42,7 +42,7 @@ final class StatusBarScreen {
     // MARK: - Public
     func start() {
         let theme = shell.theme.onChange { [weak self] _ in
-            Task { @MainActor in self?.lay() }
+            Task { @MainActor in self?.dressed() }
         }
         offs = [items.onChange { [weak self] in self?.lay() }, { theme() }]
         lay()
@@ -60,8 +60,9 @@ final class StatusBarScreen {
     // anchors or closed as the capsule now stands.
     private func lay() {
         let standing = items.standing()
+        let font = shell.theme.look.textFont(size: Self.textSize)
         for text in standing.flatMap(Self.texts) where widths[text] == nil {
-            widths[text] = Self.measured(text)
+            widths[text] = Self.measured(text, in: font)
         }
         let fixed = items.fixed
         let room = window?.room?.width
@@ -148,8 +149,13 @@ final class StatusBarScreen {
         [item.label, item.count.map(StatusBarModel.countText) ?? ""].filter { !$0.isEmpty }
     }
 
-    private static func measured(_ text: String) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: textSize)
-        return (text as NSString).size(withAttributes: [.font: font]).width
+    // The theme changed, its font with it: every text is measured again.
+    private func dressed() {
+        widths = [:]
+        lay()
+    }
+
+    private static func measured(_ text: String, in font: NSFont) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: font]).width
     }
 }
