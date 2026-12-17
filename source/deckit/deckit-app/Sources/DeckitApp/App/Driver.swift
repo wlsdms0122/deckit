@@ -574,7 +574,7 @@ final class Driver {
         let downs: [NSEvent.EventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         if downs.contains(event.type) {
             if let page = view as? WKWebView {
-                press(page)
+                press(page, at: event)
                 web?.hand(page) ?? page.takeKeyboard()
             } else {
                 window.makeFirstResponder(view)
@@ -625,13 +625,16 @@ final class Driver {
         }
     }
 
-    // A press in `view` is a press on the local seat's window or panel that holds it, as a page's own press is.
-    private func press(_ view: WKWebView) {
+    // A press in `view` by `event` is a press on the local seat's window or panel that holds it, as a page's own press
+    // is, a panel's at the point in the page from its top left.
+    private func press(_ view: WKWebView, at event: NSEvent) {
+        let local = view.convert(event.locationInWindow, from: nil)
+        let point = Point(x: local.x, y: view.isFlipped ? local.y : view.bounds.height - local.y)
         let holds = { (id: Int) in self.desktop.pagesRead(id).contains { $0.page.view === view } }
         if let window = desktop.windowsRead(Desktop.local).first(where: { holds($0.id) }) {
             desktop.press(window.id)
         } else if let panel = desktop.panelsRead(Desktop.local).first(where: { holds($0.id) }) {
-            desktop.pressPanel(panel.id)
+            desktop.pressPanel(panel.id, at: point)
         }
     }
 

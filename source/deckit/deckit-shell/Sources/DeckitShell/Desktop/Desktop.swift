@@ -814,21 +814,33 @@ public final class Desktop {
         update()
     }
 
-    // `seat`'s press on the panel window whose content is `page`: its input reached the panel's mod, the local seat's
-    // takes the keyboard from an overlay window, which resigns key, and the seat's key window stays. Answers the
-    // panel's id, or nil for a page of no panel window.
-    func pressed(by seat: String, panelOf page: any StagePage, at point: Point? = nil) -> Int? {
+    // `seat`'s press on the panel window whose content is `page`, at `point` on the stage and `inside` in the
+    // content: its input reached the panel's mod, the local seat's takes the keyboard from an overlay window, which
+    // resigns key, unless it lies on the overlay's own anchor, and the seat's key window stays. Answers the panel's id,
+    // or nil for a page of no panel window.
+    func pressed(
+        by seat: String,
+        panelOf page: any StagePage,
+        at point: Point? = nil,
+        inside: Point? = nil
+    ) -> Int? {
         guard let panel = panels.first(where: { panel in panel.content === page }) else { return nil }
         activation.input(seat, panel.mod)
-        if seat == Self.local { takeFromOverlay() }
+        if seat == Self.local { takeFromOverlay(pressing: panel.id, at: inside) }
         _ = showing.pressed(seat, spared: [panel.id] + underAnchorAt(point))
         update()
         return panel.id
     }
 
-    // The local seat's keyboard taken from the overlay window that has it, which resigns key as the desktop updates.
-    func takeFromOverlay() {
-        floatingKey = nil
+    // The local seat's keyboard taken from the overlay window that has it, which resigns key as the desktop updates,
+    // unless the press at `point` in panel `id`'s content lies on an anchor the panel told for the overlay's mod: the
+    // overlay is that mod's own to put away, as its item's command does.
+    func takeFromOverlay(pressing id: Int, at point: Point?) {
+        let overlay = floatingKey.flatMap { key in floatingOf(key)?.mod }
+        let own = point.map { point in
+            (anchors[id] ?? []).contains { anchor in anchor.mod == overlay && anchor.rect.contains(point) }
+        }
+        if own != true { floatingKey = nil }
     }
 
     // `seat`'s press on the desktop where no window lies: its input reached no mod, and the local seat's takes the

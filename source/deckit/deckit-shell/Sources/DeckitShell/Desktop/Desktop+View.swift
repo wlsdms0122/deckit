@@ -34,13 +34,13 @@ extension Desktop {
         shownBy(id) { showing.toggle(id, $0) }
     }
 
-    // The local seat's press in the panel window `id`: its input reached the window's mod, it takes the keyboard from
-    // an overlay window, which resigns key, and a view shown for the seat by activation is put away unless it is this
-    // one.
-    public func pressPanel(_ id: Int) {
+    // The local seat's press in the panel window `id`, at `point` in its content where it is known: its input reached
+    // the window's mod, it takes the keyboard from an overlay window, which resigns key, unless it lies on the
+    // overlay's own anchor, and a view shown for the seat by activation is put away unless it is this one.
+    public func pressPanel(_ id: Int, at point: Point? = nil) {
         guard let panel = panel(id) else { return }
         activation.input(Self.local, panel.mod)
-        takeFromOverlay()
+        takeFromOverlay(pressing: id, at: point)
         _ = showing.pressed(Self.local, spared: [id])
         update()
     }
