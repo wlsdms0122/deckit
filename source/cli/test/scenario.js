@@ -773,6 +773,57 @@ async function walk({
             const rows = `document.querySelectorAll('.switcher-row, .switcher-cell').length`;
             if (await switcher.evaluate(rows)) await switcher.key('Escape', 'Escape', 0, 27);
             await until(async () => (await switcher.evaluate(rows)) === 0, 3000);
+
+            // Opened by the machine's press on the bar's item, the switcher has the keyboard, and goes as it does
+            // from its chord: by Escape, and as its window resigns key to a press on the desktop where no window lies.
+            const machinePress = async (at) => {
+                for (const type of ['down', 'up']) await mouseAt(type, at);
+            };
+            const listed = async () => (await (await overlayOf(switcherPage))?.evaluate(rows)) ?? 0;
+            const openedByBar = async () => {
+                const { bar, items } = await capsuleNow();
+                const item = items.find(({ id }) => id === 'switcher');
+                const at = bar && item && { x: bar.x + item.x + item.width / 2, y: bar.y + item.y + item.height / 2 };
+                if (at) await machinePress(at);
+                const shown = !!(await until(async () => (await listed()) > 0, 5000));
+                const keyed = await until(
+                    async () => (await keyboardNow(await overlayOf(switcherPage))).key === 'switcher',
+                    3000
+                );
+                return { at, shown, keyed: !!keyed, keyboard: await keyboardNow(await overlayOf(switcherPage)) };
+            };
+            const byBar = await openedByBar();
+            check(
+                "the switcher opened by the machine's press on the bar's item has the keyboard",
+                byBar.shown && byBar.keyed,
+                JSON.stringify(byBar)
+            );
+            if (byBar.keyed) await (await overlayOf(switcherPage))?.key('Escape', 'Escape', 0, 27);
+            const escaped = !!(await until(async () => (await listed()) === 0, 3000));
+            check('the switcher opened from the bar goes by Escape', byBar.keyed && escaped, String(await listed()));
+            // A point of the desktop no window or panel window lies on, under the bar.
+            const bare = async () => {
+                const { rect } = await desktopLaid();
+                const taken = [...(await windowsNow()), ...(await panels())].map((one) => one.rect).filter(Boolean);
+                const inside = (x, y) =>
+                    taken.some((one) => x >= one.x && x < one.x + one.width && y >= one.y && y < one.y + one.height);
+                for (let y = rect.height - 40; y > 60; y -= 40)
+                    for (let x = 40; x < rect.width - 40; x += 40) if (!inside(x, y)) return { x, y };
+                return null;
+            };
+            const again = await openedByBar();
+            const outside = await bare();
+            if (again.keyed && outside) await machinePress(outside);
+            const pressedAway = !!(await until(async () => (await listed()) === 0, 3000));
+            check(
+                'the switcher opened from the bar goes as the machine presses the desktop outside it',
+                again.keyed && outside && pressedAway,
+                JSON.stringify({ again, outside, rows: await listed(), keyboard: await keyboardNow(null) })
+            );
+            if (await listed()) await (await overlayOf(switcherPage))?.key('Escape', 'Escape', 0, 27);
+            await until(async () => (await listed()) === 0, 3000);
+            await show('note');
+            await until(async () => (await keyMod()) === 'note', 3000);
         }
 
         // Option-Tab, the Switcher's, goes through the apps by when they were last in front. Each key is the app's

@@ -51,7 +51,8 @@ import DeckitWeb
 //   alone, so its text is empty;
 // - `load { page, url }`: the page loading the address, the load under way stopped first;
 // - `drop { page, files, x, y }`: the files at their paths dropped on the page at the point from its top left;
-// - `keyWindow`: the id `laid` gives the app's key window, or null where the app has none;
+// - `keyWindow`: the id `laid` gives the app's key window, or where the app is not active the window of the overlay
+//   the desktop gives the keyboard, or null;
 // - `menuRoles`: the main menu's items by their actions, as Electron's role names, lower case;
 // - `boxes`: the messages of the machine's boxes held unshown, in the order they were raised;
 // - `answer { message, button }`: the held box whose message is `message` answered with its button `button`;
@@ -190,7 +191,7 @@ final class Driver {
             return .null
 
         case "keyWindow":
-            return NSApp.keyWindow.map { .number(Double($0.windowNumber)) } ?? .null
+            return keyWindow().map { .number(Double($0.windowNumber)) } ?? .null
 
         case "menuRoles":
             return .array(menuRoles())
@@ -326,6 +327,15 @@ final class Driver {
         return panels.flatMap { laid("window", $0.id, $0.mod, "content") }
             + (windows + panels).flatMap { laid("overlay", $0.id, $0.mod, "overlay") }
             + desktop.floatingNow().flatMap { laid("overlay", $0.id, $0.mod, "overlay") }
+    }
+
+    // The app's key window; in an app not active, which has none, the window of the overlay the desktop gives the
+    // keyboard, or nil.
+    private func keyWindow() -> NSWindow? {
+        if let window = NSApp.keyWindow { return window }
+        guard let overlay = desktop.floatingNow().first(where: { $0.key }) else { return nil }
+
+        return pages().first { page in desktop.modOf(page.view) == overlay.mod }?.view.window
     }
 
     private func laid() -> JSONValue {
