@@ -34,7 +34,7 @@ struct WindowsTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "windows-tests-\(UUID().uuidString)")
         passage = Passage(identity: identity, log: Log(folder: folder, name: "test"))
         page.listener = passage
-        identity.add(page, mod: PageMod(id: "a", granted: []))
+        identity.add(page, mod: PageMod(id: "a", granted: ["deckit.panel-windows"]))
         let desktop = Desktop(
             stage: stage,
             machine: RecordingMachine(),
@@ -66,6 +66,31 @@ struct WindowsTests {
         #expect(
             [first, keys()] == [[1], [2]],
             "a press in a web page laid in a window's content, or apart in a window, is a press on that window"
+        )
+    }
+
+    @Test("the machine's press in a page laid in a panel window's content reaches the panel window's mod")
+    func pressedPanel() async {
+        // Given
+        let laid = ModPage()
+        windows.placeOf = { [surfaces] one -> (over: AnyObject, frame: Rect)? in
+            one === laid ? (over: surfaces[0], frame: Rect(x: 0, y: 0, width: 100, height: 30)) : nil
+        }
+        let opening = JSONValue.object([
+            "name": .string("p1"),
+            "level": .string("panel"),
+            "width": .number(100),
+            "height": .number(30)
+        ])
+        _ = await page.ask(Channels.ShellWindow.open.name, opening, sync: true)
+        desktop.input(nil)
+        let before = desktop.activation.mayActivate(Desktop.local, "a")
+        // When
+        windows.pressed(laid)
+        // Then
+        #expect(
+            !before && desktop.activation.mayActivate(Desktop.local, "a"),
+            "the machine's press in a page laid in a panel window's content reaches the panel window's mod"
         )
     }
 
