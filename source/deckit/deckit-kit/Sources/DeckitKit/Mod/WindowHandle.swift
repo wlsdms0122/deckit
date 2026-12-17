@@ -25,6 +25,7 @@ public final class WindowHandle {
     public var onClosed: (() -> Void)?
     public var onEvent: ((WindowEvent) -> Void)?
     private var isShown = false
+    private var size: CGSize?
     private unowned let handle: DeckitHandle
     private var source: SurfaceSource?
 
@@ -50,17 +51,23 @@ public final class WindowHandle {
     }
 
     // MARK: - Lifecycle
-    // The app told it closed.
+    // The app told it closed: it resigns key and disappears first where it was key or shown.
     func closed() {
         guard !isClosed else { return }
         isClosed = true
         source?.end()
         source = nil
+        let was = (shown: isShown, key: isKey)
+        isShown = false
+        isKey = false
+        if was.key { onEvent?(.didResignKey) }
+        if was.shown { onEvent?(.didDisappear) }
         onClosed?()
         onEvent?(.didClose)
     }
 
-    // The app told its state: whether it is shown, whether it is key, and the room it has in the bar or null.
+    // The app told its state: whether it is shown, whether it is key, its size, and the room it has in the bar or null.
+    // It appears before it becomes key, and resigns key before it disappears.
     func told(_ state: [JSONName: JSONValue]) {
         guard !isClosed else { return }
         let shown = state["shown"] == .bool(true)
@@ -70,12 +77,20 @@ public final class WindowHandle {
             case let .number(height)? = size["height"] {
             room = CGSize(width: width, height: height)
         }
-        let was = (shown: isShown, key: isKey, room: self.room)
+        var size: CGSize?
+        if case let .number(width)? = state["width"], case let .number(height)? = state["height"] {
+            size = CGSize(width: width, height: height)
+        }
+        let was = (shown: isShown, key: isKey, size: self.size, room: self.room)
         isShown = shown
         isKey = key
+        self.size = size
         self.room = room
         if shown && !was.shown { onEvent?(.didAppear) }
         if was.key && !key { onEvent?(.didResignKey) }
+        if !was.key && key { onEvent?(.didBecomeKey) }
+        if was.shown && !shown { onEvent?(.didDisappear) }
+        if let wasSize = was.size, wasSize != size { onEvent?(.didResize) }
         if was.room != room { onEvent?(.didChangeRoom) }
     }
 

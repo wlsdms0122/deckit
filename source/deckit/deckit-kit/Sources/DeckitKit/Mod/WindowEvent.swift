@@ -7,10 +7,14 @@
 
 import Foundation
 
-// A change of a window's state the app told: shown, no longer key, its room in the bar changed, or closed.
+// A change of a window's state the app told: shown, key or no longer, hidden, resized, its room in the bar changed,
+// or closed.
 public enum WindowEvent: Equatable, Sendable {
     case didAppear
     case didResignKey
+    case didBecomeKey
+    case didDisappear
+    case didResize
     case didChangeRoom
     case didClose
 }

@@ -521,12 +521,28 @@ struct NativeRunTests {
         try await until { !resized.isEmpty }
         let page = try #require(opener)
         let room: JSONValue = .object(["width": .number(120), "height": .number(24)])
-        let shown: JSONValue = .object(["id": .number(8), "shown": .bool(true), "key": .bool(true), "room": .null])
-        let resigned: JSONValue = .object(["id": .number(8), "shown": .bool(true), "key": .bool(false), "room": room])
+        let shown: JSONValue = .object([
+            "id": .number(8),
+            "shown": .bool(true),
+            "key": .bool(true),
+            "width": .number(320),
+            "height": .number(200),
+            "room": .null
+        ])
+        let resigned: JSONValue = .object([
+            "id": .number(8),
+            "shown": .bool(true),
+            "key": .bool(false),
+            "width": .number(300),
+            "height": .number(200),
+            "room": room
+        ])
         try passage.layerChannels.tell(page, on: Channels.ShellWindow.state, shown)
         try passage.layerChannels.tell(page, on: Channels.ShellWindow.state, resigned)
         try passage.layerChannels.tell(page, on: Channels.ShellWindow.closed, .object(["id": .number(8)]))
-        let events: JSONValue = .array(["didAppear", "didResignKey", "didChangeRoom", "didClose"].map(JSONValue.string))
+        let events: JSONValue = .array([
+            "didAppear", "didBecomeKey", "didResignKey", "didResize", "didChangeRoom", "didDisappear", "didClose"
+        ].map(JSONValue.string))
         _ = try await record("s", "events", events)
         try await sut.quit("s")
 
