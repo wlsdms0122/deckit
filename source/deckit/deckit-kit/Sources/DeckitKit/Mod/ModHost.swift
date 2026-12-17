@@ -16,7 +16,8 @@ import DeckitWire
 // run started with them; a problem is told against the run, and a start that fails tells it did not start. Asked to
 // stop, it ends its windows and detaches the instance where it attached, stops it once, without waiting on a start
 // still going, cuts its handles and leaves its connections.
-// What the app tells or asks the run of its connections goes to them, and any other tell to its handles.
+// The app opened with no window of the mod's open calls the attached instance's open(). What the app tells or asks
+// the run of its connections goes to them, and any other tell to its handles.
 @MainActor
 final class ModHost {
     // MARK: - Property
@@ -47,6 +48,10 @@ final class ModHost {
 
     func heard(_ envelope: Envelope) {
         if case let .tell(channel, body) = envelope {
+            if channel == Channels.ShellWindow.appOpen.name {
+                if shell != nil { instance?.open() }
+                return
+            }
             if ends?.heard(channel, body) != true {
                 handle?.heard(channel, body)
                 web?.heard(channel, body)
@@ -146,6 +151,7 @@ final class ModHost {
         if layers.contains("shell") {
             let shell = ShellHandle(handle, carrier: carrier(members["carrier"]))
             self.shell = shell
+            await shell.theme.setup()
             do {
                 try await instance.attach(shell, handle, Frameworks(web: web))
             } catch {

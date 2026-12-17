@@ -8,28 +8,40 @@
 import Foundation
 import Deck
 
-// `shell`, what a native mod's attach is handed where the app stacks the shell over deckit: its windows.
+// `shell`, what a native mod's attach is handed where the app stacks the shell over deckit: its windows, seats and
+// theme, and its apps.
 @MainActor
 public final class ShellHandle {
     // MARK: - Property
     public let windows: ShellWindows
+    public let seats: ShellSeats
+    public let theme: ShellTheme
+    public let mods: ShellApps
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?) {
-        windows = ShellWindows(handle, carrier: carrier)
+        let theme = ShellTheme(handle)
+        self.theme = theme
+        windows = ShellWindows(handle, carrier: carrier, theme: theme)
+        seats = ShellSeats(handle)
+        mods = ShellApps(handle)
     }
 
     // MARK: - Lifecycle
     func heard(_ channel: String, _ body: JSONValue) {
         windows.heard(channel, body)
+        theme.heard(channel, body)
     }
 
     func asked(_ channel: String, _ body: JSONValue) -> JSONValue? {
-        windows.asked(channel, body)
+        windows.asked(channel, body) ?? seats.asked(channel, body) ?? mods.asked(channel, body)
     }
 
     // What it opened, closed as the lifecycle ends.
     func end() {
         windows.closeAll()
+        seats.end()
+        mods.end()
+        theme.end()
     }
 }

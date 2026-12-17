@@ -15,8 +15,20 @@ const PARTY = require('../outside/client.js');
 const SETTLE = 10000;
 // What a party whose admission waits for an answer is told.
 const ASKING = 'attach/asking';
-// The keys of a manifest the system reads itself (spec/DECKIT-2).
-const MANIFEST = ['id', 'name', 'version', 'api', 'main', 'background', 'interfaces', 'permissions', 'contributes'];
+// The keys of a manifest the system reads itself (spec/DECKIT-2), and `native`, which the native app's system reads of
+// a native mod's manifest (native.js: shipNative).
+const MANIFEST = [
+    'id',
+    'name',
+    'version',
+    'api',
+    'main',
+    'background',
+    'interfaces',
+    'permissions',
+    'contributes',
+    'native',
+];
 // The manifest fields each base defines itself, by the base: the shell's are those it reads of a mod, and `styles`,
 // the styles a mod granted deckit.styles declares (deckit-shell/shell/style).
 const BASE_FIELDS = {

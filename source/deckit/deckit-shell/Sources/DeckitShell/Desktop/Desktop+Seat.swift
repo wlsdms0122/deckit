@@ -125,7 +125,8 @@ extension Desktop {
             }
             return .object(["over": .number(Double(window)), "key": .bool(true), "at": at])
         }
-        guard type == "down", let panel = pressed(by: seat, panelOf: hit.page, at: point) else {
+        guard type == "down", let panel = pressed(by: seat, panelOf: hit.page, at: point, inside: hit.at) else {
+            if type == "down", let overlay = floatingAt(hit.page) { hand.down = (overlay, hit.page, origin) }
             try put(hit.page, Self.event(event, at: hit.at))
             return .object(["over": .null, "at": at])
         }

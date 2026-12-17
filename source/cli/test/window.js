@@ -2,7 +2,8 @@
 // their overlays, the desktop and the host app: a normal window opened on the desktop at its size, one of a name per
 // run, a window opened or ordered front without taking the keyboard and one made key and ordered front, an overlay
 // window and a panel window guarded by each one's permission, picked by its level, an overlay one in a floating window
-// of the host app's, taking the keyboard only where its mod may activate, and its taking it the local seat's input, the
+// of the host app's, taking the keyboard only where its mod may activate, and its taking it the local seat's input,
+// keeping its key as the host window loses the keyboard only with the pointer on an item of its mod, the
 // mod's page laid in that window under its content until the page has a normal window and again once it has none, the
 // children its regions show laid over its content, the content's keys and presses heard and the page told of its
 // window, a window closed by its page and with its page, the keyboard of a page going to its key window's content, a
@@ -143,7 +144,42 @@ async function main() {
         desktop.inputs.at(-1) === 'local:b' && shell.windows.keyOverlay()?.mod === 'b',
         desktop.inputs
     );
-    shown.control.didResignKey();
+    desktop.items = [
+        { mod: 'b', x: 10 },
+        { mod: 'clock', x: 40 },
+    ];
+    shown.control.didResignKey({ x: 10, y: 4 });
+    const keptOnItem = shell.windows.keyOverlay()?.mod;
+    shown.control.didResignKey({ x: 40, y: 4 });
+    check(
+        "an overlay window that loses the host window's keyboard keeps its key with the pointer on an item told for " +
+            'its mod, and gives it up with the pointer on another item',
+        keptOnItem === 'b' && !shell.windows.keyOverlay(),
+        { keptOnItem, after: shell.windows.keyOverlay()?.mod }
+    );
+    // A press put on its item after it took the keyboard, with the machine's pointer on another item.
+    shown.control.focus();
+    desktop.localPress = { count: desktop.localPress.count + 1, at: { x: 10, y: 4 } };
+    shown.control.didResignKey({ x: 40, y: 4 });
+    const keptByPress = shell.windows.keyOverlay()?.mod;
+    shown.control.focus();
+    shown.control.didResignKey({ x: 40, y: 4 });
+    check(
+        'an overlay window that loses the keyboard goes by the point of a local press since it took it, not the ' +
+            "machine's pointer, and by the pointer where none came",
+        keptByPress === 'b' && !shell.windows.keyOverlay(),
+        { keptByPress, after: shell.windows.keyOverlay()?.mod }
+    );
+    // A press in a page not laid on the stage after it took the keyboard, with the machine's pointer on its item.
+    shown.control.focus();
+    desktop.localPress = { count: desktop.localPress.count + 1, at: null };
+    shown.control.didResignKey({ x: 10, y: 4 });
+    check(
+        'an overlay window that loses the keyboard after a local press at no point of the stage gives it up, though ' +
+            "the machine's pointer is on its item",
+        !shell.windows.keyOverlay(),
+        { after: shell.windows.keyOverlay()?.mod }
+    );
     const keptBefore = shown.control.keptFrame;
     shown.control.didMove({ x: 40, y: 60, width: 400, height: 300 });
     check(
@@ -420,9 +456,9 @@ async function main() {
 // `end(page)` are a page taking the keyboard and its document ending; `webOf` maps a web page to the mod's page that
 // shows it. `desktop` records what the desktop was asked, `key` the id of its key window, `may` the mods that may
 // activate for the local seat, `frames` the frames it keeps, by the level, the mod and the name, `foreign` the anchors
-// it refuses, each `<asker>:<mod>/<id>`; `host` what the host
-// app was asked; `stages` the stages made, each with what it laid last; `sent` what the pages were told, by the
-// channel's last word.
+// it refuses, each `<asker>:<mod>/<id>`, `items` the items a point is anchored on, each `{ mod, x }`, by its x;
+// `host` what the host app was asked; `stages` the stages made, each with what it laid last; `sent` what the pages
+// were told, by the channel's last word.
 function windowsOver(createWindows) {
     const handlers = {};
     const guards = {};
@@ -460,6 +496,8 @@ function windowsOver(createWindows) {
         panelsFronted: [],
         panelsToggled: [],
         anchors: [],
+        items: [],
+        localPress: { count: 0, at: null },
         foreign: new Set(),
         change: () => changes.forEach((listener) => listener()),
     };
@@ -507,6 +545,8 @@ function windowsOver(createWindows) {
             desktop.panelsFronted.push({ id: window.id, activates }),
         togglePanel: (window) => desktop.panelsToggled.push(window.id),
         setAnchors: (window, anchors) => desktop.anchors.push({ id: window.id, anchors }),
+        anchoredAt: (mod, point) => !!point && desktop.items.some((item) => item.mod === mod && item.x === point.x),
+        localPress: () => desktop.localPress,
         refusesAnchor: (mod, name) => desktop.foreign.has(`${mod}:${name.mod}/${name.id}`),
         isPlace: (name) => name === 'top-right',
         keyPanel: () => null,

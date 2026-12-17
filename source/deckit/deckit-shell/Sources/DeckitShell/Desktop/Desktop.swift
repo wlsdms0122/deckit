@@ -249,6 +249,7 @@ public final class Desktop {
     private var laidChildren: [Child] = [] // back to front, as last laid
     // The window a drag moves, the frame it had at the press, and where the press was in that frame.
     private var moving: (id: Int, from: Rect, grab: Point)?
+    private var movingFloating: (id: Int, from: Rect)? // the overlay window a drag moves and its frame at the press
     private let clock: any DesktopClock
     private var drawing = Drawing<Int>()
     private(set) var dialogs = Dialogs<Int, Int>() // the dialogs up, by window
@@ -272,7 +273,10 @@ public final class Desktop {
     var listened = 0
     private var titled: String? // the mod the host app's window was titled by last
     var hands: [String: Hand<Int, any StagePage>] = [:] { // each seat's, by its id
-        didSet { seatCursors.cursors = cursors }
+        didSet {
+            seatCursors.cursors = cursors
+            drawHandles()
+        }
     }
     var waits: [String: Task<JSONValue, any Error>] = [:] // each seat's last event that waits its turn, by its id
     private var folding: Set<String> = [] // the seats the fold of whose cursor's name is due
@@ -311,6 +315,7 @@ public final class Desktop {
         showing.addSeat(Self.local)
         colours.take(Self.local)
         stage.whenResized { [weak self] in self?.resized() }
+        stage.whenPressed { [weak self] point in self?.pressedDesktop(by: Self.local, at: point) }
         stage.gate { [weak self] view, pressed in self?.mayTake(view, pressed) ?? true }
         _ = overlay.onChange { [weak self] _ in self?.layout() }
         following.onPress = { [weak self] in _ = self?.follow(nil) }
@@ -809,19 +814,55 @@ public final class Desktop {
         update()
     }
 
-    // `seat`'s press on the panel window whose content is `page`: its input reached the panel's mod, and the seat's
-    // keyboard stays where it is. Answers the panel's id, or nil for a page of no panel window.
-    func pressed(by seat: String, panelOf page: any StagePage, at point: Point? = nil) -> Int? {
+    // `seat`'s press on the panel window whose content is `page`, at `point` on the stage and `inside` in the
+    // content: its input reached the panel's mod, the local seat's takes the keyboard from an overlay window, which
+    // resigns key, unless it lies on the overlay's own anchor, and the seat's key window stays. Answers the panel's id,
+    // or nil for a page of no panel window.
+    func pressed(
+        by seat: String,
+        panelOf page: any StagePage,
+        at point: Point? = nil,
+        inside: Point? = nil
+    ) -> Int? {
         guard let panel = panels.first(where: { panel in panel.content === page }) else { return nil }
         activation.input(seat, panel.mod)
+        if seat == Self.local { takeFromOverlay(pressing: panel.id, at: inside) }
         _ = showing.pressed(seat, spared: [panel.id] + underAnchorAt(point))
         update()
         return panel.id
     }
 
-    // `seat`'s press on the desktop where no window lies: its input reached no mod.
+    // The machine's press `event` on `view`: the local seat's press in the panel window whose content holds `view`
+    // (pressPanel), at the point of `event` in that content from its top left. Answers the panel's id, or nil where
+    // no panel window's content holds it.
+    @discardableResult
+    public func pressed(_ event: NSEvent, on view: NSView) -> Int? {
+        let holds = { (panel: Panel) in panel.content.map { content in view.isDescendant(of: content.view) } == true }
+        guard let panel = panels.first(where: holds), let content = panel.content?.view else { return nil }
+        let local = content.convert(event.locationInWindow, from: nil)
+        pressPanel(
+            panel.id,
+            at: Point(x: local.x, y: content.isFlipped ? local.y : content.bounds.height - local.y)
+        )
+        return panel.id
+    }
+
+    // The local seat's keyboard taken from the overlay window that has it, which resigns key as the desktop updates,
+    // unless the press at `point` in panel `id`'s content lies on an anchor the panel told for the overlay's mod: the
+    // overlay is that mod's own to put away, as its item's command does.
+    func takeFromOverlay(pressing id: Int, at point: Point?) {
+        let overlay = floatingKey.flatMap { key in floatingOf(key)?.mod }
+        let own = point.map { point in
+            (anchors[id] ?? []).contains { anchor in anchor.mod == overlay && anchor.rect.contains(point) }
+        }
+        if own != true { floatingKey = nil }
+    }
+
+    // `seat`'s press on the desktop where no window lies: its input reached no mod, and the local seat's takes the
+    // keyboard from an overlay window, which resigns key.
     func pressedDesktop(by seat: String, at point: Point? = nil) {
         activation.input(seat, nil)
+        if seat == Self.local { floatingKey = nil }
         _ = showing.pressed(seat, spared: underAnchorAt(point))
         update()
     }
@@ -886,6 +927,37 @@ public final class Desktop {
     func machinePointed(_ point: Point) {
         hands[Self.local, default: Hand()].pointer = point
         acted(Self.local)
+    }
+
+    // Each window's handles drawn on its frame: one for each seat in the space the host window shows whose pointer is
+    // over a reach of the window's frame, or whose press on one holds it, at the pointer or where it pressed.
+    func drawHandles() {
+        let space = manager.spaceOfSeat(followed ?? Self.local)
+        var handles: [Int: [WindowHandle]] = [:]
+        for seat in hands.keys.sorted() where manager.spaceOfSeat(seat) == space {
+            guard let pointed = pointedOf(seat),
+                let window = windows.values.first(where: { $0.frame === pointed.page }),
+                let edge = window.frame.reaches.first(where: { $0.rect.contains(pointed.at) })?.edge
+            else { continue }
+            let point = Point(x: pointed.at.x - Layout.shadow, y: pointed.at.y - Layout.shadow)
+            let handle = WindowHandle(seat: seat, colour: colours.of(seat) ?? "", edge: edge, point: point)
+            handles[window.id, default: []].append(handle)
+        }
+        for window in windows.values {
+            window.frame.show(handles: handles[window.id] ?? [], reduced: drawing.reduced ?? true)
+        }
+    }
+
+    // The page `seat`'s pointer is over and the pointer in it, or, while its press holds a page, that page and where
+    // it pressed in it.
+    private func pointedOf(_ seat: String) -> (page: any StagePage, at: Point)? {
+        guard let hand = hands[seat] else { return nil }
+        if let down = hand.down {
+            return hand.press.map { press in
+                (down.page, Point(x: press.x - down.origin.x, y: press.y - down.origin.y))
+            }
+        }
+        return hand.pointer.flatMap { pointer in stage.hit(layers(of: seat), at: pointer) }
     }
 
     // `seat`'s pointer did something now: its cursor's name shows from then, and its fold is due once.
@@ -987,7 +1059,9 @@ public final class Desktop {
         let each = drawn.map { window, one in
             let content = Layout.contentOf(one.frame, bar: window.bar)
             let origin = Point(x: 0, y: 0)
-            let children = one.leaving ? [] : laid(window.mod, window.id, window.name, content, one.frame, 0, origin)
+            let children = one.leaving
+                ? []
+                : laid(window.mod, window.id, window.name, content, one.frame, Layout.radius, origin)
             return (window.id, framed(window, as: one, key: window.id == key, children: children))
         }
         let windows = each.flatMap { _, layers in layers }
@@ -1052,6 +1126,7 @@ public final class Desktop {
             + followingLaid
         seatCursors.cursors = self.cursors
         stage.lay(laidLayers)
+        drawHandles()
         for (one, layers) in over {
             one.laid = layers
             one.stage.lay(overlay.withOverlays(layers))
@@ -1113,6 +1188,44 @@ public final class Desktop {
         floating.first { $0.id == id }
     }
 
+    // The overlay window whose content or page is `page`, or nil.
+    func floatingAt(_ page: any StagePage) -> Int? {
+        floating.first { one in one.content === page || one.page === page }?.id
+    }
+
+    // The normal or overlay window whose content holds `view`, or nil.
+    private func holderOf(_ view: NSView) -> Int? {
+        if let window = windows.values.first(where: { window in holds(window.content, view) }) { return window.id }
+        return floating.first { one in holds(one.content, view) || holds(one.page, view) }?.id
+    }
+
+    // The seat whose press is held in the page holding `view`, the local one where none is.
+    private func seatPressing(_ view: NSView) -> String {
+        hands.first { _, hand in hand.down.map { down in holds(down.page, view) } ?? false }?.key ?? Self.local
+    }
+
+    // Whether `view` is in `page` or in the overlay over it, a document of its own beside the page.
+    private func holds(_ page: (any StagePage)?, _ view: NSView) -> Bool {
+        guard let page else { return false }
+        if view.isDescendant(of: page.view) { return true }
+
+        return overlay.surfaceOver(page).map { surface in view.isDescendant(of: surface.view) } ?? false
+    }
+
+    // A drag of overlay window `id` `by` from the press, which moves it, the frame it is left at kept. Answers whether
+    // `id` is an overlay window.
+    private func moved(floating id: Int, _ phase: Phase, by: Point) -> Bool {
+        guard let one = floatingOf(id) else { return false }
+        if phase == .began { movingFloating = (id, one.frame) }
+        guard let from = movingFloating, from.id == id, phase != .began else { return true }
+        one.frame = Rect(x: from.from.x + by.x, y: from.from.y + by.y, size: from.from.size)
+        machine.place(id, at: one.frame)
+        guard phase == .ended else { return true }
+        movingFloating = nil
+        if let name = one.name { keep(one.frame, of: one.mod, name, level: Self.floatingLevel) }
+        return true
+    }
+
     // The page the floating window `id` shows and the window's frame, or nil.
     // The overlay window that holds `page`: none while a normal or panel window has it, else the first opened.
     private func holderOf(_ page: any StagePage) -> Floating? {
@@ -1151,22 +1264,30 @@ public final class Desktop {
         let room = WindowButtons.roomOf(window.bar)
         let (opacity, scale) = (drawn.opacity, Self.scale(drawn.scale))
         let input = { (rects: [Rect]?) in drawn.leaving ? [] : rects }
+        let clip = StageModel.Clip(rect: frame, cornerRadius: Layout.radius)
         let content = window.content.map { page in
             let rect = Layout.contentOf(frame, bar: window.bar)
-            return Stage.Layer.page(page, rect: rect, input: input(nil), opacity: opacity, scale: scale)
+            return Stage.Layer.page(page, rect: rect, clip: clip, input: input(nil), opacity: opacity, scale: scale)
         }
         let buttons = Rect(x: frame.x, y: frame.y, size: room.size)
         let edges = input([parts.window] + reaches)
         let up = dialogs.inWindow(window.id)
         let dialog = up.isEmpty
             ? nil
-            : Stage.Layer.page(window.dialog, rect: frame, input: input(up.map(\.rect)), opacity: opacity, scale: scale)
+            : Stage.Layer.page(
+                window.dialog,
+                rect: frame,
+                clip: clip,
+                input: input(up.map(\.rect)),
+                opacity: opacity,
+                scale: scale
+            )
         let laid: [Stage.Layer?] = [
             .page(window.frame, rect: parts.rect, input: edges, opacity: opacity, scale: scale),
             content
         ]
         let over: [Stage.Layer?] = [
-            .page(window.buttons, rect: buttons, input: input(room.input), opacity: opacity, scale: scale),
+            .page(window.buttons, rect: buttons, clip: clip, input: input(room.input), opacity: opacity, scale: scale),
             dialog
         ]
         return laid.compactMap { $0 } + children + over.compactMap { $0 }
@@ -1394,6 +1515,7 @@ extension Desktop: FrameHand {
     // the pointer at a side of the tile area, a resizable window takes the tile there, which DropMark shows over the
     // windows while the pointer is there; otherwise it is left where its title bar can be reached.
     public func move(_ id: Int, _ phase: Phase, by: Point, pressed: Point? = nil, seat: String = Desktop.local) {
+        if moved(floating: id, phase, by: by) { return }
         guard let window = windows[id], !manager.isMinimized(seat, id), let from = manager.frameOf(id) else {
             return
         }
@@ -1435,14 +1557,22 @@ extension Desktop: FrameHand {
         remember(id)
     }
 
-    // A drag of its edge or corner `edge` by `by`, let go: the sides it moves land on the edges they come within
-    // Layout.snap of, under the host's bar, never below the window's minimum, the window kept where its title bar can
-    // be reached. A window that is not resizable takes none.
-    public func resize(_ id: Int, edge: Layout.Edge, by: Point, seat: String = Desktop.local) {
+    // A drag of its edge or corner `edge` by `by` from `from`, the frame it had as it was pressed, its own where nil,
+    // the window following as it is dragged (`changed`) and as it is let go (`ended`): the sides it moves land on the
+    // edges they come within Layout.snap of, under the host's bar, never below the window's minimum, the window kept
+    // where its title bar can be reached. A window that is not resizable takes none.
+    public func resize(
+        _ id: Int,
+        edge: Layout.Edge,
+        from: Rect? = nil,
+        by: Point,
+        phase: Phase = .ended,
+        seat: String = Desktop.local
+    ) {
         inHand.insert(id)
-        defer { inHand.remove(id) }
+        defer { if phase == .ended { inHand.remove(id) } }
         byHand(id, by: seat) { window in
-            guard window.bar.enabled[.zoom] == true, let from = manager.frameOf(id) else { return }
+            guard window.bar.enabled[.zoom] == true, let from = from ?? manager.frameOf(id) else { return }
             let minimum = manager.minimumOf(id) ?? Layout.minimum
             let resized = Layout.resized(from, edge: edge, dx: by.x, dy: by.y, minimum: minimum)
             let met = Layout.snapped(
@@ -1454,8 +1584,21 @@ extension Desktop: FrameHand {
             )
             let frame = Layout.underBar(met, desktop: area, moved: false)
             manager.setFrame(by: seat, id, Layout.kept(frame, desktop: area, bar: window.bar.height))
-            remember(id)
+            if phase == .ended { remember(id) }
         }
+    }
+
+    // A drag of the drag regions of the content holding `view`, a normal or overlay window's, pressed at `pressed` in
+    // the view, `by` from the press, by the seat whose press is held in it, the local one where none is.
+    public func move(holding view: NSView, _ phase: Phase, by: Point, pressed: Point? = nil) {
+        guard let id = holderOf(view) else { return }
+        move(id, phase, by: by, pressed: pressed, seat: seatPressing(view))
+    }
+
+    // A double click on the drag regions of the content holding `view`: its title bar's, for a normal window.
+    public func doubleClick(holding view: NSView) {
+        guard let id = holderOf(view), windows[id] != nil else { return }
+        doubleClick(id, by: seatPressing(view))
     }
 
     // A double click on its title bar does what the person set it to, where the window's button for it acts.

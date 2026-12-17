@@ -23,7 +23,9 @@ let package = Package(
         .executable(name: "finder-Disk", targets: ["FinderDisk"]),
         .executable(name: "note-NotesFolder", targets: ["NoteNotesFolder"]),
         .executable(name: "bot-Bot", targets: ["BotBot"]),
-        .executable(name: "forge-Forge", targets: ["ForgeForge"])
+        .executable(name: "forge-Forge", targets: ["ForgeForge"]),
+        .executable(name: "seats-Mod", targets: ["SeatsMod"]),
+        .executable(name: "mods-Mod", targets: ["ModsMod"])
     ],
     targets: [
         .target(
@@ -81,9 +83,11 @@ let package = Package(
                 "SchemeAnswer.swift",
                 "CookieKeeper.swift",
                 "WebPageView.swift",
+                "TrackingGate.swift",
                 "WKWebView+Drop.swift",
                 "WebPageView+Put.swift",
                 "Model/Put.swift",
+                "Model/PageMove.swift",
                 "Model/Extension",
                 "Model/KeyCode.swift",
                 "HeldButtons.swift",
@@ -216,6 +220,22 @@ let package = Package(
             ],
             path: "mods/forge/native/Forge"
         ),
+        // The Seats mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "SeatsMod",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "mods/seats/Sources/SeatsMod"
+        ),
+        // The Mods mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "ModsMod",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "mods/mods/Sources/ModsMod"
+        ),
         .executableTarget(
             name: "DeckitApp",
             dependencies: [
@@ -253,6 +273,22 @@ let package = Package(
                 "Deckit"
             ],
             path: "deckit/Tests/DeckitTests"
+        ),
+        .testTarget(
+            name: "SeatsModTests",
+            dependencies: [
+                "DeckitKit",
+                "SeatsMod"
+            ],
+            path: "mods/seats/Tests/SeatsModTests"
+        ),
+        .testTarget(
+            name: "ModsModTests",
+            dependencies: [
+                "DeckitKit",
+                "ModsMod"
+            ],
+            path: "mods/mods/Tests/ModsModTests"
         ),
         .testTarget(
             name: "DeckitWireTests",

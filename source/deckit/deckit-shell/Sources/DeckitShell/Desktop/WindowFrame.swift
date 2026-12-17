@@ -21,6 +21,7 @@ final class WindowFrame: StagePage {
         set { frameView.region = newValue }
     }
     var rings: [String] { frameView.shown.rings }
+    var handles: [WindowHandle] { frameView.handles }
     var key: Bool { frameView.shown.key }
     private(set) var isClosed = false
     private let frameView: FrameView
@@ -31,17 +32,27 @@ final class WindowFrame: StagePage {
     }
 
     // MARK: - Public
+    // The reaches that resize the window, each showing its resize cursor (FrameView.cursor).
+    var reaches: [Layout.Reach] { frameView.reaches }
+
     // Drawn for the window at `frame`, titled `title`, key or not, ringed in the seat colours `rings`, in `look`.
     func draw(frame: Rect, title: String, key: Bool, rings: [String], look: FrameLook) {
         let shown = FrameView.Shown(frame: frame, title: title, key: key, rings: rings, look: look)
         guard frameView.shown != shown else { return }
         frameView.shown = shown
         frameView.needsDisplay = true
+        frameView.window?.invalidateCursorRects(for: frameView)
+        frameView.drawHandles()
     }
 
     // A press or let go of the main button of `seat` on it, at `frame` or as drawn (FrameView.pointed).
     func pointed(_ type: String, at point: Point, count: Int, by seat: String, frame: Rect? = nil) {
         frameView.pointed(type, at: point, count: count, by: seat, frame: frame)
+    }
+
+    // It shows `handles` (FrameView.show).
+    func show(handles: [WindowHandle], reduced: Bool) {
+        frameView.show(handles: handles, reduced: reduced)
     }
 
     func close() {

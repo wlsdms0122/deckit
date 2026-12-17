@@ -17,6 +17,8 @@ final class SurfaceReading {
     // MARK: - Property
     // The name of the coordinate space a surface's content is measured in, from its top left.
     static let space = "deckit-surface"
+    // The role of words a part holds, read with no ref and no state, as a page's reader reads an element's text.
+    static let text = "text"
     // The roles of a field whose node answers what is selected in it.
     private static let fields: Set<String> = ["textbox", "searchbox", "combobox", "spinbutton"]
 
@@ -150,19 +152,23 @@ final class SurfaceReading {
         parts = now
     }
 
-    // What has the focus of the window `view` is in: the innermost of `parts` its first responder's middle is in, and
-    // for a field, what its text editor selects.
+    // What has the focus of the window `view` is in: the pressable part that holds it, else the innermost of `parts`
+    // the middle of its first responder is in where that is a text editor, and for a field, what the editor selects.
     private func focus(in parts: [ReadPart]) -> ReadFocus? {
-        guard let view, let responder = view.window?.firstResponder as? NSView, responder !== view,
+        if let held = parts.first(where: \.focused) {
+            return ReadFocus(number: held.number, selection: nil, caret: nil, selected: [])
+        }
+        guard let view, let responder = view.window?.firstResponder as? NSTextView,
             responder.isDescendant(of: view)
         else { return nil }
         let shown = placed(view.convert(responder.visibleRect, from: responder), in: view)
         let middle = CGPoint(x: shown.midX, y: shown.midY)
         guard let part = parts
-            .filter({ $0.frame.contains(middle) })
+            .filter({ $0.role != Self.text && $0.frame.contains(middle) })
             .min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
         else { return nil }
-        guard let editor = responder as? NSTextView, Self.fields.contains(part.role) else {
+        let editor = responder
+        guard Self.fields.contains(part.role) else {
             return ReadFocus(number: part.number, selection: nil, caret: nil, selected: [])
         }
         let selection = editor.selectedRange()
@@ -210,10 +216,12 @@ final class SurfaceReading {
         var line: [JSONName: JSONValue] = [
             "depth": .number(Double(depth)),
             "role": .string(part.role),
-            "name": .string(String(part.name.prefix(text))),
-            "states": .array(states.map(JSONValue.string)),
-            "number": .number(Double(part.number))
+            "name": .string(String(part.name.prefix(text)))
         ]
+        if part.role != Self.text {
+            line["states"] = .array(states.map(JSONValue.string))
+            line["number"] = .number(Double(part.number))
+        }
         if part.name.count > text { line["length"] = .number(Double(part.name.count)) }
         return line
     }

@@ -70,6 +70,79 @@ struct FrameTests {
         )
     }
 
+    @Test("a window's content and its buttons are cut to the rounded corners of its frame")
+    func cut() {
+        // Given
+        let content = DesktopTests.Page()
+
+        // When
+        open(1)
+        desktop.setContent(1, content)
+
+        // Then
+        let cut = stage.laid.compactMap { layer -> Double? in
+            guard case let .page(page, _, clip, _, _, _) = layer, !(page is WindowFrame) else { return nil }
+            return clip?.cornerRadius ?? 0
+        }
+        #expect(
+            cut == [Layout.radius, Layout.radius],
+            "a window's content and its buttons are cut to the rounded corners of its frame"
+        )
+    }
+
+    @Test("a corner's reach dragged resizes the window before the let go, and each edge and corner has a reach")
+    func resizedLive() throws {
+        // Given
+        open(1)
+        let frame = try #require(stage.laid.lazy.compactMap { layer -> WindowFrame? in
+            guard case let .page(page as WindowFrame, _, _, _, _, _) = layer else { return nil }
+            return page
+        }.first)
+        let corner = try #require(frame.reaches.first { $0.edge == .bottomRight }?.rect)
+        let at = Point(x: corner.x + corner.width / 2, y: corner.y + corner.height / 2)
+        let to = Point(x: at.x + 30, y: at.y + 20)
+
+        // When
+        frame.pointed("down", at: at, count: 1, by: Desktop.local)
+        frame.pointed("move", at: to, count: 1, by: Desktop.local)
+        let dragged = self.frame(1)
+        frame.pointed("up", at: to, count: 1, by: Desktop.local)
+
+        // Then
+        let resized = Rect(x: 280, y: 107, width: 750, height: 500)
+        #expect(
+            [dragged, self.frame(1)] == [resized, resized]
+                && Set(frame.reaches.map(\.edge)) == Set(Layout.Edge.allCases),
+            "a corner's reach dragged resizes the window before the let go, and each edge and corner has a reach"
+        )
+    }
+
+    @Test("a title bar dragged moves the window before the let go")
+    func movedLive() throws {
+        // Given
+        open(1)
+        let frame = try #require(stage.laid.lazy.compactMap { layer -> WindowFrame? in
+            guard case let .page(page as WindowFrame, _, _, _, _, _) = layer else { return nil }
+            return page
+        }.first)
+        let bar = Layout.titleBarOf(self.frame(1))
+        let at = Point(x: bar.x + bar.width / 2, y: bar.y + bar.height / 2)
+        let to = Point(x: at.x - 40, y: at.y + 30)
+
+        // When
+        frame.pointed("down", at: at, count: 1, by: Desktop.local)
+        frame.pointed("move", at: to, count: 1, by: Desktop.local)
+        let dragged = self.frame(1)
+        frame.pointed("up", at: to, count: 1, by: Desktop.local)
+
+        // Then
+        let moved = Rect(x: 240, y: 137, width: 720, height: 480)
+        #expect(
+            [dragged, self.frame(1)] == [moved, moved],
+            "a title bar dragged moves the window before the let go"
+        )
+    }
+
     @Test("a window dragged to a side of the desktop takes that half, and leaves it at its frame as it moves again")
     func tiled() {
         // Given

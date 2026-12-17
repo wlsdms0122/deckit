@@ -8,6 +8,7 @@
 import Foundation
 import Deck
 import DeckitWire
+import SwiftUI
 
 // The windows the mod opens on the app's desktop, each closed at the lifecycle's end.
 @MainActor
@@ -15,12 +16,14 @@ public final class ShellWindows {
     // MARK: - Property
     private unowned let handle: DeckitHandle
     private let carrier: (any SurfaceCarrier)?
+    private let theme: ShellTheme
     private var open: [Int: WindowHandle] = [:]
 
     // MARK: - Initializer
-    init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?) {
+    init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?, theme: ShellTheme) {
         self.handle = handle
         self.carrier = carrier
+        self.theme = theme
     }
 
     // MARK: - Lifecycle
@@ -29,6 +32,9 @@ public final class ShellWindows {
         switch channel {
         case Channels.ShellWindow.closed.name:
             open.removeValue(forKey: Int(number))?.closed()
+
+        case Channels.ShellWindow.state.name:
+            open[Int(number)]?.told(members)
 
         case Channels.ShellSurface.size.name:
             guard case let .number(width)? = members["width"], case let .number(height)? = members["height"],
@@ -80,6 +86,12 @@ public final class ShellWindows {
         if let width = options.width { body["width"] = .number(width) }
         if let height = options.height { body["height"] = .number(height) }
         if let title = options.title { body["title"] = .string(title) }
+        if let anchor = options.anchor {
+            body["anchor"] = .object(["mod": .string(anchor.mod), "id": .string(anchor.id)])
+        }
+        if let place = options.place { body["place"] = .string(place) }
+        body["activates"] = .bool(options.activates)
+        if let titleBar = options.titleBar { body["titleBar"] = .string(titleBar) }
         let answer = try await handle.ask(Channels.ShellWindow.open, body)
         guard case let .object(members) = answer, case let .number(number)? = members["id"] else {
             throw DeckitError.call("FAILED", "window-open answered no id")
@@ -89,12 +101,19 @@ public final class ShellWindows {
         let window = WindowHandle(
             id: id,
             title: options.title ?? "",
-            content: options.content,
+            content: themed(options.content),
             handle: handle,
             carrier: carrier
         )
         open[id] = window
 
         return window
+    }
+
+    // MARK: - Private
+    // A SwiftUI content in the theme's current look.
+    private func themed(_ content: WindowContent) -> WindowContent {
+        guard case let .view(root) = content else { return content }
+        return .view(AnyView(root.modifier(ThemeEnvironment(theme: theme))))
     }
 }

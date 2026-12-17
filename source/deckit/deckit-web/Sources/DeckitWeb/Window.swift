@@ -37,6 +37,8 @@ final class Window: NSObject {
     // Where the close button's top left is, from the window's top left.
     private let buttons: CGPoint?
     private var closed = false
+    // Where its bottom left stood as a page's press began to drag it, or nil while none does.
+    private var dragOrigin: NSPoint?
     // What Quick Look's panel shows while the window controls it.
     private var preview: FilePreview?
 
@@ -204,7 +206,9 @@ final class Window: NSObject {
         }
     }
 
+    // As a double click on its title bar does; a window with none takes nothing.
     func doubleClickTitleBar() {
+        guard window.styleMask.contains(.titled) else { return }
         switch Self.actionOnDoubleClick {
         case .zoom:
             window.zoom(nil)
@@ -220,6 +224,24 @@ final class Window: NSObject {
     // Moved by the person, from the press of the mouse that is under way.
     func drag(from press: NSEvent) {
         window.performDrag(with: press)
+    }
+
+    // Moved as a page it lays drags it by a press the page holds (WebPageView.drags), by what the pointer went from
+    // the press, from the top left: from where it stood as the press began, heard as the person's move.
+    func follow(_ move: PageMove) {
+        switch move {
+        case .began:
+            dragOrigin = window.frame.origin
+
+        case let .changed(by), let .ended(by):
+            guard let origin = dragOrigin else { return }
+            if case .ended = move { dragOrigin = nil }
+            emitter.emit("moving")
+            window.setFrameOrigin(NSPoint(x: origin.x + by.x, y: origin.y - by.y))
+
+        case .doubleClick:
+            break
+        }
     }
 
     // MARK: - Private

@@ -147,5 +147,5 @@ export function createWindows({ LOG, WEBKIT, openWindow }) {
         }
     }
 
-    return { windows: Object.freeze({ open, focused }), idOf, openForStage };
+    return { windows: Object.freeze({ open, focused, idOf }), idOf, openForStage };
 }

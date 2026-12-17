@@ -75,9 +75,14 @@ function main() {
             floating[0].options.size.width === 600 &&
             floating[0].options.size.height === 400 &&
             floating[0].options.focus === control.focus &&
-            floating[0].options.blur === control.didResignKey &&
             control.placed === floating[0].window,
         floating.map(({ options }) => options)
+    );
+    floating[0].options.blur();
+    check(
+        "its window losing the keyboard tells the shell it resigned, with the pointer on the host window's stage",
+        control.resigned.length === 1 && control.resigned[0]?.x === 300 && control.resigned[0]?.y === 250,
+        control.resigned
     );
     check(
         'it is shown at the size the mod gives it now, where the shell kept it, taking the keyboard unless asked not to',
@@ -127,6 +132,7 @@ function windowOf() {
         },
         isClosed: () => closed,
         onClose: (listener) => closing.add(listener),
+        frame: () => ({ x: 100, y: 50, width: 1200, height: 800 }),
     };
 }
 
@@ -142,7 +148,8 @@ function overlay(mod, width, height) {
         contains: () => false,
         keptFrame: { x: 40, y: 60, width: 600, height: 400 },
         focus() {},
-        didResignKey() {},
+        resigned: [],
+        didResignKey: (pointer) => control.resigned.push(pointer),
         didMove() {},
     };
     return control;
@@ -173,6 +180,7 @@ function standIn() {
             return window;
         },
         float: (window, { activates, kept }) => floated.push({ window, activates, kept }),
+        pointer: () => ({ x: 400, y: 300 }),
         setViewSize: (window, size) => sized.push({ window, size }),
         setTitle: (window, title) => titles.push({ window, title }),
         recolor() {},

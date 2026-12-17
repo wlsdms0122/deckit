@@ -47,8 +47,9 @@ let attached = false;
 // `environment` what the environment gives the UI (environment: SHELL), `host` answers where the UI is shown, `web`
 // is what the web engine's attach answered, the UI laying the web pages mods show and taking the keys pressed in each
 // as the web engine adopts it. The UI starts with deckit, before any mod launches, and hands the host's `start` what
-// the host drives of it: `setTheme`, `desktop`, `openWindow`, and `untaken()`, how many changes of the seats and the
-// spaces it told a mod's page of its own accord and the page has not yet taken.
+// the host drives of it: `setTheme`, `desktop`, `openWindow`, `untaken()`, how many changes of the seats and the
+// spaces it told a mod's page of its own accord and the page has not yet taken, and `keyOverlay()`, the control of
+// the overlay window the shell gives the keyboard, or null.
 function attach(deckit, environment, { host, web } = {}) {
     if (attached) throw new Error('[deckit] attach is called once');
     if (!answered()) throw new Error('[deckit] attach comes after connect');
@@ -132,6 +133,7 @@ function attach(deckit, environment, { host, web } = {}) {
             desktop: DESKTOP.control,
             openWindow: WINDOWS.openWeb,
             untaken: () => SEATS.untaken() + SPACES.untaken(),
+            keyOverlay: () => WINDOWS.keyOverlay()?.host.control ?? null,
         });
     });
 }

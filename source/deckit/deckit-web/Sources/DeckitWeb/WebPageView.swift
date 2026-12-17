@@ -26,6 +26,10 @@ final class WebPageView: WKWebView {
     var inputRegion: [CGRect]? // the rects that take the pointer, from its top left; nil, all of it
     private var given = false // whether the keyboard is being handed to it
     private var isPut = false // whether a seat's pointer event is being handed to it
+    // Told as a drag the page began (drags()) follows the pointer and is let go.
+    var onMove: ((PageMove) -> Void)?
+    private var press: (onScreen: NSPoint, inView: NSPoint)? // where the left button held went down
+    private var dragging = false // whether the press drags its window
     private(set) var droppedFiles: [URL] = []
     private lazy var relay = PointerRelay(view: self)
     private var relayed: NSTrackingArea?
@@ -117,12 +121,44 @@ final class WebPageView: WKWebView {
         }
     }
 
+    override func mouseDown(with event: NSEvent) {
+        press = (onScreen(event), convert(event.locationInWindow, from: nil))
+        dragging = false
+        super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        super.mouseDragged(with: event)
+        guard dragging else { return }
+        onMove?(.changed(by: moved(to: event)))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        defer {
+            press = nil
+            dragging = false
+        }
+        guard dragging else { return }
+        onMove?(.ended(by: moved(to: event)))
+    }
+
     override func cursorUpdate(with event: NSEvent) {
         guard isUnderPointer(event) else { return }
         super.cursorUpdate(with: event)
     }
 
     // MARK: - Public
+    // The press the left button holds drags the window the page is in, as the page tells: told begun where it went
+    // down, then as it follows the pointer. Nothing where no press is held. Whether it drags.
+    @discardableResult
+    func drags() -> Bool {
+        guard let press, !dragging else { return dragging }
+        dragging = true
+        onMove?(.began(pressed: press.inView))
+        return true
+    }
+
     // Whether `responder` may have the keyboard of the window it is in: anything but a page that may not take it now.
     static func mayTake(_ responder: NSResponder?) -> Bool {
         guard let page = responder as? WebPageView else { return true }
@@ -178,6 +214,23 @@ final class WebPageView: WKWebView {
     }
 
     // MARK: - Private
+    // How far the pointer of `event` is from the press, rightward and down: a seat's point, put from the page's top
+    // left as it was pressed, in the view; the system's, on the screens, as the window and the view move with the drag.
+    private func moved(to event: NSEvent) -> CGPoint {
+        guard let press else { return .zero }
+        guard isPut else {
+            let point = onScreen(event)
+            return CGPoint(x: point.x - press.onScreen.x, y: press.onScreen.y - point.y)
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        return CGPoint(x: point.x - press.inView.x, y: point.y - press.inView.y)
+    }
+
+    // Where the pointer of `event` is on the screens, from the bottom left of the main one.
+    private func onScreen(_ event: NSEvent) -> NSPoint {
+        window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+    }
+
     // Whether the event under way is a press of the mouse on it.
     private func isPressed() -> Bool {
         guard let event = NSApp.currentEvent, event.window === window,
@@ -233,52 +286,4 @@ final class WebPageView: WKWebView {
         }
         for gate in gates.values { gate.hand(selector, event) }
     }
-}
-
-// What WebKit's own tracking area hears, handed to WebKit only while its page is the one under the pointer. Leaving is
-// always handed on, so the page never keeps a pointer that left it.
-@MainActor
-final class TrackingGate: NSObject {
-    // MARK: - Property
-    private weak var view: WebPageView?
-    private(set) weak var owner: AnyObject?
-
-    // MARK: - Initializer
-    init(view: WebPageView, owner: AnyObject) {
-        self.view = view
-        self.owner = owner
-        super.init()
-    }
-
-    // MARK: - Lifecycle
-    @objc(mouseMoved:)
-    func mouseMoved(_ event: NSEvent) {
-        guard view?.hears(event) == true else { return }
-        hand(#selector(NSResponder.mouseMoved(with:)), event)
-    }
-
-    @objc(mouseEntered:)
-    func mouseEntered(_ event: NSEvent) {
-        guard view?.isUnderPointer(event) == true else { return }
-        hand(#selector(NSResponder.mouseEntered(with:)), event)
-    }
-
-    @objc(mouseExited:)
-    func mouseExited(_ event: NSEvent) {
-        hand(#selector(NSResponder.mouseExited(with:)), event)
-    }
-
-    @objc(cursorUpdate:)
-    func cursorUpdate(_ event: NSEvent) {
-        guard view?.isUnderPointer(event) == true else { return }
-        hand(#selector(NSResponder.cursorUpdate(with:)), event)
-    }
-
-    // MARK: - Public
-    func hand(_ selector: Selector, _ event: NSEvent) {
-        guard let owner = owner as? NSObject, owner.responds(to: selector) else { return }
-        owner.perform(selector, with: event)
-    }
-
-    // MARK: - Private
 }

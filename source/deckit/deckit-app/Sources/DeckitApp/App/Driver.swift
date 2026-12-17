@@ -51,7 +51,8 @@ import DeckitWeb
 //   alone, so its text is empty;
 // - `load { page, url }`: the page loading the address, the load under way stopped first;
 // - `drop { page, files, x, y }`: the files at their paths dropped on the page at the point from its top left;
-// - `keyWindow`: the id `laid` gives the app's key window, or null where the app has none;
+// - `keyWindow`: the id `laid` gives the app's key window, or where the app is not active the window of the overlay
+//   the desktop gives the keyboard, or null;
 // - `menuRoles`: the main menu's items by their actions, as Electron's role names, lower case;
 // - `boxes`: the messages of the machine's boxes held unshown, in the order they were raised;
 // - `answer { message, button }`: the held box whose message is `message` answered with its button `button`;
@@ -190,7 +191,7 @@ final class Driver {
             return .null
 
         case "keyWindow":
-            return NSApp.keyWindow.map { .number(Double($0.windowNumber)) } ?? .null
+            return keyWindow().map { .number(Double($0.windowNumber)) } ?? .null
 
         case "menuRoles":
             return .array(menuRoles())
@@ -289,8 +290,18 @@ final class Driver {
         return mods + webs
     }
 
+    // Every page `pages` names, and every native window's surface view by the name `stagePages` gives it: the views
+    // the stage lays as a window's content.
+    private func laidViews() -> [(id: JSONValue, view: NSView)] {
+        let surfaces = surfaceViews().sorted { $0.key < $1.key }.map { name, surface in
+            (JSONValue.string(name), surface.view)
+        }
+
+        return pages().map { page in (page.id, page.view as NSView) } + surfaces
+    }
+
     private func windows() -> [JSONValue] {
-        let open = pages()
+        let open = laidViews()
         return desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }.compactMap { fact -> JSONValue? in
             guard let content = desktop.pagesRead(fact.id).first(where: { $0.part == "content" }) else { return nil }
 
@@ -308,7 +319,7 @@ final class Driver {
     }
 
     private func panels() -> [JSONValue] {
-        let open = pages()
+        let open = laidViews()
         let windows = desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }
         let panels = desktop.panelsRead(Desktop.local)
         let laid = { (kind: String, id: Int, mod: String, part: String) in
@@ -328,13 +339,23 @@ final class Driver {
             + desktop.floatingNow().flatMap { laid("overlay", $0.id, $0.mod, "overlay") }
     }
 
+    // The app's key window; in an app not active, which has none, the window of the overlay the desktop gives the
+    // keyboard, or nil.
+    private func keyWindow() -> NSWindow? {
+        if let window = NSApp.keyWindow { return window }
+        guard let overlay = desktop.floatingNow().first(where: { $0.key }) else { return nil }
+
+        return pages().first { page in desktop.modOf(page.view) == overlay.mod }?.view.window
+    }
+
     private func laid() -> JSONValue {
         let open = pages()
+        let views = laidViews()
         let windows = NSApp.windows.compactMap { window in
             window.contentView.map { content in
                 JSONValue.object([
                     "id": .number(Double(window.windowNumber)),
-                    "tree": .string(tree(of: content, pages: open))
+                    "tree": .string(tree(of: content, pages: views))
                 ])
             }
         }
@@ -349,7 +370,7 @@ final class Driver {
         ])
     }
 
-    private func tree(of view: NSView, pages open: [(id: JSONValue, view: WKWebView)], depth: Int = 0) -> String {
+    private func tree(of view: NSView, pages open: [(id: JSONValue, view: NSView)], depth: Int = 0) -> String {
         let page = open.first { $0.view === view }
         let part = page == nil ? partOf(view) : nil
         let region = (stagePages().first { _, page in page.view === view }?.page ?? part)?.inputRegion
@@ -435,7 +456,11 @@ final class Driver {
                 throw Failure("a layer is a page or a material at a frame")
             }
             guard let material = Self.text(fields["material"]) else {
-                return Stage.Layer.page(try stagePage(of: fields["page"]), rect: Self.rect(of: frame))
+                return Stage.Layer.page(
+                    try stagePage(of: fields["page"]),
+                    rect: Self.rect(of: frame),
+                    clip: Self.clip(of: fields["clips"])
+                )
             }
             guard let glass = StageModel.Material(rawValue: material) else { throw Failure("no material \(material)") }
 
@@ -560,7 +585,7 @@ final class Driver {
         let downs: [NSEvent.EventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         if downs.contains(event.type) {
             if let page = view as? WKWebView {
-                press(page)
+                press(page, at: event)
                 web?.hand(page) ?? page.takeKeyboard()
             } else {
                 window.makeFirstResponder(view)
@@ -611,13 +636,12 @@ final class Driver {
         }
     }
 
-    // A press in `view` is a press on the local seat's window or panel that holds it, as a page's own press is.
-    private func press(_ view: WKWebView) {
+    // A press in `view` by `event` is a press on the local seat's window that holds it, as a page's own press is. A
+    // panel's is the input's own (Attach), as the machine's press is.
+    private func press(_ view: WKWebView, at event: NSEvent) {
         let holds = { (id: Int) in self.desktop.pagesRead(id).contains { $0.page.view === view } }
         if let window = desktop.windowsRead(Desktop.local).first(where: { holds($0.id) }) {
             desktop.press(window.id)
-        } else if let panel = desktop.panelsRead(Desktop.local).first(where: { holds($0.id) }) {
-            desktop.pressPanel(panel.id)
         }
     }
 
@@ -778,6 +802,12 @@ final class Driver {
         .object([
             "x": .number(rect.x), "y": .number(rect.y), "width": .number(rect.width), "height": .number(rect.height)
         ])
+    }
+
+    // The innermost of `clips`, each a rect with its `cornerRadius`, the one a layer's page is cut to; nil where none.
+    private static func clip(of clips: JSONValue?) -> StageModel.Clip? {
+        guard case let .array(all)? = clips, case let .object(fields)? = all.last else { return nil }
+        return StageModel.Clip(rect: rect(of: fields), cornerRadius: number(fields["cornerRadius"]) ?? 0)
     }
 
     private static func rect(of fields: [JSONName: JSONValue]) -> Rect {

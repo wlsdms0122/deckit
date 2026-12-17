@@ -32,7 +32,8 @@ import CNodeAPI
 //   in the screen's space; `windowState(id) -> { fullScreen, zoomed }`; `windowSize(id)`, `setWindowSize(id, size)`,
 //   its content's; `setTitle(id, title)`; `setColor(id, color)`; `keyWindow()`, the window with the keyboard, or null;
 //   `doubleClickTitleBar(id)`, as `actionOnDoubleClick()` says, what the person set a double click on a title bar to
-//   do: `zoom`, `minimize` or `none`; `drag(id)`, moved by the press of the mouse under way, false where none is;
+//   do: `zoom`, `minimize` or `none`; `drag(id)`, moved by the press of the mouse under way, or else by a press a
+//   page it lays holds, false where none is;
 //   `previewFile(id, file, title)` and `closeFilePreview(id)`, Quick Look's panel over the window;
 //   `showOpenDialog(id, options) -> Promise of the paths chosen, none when cancelled` and
 //   `showSaveDialog(id, options) -> Promise of the path, or null`, as a sheet on it, `options` NSOpenPanel's (dress).
@@ -266,11 +267,16 @@ final class WebEngine {
 
         case .drag:
             let window = try window(0)
-            guard let press = input.press, press.window === window.window, NSEvent.pressedMouseButtons & 1 != 0 else {
-                return try node.make(false)
+            if let press = input.press, press.window === window.window, NSEvent.pressedMouseButtons & 1 != 0 {
+                window.drag(from: press)
+                return try node.make(true)
             }
-            window.drag(from: press)
-            return try node.make(true)
+            let views = pages.values.map(\.view).filter { $0.window === window.window }
+            let held = views.first { view in
+                view.onMove = { [weak window] move in window?.follow(move) }
+                return view.drags()
+            }
+            return try node.make(held != nil)
 
         case .sendKey:
             let options = try argument(1)

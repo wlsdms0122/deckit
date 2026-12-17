@@ -70,6 +70,11 @@ function createWindow({ CONFIG, THEME, windows }) {
         return window;
     }
 
+    // The machine's pointer on the screens, as read.
+    function pointer() {
+        return require('electron').screen.getCursorScreenPoint();
+    }
+
     // A floating window shown with the keyboard on the screen the pointer is on: at `kept`, where it was last left,
     // when that is on this screen, or else centred across it, a fifth of the way down.
     function float(window, { activates = true, kept = null } = {}) {
@@ -207,7 +212,10 @@ function createWindow({ CONFIG, THEME, windows }) {
         return Object.freeze({ height, buttons: Object.freeze({ x: left, y: Math.round((height - 14) / 2) }) });
     }
 
-    return { open, openFloating, float, setViewSize, titleBar: TITLE_BAR, setTitle, recolor };
+    // A window's id in the web engine's module, or null.
+    const idOf = (window) => windows().idOf(window);
+
+    return { open, openFloating, float, pointer, setViewSize, titleBar: TITLE_BAR, setTitle, recolor, idOf };
 }
 
 module.exports = { createWindow };

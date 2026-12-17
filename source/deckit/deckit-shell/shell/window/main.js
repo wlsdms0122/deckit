@@ -329,7 +329,8 @@ export function createWindows({
     // coordinates.
     function float(window, { activates }) {
         // `giving` while the host is to give it the keyboard as the shell asked.
-        const host = { control: null, stage: null, unheard: null, key: false, giving: false };
+        // `pressed`, the count of the local seat's presses down as it last took the keyboard.
+        const host = { control: null, stage: null, unheard: null, key: false, giving: false, pressed: 0 };
         host.control = Object.freeze({
             mod: window.mod,
             name: window.name,
@@ -354,14 +355,21 @@ export function createWindows({
                 }),
             contains: (page) => !!page && pageOf(OVERLAY.ownerOf(page)) === window.page,
             focus: () => {
-                if (!host.giving) DESKTOP.activation.input(DESKTOP.localSeat, window.mod);
+                if (!host.key && !host.giving) DESKTOP.activation.input(DESKTOP.localSeat, window.mod);
                 host.giving = false;
+                host.pressed = DESKTOP.localPress().count;
                 if (window.surface) PAGES.focus(window.surface);
                 setKey(window, true);
             },
-            didResignKey: () => {
+            // The host window lost the keyboard, with the machine's pointer at the stage's `pointer`, or at none it
+            // knows: a press on an item the bar told for the window's mod leaves the window its key. A local press
+            // down the desktop heard since the window took the keyboard is where that press was, put or the machine's,
+            // and one in a page not laid on the stage is on no item.
+            didResignKey: (pointer = null) => {
                 host.giving = false;
-                setKey(window, false);
+                const press = DESKTOP.localPress();
+                const at = press.count > host.pressed ? press.at : pointer;
+                if (!DESKTOP.anchoredAt(window.mod, at)) setKey(window, false);
             },
             didMove: (frame) => DESKTOP.remember(window, frame),
         });
@@ -370,11 +378,28 @@ export function createWindows({
     }
 
     // The host asked to show an overlay window, giving it the keyboard where `activates` is true: the keyboard it gives
-    // as asked is the activation of a mod that may activate, and not input reaching it.
+    // as asked is the activation of a mod that may activate, and not input reaching it. The window has it as shown, the
+    // shell holding it whether or not the system makes the window key.
     function showFloating(window, { activates }) {
         const { host } = window;
         if (activates && !host.key) host.giving = true;
         showWindow(host.control, { activates });
+        if (activates) host.control.focus();
+    }
+
+    // Another window took the local seat's keyboard: the overlay window that had it has it no longer.
+    function resignKey() {
+        const window = keyOverlay();
+        if (window) setKey(window, false);
+    }
+
+    // The local seat's press down in `page`, or in none, at the stage's `point`: the overlay window that has the
+    // keyboard keeps it through a press in its own content or on an item the bar told for its mod, and gives it up to
+    // any other.
+    function pressed(page, point) {
+        const window = keyOverlay();
+        if (!window || (page && (page === window.surface || window.host.control.contains(page)))) return;
+        if (!DESKTOP.anchoredAt(window.mod, point)) setKey(window, false);
     }
 
     // The overlay window that has the keyboard has the active mod, and the key window behind it is not key: the desktop
@@ -438,6 +463,7 @@ export function createWindows({
 
     function sink(window) {
         const { host } = window;
+        host.key = false;
         host.unheard?.();
         if (host.stage) REGION.show(host.stage, []);
         host.stage?.close();
@@ -485,7 +511,7 @@ export function createWindows({
         if (holder) lay(holder);
     }
 
-    return { start, openWeb, pageOf, keyOverlay, forward, tellOpen, keyboardOf, close };
+    return { start, openWeb, pageOf, keyOverlay, pressed, resignKey, forward, tellOpen, keyboardOf, close };
 }
 
 // MARK: - Private

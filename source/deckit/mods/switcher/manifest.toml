@@ -22,11 +22,15 @@ uses = { "deckit/commands" = 1, "deckit/notifications" = 1, "status-bar/items" =
 [[contributes."status-bar/items"]]
 name = "Switcher"
 icon = "grid"
-command = "show"
+command = "toggle"
 
 [[contributes."deckit/commands"]]
 id = "show"
 title = "Show Switcher"
+
+[[contributes."deckit/commands"]]
+id = "toggle"
+title = "Toggle Switcher"
 
 [[contributes."deckit/keys"]]
 command = "show"

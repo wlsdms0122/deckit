@@ -44,6 +44,8 @@ if (!app.requestSingleInstanceLock()) {
     ELECTRON.attachMainProcess(deckit, environment);
     const web = DECKIT.attachWeb(deckit, environment);
     DECKIT.attach(deckit, environment, { host, web });
+    // What the shell holds in this process, read by a test: the id of the overlay window it gives the keyboard.
+    globalThis.deckitShell = Object.freeze({ keyOverlay: host.keyOverlay });
     app.whenReady().then(setMenu);
     // Closing the host window leaves the app running; the Dock icon and a second launch bring it back.
     app.on('activate', () => host.show());

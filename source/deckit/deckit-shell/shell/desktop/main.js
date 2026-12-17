@@ -158,6 +158,8 @@ export function createDesktop({
     // id -> what is drawn of a window: `{ window, motion, value, velocity, late, leaving, gone }`, `value` its frame
     // and opacity as drawn last, `leaving` 'closed' or 'minimized' while it goes, `gone()` once a closed one has
     const drawn = new Map();
+    // The local seat's presses down so far, `count`, and the stage's point of the last, `at`, or null where it told none.
+    let localPress = { count: 0, at: null };
     const handHeld = new Set(); // the windows whose frame follows the hand now, drawn where it is at once
     // Whether the system asks for reduced motion, as the desktop's page tells it, or null until it does: a frame is
     // then drawn where it is at once.
@@ -408,9 +410,10 @@ export function createDesktop({
     }
 
     // Brought forward as its mod asks, for each seat, the local one first: where the mod may activate for the seat, in
-    // front, and its key window unless `activates` is false, the host window coming up for the local seat; where it
-    // may not, right behind the seat's key window, not key, its mod asking for the seat's attention unless `activates`
-    // is false, or in front where the seat has no key window to hold it behind.
+    // front, and its key window unless `activates` is false, the host window coming up for the local seat and an
+    // overlay window giving up the keyboard; where it may not, right behind the seat's key window, not key, its mod
+    // asking for the seat's attention unless `activates` is false, or in front where the seat has no key window to
+    // hold it behind.
     function orderFront(window, { activates = true } = {}) {
         if (!windows.has(window.id)) return;
         for (const seat of hands.keys()) {
@@ -418,17 +421,20 @@ export function createDesktop({
             else holdBack(seat, [window.id], window.mod, { activates });
         }
         const shows = activates && ACTIVATION.mayActivate(LOCAL, window.mod);
+        if (shows) WINDOWS?.resignKey();
         update();
         if (shows) host.show();
     }
 
     // `seat` pressed in the window, on its frame or in its content: its input reached the window's mod, and the
-    // window comes in front in its order, as its key window, whichever other seats' key window it is.
+    // window comes in front in its order, as its key window, whichever other seats' key window it is; the local seat's
+    // takes the keyboard from an overlay window.
     function press(seat, window) {
         if (!windows.has(window.id)) return;
         ACTIVATION.input(seat, window.mod);
         MANAGER.orderFront(seat, window.id);
         pressers.set(window.id, seat);
+        if (seat === LOCAL) WINDOWS?.resignKey();
         update();
     }
 
@@ -554,12 +560,14 @@ export function createDesktop({
 
     // Each of the mod's windows brought forward for `seat`, in the order it had them, those it minimized and those of
     // other spaces too, as orderFront brings one: in front, the front one key, which takes the seat to its space, where
-    // the mod may activate for the seat. Answers whether the mod has any.
+    // the mod may activate for the seat, an overlay window giving up the local seat's keyboard. Answers whether the mod
+    // has any.
     function activate(seat, mod) {
         const ids = MANAGER.orderOf(seat, { every: true }).filter((id) => windows.get(id).mod === mod);
         if (!ids.length) return false;
         if (ACTIVATION.mayActivate(seat, mod)) {
             for (const id of ids) MANAGER.orderFront(seat, id);
+            if (seat === LOCAL) WINDOWS?.resignKey();
         } else holdBack(seat, ids, mod);
         update();
         return true;
@@ -837,8 +845,12 @@ export function createDesktop({
 
     // A press down of `seat` in `page`, or in none: the view shown for it is put away unless the press spares it
     // (sparedBy). One in the desktop's page or on its backdrop, in no window, reached no mod: what the seat handed
-    // is over.
+    // is over. The local seat's takes the keyboard from an overlay window as WINDOWS.pressed says.
     function pressedDown(seat, hand, page) {
+        if (seat === LOCAL) {
+            localPress = { count: localPress.count + 1, at: hand.pointer };
+            WINDOWS?.pressed(page, hand.pointer);
+        }
         const own = [desktop.page, desktop.surfaces.get(PAGE.BACKDROP)];
         if (page && own.includes(page)) ACTIVATION.input(seat, null);
         if (SHOWING.pressed(seat, sparedBy(page, hand.pointer))) update();
@@ -848,11 +860,22 @@ export function createDesktop({
     // shows or what it presents over itself, and each whose anchor the point is on.
     function sparedBy(page, point) {
         const inside = page ? windowAt(page)?.id : undefined;
-        const on = point ? standing().anchors.filter(({ rect }) => within(rect, point)) : [];
+        const on = anchorsAt(point);
         const names = (anchor, mod) =>
             on.some((one) => one.owner === anchor.mod && one.id === anchor.id && one.mod === mod);
         const under = [...panels.values()].filter(({ anchor, mod }) => anchor && names(anchor, mod));
         return [...(inside === undefined ? [] : [inside]), ...under.map(({ id }) => id)];
+    }
+
+    // The anchors that stand where the stage's `point` is, or none where there is no point.
+    function anchorsAt(point) {
+        return point ? standing().anchors.filter(({ rect }) => within(rect, point)) : [];
+    }
+
+    // Whether the stage's `point` is on an anchor told for `mod`: a press there is on that mod's own item, which an
+    // overlay window of the mod keeps the keyboard through.
+    function anchoredAt(mod, point) {
+        return anchorsAt(point).some((anchor) => anchor.mod === mod);
     }
 
     // The seat that pressed the window last, or the one the host window shows where none did.
@@ -960,9 +983,10 @@ export function createDesktop({
     }
 
     // A pointer event the environment carried: the pointer is there, and a press in a window's page is the seat's
-    // press on that window.
+    // press on that window. A press in a page not laid on the desktop is at no point of it.
     function arrived(seat, hand, event) {
-        if (Number.isFinite(event.x)) hand.pointer = { x: event.x, y: event.y };
+        const placed = Number.isFinite(event.x);
+        if (placed) hand.pointer = { x: event.x, y: event.y };
         reaching(seat, hand);
         if (ROUTING.hovers(event, hand.buttons))
             pointers = ROUTING.hovered(pointers, seat, event.page && windowAt(event.page) ? event.page : null).placed;
@@ -971,7 +995,7 @@ export function createDesktop({
             if (event.type === 'down') follow(null);
             return { over: null };
         }
-        if (event.type === 'down') pressedDown(seat, hand, event.page);
+        if (event.type === 'down') pressedDown(seat, placed ? hand : { ...hand, pointer: null }, event.page);
         const window = event.type === 'down' && event.page ? windowAt(event.page) : null;
         if (!window || !windows.has(window.id) || MANAGER.isMinimized(seat, window.id)) return { over: null };
         return reached(seat, window);
@@ -2407,6 +2431,8 @@ export function createDesktop({
         // the content asks of its window is asked by the seat that pressed it last.
         press: (window) => press(LOCAL, window),
         pressPanel: (window) => pressPanel(LOCAL, window),
+        anchoredAt,
+        localPress: () => localPress,
         minimize: (window) => minimize(presserOf(window), window),
         zoom: (window) => zoom(presserOf(window), window),
         resize,
