@@ -610,6 +610,65 @@ struct NativeRunTests {
         await maker.endAll()
     }
 
+    @Test("a mod made with the kit lists the apps, opens and quits one, asks an icon and hears a change of them")
+    func kitApps() async throws {
+        // Given
+        let sut = try await runner(["s": "kit apps"], asking: ["s": ["deckit.mods"]])
+        let records = Records(core: core, passage: passage, identity: identity)
+        let setup = Setup(passage: passage, identity: identity)
+        setup.stack(Layer(name: "shell"))
+        var watcher: (any Page)?
+        var asked: [String] = []
+        let apps: JSONValue = .array(["a", "b"].map { id in
+            .object([
+                "id": .string(id),
+                "name": .string("App \(id)"),
+                "icon": .string("icon-\(id)"),
+                "keywords": .array([]),
+                "open": .bool(id == "b"),
+                "attention": .bool(false)
+            ])
+        })
+        try passage.layerChannels.answer(Channels.ShellApps.list) { _, _ in apps }
+        try passage.layerChannels.answer(Channels.ShellApps.recent) { _, _ in .array([.string("b")]) }
+        try passage.layerChannels.answer(Channels.ShellApps.icon) { payload, _ in
+            if case let .string(id)? = payload["id"] { return .string("icon-\(id)") }
+            return .string("")
+        }
+        try passage.layerChannels.answer(Channels.ShellApps.open) { payload, _ in
+            asked.append("open \(payload["id"] ?? .null)")
+            return .null
+        }
+        try passage.layerChannels.answer(Channels.ShellApps.quit) { payload, _ in
+            asked.append("quit \(payload["id"] ?? .null)")
+            return .null
+        }
+        try passage.layerChannels.answer(Channels.ShellApps.watch) { _, page in
+            watcher = page
+            return .null
+        }
+
+        // When
+        try await sut.launch("s")
+        let listed = try await record("s", "apps")
+        let page = try #require(watcher)
+        _ = try await passage.layerChannels.ask(page, on: Channels.ShellApps.changed)
+        let changes = try await record("s", "changes", .number(1))
+        let recent = try await record("s", "recent")
+        let icon = try await record("s", "icon")
+        try await sut.quit("s")
+
+        // Then
+        #expect(listed == .array([.string("a"), .string("b")]))
+        #expect(changes == .number(1))
+        #expect(recent == .array([.string("b")]))
+        #expect(icon == .string("icon-b"))
+        #expect(asked == ["open \(JSONValue.string("b"))", "quit \(JSONValue.string("b"))"])
+        withExtendedLifetime((records, setup)) {}
+        await sut.end()
+        await maker.endAll()
+    }
+
     @Test("a mod made with the kit renders its SwiftUI view over the frames carrier, held by the app at its size")
     func kitFrames() async throws {
         // Given

@@ -23,7 +23,9 @@ import DeckitKit
 // as it attaches, one under the anchor `slot` of `o` that does not activate, the other at `top-right`, toggled twice
 // and resized to 320 by 200, the events the placed one hears kept in the record `events` in order and its id in `panel`
 // (panels), or it watches the seats, counting each change in the record `changes`, keeps whether it follows the seat
-// `b` in `followed` and the ids of who sits in `seats` (seats).
+// `b` in `followed` and the ids of who sits in `seats` (seats), or it watches the apps, counting each change in
+// `changes`, opens and quits the app `b`, and keeps the ids `list` answers in `apps`, those `recent` answers in
+// `recent` and the icon of `b` in `icon` (apps).
 final class ModFixture: NativeMod {
     // MARK: - Property
     // The colour the frames mode shows, whose BGRA bytes are 0x20, 0x40, 0xC0, 0xFF.
@@ -153,6 +155,9 @@ final class ModFixture: NativeMod {
         case "seats":
             try await seats(shell, deckit)
 
+        case "apps":
+            try await apps(shell, deckit)
+
         default:
             break
         }
@@ -202,6 +207,21 @@ final class ModFixture: NativeMod {
         }
         try await records.set("followed", .bool(try await shell.seats.follow("b")))
         try await records.set("seats", .array(try await shell.seats.list().map { .string($0.id) }))
+    }
+
+    private func apps(_ shell: ShellHandle, _ deckit: DeckitHandle) async throws {
+        let records = deckit.storage.records
+        var changes = 0
+        try await shell.mods.onChange {
+            changes += 1
+            let kept = changes
+            Task { try? await records.set("changes", .number(Double(kept))) }
+        }
+        try await shell.mods.open("b")
+        try await shell.mods.quit("b")
+        try await records.set("icon", .string(try await shell.mods.icon("b")))
+        try await records.set("recent", .array(try await shell.mods.recent().map { .string($0) }))
+        try await records.set("apps", .array(try await shell.mods.list().map { .string($0.id) }))
     }
 
     // What `body` answered, or the kind of its refusal.
