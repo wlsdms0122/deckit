@@ -15,4 +15,10 @@ extension View {
     public func deckitContextMenu(at point: CGPoint? = nil, items: @escaping () -> [MenuItem]) -> some View {
         modifier(ContextMenuModifier(items: items, opening: point))
     }
+
+    // The view with the menu of `items` open under its bounds while `isPresented`, or above them where it does not
+    // fit under them, as `ui.menu` opens one under an anchor; running a row or a press outside it closes it.
+    public func deckitMenu(isPresented: Binding<Bool>, items: [MenuItem]) -> some View {
+        modifier(AnchoredMenuModifier(isPresented: isPresented, items: items))
+    }
 }

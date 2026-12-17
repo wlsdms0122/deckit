@@ -8,9 +8,9 @@
 import SwiftUI
 
 // The layer at the root of a surface's content where the kit draws what floats over it, so no view that clips its
-// own content cuts it: each open presentation under the bounds of what opened it, over a clear cover that closes it
-// on a press outside it. With `overlay`, the presentations are placed there to be drawn in the window's overlay, and
-// the content keeps only the cover.
+// own content cuts it: each open presentation under the bounds of what opened it or above them, as `MenuPlacement`
+// puts it, over a clear cover that closes it on a press outside it. With `overlay`, the presentations are placed
+// there to be drawn in the window's overlay, and the content keeps only the cover.
 struct PresentationLayer: ViewModifier {
     // MARK: - Property
     let open: OpenPresentations
@@ -25,7 +25,8 @@ struct PresentationLayer: ViewModifier {
                         id: presentation.id,
                         bounds: proxy[presentation.anchor],
                         content: presentation.content,
-                        close: presentation.close
+                        close: presentation.close,
+                        gap: presentation.gap
                     )
                 }
                 ForEach(placed, id: \.id) { presentation in
@@ -34,8 +35,12 @@ struct PresentationLayer: ViewModifier {
                             if phase == .up { presentation.close() }
                         }
                         if overlay == nil {
-                            presentation.content
-                                .offset(x: presentation.bounds.minX, y: presentation.bounds.maxY + 4)
+                            PlacedContent(
+                                content: presentation.content,
+                                box: presentation.bounds,
+                                gap: presentation.gap,
+                                room: proxy.size
+                            )
                         }
                     }
                     .onAppear { open.show(presentation) }

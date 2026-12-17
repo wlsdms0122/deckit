@@ -49,7 +49,7 @@ struct PresentationOverlayTests {
         let read = try #require(Self.items(Self.member(outline, "lines")))
         #expect(read.map { Self.member($0, "role") } == ["menu", "menuitem", "menuitem"].map { .string($0) })
         let region = try #require(regions.first)
-        #expect(abs(region.minX - (10 - 4)) < 0.5)
+        #expect(abs(region.minX - MenuPlacement.margin) < 0.5)
         #expect(abs(region.minY - (10 + 20 + 4 - 6)) < 0.5)
     }
 
@@ -72,8 +72,49 @@ struct PresentationOverlayTests {
         let given = try #require(Self.contextOpened(at: CGPoint(x: 5, y: 24)))
         let fell = try #require(Self.contextOpened(at: nil))
 
-        #expect(given.origin == CGPoint(x: 10 + 5, y: 10 + 24 - 4))
-        #expect(fell.origin == CGPoint(x: 10 + 50, y: 10 + 15 - 4))
+        #expect(given.origin == CGPoint(x: 10 + 5, y: 10 + 24))
+        #expect(fell.origin == CGPoint(x: 10 + 50, y: 10 + 15))
+    }
+
+    @Test("a menu opens under the bounds of the view it is on, gap under them, and over them where it does not fit")
+    func menuUnderRect() throws {
+        let overlay = PresentationOverlay()
+        let root = Color.white
+            .frame(width: 80, height: 20)
+            .deckitMenu(isPresented: .constant(true), items: [MenuItem("Alpha") {}])
+            .padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(PresentationLayer(open: OpenPresentations(), overlay: overlay))
+        let content = HostedSurface(root)
+        defer { content.window.close() }
+        Self.settle(content.hosting)
+        let placed = try #require(overlay.placed.first)
+        #expect(placed.bounds == CGRect(x: 10, y: 10, width: 80, height: 20))
+        #expect(placed.gap == 4)
+
+        let room = CGSize(width: 400, height: 600)
+        let size = CGSize(width: 120, height: 100)
+        let under = MenuPlacement.origin(
+            box: CGRect(x: 40, y: 100, width: 80, height: 20),
+            gap: 4,
+            size: size,
+            room: room
+        )
+        let over = MenuPlacement.origin(
+            box: CGRect(x: 40, y: 540, width: 80, height: 20),
+            gap: 4,
+            size: size,
+            room: room
+        )
+        let kept = MenuPlacement.origin(
+            box: CGRect(x: 360, y: 100, width: 30, height: 20),
+            gap: 4,
+            size: size,
+            room: room
+        )
+        #expect(under == CGPoint(x: 40, y: 124))
+        #expect(over == CGPoint(x: 40, y: 540 - 4 - 100))
+        #expect(kept == CGPoint(x: 400 - 120 - MenuPlacement.margin, y: 124))
     }
 
     // MARK: - Private

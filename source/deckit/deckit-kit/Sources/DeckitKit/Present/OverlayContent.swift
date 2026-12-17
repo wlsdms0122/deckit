@@ -8,24 +8,30 @@
 import SwiftUI
 
 // What a window's overlay draws: each presentation its content placed, under the bounds of what opened it less where
-// the overlay is laid, the rects it is drawn in told to the overlay.
+// the overlay is laid or above them, as `MenuPlacement` puts it in the overlay, the rects it is drawn in told to the
+// overlay.
 struct OverlayContent: View {
     // MARK: - Property
     @ObservedObject var overlay: PresentationOverlay
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(overlay.placed, id: \.id) { placed in
-                placed.content
-                    .background(
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: DrawnRegions.self,
-                                value: [proxy.frame(in: .named(SurfaceReading.space))]
-                            )
-                        }
+        GeometryReader { room in
+            ZStack(alignment: .topLeading) {
+                ForEach(overlay.placed, id: \.id) { placed in
+                    PlacedContent(
+                        content: placed.content.background(
+                            GeometryReader { proxy in
+                                Color.clear.preference(
+                                    key: DrawnRegions.self,
+                                    value: [proxy.frame(in: .named(SurfaceReading.space))]
+                                )
+                            }
+                        ),
+                        box: placed.bounds.offsetBy(dx: -overlay.origin.x, dy: -overlay.origin.y),
+                        gap: placed.gap,
+                        room: room.size
                     )
-                    .offset(x: placed.bounds.minX - overlay.origin.x, y: placed.bounds.maxY + 4 - overlay.origin.y)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
