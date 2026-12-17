@@ -13,7 +13,6 @@ import DeckitKit
 enum SpacesModel {
     static let command = "toggle"
     static let name = "Spaces"
-    static let icon = "columns"
     static let letters = 24
     static let miniature = CGSize(width: 144, height: 90)
     static let nameHeight: Double = 24

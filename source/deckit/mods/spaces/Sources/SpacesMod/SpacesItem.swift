@@ -13,12 +13,9 @@ struct SpacesItem: Equatable {
     let label: String
     let tone: String
 
-    // The item as the status bar takes it.
+    // What the status bar takes of a declared item: its name, icon and command stand as the manifest declares them.
     var value: Value {
         .object([
-            "name": .string(SpacesModel.name),
-            "icon": .string(SpacesModel.icon),
-            "command": .string(SpacesModel.command),
             "label": .string(label),
             "count": .null,
             "tone": .string(tone)

@@ -56,7 +56,9 @@ final class SpacesScreen {
             anchor: WindowAnchor(mod: "status-bar", id: "spaces"),
             content: .view(AnyView(SpacesView(board: board)))
         )
-        window = try await shell.windows.open(options)
+        let opened = try await shell.windows.open(options)
+        opened.onClosed = { [weak self] in self?.window = nil }
+        window = opened
     }
 
     func end() {
