@@ -206,7 +206,9 @@ final class Window: NSObject {
         }
     }
 
+    // As a double click on its title bar does; a window with none takes nothing.
     func doubleClickTitleBar() {
+        guard window.styleMask.contains(.titled) else { return }
         switch Self.actionOnDoubleClick {
         case .zoom:
             window.zoom(nil)
