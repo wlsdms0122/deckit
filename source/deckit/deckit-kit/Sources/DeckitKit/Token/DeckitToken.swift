@@ -7,6 +7,8 @@
 
 public enum DeckitToken {
     public static let controlRadius: Double = 6
+    public static let floatMargin: Double = 8
+    public static let floatRoom: Double = 32
     public static let body = TokenTypeStep(size: 13, weight: 400, lineHeight: 18.85)
     public static let enter = TokenMotion(response: 0.2, fade: 0.269)
     public static let exit = TokenMotion(response: 0.16, fade: 0.169)

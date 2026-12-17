@@ -115,6 +115,8 @@ async function kitSwiftOf() {
         '',
         'public enum DeckitToken {',
         `    public static let controlRadius: Double = ${alike((token) => token.radius.control)}`,
+        `    public static let floatMargin: Double = ${alike((token) => token.float.margin)}`,
+        `    public static let floatRoom: Double = ${alike((token) => token.float.room)}`,
         `    public static let body = TokenTypeStep(size: ${body.size}, weight: ${body.weight}, lineHeight: ${body.line})`,
         ...['enter', 'exit', 'move', 'press'].map(motion),
         `    public static let seatColours = [${SEAT_COLOURS.map(text).join(', ')}]`,
