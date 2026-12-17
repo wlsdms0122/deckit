@@ -5,6 +5,7 @@
 //  Created by JSilver on 12/18/26.
 //
 
+import AppKit
 import SwiftUI
 
 // A field over a list to pick from, as `ui.quickPick` makes one. The field keeps the focus: what is typed is `text`,
@@ -13,7 +14,11 @@ import SwiftUI
 // key held down or let go while it is shown, and `height` the card's height with every row shown, `tallest` at most,
 // past which the list scrolls. The field reads as an expanded `combobox` named by `placeholder` with its value, the
 // list as a `listbox`, each option by `label` and `selected` while it is active, a disabled one `disabled`, and a
-// heading as no line of its own, as the web quick pick reads.
+// heading as no line of its own, as the web quick pick reads. `scope` puts a chip before the field. `onKey` hears each
+// key down first, but while text is composed, and takes it by answering true. With `onEnter`, Return tells it the
+// active item, if any, and the text rather than picking. `onActive` hears the item made active, its index and whether
+// the pointer made it, hovering it, or the arrows. Escape tells `onClose`. With `drags`, a press anywhere but on the
+// list or the field's text drags the window it is in.
 public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
     // MARK: - Property
     @Environment(\.shellLook) private var look
@@ -33,6 +38,12 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
     private let height: ((Double) -> Void)?
     private let tallest: Double
     private let row: (Item, Bool) -> Row
+    private let scope: QuickPickScope?
+    private let drags: Bool
+    private let onKey: ((KeyPress) -> Bool)?
+    private let onEnter: ((Item?, String) -> Void)?
+    private let onActive: ((Item, Int, Bool) -> Void)?
+    private let onClose: (() -> Void)?
 
     public var body: some View {
         let token = look.token
@@ -75,6 +86,12 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
         commandKey: @escaping (Bool) -> Void = { _ in },
         height: ((Double) -> Void)? = nil,
         tallest: Double = .infinity,
+        scope: QuickPickScope? = nil,
+        drags: Bool = false,
+        onKey: ((KeyPress) -> Bool)? = nil,
+        onEnter: ((Item?, String) -> Void)? = nil,
+        onActive: ((Item, Int, Bool) -> Void)? = nil,
+        onClose: (() -> Void)? = nil,
         @ViewBuilder row: @escaping (Item, Bool) -> Row
     ) {
         self.items = items
@@ -89,6 +106,12 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
         self.height = height
         self.tallest = tallest
         self.row = row
+        self.scope = scope
+        self.drags = drags
+        self.onKey = onKey
+        self.onEnter = onEnter
+        self.onActive = onActive
+        self.onClose = onClose
     }
 
     // MARK: - Public
@@ -103,18 +126,49 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
 
     // MARK: - Private
     private func bar(_ token: TokenLook) -> some View {
-        TextField(placeholder, text: $text)
-            .textFieldStyle(.plain)
-            .font(DeckitToken.body.font)
-            .foregroundStyle(token.text.color)
-            .focused($isFocused)
-            .onSubmit(pickActive)
-            .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                step(press.key == .upArrow ? -1 : 1)
+        HStack(spacing: 8) {
+            if let scope {
+                chip(scope, token)
             }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .read(role: "combobox", name: placeholder, states: ["expanded"], value: text)
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.plain)
+                .font(DeckitToken.body.font)
+                .foregroundStyle(token.text.color)
+                .focused($isFocused)
+                .onKeyPress(phases: .down) { press in
+                    guard let onKey, !Self.isComposing else { return .ignored }
+                    return onKey(press) ? .handled : .ignored
+                }
+                .onSubmit(enter)
+                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                    step(press.key == .upArrow ? -1 : 1)
+                }
+                .onKeyPress(.escape) {
+                    guard let onClose else { return .ignored }
+                    onClose()
+                    return .handled
+                }
+                .read(role: "combobox", name: placeholder, states: ["expanded"], value: text)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .dragsWindow(drags)
+    }
+
+    private func chip(_ scope: QuickPickScope, _ token: TokenLook) -> some View {
+        HStack(spacing: 4) {
+            if let icon = scope.icon {
+                DeckitAppIcon(icon, size: .small)
+            }
+            Text(scope.label)
+                .font(DeckitToken.body.font)
+                .foregroundStyle(token.text.color)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(token.hover.color, in: RoundedRectangle(cornerRadius: DeckitToken.controlRadius))
     }
 
     private var rows: some View {
@@ -139,6 +193,10 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
         let states = (picked ? ["selected"] : []) + (disabled ? ["disabled"] : [])
         return row(item, picked)
             .read(role: "option", name: label(item), states: states)
+            .onHover { inside in
+                guard inside, !disabled, !picked else { return }
+                made(item, pointer: true)
+            }
             .overlay {
                 PressTracker(passesClick: true) { phase, _ in
                     guard phase == .down, !disabled else { return }
@@ -152,12 +210,27 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
         let keys = items.map { $0[keyPath: key] }
         let from = active.flatMap { keys.firstIndex(of: $0) }
         guard let to = Self.stepped(from: from, by: by, kinds: items.map(kind)) else { return .ignored }
-        active = keys[to]
+        made(items[to], pointer: false)
         return .handled
     }
 
-    private func pickActive() {
-        guard let item = items.first(where: { $0[keyPath: key] == active }), kind(item) == .option else { return }
+    // `item` made the active one, by the pointer or the arrows, told to `onActive`.
+    private func made(_ item: Item, pointer: Bool) {
+        active = item[keyPath: key]
+        guard let index = items.firstIndex(where: { $0[keyPath: key] == item[keyPath: key] }) else { return }
+        onActive?(item, index, pointer)
+    }
+
+    // Return: the active option and the text told to `onEnter` where there is one, else the active option picked.
+    private func enter() {
+        let item = items.first { $0[keyPath: key] == active && kind($0) == .option }
+        if let onEnter { return onEnter(item, text) }
+        guard let item else { return }
         pick(item)
+    }
+
+    // Whether text is being composed in a field of the app's, which its keys go to.
+    private static var isComposing: Bool {
+        NSApp.windows.contains { ($0.firstResponder as? NSTextView)?.hasMarkedText() == true }
     }
 }
