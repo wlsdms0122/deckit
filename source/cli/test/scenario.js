@@ -4133,14 +4133,16 @@ async function walk({
                 (await barPage())?.evaluate(
                     `document.querySelector('.status-bar-item[data-item="spaces"]')?.getAttribute('aria-label')`
                 );
-            // On the native host a seat reads the map's window: an `option` a cell, named by its space or "Add Space".
+            // On the native host a seat reads the map, a panel window of the mod's in its reading of the desktop: an
+            // `option` a cell, named by its space or "Add Space".
             const spacesSeat = host === 'swift' ? await sitting(home, 'spaces-reader', 'Spaces Reader') : null;
-            const spacesWindow = async () => (await windowsNow()).find(({ mod }) => mod === 'spaces')?.id;
+            const spacesWindow = async () =>
+                /^panel (w\d+) .* spaces at /m.exec(spacesSeat.as('read', 'desktop'))?.[1] ?? null;
             const options = async () => {
                 const id = await spacesWindow();
                 if (!id) return [];
                 return spacesSeat
-                    .as('read', 'window', `w${id}`)
+                    .as('read', 'window', id)
                     .split('\n')
                     .map((line) => line.trim().match(/^option "((?:[^"\\]|\\.)*)".*? (\S+)$/))
                     .filter(Boolean)
