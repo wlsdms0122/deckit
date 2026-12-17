@@ -147,6 +147,47 @@ struct NumberingTests {
         #expect(documents == "1 1.2,2 2.2")
     }
 
+    @Test("the overlay of a window's content is listed after the content, at the content's rect")
+    func contentOverlay() async throws {
+        // Given
+        let folder = FileManager.default.temporaryDirectory.appending(path: "numbering-tests-\(UUID().uuidString)")
+        let identity = Identity()
+        let passage = Passage(identity: identity, log: Log(folder: folder, name: "test"))
+        let page = ModPage()
+        page.listener = passage
+        identity.add(page, mod: PageMod(id: "mod-a", granted: []))
+        let content = Content()
+        let surface = Content()
+        let overlay = Overlay { _, _, _ in false }
+        overlay.contentOf = { _, id in
+            id == 1 ? ContentOverlay(content: content, id: 9) { surface } : nil
+        }
+        try overlay.bind(passage.layerChannels)
+        let desktop = Desktop(
+            stage: RecordingStage(),
+            machine: RecordingMachine(),
+            overlay: overlay,
+            state: KeptState(folder: "shell")
+        )
+        let read = Read(desktop: desktop, pages: PageRead(), shown: { page in desktop.shows(page) }) { [:] }
+        open(desktop, 1)
+        desktop.setContent(1, content)
+        _ = await page.ask(Channels.ShellOverlay.open.name, .object(["id": .number(1)]), sync: true)
+        let state = JSONValue.object([
+            "shows": .bool(true), "focused": .bool(false), "regions": .array([]), "materials": .array([]),
+            "id": .number(1)
+        ])
+        passage.page(page, told: .object(["channel": .string(Channels.ShellOverlay.state.name), "payload": state]))
+        await Task.yield()
+        // When
+        let pages = desktop.pagesRead(1)
+        let documents = try await documentsOf(read, "w1")
+        // Then
+        #expect(pages.map(\.part) == ["content", "overlay"])
+        #expect(pages.last?.page === surface && pages.last?.rect == pages.first?.rect, "the overlay at the content")
+        #expect(documents == "1 1.2,2 2.2")
+    }
+
     @Test("a floating window shows its content, then the overlay over it, each at its frame")
     func floating() async throws {
         // Given

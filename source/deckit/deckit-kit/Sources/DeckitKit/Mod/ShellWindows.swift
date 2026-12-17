@@ -10,7 +10,8 @@ import Deck
 import DeckitWire
 import SwiftUI
 
-// The windows the mod opens on the app's desktop, each closed at the lifecycle's end.
+// The windows the mod opens on the app's desktop, each closed at the lifecycle's end. A surface the app names is a
+// window's content, by the window's id, or its overlay, by the surface the app answered for it (`overlays`).
 @MainActor
 public final class ShellWindows {
     // MARK: - Property
@@ -18,6 +19,7 @@ public final class ShellWindows {
     private let carrier: (any SurfaceCarrier)?
     private let theme: ShellTheme
     private var open: [Int: WindowHandle] = [:]
+    private var overlays: [Int: WindowHandle] = [:]
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?, theme: ShellTheme) {
@@ -31,7 +33,9 @@ public final class ShellWindows {
         guard case let .object(members) = body, case let .number(number)? = members["id"] else { return }
         switch channel {
         case Channels.ShellWindow.closed.name:
-            open.removeValue(forKey: Int(number))?.closed()
+            guard let window = open.removeValue(forKey: Int(number)) else { return }
+            overlays = overlays.filter { $0.value !== window }
+            window.closed()
 
         case Channels.ShellWindow.state.name:
             open[Int(number)]?.told(members)
@@ -41,10 +45,13 @@ public final class ShellWindows {
                 case let .number(scale)? = members["scale"]
             else { return }
             do {
-                try open[Int(number)]?.sized(width: width, height: height, scale: scale)
+                try window(of: Int(number))?.sized(Int(number), width: width, height: height, scale: scale)
             } catch {
                 log("surface \(Int(number)) not sized: \(error)")
             }
+
+        case Channels.ShellOverlay.frame.name:
+            open[Int(number)]?.framed(members)
 
         default:
             break
@@ -59,13 +66,13 @@ public final class ShellWindows {
             guard case let .object(members) = body, case let .number(number)? = members["id"],
                 case let .object(event)? = members["event"]
             else { return .object(["taken": .bool(false)]) }
-            return .object(["taken": .bool(open[Int(number)]?.input(event) ?? false)])
+            return .object(["taken": .bool(window(of: Int(number))?.input(Int(number), event) ?? false)])
 
         case Channels.ShellSurface.read.name:
             guard case let .object(members) = body, case let .number(number)? = members["id"],
                 case let .string(call)? = members["call"]
             else { return .null }
-            return open[Int(number)]?.read(call) ?? .null
+            return window(of: Int(number))?.read(Int(number), call) ?? .null
 
         default:
             return nil
@@ -77,6 +84,7 @@ public final class ShellWindows {
         for window in open.values { try? window.close() }
         for window in open.values { window.closed() }
         open = [:]
+        overlays = [:]
     }
 
     // MARK: - Public
@@ -98,19 +106,28 @@ public final class ShellWindows {
         }
         let id = Int(number)
         if let window = open[id] { return window }
+        let overlay = PresentationOverlay()
         let window = WindowHandle(
             id: id,
             title: options.title ?? "",
             content: themed(options.content),
+            overlay: overlay,
+            overlayContent: themed(.view(AnyView(OverlayContent(overlay: overlay)))),
             handle: handle,
             carrier: carrier
         )
+        window.onOverlay = { [weak self, weak window] surface in self?.overlays[surface] = window }
         open[id] = window
 
         return window
     }
 
     // MARK: - Private
+    // The window whose content or overlay is surface `surface`.
+    private func window(of surface: Int) -> WindowHandle? {
+        open[surface] ?? overlays[surface]
+    }
+
     // A SwiftUI content in the theme's current look.
     private func themed(_ content: WindowContent) -> WindowContent {
         guard case let .view(root) = content else { return content }

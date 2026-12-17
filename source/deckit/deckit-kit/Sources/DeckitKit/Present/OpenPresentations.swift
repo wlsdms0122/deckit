@@ -11,10 +11,10 @@ import Foundation
 @MainActor
 final class OpenPresentations {
     // MARK: - Property
-    private var shown: [Presentation] = []
+    private var shown: [PlacedPresentation] = []
 
     // MARK: - Public
-    func show(_ presentation: Presentation) {
+    func show(_ presentation: PlacedPresentation) {
         hide(presentation.id)
         shown.append(presentation)
     }

@@ -9,28 +9,44 @@ import SwiftUI
 
 // The layer at the root of a surface's content where the kit draws what floats over it, so no view that clips its
 // own content cuts it: each open presentation under the bounds of what opened it, over a clear cover that closes it
-// on a press outside it.
+// on a press outside it. With `overlay`, the presentations are placed there to be drawn in the window's overlay, and
+// the content keeps only the cover.
 struct PresentationLayer: ViewModifier {
     // MARK: - Property
     let open: OpenPresentations
+    var overlay: PresentationOverlay?
 
     // MARK: - Public
     func body(content: Content) -> some View {
         content.overlayPreferenceValue(Presentations.self) { presentations in
-            if !presentations.isEmpty {
-                GeometryReader { proxy in
-                    ForEach(presentations, id: \.id) { presentation in
-                        let bounds = proxy[presentation.anchor]
-                        ZStack(alignment: .topLeading) {
-                            PressTracker { phase, _ in
-                                if phase == .up { presentation.close() }
-                            }
-                            presentation.content
-                                .offset(x: bounds.minX, y: bounds.maxY + 4)
+            GeometryReader { proxy in
+                let placed = presentations.map { presentation in
+                    PlacedPresentation(
+                        id: presentation.id,
+                        bounds: proxy[presentation.anchor],
+                        content: presentation.content,
+                        close: presentation.close
+                    )
+                }
+                ForEach(placed, id: \.id) { presentation in
+                    ZStack(alignment: .topLeading) {
+                        PressTracker { phase, _ in
+                            if phase == .up { presentation.close() }
                         }
-                        .onAppear { open.show(presentation) }
-                        .onDisappear { open.hide(presentation.id) }
+                        if overlay == nil {
+                            presentation.content
+                                .offset(x: presentation.bounds.minX, y: presentation.bounds.maxY + 4)
+                        }
                     }
+                    .onAppear { open.show(presentation) }
+                    .onDisappear { open.hide(presentation.id) }
+                }
+                if let overlay {
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .onAppear { overlay.place(placed) }
+                        .onChange(of: placed.map(\.id)) { overlay.place(placed) }
+                        .onChange(of: placed.map(\.bounds)) { overlay.place(placed) }
                 }
             }
         }

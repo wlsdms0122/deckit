@@ -3790,18 +3790,29 @@ async function walk({
                 JSON.stringify({ ref: fieldRef, node: fieldNode() })
             );
             // A press on the probe's menu button opens its menu over the content, past the toolbar that clips its row:
-            // a seat reads the menu and its items and presses one by its ref, and the menu runs it and closes.
+            // the menu is drawn in the content's overlay, a document of the window's listed as an overlay, numbered as
+            // the seat is first told of it, where a seat reads it and its items and presses one by its ref, and the
+            // menu runs it and closes.
+            const inOverlay = (read, pattern) => {
+                const overlays = read
+                    .split('\n')
+                    .filter((line) => /^\s*document \d+ overlay\b/.test(line))
+                    .map((line) => line.trim().split(' ')[1]);
+                const ref = lineOf(read, pattern)?.trim().split(' ').at(-1);
+                return !!ref && overlays.includes(ref.split('.')[0]);
+            };
+            const readOf = (read) => read.split('\n').filter((line) => /\b(document|menu|menuitem)\b/.test(line));
             const menuLine = nativeRead ? lineOf(nativeRead, /\bbutton\b.*\bMenu\b/) : '';
             const menuRef = menuLine.trim().split(' ').at(-1);
             const menuPressed = nativeReader.as('press', menuRef);
             const menuRead = await until(() => {
                 const read = readNative();
-                return lineOf(read, /\bmenu\b.*\bMenu\b/) && lineOf(read, /\bmenuitem\b.*\bBeta\b/) && read;
+                return inOverlay(read, /\bmenu\b.*\bMenu\b/) && inOverlay(read, /\bmenuitem\b.*\bBeta\b/) && read;
             }, 3000);
             check(
                 "a seat's press on a native mod's menu button opens its menu, read with its items",
                 !!menuRead,
-                JSON.stringify({ ref: menuRef, pressed: menuPressed, read: readNative() })
+                JSON.stringify({ ref: menuRef, pressed: menuPressed, read: readOf(readNative()) })
             );
             const betaLine = menuRead ? lineOf(menuRead, /\bmenuitem\b.*\bBeta\b/) : '';
             const betaRef = betaLine.trim().split(' ').at(-1);
@@ -3814,7 +3825,12 @@ async function walk({
             check(
                 "a seat's press by the ref of a native menu's item runs it and closes the menu",
                 !!chosen && !!closed,
-                JSON.stringify({ ref: betaRef, pressed: betaPressed, window: await nativeWindow(), read: readNative() })
+                JSON.stringify({
+                    ref: betaRef,
+                    pressed: betaPressed,
+                    window: await nativeWindow(),
+                    read: readOf(readNative()),
+                })
             );
             // A seat's press on the probe's Move button moves its red block from 10 to 370 points across in three
             // seconds: its animation lays the surface's content out each frame, so pictures taken meanwhile show it

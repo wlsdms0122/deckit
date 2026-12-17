@@ -13,7 +13,8 @@ import Deck
 // ordered in but never activated, at the size the app lays the surface. Its layer is handed to `carrier` once,
 // `context` the id it is shown by where the carrier has one. Each tick, once something changed, its layer tree is
 // rendered to the carrier; while the carrier did not take it, it stays changed and the next tick tries again. What
-// its SwiftUI content marks is read by `reading`, settled each tick, each count it seals told to `sealed`.
+// its SwiftUI content marks is read by `reading`, settled each tick, each count it seals told to `sealed`. With
+// `overlay`, what its content presents is placed there rather than drawn in it.
 @MainActor
 final class SurfaceSource {
     // MARK: - Property
@@ -42,7 +43,13 @@ final class SurfaceSource {
     private var changed = true
 
     // MARK: - Initializer
-    init(id: Int, content: WindowContent, carrier: any SurfaceCarrier, sealed: @escaping (String, Int) -> Void) {
+    init(
+        id: Int,
+        content: WindowContent,
+        carrier: any SurfaceCarrier,
+        overlay: PresentationOverlay? = nil,
+        sealed: @escaping (String, Int) -> Void
+    ) {
         self.id = id
         self.carrier = carrier
         window = SurfaceWindow(
@@ -62,7 +69,7 @@ final class SurfaceSource {
             )
             self.reading = reading
             let read = root
-                .modifier(PresentationLayer(open: presentations))
+                .modifier(PresentationLayer(open: presentations, overlay: overlay))
                 .coordinateSpace(.named(SurfaceReading.space))
                 .onPreferenceChange(ReadParts.self) { parts in
                     MainActor.assumeIsolated { reading.update(parts) }

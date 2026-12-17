@@ -13,7 +13,9 @@ import DeckitWire
 // `onClosed` hears it once it closes, whoever closed it. With a carrier, a source draws its content, and the app is
 // told the context it is shown by where it has one. `title`
 // is the one the mod last gave it. `onEvent` hears each change of its state the app tells, `didClose` as it closes;
-// `isKey` and `room`, the room a panel window in the bar has, are as the app last told them.
+// `isKey` and `room`, the room a panel window in the bar has, are as the app last told them. What its content
+// presents is drawn in its overlay, opened the first time something is presented, a surface of its own the app
+// answered; `onOverlay` hears that surface's id.
 @MainActor
 public final class WindowHandle {
     // MARK: - Property
@@ -26,28 +28,38 @@ public final class WindowHandle {
     public var onEvent: ((WindowEvent) -> Void)?
     private var isShown = false
     private var size: CGSize?
+    var onOverlay: ((Int) -> Void)?
     private unowned let handle: DeckitHandle
+    private let carrier: (any SurfaceCarrier)?
     private var source: SurfaceSource?
+    private let overlay: PresentationOverlay
+    private let overlayContent: WindowContent
+    private var isOverlayAsked = false
+    private var overlaySurface: Int?
+    private var overlaySource: SurfaceSource?
+    private var drawn: [CGRect] = []
 
     // MARK: - Initializer
-    init(id: Int, title: String, content: WindowContent, handle: DeckitHandle, carrier: (any SurfaceCarrier)?) {
+    init(
+        id: Int,
+        title: String,
+        content: WindowContent,
+        overlay: PresentationOverlay,
+        overlayContent: WindowContent,
+        handle: DeckitHandle,
+        carrier: (any SurfaceCarrier)?
+    ) {
         self.id = id
         self.title = title
         self.handle = handle
+        self.carrier = carrier
+        self.overlay = overlay
+        self.overlayContent = overlayContent
         source = carrier.map { carrier in
-            SurfaceSource(id: id, content: content, carrier: carrier) { [weak handle] key, count in
-                let reading: JSONValue = .object(["key": .string(key), "count": .number(Double(count))])
-                try? handle?.tell(Channels.ShellSurface.reading, ["id": .number(Double(id)), "reading": reading])
-            }
+            Self.source(id: id, content: content, carrier: carrier, overlay: overlay, handle: handle)
         }
-        if let context = source?.context {
-            let shown: [JSONName: JSONValue] = [
-                "id": .number(Double(id)),
-                "carrier": .string(SurfaceLayers.carrier),
-                "context": .number(Double(context))
-            ]
-            try? handle.tell(Channels.ShellSurface.show, shown)
-        }
+        overlay.onPlaced = { [weak self] placed in self?.placed(placed) }
+        overlay.onDrawn = { [weak self] regions in self?.drew(regions) }
     }
 
     // MARK: - Lifecycle
@@ -57,6 +69,8 @@ public final class WindowHandle {
         isClosed = true
         source?.end()
         source = nil
+        overlaySource?.end()
+        overlaySource = nil
         let was = (shown: isShown, key: isKey)
         isShown = false
         isKey = false
@@ -94,22 +108,31 @@ public final class WindowHandle {
         if was.room != room { onEvent?(.didChangeRoom) }
     }
 
-    // The app laid its surface at `width` by `height` points times `scale`.
-    func sized(width: Double, height: Double, scale: Double) throws {
-        guard let source, !isClosed else { return log("surface \(id) sized with no carrier") }
+    // The app laid its surface `surface`, its content's or its overlay's, at `width` by `height` points times `scale`.
+    func sized(_ surface: Int, width: Double, height: Double, scale: Double) throws {
+        guard let source = source(of: surface), !isClosed else {
+            return log("surface \(surface) sized with no carrier")
+        }
         try source.sized(width: width, height: height, scale: scale)
     }
 
-    // An event of the pointer or keyboard the app put into its content: whether a key down was taken.
-    func input(_ event: [JSONName: JSONValue]) -> Bool {
-        guard let source, !isClosed else { return false }
+    // An event of the pointer or keyboard the app put into its surface `surface`: whether a key down was taken.
+    func input(_ surface: Int, _ event: [JSONName: JSONValue]) -> Bool {
+        guard let source = source(of: surface), !isClosed else { return false }
         return source.input(event)
     }
 
-    // What the reader of its content answers `call`, one of a page reader's calls; nil where nothing reads it.
-    func read(_ call: String) -> JSONValue? {
-        guard let source, !isClosed else { return nil }
+    // What the reader of its surface `surface` answers `call`, one of a page reader's calls; nil where nothing reads
+    // it.
+    func read(_ surface: Int, _ call: String) -> JSONValue? {
+        guard let source = source(of: surface), !isClosed else { return nil }
         return source.reading?.answer(call)
+    }
+
+    // The app told where its overlay is laid, from its content's top left.
+    func framed(_ frame: [JSONName: JSONValue]) {
+        guard case let .number(x)? = frame["x"], case let .number(y)? = frame["y"] else { return }
+        overlay.lay(at: CGPoint(x: x, y: y))
     }
 
     // MARK: - Public
@@ -187,5 +210,90 @@ public final class WindowHandle {
             return .object(["id": .string(anchor.id), "rect": rect, "mod": .string(anchor.mod)])
         }
         try handle.tell(Channels.ShellWindow.setAnchors, ["id": .number(Double(id)), "anchors": .array(told)])
+    }
+
+    // MARK: - Private
+    // A source drawing `content` on surface `id`, the app told the context it is shown by where it has one.
+    private static func source(
+        id: Int,
+        content: WindowContent,
+        carrier: any SurfaceCarrier,
+        overlay: PresentationOverlay?,
+        handle: DeckitHandle
+    ) -> SurfaceSource {
+        let source = SurfaceSource(id: id, content: content, carrier: carrier, overlay: overlay) {
+            [weak handle] key, count in
+            let reading: JSONValue = .object(["key": .string(key), "count": .number(Double(count))])
+            try? handle?.tell(Channels.ShellSurface.reading, ["id": .number(Double(id)), "reading": reading])
+        }
+        if let context = source.context {
+            let shown: [JSONName: JSONValue] = [
+                "id": .number(Double(id)),
+                "carrier": .string(SurfaceLayers.carrier),
+                "context": .number(Double(context))
+            ]
+            try? handle.tell(Channels.ShellSurface.show, shown)
+        }
+
+        return source
+    }
+
+    private func source(of surface: Int) -> SurfaceSource? {
+        if surface == id { return source }
+        return surface == overlaySurface ? overlaySource : nil
+    }
+
+    // Its content placed what it presents: the overlay is opened the first time anything is.
+    private func placed(_ placed: [PlacedPresentation]) {
+        guard !isClosed else { return }
+        if placed.isEmpty { return drew([]) }
+        guard !isOverlayAsked else { return }
+        isOverlayAsked = true
+        Task { await openOverlay() }
+    }
+
+    // The overlay drew its presentations in `regions`: the app is told what it shows, as a page's overlay tells it.
+    private func drew(_ regions: [CGRect]) {
+        drawn = overlay.placed.isEmpty ? [] : regions
+        guard overlaySource != nil, !isClosed else { return }
+        let told: [JSONValue] = drawn.map { rect in
+            .object([
+                "x": .number(rect.origin.x),
+                "y": .number(rect.origin.y),
+                "width": .number(rect.size.width),
+                "height": .number(rect.size.height)
+            ])
+        }
+        let state: [JSONName: JSONValue] = [
+            "shows": .bool(!drawn.isEmpty),
+            "focused": .bool(false),
+            "regions": .array(told),
+            "materials": .array([]),
+            "id": .number(Double(id))
+        ]
+        try? handle.tell(Channels.ShellOverlay.state, state)
+    }
+
+    // Its overlay, asked of the app and drawn on the surface it answers.
+    private func openOverlay() async {
+        guard let carrier else { return }
+        do {
+            let answer = try await handle.ask(Channels.ShellOverlay.open, ["id": .number(Double(id))])
+            guard !isClosed, case let .object(members) = answer, case let .number(number)? = members["surface"]
+            else { return }
+            let surface = Int(number)
+            overlaySurface = surface
+            overlaySource = Self.source(
+                id: surface,
+                content: overlayContent,
+                carrier: carrier,
+                overlay: nil,
+                handle: handle
+            )
+            onOverlay?(surface)
+            drew(drawn)
+        } catch {
+            log("window \(id) overlay not opened: \(error)")
+        }
     }
 }
