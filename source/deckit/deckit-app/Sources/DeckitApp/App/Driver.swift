@@ -290,8 +290,18 @@ final class Driver {
         return mods + webs
     }
 
+    // Every page `pages` names, and every native window's surface view by the name `stagePages` gives it: the views
+    // the stage lays as a window's content.
+    private func laidViews() -> [(id: JSONValue, view: NSView)] {
+        let surfaces = surfaceViews().sorted { $0.key < $1.key }.map { name, surface in
+            (JSONValue.string(name), surface.view)
+        }
+
+        return pages().map { page in (page.id, page.view as NSView) } + surfaces
+    }
+
     private func windows() -> [JSONValue] {
-        let open = pages()
+        let open = laidViews()
         return desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }.compactMap { fact -> JSONValue? in
             guard let content = desktop.pagesRead(fact.id).first(where: { $0.part == "content" }) else { return nil }
 
@@ -309,7 +319,7 @@ final class Driver {
     }
 
     private func panels() -> [JSONValue] {
-        let open = pages()
+        let open = laidViews()
         let windows = desktop.windowsRead(Desktop.local).reversed().filter { !$0.minimized }
         let panels = desktop.panelsRead(Desktop.local)
         let laid = { (kind: String, id: Int, mod: String, part: String) in
@@ -340,11 +350,12 @@ final class Driver {
 
     private func laid() -> JSONValue {
         let open = pages()
+        let views = laidViews()
         let windows = NSApp.windows.compactMap { window in
             window.contentView.map { content in
                 JSONValue.object([
                     "id": .number(Double(window.windowNumber)),
-                    "tree": .string(tree(of: content, pages: open))
+                    "tree": .string(tree(of: content, pages: views))
                 ])
             }
         }
@@ -359,7 +370,7 @@ final class Driver {
         ])
     }
 
-    private func tree(of view: NSView, pages open: [(id: JSONValue, view: WKWebView)], depth: Int = 0) -> String {
+    private func tree(of view: NSView, pages open: [(id: JSONValue, view: NSView)], depth: Int = 0) -> String {
         let page = open.first { $0.view === view }
         let part = page == nil ? partOf(view) : nil
         let region = (stagePages().first { _, page in page.view === view }?.page ?? part)?.inputRegion
