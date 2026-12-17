@@ -84,6 +84,11 @@ function createApp({ WINDOW, THEME }) {
             },
             show,
             showWindow,
+            // The id of the overlay window the shell gives the keyboard, or null.
+            keyOverlay: () => {
+                const window = live(state.windows.get(controls?.keyOverlay?.()));
+                return window ? WINDOW.idOf(window) : null;
+            },
             closeWindow: (control) => {
                 const window = live(state.windows.get(control));
                 state.windows.delete(control);

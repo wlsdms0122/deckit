@@ -373,8 +373,9 @@ function connect({ port, shots, module }) {
     const load = (page, url) => main(`return webkit.load(${page}, ${JSON.stringify(url)})`);
     // `{ files, x, y }` dropped on the page `page` at its point.
     const drop = (page, payload) => main(`return webkit.sendDrop(${page}, ${JSON.stringify(payload)})`);
-    // The id of the host's key window, or null.
-    const keyWindow = () => main('return webkit.keyWindow() ?? null');
+    // The id of the host's key window, or where it has none, of the overlay window the shell gives the keyboard, as
+    // the shell holds it in the main process, or null.
+    const keyWindow = () => main('return webkit.keyWindow() ?? globalThis.deckitShell?.keyOverlay() ?? null');
     // The text of the file `name` in the app's downloads folder, or null.
     const downloaded = (name) =>
         main(`const file = require('path').join(require('electron').app.getPath('downloads'), ${JSON.stringify(name)});

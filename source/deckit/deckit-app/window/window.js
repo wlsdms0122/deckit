@@ -212,7 +212,10 @@ function createWindow({ CONFIG, THEME, windows }) {
         return Object.freeze({ height, buttons: Object.freeze({ x: left, y: Math.round((height - 14) / 2) }) });
     }
 
-    return { open, openFloating, float, pointer, setViewSize, titleBar: TITLE_BAR, setTitle, recolor };
+    // A window's id in the web engine's module, or null.
+    const idOf = (window) => windows().idOf(window);
+
+    return { open, openFloating, float, pointer, setViewSize, titleBar: TITLE_BAR, setTitle, recolor, idOf };
 }
 
 module.exports = { createWindow };
