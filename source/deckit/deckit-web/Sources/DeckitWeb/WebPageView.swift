@@ -28,7 +28,7 @@ final class WebPageView: WKWebView {
     private var isPut = false // whether a seat's pointer event is being handed to it
     // Told as a drag the page began (drags()) follows the pointer and is let go.
     var onMove: ((PageMove) -> Void)?
-    private var press: (inWindow: NSPoint, inView: NSPoint)? // where the left button held went down
+    private var press: (onScreen: NSPoint, inView: NSPoint)? // where the left button held went down
     private var dragging = false // whether the press drags its window
     private(set) var droppedFiles: [URL] = []
     private lazy var relay = PointerRelay(view: self)
@@ -122,7 +122,7 @@ final class WebPageView: WKWebView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        press = (event.locationInWindow, convert(event.locationInWindow, from: nil))
+        press = (onScreen(event), convert(event.locationInWindow, from: nil))
         dragging = false
         super.mouseDown(with: event)
     }
@@ -213,15 +213,20 @@ final class WebPageView: WKWebView {
 
     // MARK: - Private
     // How far the pointer of `event` is from the press, rightward and down: a seat's point, put from the page's top
-    // left as it was pressed, in the view; the system's, in the window, where the view moves with the drag.
+    // left as it was pressed, in the view; the system's, on the screens, as the window and the view move with the drag.
     private func moved(to event: NSEvent) -> CGPoint {
         guard let press else { return .zero }
         guard isPut else {
-            let point = event.locationInWindow
-            return CGPoint(x: point.x - press.inWindow.x, y: press.inWindow.y - point.y)
+            let point = onScreen(event)
+            return CGPoint(x: point.x - press.onScreen.x, y: press.onScreen.y - point.y)
         }
         let point = convert(event.locationInWindow, from: nil)
         return CGPoint(x: point.x - press.inView.x, y: point.y - press.inView.y)
+    }
+
+    // Where the pointer of `event` is on the screens, from the bottom left of the main one.
+    private func onScreen(_ event: NSEvent) -> NSPoint {
+        window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
     }
 
     // Whether the event under way is a press of the mouse on it.
