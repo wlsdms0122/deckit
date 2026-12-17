@@ -124,7 +124,7 @@ struct StatusBarView: View {
 
     private func face(_ item: StatusBarItem) -> some View {
         HStack(spacing: StatusBarModel.gap) {
-            if let icon = item.icon, let symbol = StatusBarGlyph.symbols[icon] {
+            if let icon = item.icon, let symbol = DeckitIcon.symbols[icon] {
                 Image(systemName: symbol)
                     .frame(width: StatusBarModel.glyph, height: StatusBarModel.glyph)
             }

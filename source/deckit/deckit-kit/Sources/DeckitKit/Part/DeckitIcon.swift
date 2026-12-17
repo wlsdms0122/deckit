@@ -1,13 +1,13 @@
 //
-//  StatusBarGlyph.swift
-//  StatusBarMod
+//  DeckitIcon.swift
+//  DeckitKit
 //
 //  Created by JSilver on 12/18/26.
 //
 
-// The kit's glyphs by the names the web kit draws them under, each as the symbol that draws it here.
-enum StatusBarGlyph {
-    static let symbols: [String: String] = [
+// The kit's icons by the names the web kit's `ui.icon` draws them under, each as the symbol that draws it here.
+public enum DeckitIcon {
+    public static let symbols: [String: String] = [
         "plus": "plus", "minus": "minus", "pencil": "pencil", "x": "xmark",
         "chevronDown": "chevron.down", "chevronUp": "chevron.up", "chevronsUpDown": "chevron.up.chevron.down",
         "filter": "line.3.horizontal.decrease", "replace": "arrow.left.arrow.right",
@@ -30,8 +30,8 @@ enum StatusBarGlyph {
         "rocket": "airplane", "folders": "folder", "tableOfContents": "list.bullet.indent", "users": "person.2"
     ]
 
-    // Whether the kit draws the glyph `name`.
-    static func draws(_ name: String) -> Bool {
+    // Whether the kit draws an icon of the name.
+    public static func draws(_ name: String) -> Bool {
         symbols[name] != nil
     }
 }

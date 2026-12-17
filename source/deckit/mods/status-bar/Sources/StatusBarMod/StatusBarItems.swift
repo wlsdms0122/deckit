@@ -83,7 +83,7 @@ final class StatusBarItems {
             if let item = held[id] { return StatusBarItem(id: id, held: item) }
             return declared[id].map { StatusBarItem(id: id, held: StatusBarModel.rest(of: $0)) }
         }
-        return items.filter { $0.icon.map(StatusBarGlyph.draws) ?? true }
+        return items.filter { $0.icon.map(DeckitIcon.draws) ?? true }
     }
 
     // The item `id` fixed, `on`, or fixed no more: the list is kept whole from then on.
@@ -111,7 +111,7 @@ final class StatusBarItems {
     private func set(_ given: Value, of id: String, named name: String) async throws {
         await ready?.value
         guard let item = StatusBarModel.held(given, declared: declared[id]),
-              item.declared.icon.map(StatusBarGlyph.draws) ?? true
+              item.declared.icon.map(DeckitIcon.draws) ?? true
         else {
             throw DeckitError(stage: "call", kind: "INVALID_ARGUMENT", "\(name) set an item of another shape")
         }

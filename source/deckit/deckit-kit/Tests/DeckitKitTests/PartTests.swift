@@ -74,6 +74,17 @@ struct PartTests {
         #expect(none.textFont(size: 12).familyName == system.familyName)
     }
 
+    @Test("each icon the kit draws by a web name has a symbol that draws, and a name it has none of is not drawn")
+    func icons() {
+        let missing = DeckitIcon.symbols.filter { _, symbol in
+            NSImage(systemSymbolName: symbol, accessibilityDescription: nil) == nil
+        }
+
+        #expect(missing.isEmpty)
+        #expect(DeckitIcon.draws("chevronDown"))
+        #expect(!DeckitIcon.draws("noSuchIcon"))
+    }
+
     @Test("a theme listener let go by its off hears no change after, and the others still hear")
     func lookListenerOff() {
         let theme = ShellTheme(nil)
