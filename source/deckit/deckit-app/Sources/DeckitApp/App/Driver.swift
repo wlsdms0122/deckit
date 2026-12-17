@@ -435,7 +435,11 @@ final class Driver {
                 throw Failure("a layer is a page or a material at a frame")
             }
             guard let material = Self.text(fields["material"]) else {
-                return Stage.Layer.page(try stagePage(of: fields["page"]), rect: Self.rect(of: frame))
+                return Stage.Layer.page(
+                    try stagePage(of: fields["page"]),
+                    rect: Self.rect(of: frame),
+                    clip: Self.clip(of: fields["clips"])
+                )
             }
             guard let glass = StageModel.Material(rawValue: material) else { throw Failure("no material \(material)") }
 
@@ -778,6 +782,12 @@ final class Driver {
         .object([
             "x": .number(rect.x), "y": .number(rect.y), "width": .number(rect.width), "height": .number(rect.height)
         ])
+    }
+
+    // The innermost of `clips`, each a rect with its `cornerRadius`, the one a layer's page is cut to; nil where none.
+    private static func clip(of clips: JSONValue?) -> StageModel.Clip? {
+        guard case let .array(all)? = clips, case let .object(fields)? = all.last else { return nil }
+        return StageModel.Clip(rect: rect(of: fields), cornerRadius: number(fields["cornerRadius"]) ?? 0)
     }
 
     private static func rect(of fields: [JSONName: JSONValue]) -> Rect {
