@@ -4138,15 +4138,22 @@ async function walk({
             const spacesSeat = host === 'swift' ? await sitting(home, 'spaces-reader', 'Spaces Reader') : null;
             const spacesWindow = async () =>
                 /^panel (w\d+) .* spaces at /m.exec(spacesSeat.as('read', 'desktop'))?.[1] ?? null;
-            const options = async () => {
-                const id = await spacesWindow();
-                if (!id) return [];
-                return spacesSeat
+            const named = (id, role) =>
+                spacesSeat
                     .as('read', 'window', id)
                     .split('\n')
-                    .map((line) => line.trim().match(/^option "((?:[^"\\]|\\.)*)".*? (\S+)$/))
+                    .map((line) => line.trim().match(new RegExp(`^${role} "((?:[^"\\\\]|\\\\.)*)".*? (\\S+)$`)))
                     .filter(Boolean)
                     .map(([, name, ref]) => ({ name, ref }));
+            const options = async () => {
+                const id = await spacesWindow();
+                return id ? named(id, 'option') : [];
+            };
+            // The seat that reads the map is the one that opens it, by a press on the item in the bar's panel window.
+            const pressSpaces = () => {
+                const bar = /^panel (w\d+) .*\bstatus-bar\b/m.exec(spacesSeat.as('read', 'desktop'))?.[1];
+                const item = bar && named(bar, 'button').find(({ name }) => /^Spaces\b/.test(name));
+                return spacesSeat.as('press', item?.ref);
             };
             const mapNow = async () =>
                 spacesSeat
@@ -4160,7 +4167,8 @@ async function walk({
                 return null;
             };
             const first = await spacesSays();
-            await pressItem('spaces');
+            if (spacesSeat) pressSpaces();
+            else await pressItem('spaces');
             const mapShown = await until(mapNow, 4000);
             let added;
             if (spacesSeat) {
