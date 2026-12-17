@@ -80,6 +80,12 @@ public final class ShellWindows {
         if let width = options.width { body["width"] = .number(width) }
         if let height = options.height { body["height"] = .number(height) }
         if let title = options.title { body["title"] = .string(title) }
+        if let anchor = options.anchor {
+            body["anchor"] = .object(["mod": .string(anchor.mod), "id": .string(anchor.id)])
+        }
+        if let place = options.place { body["place"] = .string(place) }
+        body["activates"] = .bool(options.activates)
+        if let titleBar = options.titleBar { body["titleBar"] = .string(titleBar) }
         let answer = try await handle.ask(Channels.ShellWindow.open, body)
         guard case let .object(members) = answer, case let .number(number)? = members["id"] else {
             throw DeckitError.call("FAILED", "window-open answered no id")
