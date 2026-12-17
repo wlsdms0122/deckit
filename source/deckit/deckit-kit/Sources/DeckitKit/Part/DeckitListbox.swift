@@ -28,10 +28,12 @@ public struct DeckitListbox<Item, Key: Hashable, Row: View>: View {
                 let picked = item[keyPath: key] == active
                 row(item, picked)
                     .read(role: "option", name: label(item), states: picked ? ["selected"] : [])
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        active = item[keyPath: key]
-                        isFocused = true
+                    .overlay {
+                        PressTracker(passesClick: true) { phase, _ in
+                            guard phase == .down else { return }
+                            active = item[keyPath: key]
+                            isFocused = true
+                        }
                     }
             }
         }

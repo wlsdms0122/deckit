@@ -1,0 +1,99 @@
+//
+//  PressTests.swift
+//  DeckitKitTests
+//
+//  Created by JSilver on 12/17/26.
+//
+
+import AppKit
+import Deck
+import SwiftUI
+import Testing
+@testable import DeckitKit
+
+// The parts that take a press themselves, a press sent to a window that is not key as a seat's press is: a listbox
+// row picked by it, and a presentation's backdrop closing the presentation. The window is ordered in, away from
+// every screen, and never made key.
+@Suite("Press")
+@MainActor
+struct PressTests {
+    // MARK: - Public
+    @Test("a press sent on a listbox row picks it, read as selected")
+    func listboxRowPicked() throws {
+        let picked = PickedKey()
+        let surface = HostedSurface(
+            DeckitListbox(
+                ["One", "Two"],
+                key: \.self,
+                active: Binding(get: { picked.key }, set: { picked.key = $0 }),
+                name: "Spaces",
+                label: { $0 }
+            ) { _, _ in
+                Color.clear.frame(height: 30)
+            }
+        )
+        defer { surface.window.close() }
+        surface.window.orderFrontRegardless()
+        surface.hosting.layoutSubtreeIfNeeded()
+
+        Self.press(at: CGPoint(x: 40, y: 45), in: surface)
+
+        #expect(picked.key == "Two")
+        let lines = try #require(Self.lines(surface))
+        let selected = lines.filter { Self.member($0, "states") == .array([.string("selected")]) }
+        #expect(selected.map { Self.member($0, "name") } == [.string("Two")])
+    }
+
+    @Test("a press sent on a presentation's backdrop closes it")
+    func backdropCloses() {
+        var closes = 0
+        let root = Color.white
+            .frame(width: 80, height: 20)
+            .anchorPreference(key: Presentations.self, value: .bounds) { anchor in
+                [Presentation(id: UUID(), anchor: anchor, content: AnyView(Text("Menu")), close: { closes += 1 })]
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(PresentationLayer(open: OpenPresentations()))
+        let surface = HostedSurface(root)
+        defer { surface.window.close() }
+        surface.window.orderFrontRegardless()
+        surface.hosting.layoutSubtreeIfNeeded()
+
+        Self.press(at: CGPoint(x: 220, y: 80), in: surface)
+
+        #expect(closes == 1)
+    }
+
+    // MARK: - Private
+    // A press of the primary button sent down and up at `point`, in the surface's points from its top left.
+    private static func press(at point: CGPoint, in surface: HostedSurface) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(
+                with: type,
+                location: CGPoint(x: point.x, y: surface.hosting.bounds.height - point.y),
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: surface.window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: type == .leftMouseDown ? 1 : 0
+            ) else { continue }
+            surface.window.sendEvent(event)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        surface.hosting.layoutSubtreeIfNeeded()
+    }
+
+    private static func lines(_ surface: HostedSurface) -> [JSONValue]? {
+        guard case let .object(outline)? = surface.reading.answer("outline({})"),
+              case let .array(lines)? = outline["lines"]
+        else { return nil }
+        return lines
+    }
+
+    private static func member(_ value: JSONValue?, _ name: JSONName) -> JSONValue? {
+        guard case let .object(members)? = value else { return nil }
+        return members[name]
+    }
+}

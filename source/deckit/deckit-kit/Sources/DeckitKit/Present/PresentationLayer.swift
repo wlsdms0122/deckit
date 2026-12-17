@@ -22,9 +22,9 @@ struct PresentationLayer: ViewModifier {
                     ForEach(presentations, id: \.id) { presentation in
                         let bounds = proxy[presentation.anchor]
                         ZStack(alignment: .topLeading) {
-                            Color.clear
-                                .contentShape(Rectangle())
-                                .onTapGesture { presentation.close() }
+                            PressTracker { phase, _ in
+                                if phase == .up { presentation.close() }
+                            }
                             presentation.content
                                 .offset(x: bounds.minX, y: bounds.maxY + 4)
                         }
