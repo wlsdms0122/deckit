@@ -8,6 +8,9 @@
 public enum DeckitToken {
     public static let controlRadius: Double = 6
     public static let body = TokenTypeStep(size: 13, weight: 400, lineHeight: 18.85)
+    public static let enter = TokenMotion(response: 0.2, fade: 0.269)
+    public static let exit = TokenMotion(response: 0.16, fade: 0.169)
+    public static let move = TokenMotion(response: 0.19, fade: 0.279)
     public static let press = TokenMotion(response: 0.12, fade: 0.127)
     public static let seatColours = ["blue", "green", "orange", "purple", "pink", "teal"]
     public static let dark = TokenLook(

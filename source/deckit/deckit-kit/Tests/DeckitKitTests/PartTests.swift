@@ -25,6 +25,9 @@ struct PartTests {
         #expect(DeckitToken.controlRadius == 6)
         #expect(DeckitToken.body == TokenTypeStep(size: 13, weight: 400, lineHeight: 18.85))
         #expect(DeckitToken.press.response == 0.12)
+        #expect(DeckitToken.enter == TokenMotion(response: 0.2, fade: 0.269))
+        #expect(DeckitToken.exit == TokenMotion(response: 0.16, fade: 0.169))
+        #expect(DeckitToken.move == TokenMotion(response: 0.19, fade: 0.279))
         #expect(DeckitToken.light.background == Self.colour(0xff, 0xff, 0xff))
         #expect(DeckitToken.dark.background == Self.colour(0x1a, 0x1d, 0x21))
         #expect(DeckitToken.dark.hover == TokenColour(red: 0.502, green: 0.502, blue: 0.502, opacity: 0.14))
@@ -127,7 +130,7 @@ struct PartTests {
         ])
     }
 
-    @Test("the parts Mods uses read as the web parts do: each by its role, name and states, their words as text")
+    @Test("the parts Mods and Notifications use read as the web parts do: each by its role, name, states, words")
     func partsRead() throws {
         let reading = SurfaceReading(size: { CGSize(width: 400, height: 600) }) { _, _ in }
         let root = VStack(spacing: 0) {
@@ -145,6 +148,7 @@ struct PartTests {
             DeckitToast("Opened.") {}
             DeckitAppIcon("", size: .grid, alt: "Seats")
             DeckitAppIcon("", size: .grid)
+            DeckitIconButton(symbol: "xmark", title: "Remove", size: .small, muted: true) {}
         }
         .frame(width: 400, alignment: .topLeading)
         .coordinateSpace(.named(SurfaceReading.space))
@@ -178,7 +182,8 @@ struct PartTests {
             [.string("button"), .string("Close"), none],
             [.string("status"), .string(""), none],
             [.string("text"), .string("Opened."), nil],
-            [.string("img"), .string("Seats"), none]
+            [.string("img"), .string("Seats"), none],
+            [.string("button"), .string("Remove"), none]
         ])
     }
 

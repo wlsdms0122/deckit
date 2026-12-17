@@ -89,7 +89,13 @@ async function kitSwiftOf() {
         return read(dark);
     };
     const body = typeStepOf(alike((token) => token.type.body));
-    const press = alike((token) => ({ response: token.motion.press.response, fade: token.motion.press.fade }));
+    const motion = (role) => {
+        const { response, fade } = alike((token) => ({
+            response: token.motion[role].response,
+            fade: token.motion[role].fade,
+        }));
+        return `    public static let ${role} = TokenMotion(response: ${response}, fade: ${fade / 1000})`;
+    };
     const look = (token) =>
         [
             'TokenLook(',
@@ -110,7 +116,7 @@ async function kitSwiftOf() {
         'public enum DeckitToken {',
         `    public static let controlRadius: Double = ${alike((token) => token.radius.control)}`,
         `    public static let body = TokenTypeStep(size: ${body.size}, weight: ${body.weight}, lineHeight: ${body.line})`,
-        `    public static let press = TokenMotion(response: ${press.response}, fade: ${press.fade / 1000})`,
+        ...['enter', 'exit', 'move', 'press'].map(motion),
         `    public static let seatColours = [${SEAT_COLOURS.map(text).join(', ')}]`,
         `    public static let dark = ${look(dark)}`,
         `    public static let light = ${look(light)}`,
