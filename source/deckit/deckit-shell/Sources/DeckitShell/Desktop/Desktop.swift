@@ -987,7 +987,9 @@ public final class Desktop {
         let each = drawn.map { window, one in
             let content = Layout.contentOf(one.frame, bar: window.bar)
             let origin = Point(x: 0, y: 0)
-            let children = one.leaving ? [] : laid(window.mod, window.id, window.name, content, one.frame, 0, origin)
+            let children = one.leaving
+                ? []
+                : laid(window.mod, window.id, window.name, content, one.frame, Layout.radius, origin)
             return (window.id, framed(window, as: one, key: window.id == key, children: children))
         }
         let windows = each.flatMap { _, layers in layers }
@@ -1151,22 +1153,30 @@ public final class Desktop {
         let room = WindowButtons.roomOf(window.bar)
         let (opacity, scale) = (drawn.opacity, Self.scale(drawn.scale))
         let input = { (rects: [Rect]?) in drawn.leaving ? [] : rects }
+        let clip = StageModel.Clip(rect: frame, cornerRadius: Layout.radius)
         let content = window.content.map { page in
             let rect = Layout.contentOf(frame, bar: window.bar)
-            return Stage.Layer.page(page, rect: rect, input: input(nil), opacity: opacity, scale: scale)
+            return Stage.Layer.page(page, rect: rect, clip: clip, input: input(nil), opacity: opacity, scale: scale)
         }
         let buttons = Rect(x: frame.x, y: frame.y, size: room.size)
         let edges = input([parts.window] + reaches)
         let up = dialogs.inWindow(window.id)
         let dialog = up.isEmpty
             ? nil
-            : Stage.Layer.page(window.dialog, rect: frame, input: input(up.map(\.rect)), opacity: opacity, scale: scale)
+            : Stage.Layer.page(
+                window.dialog,
+                rect: frame,
+                clip: clip,
+                input: input(up.map(\.rect)),
+                opacity: opacity,
+                scale: scale
+            )
         let laid: [Stage.Layer?] = [
             .page(window.frame, rect: parts.rect, input: edges, opacity: opacity, scale: scale),
             content
         ]
         let over: [Stage.Layer?] = [
-            .page(window.buttons, rect: buttons, input: input(room.input), opacity: opacity, scale: scale),
+            .page(window.buttons, rect: buttons, clip: clip, input: input(room.input), opacity: opacity, scale: scale),
             dialog
         ]
         return laid.compactMap { $0 } + children + over.compactMap { $0 }
