@@ -3464,6 +3464,15 @@ async function walk({
                 !!nativeRead,
                 readNative()
             );
+            // The probe's kit list of seats reads as the Seats screen's: a list by its name, each row a button by the
+            // seat's name, the chosen one pressed and selected.
+            const seatsRead = await until(() => {
+                const read = readNative();
+                const rows = [/\blist\b.*\bSeats\b/, /\bbutton\b.*\bAda\b.*\bpressed\b.*\bselected\b/];
+                rows.push(/\bbutton\b.*\bLin\b.*\bnot pressed\b/);
+                return rows.every((row) => lineOf(read, row)) && !lineOf(read, /\bLin\b.*\bselected\b/) && read;
+            }, 3000);
+            check("a seat reads a native mod's kit list and its rows as the web list's", !!seatsRead, readNative());
             const pressLine = nativeRead ? lineOf(nativeRead, /\bbutton\b.*\bPress\b/) : '';
             const pressRef = pressLine.trim().split(' ').at(-1);
             const pressed = nativeReader.as('press', pressRef);

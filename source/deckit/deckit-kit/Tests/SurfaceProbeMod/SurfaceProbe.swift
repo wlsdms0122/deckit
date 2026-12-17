@@ -9,8 +9,8 @@ import SwiftUI
 import DeckitKit
 
 // The surface probe, a native mod the test ships with the app as its executable native/Mod: as it attaches it opens
-// the window `main`, 400 by 300, that shows the two halves of `Halves` under its `Controls` and its `Sweep`, and
-// titles the window with what they took.
+// the window `main`, 400 by 300, that shows the two halves of `Halves` under its `Controls`, its `SeatRows` and its
+// `Sweep`, and titles the window with what they took.
 final class SurfaceProbe: NativeMod {
     // MARK: - Property
     private let input = ProbeInput()
@@ -28,6 +28,7 @@ final class SurfaceProbe: NativeMod {
             content: .view(AnyView(ZStack(alignment: .topLeading) {
                 Halves()
                 Controls(input: input)
+                SeatRows()
                 Sweep()
             }))
         )
