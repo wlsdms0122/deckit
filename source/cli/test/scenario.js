@@ -3583,8 +3583,8 @@ async function walk({
             );
             // The window's view and the web pages laid under it pictured at its bottom corners, the points picked from
             // the radius the layout rounds a window by: the pixel just outside each is the one the pages under it have
-            // there, and the one just inside its view's. Its view is no web page: the stage lays it as a part, at its
-            // content's rect in the cuts of the views it is in, and the driver pictures it by its surface's name.
+            // there, and the one just inside its view's. Its view is no web page: the stage lays it by its surface's
+            // name, in the cuts of the views it is in, and the driver pictures it by that name.
             const { RADIUS } = await import(
                 require('url').pathToFileURL(
                     path.join(__dirname, '..', '..', 'deckit', 'deckit-shell', 'shell', 'desktop', 'model', 'layout.js')
@@ -3592,13 +3592,11 @@ async function walk({
             );
             const cornersAt = async (window) => {
                 const { layers = [], hits = [] } = (await desktopLaid()) ?? {};
-                const same = (rect) =>
-                    ['x', 'y', 'width', 'height'].every((side) => rect?.[side] === window.rect[side]);
-                const content = hits.findLastIndex(({ id, rect }) => id === null && same(rect));
-                if (content < 0)
-                    return { error: 'no view laid', rect: window.rect, parts: hits.filter(({ id }) => id === null) };
+                const name = `deckit-window-${window.id}`;
+                const content = hits.findLastIndex(({ id }) => id === name);
+                if (content < 0) return { error: 'no view laid', name, ids: hits.map(({ id }) => id) };
                 const under = layers.filter((layer) => !layer.material && hits.indexOf(layer) < content);
-                const surface = { id: `deckit-window-${window.id}`, rect: window.rect, clips: hits[content].clips };
+                const surface = { id: name, rect: window.rect, clips: hits[content].clips };
                 const pictures = [
                     await stagePicture([...under, surface], window.rect),
                     await stagePicture(under, window.rect),
