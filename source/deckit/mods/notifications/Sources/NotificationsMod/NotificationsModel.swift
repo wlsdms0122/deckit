@@ -33,9 +33,19 @@ enum NotificationsModel {
     static let head = 32.0
     static let empty = 196.0
     static let most = 560.0
-    static let plainHeight = 36.0
-    static let bodyHeight = 42.0
-    static let actionsHeight = 28.0
+    // An item's measures as the page draws it: its title's line, its words' gap, the room above its actions and the
+    // close button's room at its trailing edge; an item is its inset about its title, and below it a line of body and
+    // a line of actions where it has them.
+    static let titleHeight = 20.0
+    static let wordsGap = 2.0
+    static let actionsRoom = 4.0
+    static let closeRoom = 36.0
+    static let closeInset = 6.0
+    static let actionsGap = 6.0
+    static let actionHeight = 24.0
+    static let plainHeight = 2 * inset + titleHeight
+    static let bodyHeight = wordsGap + DeckitToken.body.lineHeight
+    static let actionsHeight = wordsGap + actionsRoom + actionHeight
 
     static func item(count: Int, rings: Bool = false) -> NotificationsItem {
         NotificationsItem(count: count > 0 ? count : nil, tone: rings ? "attention" : "plain")

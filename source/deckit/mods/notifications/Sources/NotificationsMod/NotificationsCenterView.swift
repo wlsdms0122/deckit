@@ -9,7 +9,7 @@ import SwiftUI
 import DeckitKit
 
 // The center under the item, a region read as "Notifications": the recent notifications as a listbox, newest first,
-// or a word that there are none.
+// each row pressed as it is let go, or a word that there are none.
 struct NotificationsCenterView: View {
     // MARK: - Property
     @Bindable var board: NotificationsBoard
@@ -39,9 +39,9 @@ struct NotificationsCenterView: View {
                         board.records,
                         key: \.id,
                         active: $board.active,
-                        name: "Notifications",
                         label: NotificationsBoard.name,
                         choose: board.choose,
+                        choosesOnPress: false,
                         spacing: NotificationsModel.gap
                     ) { record, _ in
                         NotificationCard(

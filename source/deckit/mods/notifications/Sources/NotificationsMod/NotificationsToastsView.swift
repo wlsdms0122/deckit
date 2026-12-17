@@ -8,7 +8,8 @@
 import SwiftUI
 import DeckitKit
 
-// The toasts at the top right, newest at the top: each slides in and out, and those staying glide over its place.
+// The toasts at the top right, newest at the top, in the middle of a view higher than they are: each slides in and
+// out, and those staying glide over its place.
 struct NotificationsToastsView: View {
     // MARK: - Property
     let board: NotificationsBoard
@@ -24,13 +25,12 @@ struct NotificationsToastsView: View {
                     onPress: { board.onPress(record.id, $0) },
                     onRemove: { board.onRemove(record.id) }
                 )
-                .contentShape(Rectangle())
-                .onTapGesture { board.onPress(record.id, nil) }
                 .read(role: "alert", name: NotificationsBoard.name(record))
                 .transition(DeckitMotion.way(x: NotificationsModel.slide, reduced: isReduced))
             }
         }
         .animation(DeckitToken.move.animation, value: board.toasts.map(\.id))
         .padding(NotificationsModel.room)
+        .frame(maxHeight: .infinity)
     }
 }

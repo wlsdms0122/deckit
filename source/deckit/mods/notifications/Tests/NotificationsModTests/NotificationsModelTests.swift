@@ -84,7 +84,7 @@ struct NotificationsModelTests {
             "actions": .array([.object(["title": .string("Open"), "command": .string("open")])])
         ]))
         #expect(NotificationsModel.guess(plain) == 36)
-        #expect(NotificationsModel.guess(full) == 106)
+        #expect(abs(NotificationsModel.guess(full) - 86.85) < 0.001)
         #expect(NotificationsModel.centerSize([]) == CGSize(width: 360, height: 240))
         #expect(
             NotificationsModel.centerSize(Array(repeating: 106, count: 9))
