@@ -832,6 +832,21 @@ public final class Desktop {
         return panel.id
     }
 
+    // The machine's press `event` on `view`: the local seat's press in the panel window whose content holds `view`
+    // (pressPanel), at the point of `event` in that content from its top left. Answers the panel's id, or nil where
+    // no panel window's content holds it.
+    @discardableResult
+    public func pressed(_ event: NSEvent, on view: NSView) -> Int? {
+        let holds = { (panel: Panel) in panel.content.map { content in view.isDescendant(of: content.view) } == true }
+        guard let panel = panels.first(where: holds), let content = panel.content?.view else { return nil }
+        let local = content.convert(event.locationInWindow, from: nil)
+        pressPanel(
+            panel.id,
+            at: Point(x: local.x, y: content.isFlipped ? local.y : content.bounds.height - local.y)
+        )
+        return panel.id
+    }
+
     // The local seat's keyboard taken from the overlay window that has it, which resigns key as the desktop updates,
     // unless the press at `point` in panel `id`'s content lies on an anchor the panel told for the overlay's mod: the
     // overlay is that mod's own to put away, as its item's command does.

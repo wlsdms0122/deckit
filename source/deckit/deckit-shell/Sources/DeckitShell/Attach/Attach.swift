@@ -204,7 +204,13 @@ public final class Attach {
         let input = InputMonitor { [weak passedKeys] _ in passedKeys }
         self.input = input
         windows.unhandled = { [weak input] event in _ = input?.took(event) }
+        // The machine's press on a panel window's content presses that panel window (Desktop.pressed(_:on:)).
         input.listeners.append { [weak desktop, weak keys] event, page in
+            if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type),
+                let content = event.window?.contentView,
+                let view = content.hitTest(content.convert(event.locationInWindow, from: nil)) {
+                desktop?.pressed(event, on: view)
+            }
             guard [.keyDown, .keyUp, .flagsChanged].contains(event.type) else { return }
             keys?.heard(event, in: page)
             guard event.type == .keyDown, let desktop else { return }

@@ -625,16 +625,12 @@ final class Driver {
         }
     }
 
-    // A press in `view` by `event` is a press on the local seat's window or panel that holds it, as a page's own press
-    // is, a panel's at the point in the page from its top left.
+    // A press in `view` by `event` is a press on the local seat's window that holds it, as a page's own press is. A
+    // panel's is the input's own (Attach), as the machine's press is.
     private func press(_ view: WKWebView, at event: NSEvent) {
-        let local = view.convert(event.locationInWindow, from: nil)
-        let point = Point(x: local.x, y: view.isFlipped ? local.y : view.bounds.height - local.y)
         let holds = { (id: Int) in self.desktop.pagesRead(id).contains { $0.page.view === view } }
         if let window = desktop.windowsRead(Desktop.local).first(where: { holds($0.id) }) {
             desktop.press(window.id)
-        } else if let panel = desktop.panelsRead(Desktop.local).first(where: { holds($0.id) }) {
-            desktop.pressPanel(panel.id, at: point)
         }
     }
 
