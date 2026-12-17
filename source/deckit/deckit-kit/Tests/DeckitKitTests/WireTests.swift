@@ -44,6 +44,24 @@ struct WireTests {
         await CommandPress(.object([:])).released()
     }
 
+    @Test("a change listener hears each change until its off, and no more after it")
+    @MainActor
+    func changeOff() {
+        let listeners = ChangeListeners()
+        var heard = 0
+        var kept = 0
+        let off = listeners.listen { heard += 1 }
+        _ = listeners.listen { kept += 1 }
+        listeners.tell()
+        off()
+        listeners.tell()
+        #expect(heard == 1)
+        #expect(kept == 2)
+        listeners.clear()
+        listeners.tell()
+        #expect(kept == 2)
+    }
+
     @Test("a number that is not finite does not cross, and a function is no value where values alone go")
     func refused() {
         #expect(throws: DeckitError.self) { try Value.array([.number(.infinity)]).described { _ in 0 } }

@@ -15,8 +15,7 @@ import DeckitWire
 public final class ShellApps {
     // MARK: - Property
     private unowned let handle: DeckitHandle
-    private var listeners: [Int: () -> Void] = [:]
-    private var next = 0
+    private let listeners = ChangeListeners()
     private var isWatched = false
 
     // MARK: - Initializer
@@ -28,13 +27,13 @@ public final class ShellApps {
     // `apps-changed`: what `list` or `recent` answers changed, each listener told, answered with nothing.
     func asked(_ channel: String, _ body: JSONValue) -> JSONValue? {
         guard channel == Channels.ShellApps.changed.name else { return nil }
-        for id in listeners.keys.sorted() { listeners[id]?() }
+        listeners.tell()
         return .null
     }
 
     // What it heard, let go as the lifecycle ends.
     func end() {
-        listeners = [:]
+        listeners.clear()
     }
 
     // MARK: - Public
@@ -84,10 +83,7 @@ public final class ShellApps {
             _ = try await handle.ask(Channels.ShellApps.watch, [:])
             isWatched = true
         }
-        next += 1
-        let id = next
-        listeners[id] = listener
-        return Off { [weak self] in self?.listeners[id] = nil }
+        return listeners.listen(listener)
     }
 
     // MARK: - Private
