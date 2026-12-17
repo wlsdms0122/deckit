@@ -21,7 +21,7 @@ import DeckitKit
 // is told of in `told` (web), or, where the shell is stacked, it opens the window `main` as it attaches and keeps its
 // id in the record `window` (windows), or a window `main` that shows a SwiftUI view of `colour` (frames), or two panels
 // as it attaches, one under the anchor `slot` of `o` that does not activate, the other at `top-right`, toggled twice
-// and resized to 320 by 200, the events the placed one hears kept in the record `events` and its id in `panel`
+// and resized to 320 by 200, the events the placed one hears kept in the record `events` in order and its id in `panel`
 // (panels), or it watches the seats, counting each change in the record `changes`, keeps whether it follows the seat
 // `b` in `followed` and the ids of who sits in `seats` (seats).
 final class ModFixture: NativeMod {
@@ -176,10 +176,15 @@ final class ModFixture: NativeMod {
         _ = try await shell.windows.open(anchored)
         let window = try await shell.windows.open(placed)
         var events: [Value] = []
+        var written: Task<Void, Never>?
         window.onEvent = { event in
             events.append(.string(String(describing: event)))
             let kept = events
-            Task { try? await records.set("events", .array(kept)) }
+            let before = written
+            written = Task {
+                await before?.value
+                try? await records.set("events", .array(kept))
+            }
         }
         try window.toggle()
         try window.toggle()
