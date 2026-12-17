@@ -41,6 +41,9 @@ public final class ModPage: Page, ReadPage {
     // Each count a reader seals, as it posts it: `onReader(page, key, count)`, `page` this one or the surface whose
     // view posted it.
     public var onReader: @MainActor (any Page, String, Int) -> Void = { _, _, _ in }
+    // Each move of the window the page is in its drag regions ask, as the press follows the pointer: `onMove(view,
+    // move)`, `view` the page's or the surface's whose document was pressed.
+    public var onMove: @MainActor (NSView, PageMove) -> Void = { _, _ in }
     let web: WebPageView
     private let messages: Messages
     private let navigation = PageNavigation()
@@ -91,10 +94,13 @@ public final class ModPage: Page, ReadPage {
                 listener?.page(self, told: body)
             } else if carrier == "opened" {
                 target = nil
+            } else if carrier == "drag" || carrier == "title-bar", let pressed = pressed(body) {
+                if carrier == "drag" { pressed.drags() } else { onMove(pressed, .doubleClick) }
             } else {
                 environment?.page(self, told: body, on: carrier)
             }
         }
+        web.onMove = { [weak self, unowned web] move in self?.onMove(web, move) }
         messages.asked = { [weak self] carrier, body in
             guard let self else { throw Unheard(channel: carrier) }
             if carrier == "deck-ask" || carrier == "deck-ask-sync" {
@@ -237,6 +243,12 @@ public final class ModPage: Page, ReadPage {
     }
 
     // MARK: - Private
+    // The view a drag region's press, told `body`, went down in: the page's, or that of its surface `surface` names.
+    private func pressed(_ body: JSONValue) -> WebPageView? {
+        guard case let .object(payload) = body, case let .string(name)? = payload["surface"] else { return web }
+        return surfaces[name]?.web
+    }
+
     private func surface(_ configuration: WKWebViewConfiguration, url: URL?) -> WKWebView? {
         let name = target
         target = nil
@@ -247,6 +259,7 @@ public final class ModPage: Page, ReadPage {
             [weak self] view, key, count in self?.heard(from: view, key: key, count: count)
         }
         surface.dialogs = dialogs
+        surface.web.onMove = { [weak self, unowned web = surface.web] move in self?.onMove(web, move) }
         surfaces[name] = surface
         surface.onClose = { [weak self, weak surface] in
             if let self, self.surfaces[name] === surface { self.surfaces[name] = nil }
