@@ -61,6 +61,21 @@ struct PartTests {
         #expect(theme.look.token == DeckitToken.light)
     }
 
+    @Test("a theme listener let go by its off hears no change after, and the others still hear")
+    func lookListenerOff() {
+        let theme = ShellTheme(nil)
+        var first: [ShellLook] = []
+        var second: [ShellLook] = []
+        let off = theme.onChange { look in first.append(look) }
+        theme.onChange { look in second.append(look) }
+
+        off()
+        theme.heard(Channels.ShellTheme.change.name, .object(["fonts": .object(["size": .number(15)])]))
+
+        #expect(first.isEmpty)
+        #expect(second.map(\.textSize) == [15])
+    }
+
     @Test("a list of rows reads as the web list does: the list by its name, each row by its role, name and states")
     func listReads() throws {
         let reading = SurfaceReading(size: { CGSize(width: 200, height: 100) }) { _, _ in }

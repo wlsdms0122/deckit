@@ -18,7 +18,8 @@ public final class ShellTheme: ObservableObject {
     // MARK: - Property
     @Published public private(set) var look = ShellLook.fallback
     private weak var handle: DeckitHandle?
-    private var listeners: [(ShellLook) -> Void] = []
+    private var listeners: [Int: (ShellLook) -> Void] = [:]
+    private var nextListener = 0
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle?) {
@@ -42,17 +43,21 @@ public final class ShellTheme: ObservableObject {
         let next = ShellLook(told: body)
         guard next != look else { return }
         look = next
-        for listener in listeners { listener(next) }
+        for key in listeners.keys.sorted() { listeners[key]?(next) }
     }
 
     // What it heard, let go as the lifecycle ends.
     func end() {
-        listeners = []
+        listeners = [:]
     }
 
     // MARK: - Public
-    // `listener` hears each change of the look until the lifecycle ends.
-    public func onChange(_ listener: @escaping (ShellLook) -> Void) {
-        listeners.append(listener)
+    // `listener` hears each change of the look until the `Off` it gives is called or the lifecycle ends.
+    @discardableResult
+    public func onChange(_ listener: @escaping (ShellLook) -> Void) -> Off {
+        let key = nextListener
+        nextListener += 1
+        listeners[key] = listener
+        return Off { [weak self] in self?.listeners[key] = nil }
     }
 }
