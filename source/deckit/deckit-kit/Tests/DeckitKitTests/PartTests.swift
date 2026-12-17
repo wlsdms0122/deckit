@@ -130,7 +130,7 @@ struct PartTests {
         ])
     }
 
-    @Test("the parts Mods and Notifications use read as the web parts do: each by its role, name, states, words")
+    @Test("the parts Mods and Notifications use read as the web parts do: by role, a name it has, states, words")
     func partsRead() throws {
         let reading = SurfaceReading(size: { CGSize(width: 400, height: 600) }) { _, _ in }
         let root = VStack(spacing: 0) {
@@ -173,16 +173,16 @@ struct PartTests {
             [.string("text"), .string("Install a mod in Settings."), nil],
             [.string("button"), .string("Open Settings"), none],
             [.string("text"), .string("Open Settings"), nil],
-            [.string("alert"), .string(""), none],
+            [.string("alert"), nil, none],
             [.string("text"), .string("Could not list the mods."), nil],
             [.string("button"), .string("Details"), none],
             [.string("button"), .string("Try Again"), none],
             [.string("text"), .string("Try Again"), nil],
             [.string("text"), .string("Look out."), nil],
-            [.string("alert"), .string(""), none],
+            [.string("alert"), nil, none],
             [.string("text"), .string("Could not open it."), nil],
             [.string("button"), .string("Close"), none],
-            [.string("status"), .string(""), none],
+            [.string("status"), nil, none],
             [.string("text"), .string("Opened."), nil],
             [.string("img"), .string("Seats"), none],
             [.string("button"), .string("Remove"), none]

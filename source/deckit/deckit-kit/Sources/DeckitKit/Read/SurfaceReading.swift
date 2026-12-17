@@ -238,9 +238,9 @@ final class SurfaceReading {
         }
         var line: [JSONName: JSONValue] = [
             "depth": .number(Double(depth)),
-            "role": .string(part.role),
-            "name": .string(String(part.name.prefix(text)))
+            "role": .string(part.role)
         ]
+        if !part.name.isEmpty { line["name"] = .string(String(part.name.prefix(text))) }
         if part.role != Self.text {
             line["states"] = .array(states.map(JSONValue.string))
             line["number"] = .number(Double(part.number))
