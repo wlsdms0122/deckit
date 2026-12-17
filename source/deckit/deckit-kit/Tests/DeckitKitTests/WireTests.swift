@@ -31,6 +31,19 @@ struct WireTests {
         #expect(read == .object(["a": .function(references[0]), "b": .array([.number(1), .function(references[1])])]))
     }
 
+    @Test("a command's press is released once its function answers, and at once where it has none")
+    func commandPress() async {
+        let heard = CallHeard()
+        let press = CommandPress(.object(["released": .function(Function { _ in
+            await heard.mark()
+            return .null
+        })]))
+        await press.released()
+        #expect(await heard.isMarked)
+        await CommandPress(nil).released()
+        await CommandPress(.object([:])).released()
+    }
+
     @Test("a number that is not finite does not cross, and a function is no value where values alone go")
     func refused() {
         #expect(throws: DeckitError.self) { try Value.array([.number(.infinity)]).described { _ in 0 } }
