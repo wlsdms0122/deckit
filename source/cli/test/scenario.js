@@ -3446,6 +3446,60 @@ async function walk({
                 !!drawn,
                 JSON.stringify(drawn || (nativeOpened && (await halvesAt(nativeOpened.rect))))
             );
+            // The window's view and the web pages laid under it pictured at its bottom corners, the points picked from
+            // the radius the layout rounds a window by: the pixel just outside each is the one the pages under it have
+            // there, and the one just inside its view's. Its view is no web page: the stage lays it as a part, at its
+            // content's rect in the cuts of the views it is in, and the driver pictures it by its surface's name.
+            const { RADIUS } = await import(
+                require('url').pathToFileURL(
+                    path.join(__dirname, '..', '..', 'deckit', 'deckit-shell', 'shell', 'desktop', 'model', 'layout.js')
+                ).href
+            );
+            const cornersAt = async (window) => {
+                const { layers = [], hits = [] } = (await desktopLaid()) ?? {};
+                const same = (rect) =>
+                    ['x', 'y', 'width', 'height'].every((side) => rect?.[side] === window.rect[side]);
+                const content = hits.findLastIndex(({ id, rect }) => id === null && same(rect));
+                if (content < 0)
+                    return { error: 'no view laid', rect: window.rect, parts: hits.filter(({ id }) => id === null) };
+                const under = layers.filter((layer) => !layer.material && hits.indexOf(layer) < content);
+                const surface = { id: `deckit-window-${window.id}`, rect: window.rect, clips: hits[content].clips };
+                const pictures = [
+                    await stagePicture([...under, surface], window.rect),
+                    await stagePicture(under, window.rect),
+                ];
+                if (!pictures.every((png) => typeof png === 'string')) return { error: pictures };
+                const [whole, below] = pictures.map((png) => readPng(Buffer.from(png, 'base64')));
+                const at = ({ width, pixels }, [x, y]) => [
+                    ...pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4),
+                ];
+                const cut = RADIUS - RADIUS / Math.SQRT2;
+                const [out, into] = [Math.floor(cut - 1.5), Math.floor(cut + 1.5)];
+                const [right, bottom] = [whole.width - 1, whole.height - 1];
+                const outside = [
+                    [out, bottom - out],
+                    [right - out, bottom - out],
+                ];
+                const inside = [
+                    [into, bottom - into],
+                    [right - into, bottom - into],
+                ];
+                const shown = outside.map((point) => at(whole, point));
+                const behind = outside.map((point) => at(below, point));
+                const view = inside.map((point) => at(whole, point));
+                const like = (colour, expected) => expected.every((byte, index) => Math.abs(colour[index] - byte) <= 4);
+                const ok =
+                    shown.every((colour, index) => colour.join() === behind[index].join()) &&
+                    like(view[0], [0x20, 0x60, 0xc0, 0xff]) &&
+                    like(view[1], [0xe0, 0xa0, 0x20, 0xff]);
+                return { ok, rect: window.rect, clips: surface.clips, outside, inside, shown, behind, view };
+            };
+            const corners = nativeOpened && (await cornersAt(nativeOpened));
+            check(
+                "a native mod's window's rounded corners show what is under it just outside them and its view inside",
+                !!corners?.ok,
+                JSON.stringify(corners)
+            );
             const keyBeforeZoom = await keyMod();
             const zoomer = await sitting(home, 'native-reader', 'Native Reader');
             zoomer.as('press', `w${nativeOpened?.id}.zoom`);
