@@ -12,8 +12,9 @@ import Testing
 @testable import DeckitKit
 
 // The parts that take a press themselves, a press sent to a window that is not key as a seat's press is: a listbox
-// row picked and chosen by it, and a presentation's backdrop closing the presentation; and a chord the row's view then
-// takes. The window is ordered in, away from every screen, and never made key.
+// row picked and chosen by it, a menu row chosen as the button goes down at each opening, and a presentation's
+// backdrop closing the presentation; and a chord the row's view then takes. The window is ordered in, away from every
+// screen, and never made key.
 @Suite("Press")
 @MainActor
 struct PressTests {
@@ -104,10 +105,37 @@ struct PressTests {
         #expect(closes == 1)
     }
 
+    @Test("a menu chooses the row the primary button goes down on at each of its openings, with no button up")
+    func menuChoosesEachOpening() {
+        let flag = OpenFlag()
+        var runs = 0
+        let root = MenuProbe(flag: flag, items: [MenuItem("Keep") { runs += 1 }])
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(PresentationLayer(open: OpenPresentations()))
+        let surface = HostedSurface(root)
+        defer { surface.window.close() }
+        surface.window.orderFrontRegardless()
+        surface.hosting.layoutSubtreeIfNeeded()
+
+        for opening in 1 ... 2 {
+            flag.isOpen = true
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            surface.hosting.layoutSubtreeIfNeeded()
+            Self.send([.leftMouseDown], at: CGPoint(x: 40, y: 40), in: surface)
+            #expect(runs == opening)
+            #expect(!flag.isOpen)
+        }
+    }
+
     // MARK: - Private
     // A press of the primary button sent down and up at `point`, in the surface's points from its top left.
     private static func press(at point: CGPoint, in surface: HostedSurface) {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        send([.leftMouseDown, .leftMouseUp], at: point, in: surface)
+    }
+
+    // The pointer events `types` sent at `point`, in the surface's points from its top left.
+    private static func send(_ types: [NSEvent.EventType], at point: CGPoint, in surface: HostedSurface) {
+        for type in types {
             guard let event = NSEvent.mouseEvent(
                 with: type,
                 location: CGPoint(x: point.x, y: surface.hosting.bounds.height - point.y),
