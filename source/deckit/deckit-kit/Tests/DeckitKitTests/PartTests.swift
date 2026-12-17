@@ -240,6 +240,63 @@ struct PartTests {
         #expect(abs(DeckitSpinner.angle(at: 0.75 + 0.375).degrees - 180) < 0.0001)
     }
 
+    @Test("a quick pick reads as the web's: an expanded combobox, a listbox, its options, a heading no line")
+    func quickPickReads() throws {
+        let reading = SurfaceReading(size: { CGSize(width: 300, height: 300) }) { _, _ in }
+        let heard = HeardHeights()
+        let root = DeckitQuickPick(
+            ["Open", "Mail", "Notes"],
+            key: \.self,
+            text: .constant("o"),
+            active: .constant("Notes"),
+            placeholder: "Switch to",
+            kind: { $0 == "Open" ? .heading : .option },
+            label: { $0 },
+            pick: { _ in },
+            height: { heard.heights.append($0) },
+            tallest: 400
+        ) { item, _ in
+            DeckitRow(item)
+        }
+        .frame(width: 300, alignment: .topLeading)
+        .coordinateSpace(.named(SurfaceReading.space))
+        .onPreferenceChange(ReadParts.self) { parts in
+            MainActor.assumeIsolated { reading.update(parts) }
+        }
+        let window = Self.window(NSHostingView(rootView: root))
+        defer { window.close() }
+        Self.settle(window.contentView ?? NSView())
+
+        let lines = try #require(Self.items(Self.member(reading.answer("outline({})"), "lines")))
+        let read = lines.map { line in
+            [Self.member(line, "role"), Self.member(line, "name")]
+        }
+        #expect(read.filter { $0[0] != .string("text") } == [
+            [.string("combobox"), .string("Switch to")],
+            [.string("listbox"), .string("Switch to")],
+            [.string("option"), .string("Mail")],
+            [.string("option"), .string("Notes")]
+        ])
+        let field = try #require(lines.first { Self.member($0, "role") == .string("combobox") })
+        #expect(Self.member(field, "states").map { "\($0)" }?.contains("expanded") == true)
+        let notes = try #require(lines.first { Self.member($0, "name") == .string("Notes") })
+        #expect(Self.member(notes, "states") == .array([.string("selected")]))
+        let last = try #require(heard.heights.last)
+        #expect(last > 44 && last <= 400)
+    }
+
+    @Test("a quick pick's arrows step over its options, past a heading or a disabled one, staying at either end")
+    func quickPickSteps() {
+        let kinds: [QuickPickKind] = [.heading, .option, .disabled, .option, .heading, .option]
+        #expect(DeckitQuickPick<String, String, EmptyView>.stepped(from: nil, by: 1, kinds: kinds) == 1)
+        #expect(DeckitQuickPick<String, String, EmptyView>.stepped(from: nil, by: -1, kinds: kinds) == 5)
+        #expect(DeckitQuickPick<String, String, EmptyView>.stepped(from: 1, by: 1, kinds: kinds) == 3)
+        #expect(DeckitQuickPick<String, String, EmptyView>.stepped(from: 3, by: 1, kinds: kinds) == 5)
+        #expect(DeckitQuickPick<String, String, EmptyView>.stepped(from: 5, by: 1, kinds: kinds) == 5)
+        #expect(DeckitQuickPick<String, String, EmptyView>.stepped(from: 1, by: -1, kinds: kinds) == 1)
+        #expect(DeckitQuickPick<String, String, EmptyView>.stepped(from: nil, by: 1, kinds: [.heading]) == nil)
+    }
+
     @Test("an inline edit while editing reads as the page's field: a textbox by its name, focused, with its value")
     func inlineEditReads() throws {
         let surface = HostedSurface(
