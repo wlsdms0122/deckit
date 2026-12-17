@@ -152,9 +152,12 @@ final class SurfaceReading {
         parts = now
     }
 
-    // What has the focus of the window `view` is in: the innermost of `parts` its first responder's middle is in, and
-    // for a field, what its text editor selects.
+    // What has the focus of the window `view` is in: the pressable part that holds it, else the innermost of `parts`
+    // its first responder's middle is in, and for a field, what its text editor selects.
     private func focus(in parts: [ReadPart]) -> ReadFocus? {
+        if let held = parts.first(where: \.focused) {
+            return ReadFocus(number: held.number, selection: nil, caret: nil, selected: [])
+        }
         guard let view, let responder = view.window?.firstResponder as? NSView, responder !== view,
             responder.isDescendant(of: view)
         else { return nil }

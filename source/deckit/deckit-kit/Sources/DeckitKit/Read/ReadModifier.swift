@@ -18,11 +18,13 @@ struct ReadModifier: ViewModifier {
     let states: [String]
     @State private var number = ReadModifier.next()
     @Environment(\.readParent) private var parent
+    @Environment(\.readFocused) private var focused
 
     // MARK: - Public
     func body(content: Content) -> some View {
         content
             .environment(\.readParent, number)
+            .environment(\.readFocused, false)
             .background(
                 GeometryReader { proxy in
                     Color.clear.preference(
@@ -34,7 +36,8 @@ struct ReadModifier: ViewModifier {
                                 name: name,
                                 states: states,
                                 frame: proxy.frame(in: .named(SurfaceReading.space)),
-                                parent: parent
+                                parent: parent,
+                                focused: focused
                             )
                         ]
                     )

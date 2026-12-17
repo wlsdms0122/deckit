@@ -10,7 +10,7 @@ import DeckitKit
 
 // The Seats view, read as the group `Seats`: a row for each seat, each a button by its name and what is so of it,
 // pressed while its seat is followed, its name and what is so of it read as its text. A press follows its seat, or
-// ends that where it is followed.
+// ends that where it is followed, and the row holds the focus after it.
 struct SeatsView: View {
     // MARK: - Property
     @Environment(\.shellLook) private var look
@@ -18,22 +18,18 @@ struct SeatsView: View {
 
     var body: some View {
         DeckitList(board.rows, key: \.key, role: "presentation") { row in
-            Button {
-                board.press(row)
+            DeckitRow {
+                dot(row)
             } label: {
-                DeckitRow {
-                    dot(row)
-                } label: {
-                    DeckitText(row.name)
-                        .foregroundStyle(row.idle ? look.token.muted.color : look.token.text.color)
-                    if !row.says.isEmpty {
-                        DeckitText(row.says)
-                            .foregroundStyle(look.token.muted.color)
-                    }
+                DeckitText(row.name)
+                    .foregroundStyle(row.idle ? look.token.muted.color : look.token.text.color)
+                if !row.says.isEmpty {
+                    DeckitText(row.says)
+                        .foregroundStyle(look.token.muted.color)
                 }
-                .read(role: "button", name: row.label, states: [row.following ? "pressed" : "not pressed"])
             }
-            .buttonStyle(.plain)
+            .read(role: "button", name: row.label, states: [row.following ? "pressed" : "not pressed"])
+            .press { board.press(row) }
             .padding(.vertical, SeatsModel.gap / 2)
         }
         .padding(.horizontal, SeatsModel.padding)
