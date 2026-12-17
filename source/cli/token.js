@@ -19,7 +19,7 @@ process.on('warning', (warning) => {
 const OUT = path.join(LIBRARY.DECKIT, 'deckit-shell', 'Sources', 'DeckitShell', 'Token', 'Token.swift');
 const KIT_OUT = path.join(LIBRARY.DECKIT, 'deckit-kit', 'Sources', 'DeckitKit', 'Token', 'DeckitToken.swift');
 // The colours of a look a SwiftUI part reads, by the token's names.
-const KIT_COLOURS = Object.freeze(['text', 'muted', 'hover', 'selected', 'selectedFocused', 'focus', 'background']);
+const KIT_COLOURS = Object.freeze(['text', 'muted', 'hover', 'selected', 'selectedFocused', 'focus', 'background', 'elevated']);
 // The longest line of the file.
 const WIDTH = 120;
 const TOKEN = path.join(LIBRARY.DECKIT, 'deckit-sdk', 'shell', 'ui', 'token', 'index.js');
@@ -100,6 +100,7 @@ async function kitSwiftOf() {
         [
             'TokenLook(',
             ...KIT_COLOURS.map((name) => `        ${name}: ${colourOf(token.color[name])},`),
+            `        glass: ${token.glass},`,
             '        seats: [',
             ...list(SEAT_COLOURS.map((name) => `            ${text(name)}: ${colourOf(token.seat[name])}`)),
             '        ]',
@@ -116,6 +117,7 @@ async function kitSwiftOf() {
         'public enum DeckitToken {',
         `    public static let controlRadius: Double = ${alike((token) => token.radius.control)}`,
         `    public static let floatMargin: Double = ${alike((token) => token.float.margin)}`,
+        `    public static let floatRadius: Double = ${alike((token) => token.radius.float)}`,
         `    public static let floatRoom: Double = ${alike((token) => token.float.room)}`,
         `    public static let body = TokenTypeStep(size: ${body.size}, weight: ${body.weight}, lineHeight: ${body.line})`,
         ...['enter', 'exit', 'move', 'press'].map(motion),

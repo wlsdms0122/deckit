@@ -8,6 +8,7 @@
 public enum DeckitToken {
     public static let controlRadius: Double = 6
     public static let floatMargin: Double = 8
+    public static let floatRadius: Double = 24
     public static let floatRoom: Double = 32
     public static let body = TokenTypeStep(size: 13, weight: 400, lineHeight: 18.85)
     public static let enter = TokenMotion(response: 0.2, fade: 0.269)
@@ -23,6 +24,8 @@ public enum DeckitToken {
         selectedFocused: TokenColour(red: 0.2941, green: 0.5451, blue: 0.9569, opacity: 0.32),
         focus: TokenColour(red: 0.2941, green: 0.5451, blue: 0.9569, opacity: 1),
         background: TokenColour(red: 0.102, green: 0.1137, blue: 0.1294, opacity: 1),
+        elevated: TokenColour(red: 0.1725, green: 0.1843, blue: 0.2, opacity: 1),
+        glass: 0.6,
         seats: [
             "blue": TokenColour(red: 0.2941, green: 0.5451, blue: 0.9569, opacity: 1),
             "green": TokenColour(red: 0.1804, green: 0.7137, blue: 0.4902, opacity: 1),
@@ -40,6 +43,8 @@ public enum DeckitToken {
         selectedFocused: TokenColour(red: 0.1647, green: 0.4353, blue: 0.8588, opacity: 0.22),
         focus: TokenColour(red: 0.1647, green: 0.4353, blue: 0.8588, opacity: 1),
         background: TokenColour(red: 1, green: 1, blue: 1, opacity: 1),
+        elevated: TokenColour(red: 1, green: 1, blue: 1, opacity: 1),
+        glass: 0.3,
         seats: [
             "blue": TokenColour(red: 0.1647, green: 0.4353, blue: 0.8588, opacity: 1),
             "green": TokenColour(red: 0.102, green: 0.498, blue: 0.3333, opacity: 1),

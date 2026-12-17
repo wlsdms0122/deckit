@@ -36,6 +36,9 @@ struct PartTests {
         #expect(DeckitToken.seatColours == ["blue", "green", "orange", "purple", "pink", "teal"])
         #expect(DeckitToken.floatMargin == 8)
         #expect(DeckitToken.floatRoom == 32)
+        #expect(DeckitToken.floatRadius == 24)
+        #expect(DeckitToken.light.glassColour == TokenColour(red: 1, green: 1, blue: 1, opacity: 0.3))
+        #expect(DeckitToken.dark.glass == 0.6)
     }
 
     @Test("a look the shell tells reaches the environment of a view a window shows")
