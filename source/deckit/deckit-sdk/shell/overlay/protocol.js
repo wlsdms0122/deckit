@@ -1,9 +1,9 @@
 // Between main and a page the shell draws in, about the page's overlay.
 import * as CHANNEL from '../../deckit/channel/index.js';
 
-// The page may open its overlay: answers the name it opens it by (window.open('', name)), at once. A page that lays
-// no content of its own names, on each of these, `id`, the window whose content's overlay it is; that overlay is
-// drawn as the window's content is, in the surface `-id`.
+// The page may open its overlay: answers `{ name }`, the name it opens it by (window.open('', name)), at once. A page
+// that lays no content of its own names, on each of these, `id`, the window whose content's overlay it is; that
+// overlay is drawn as the window's content is, in a surface of its own, whose id the answer gives as `surface`.
 export const open = CHANNEL.pageToMain(
     'deckit-shell:overlay-open',
     { id: 'number?' },

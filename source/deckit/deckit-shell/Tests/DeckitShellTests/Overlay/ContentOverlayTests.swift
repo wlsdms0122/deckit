@@ -36,7 +36,7 @@ struct ContentOverlayTests {
         let content = content
         let surface = surface
         overlay.contentOf = { _, id in
-            id == 3 ? ContentOverlay(content: content) { surface } : nil
+            id == 3 ? ContentOverlay(content: content, id: 9) { surface } : nil
         }
         try overlay.bind(passage.layerChannels)
     }
@@ -45,7 +45,7 @@ struct ContentOverlayTests {
     @Test("a content's overlay that shows anything is laid over the content and read as its, with the window's id")
     func laidOverContent() async {
         // Given
-        _ = await page.ask(Channels.ShellOverlay.open.name, .object(["id": .number(3)]), sync: true)
+        let answer = await page.ask(Channels.ShellOverlay.open.name, .object(["id": .number(3)]), sync: true)
         let state = JSONValue.object(["shows": .bool(true), "focused": .bool(false), "regions": .array([]),
             "materials": .array([]), "id": .number(3)])
         passage.page(page, told: .object(["channel": .string(Channels.ShellOverlay.state.name), "payload": state]))
@@ -59,6 +59,10 @@ struct ContentOverlayTests {
             Issue.record("a content's overlay that shows anything is laid over it")
             return
         }
+        #expect(
+            answer["value"] == .object(["name": .string(Overlay.name), "surface": .number(9)]),
+            "the page hears the overlay's name and the id of the surface it is drawn in"
+        )
         #expect(over === surface, "a content's overlay that shows anything is laid over it")
         #expect(overlay.surfaceOver(content) === surface, "the overlay is read as the content's")
         #expect(overlay.ownerOf(surface) === content, "the overlay is the content's")

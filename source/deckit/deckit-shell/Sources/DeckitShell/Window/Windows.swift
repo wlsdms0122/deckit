@@ -31,6 +31,7 @@ public final class Windows {
         let name: String
         var surface: (any OverlaySurface)?
         var overlay: (any OverlaySurface)?
+        var overlayId: Int?
 
         init(id: Int, page: any Page, name: String) {
             self.id = id
@@ -133,8 +134,7 @@ public final class Windows {
     // web page closed closes it; a press in the web page is a press in it. One of no mod's page is closed.
     func show(_ apart: WebApart) {
         guard let page = apart.embedder, let mod = modOf(page) else { return apart.close() }
-        count += 1
-        let id = count
+        let id = next()
         let content = ApartContent(apart.view)
         aparts[id] = (apart, content)
         apart.closed = { [weak self] in self?.close(id) }
@@ -185,13 +185,16 @@ public final class Windows {
         return held?.page.flatMap(modOf).map { mod in PageOwner(mod: mod, web: false) }
     }
 
-    // The content of the page's window `id` the shell made, and its overlay, the surface `-id`, made once and closed
-    // with the window; nil where the page has no such window.
+    // The content of the page's window `id` the shell made, and its overlay, a surface of its own id given as a
+    // window's is, made once and closed with the window; nil where the page has no such window.
     func contentOf(_ page: any Page, _ id: Int) -> ContentOverlay? {
         guard let held = windows[id], held.page === page, let content = held.surface else { return nil }
-        return ContentOverlay(content: content) { [weak self, weak held] in
+        let surfaceId = held.overlayId ?? next()
+        held.overlayId = surfaceId
+        return ContentOverlay(content: content, id: surfaceId) { [weak self, weak held] in
             if let overlay = held?.overlay, !overlay.isClosed { return overlay }
-            let overlay: any OverlaySurface = self?.surface(page, -id) ?? SurfaceView(id: -id, carrier: nil) { _, _ in }
+            let overlay: any OverlaySurface = self?.surface(page, surfaceId)
+                ?? SurfaceView(id: surfaceId, carrier: nil) { _, _ in }
             held?.overlay = overlay
             return overlay
         }
@@ -249,8 +252,7 @@ public final class Windows {
                 stage: "call"
             )
         }
-        count += 1
-        let id = count
+        let id = next()
         let held = Held(id: id, page: page, name: name)
         windows[id] = held
         closesWith(page)
@@ -398,6 +400,12 @@ public final class Windows {
                 .object(["width": .number(room.width), "height": .number(room.height)])
             } ?? .null
         ]))
+    }
+
+    // The next id of a window or a surface, none given twice.
+    private func next() -> Int {
+        count += 1
+        return count
     }
 
     private static func surfaceName(_ id: Int) -> String {

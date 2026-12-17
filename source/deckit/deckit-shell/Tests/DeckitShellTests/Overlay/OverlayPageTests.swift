@@ -41,7 +41,10 @@ struct OverlayPageTests {
 
         // Then
         #expect(refused == true, "a page opens no window before main allows it its overlay")
-        #expect(answer == .object(["value": .string("deckit-overlay")]), "a page is answered its overlay's name")
+        #expect(
+            answer == .object(["value": .object(["name": .string("deckit-overlay")])]),
+            "a page is answered its overlay's name"
+        )
         #expect(opened == true && again == true, "a page opens its overlay once, and finds it again by its name")
         page.close()
         withExtendedLifetime(attach) {}

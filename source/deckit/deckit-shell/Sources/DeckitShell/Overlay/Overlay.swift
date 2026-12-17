@@ -78,7 +78,7 @@ public final class Overlay {
         self.channels = channels
         try channels.answer(Channels.ShellOverlay.open) { [weak self] payload, page in
             guard let self else { throw CallError("the shell has ended") }
-            return .string(try open(page, Self.id(of: payload)))
+            return try open(page, Self.id(of: payload))
         }
         try channels.hear(Channels.ShellOverlay.state) { [weak self] payload, page in
             guard let self, let held = held(page, Self.id(of: payload)) else { return }
@@ -131,8 +131,9 @@ public final class Overlay {
 
     // MARK: - Private
     // Each document of the page asks as it starts. One loaded again in its place finds the overlay the last one
-    // opened, by its name, and draws it anew; a page that went takes its overlay with it.
-    private func open(_ page: any Page, _ id: Int?) throws -> String {
+    // opened, by its name, and draws it anew; a page that went takes its overlay with it. Answers `{ name }`, with
+    // `surface`, the id of the surface it is drawn in, for a content's.
+    private func open(_ page: any Page, _ id: Int?) throws -> JSONValue {
         took(page)
         let content = try id.map { id in
             guard let content = contentOf(page, id) else {
@@ -165,7 +166,8 @@ public final class Overlay {
             held.surface?.close()
         }
 
-        return Self.name
+        guard let content else { return .object(["name": .string(Self.name)]) }
+        return .object(["name": .string(Self.name), "surface": .number(Double(content.id))])
     }
 
     // The overlay `page` asked for, of its window `id`'s content where it named one.

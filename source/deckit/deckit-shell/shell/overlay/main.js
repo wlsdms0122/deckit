@@ -88,7 +88,7 @@ export function createOverlay({ deckit, web, PAGES, KEY }) {
             overlays.delete(page);
             if (held.surface) PAGES.close(held.surface);
         });
-        return SURFACE.NAME;
+        return { name: SURFACE.NAME };
     }
 
     function setState(page, { shows, focused, regions, materials = [] }) {

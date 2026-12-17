@@ -11,7 +11,7 @@ import * as DECLARED from './protocol.js';
 // name. `channels` binds the overlay's channels in the page.
 function open({ channels }) {
     const PROTOCOL = CHANNEL.bindAll(channels, DECLARED);
-    const opened = window.open('', PROTOCOL.open.invoke());
+    const opened = window.open('', PROTOCOL.open.invoke().name);
     return Object.freeze({
         window: opened,
         document: opened.document,
