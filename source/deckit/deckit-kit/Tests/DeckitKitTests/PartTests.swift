@@ -297,6 +297,24 @@ struct PartTests {
         #expect(DeckitQuickPick<String, String, EmptyView>.stepped(from: nil, by: 1, kinds: [.heading]) == nil)
     }
 
+    @Test("a modal on glass reads as a dialog by its name, the window the card and the float room around it")
+    func modalReads() throws {
+        let reading = SurfaceReading(size: { CGSize(width: 300, height: 200) }) { _, _ in }
+        let root = DeckitModal(name: "Apps") { DeckitRow("Mail") }
+            .frame(width: 300, height: 200)
+            .coordinateSpace(.named(SurfaceReading.space))
+            .onPreferenceChange(ReadParts.self) { parts in
+                MainActor.assumeIsolated { reading.update(parts) }
+            }
+        let window = Self.window(NSHostingView(rootView: root))
+        defer { window.close() }
+
+        let lines = try #require(Self.items(Self.member(reading.answer("outline({})"), "lines")))
+        #expect(lines.compactMap { Self.member($0, "role") }.prefix(1) == [.string("dialog")])
+        #expect(Self.member(lines.first, "name") == .string("Apps"))
+        #expect(DeckitModal<EmptyView>.windowHeight(card: 100) == 164)
+    }
+
     @Test("an inline edit while editing reads as the page's field: a textbox by its name, focused, with its value")
     func inlineEditReads() throws {
         let surface = HostedSurface(
