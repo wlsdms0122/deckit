@@ -57,6 +57,14 @@ enum NotificationsModel {
         return !before.contains(newest)
     }
 
+    // The row active once `removed` is taken from the rows `ids`: the one that comes to its place, the last where it
+    // was last, none where none is left.
+    static func active(removing removed: String, from ids: [String]) -> String? {
+        guard let place = ids.firstIndex(of: removed) else { return nil }
+        let left = ids.filter { $0 != removed }
+        return left.isEmpty ? nil : left[min(place, left.count - 1)]
+    }
+
     // A notification's height as a row or a toast.
     static func guess(_ record: NotificationRecord) -> Double {
         plainHeight + (record.body.isEmpty ? 0 : bodyHeight) + (record.actions.isEmpty ? 0 : actionsHeight)

@@ -31,4 +31,12 @@ final class NotificationsBoard {
     func choose(_ record: NotificationRecord) {
         onPress(record.id, nil)
     }
+
+    // The active row removed, and the row that comes to its place active. Answers whether there was one.
+    func removeActive() -> Bool {
+        guard let removed = active else { return false }
+        active = NotificationsModel.active(removing: removed, from: records.map(\.id))
+        onRemove(removed)
+        return true
+    }
 }

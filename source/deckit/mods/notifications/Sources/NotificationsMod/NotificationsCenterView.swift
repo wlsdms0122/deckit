@@ -9,7 +9,7 @@ import SwiftUI
 import DeckitKit
 
 // The center under the item, a region read as "Notifications": the recent notifications as a listbox, newest first,
-// each row pressed as it is let go, or a word that there are none.
+// each row pressed as it is let go, or a word that there are none. Command-Delete removes the active row.
 struct NotificationsCenterView: View {
     // MARK: - Property
     @Bindable var board: NotificationsBoard
@@ -51,6 +51,10 @@ struct NotificationsCenterView: View {
                             onPress: { board.onPress(record.id, $0) },
                             onRemove: { board.onRemove(record.id) }
                         )
+                    }
+                    .onKeyPress(.delete, phases: .down) { press in
+                        guard press.modifiers.contains(.command), board.removeActive() else { return .ignored }
+                        return .handled
                     }
                 }
             }

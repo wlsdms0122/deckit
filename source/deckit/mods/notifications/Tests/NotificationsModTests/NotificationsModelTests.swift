@@ -32,6 +32,14 @@ struct NotificationsModelTests {
         #expect(!NotificationsModel.arrived(before: ["a"], now: []))
     }
 
+    @Test("a removed row's place goes to the row after it, or the last row where it was last")
+    func activeAfterRemoving() {
+        #expect(NotificationsModel.active(removing: "a", from: ["a", "b", "c"]) == "b")
+        #expect(NotificationsModel.active(removing: "c", from: ["a", "b", "c"]) == "b")
+        #expect(NotificationsModel.active(removing: "a", from: ["a"]) == nil)
+        #expect(NotificationsModel.active(removing: "x", from: ["a"]) == nil)
+    }
+
     @Test("a post is kept with its command, args a table")
     func posted() throws {
         let record = try Self.post(.object([
