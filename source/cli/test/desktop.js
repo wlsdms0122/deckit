@@ -4960,6 +4960,8 @@ function desktopOver(
                 desktop.close(window);
             },
             keyOverlay: () => null,
+            pressed: () => {},
+            resignKey: () => {},
             pageOf: (page) => page.of ?? page,
         },
     });

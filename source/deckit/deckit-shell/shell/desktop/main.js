@@ -410,9 +410,10 @@ export function createDesktop({
     }
 
     // Brought forward as its mod asks, for each seat, the local one first: where the mod may activate for the seat, in
-    // front, and its key window unless `activates` is false, the host window coming up for the local seat; where it
-    // may not, right behind the seat's key window, not key, its mod asking for the seat's attention unless `activates`
-    // is false, or in front where the seat has no key window to hold it behind.
+    // front, and its key window unless `activates` is false, the host window coming up for the local seat and an
+    // overlay window giving up the keyboard; where it may not, right behind the seat's key window, not key, its mod
+    // asking for the seat's attention unless `activates` is false, or in front where the seat has no key window to
+    // hold it behind.
     function orderFront(window, { activates = true } = {}) {
         if (!windows.has(window.id)) return;
         for (const seat of hands.keys()) {
@@ -420,17 +421,20 @@ export function createDesktop({
             else holdBack(seat, [window.id], window.mod, { activates });
         }
         const shows = activates && ACTIVATION.mayActivate(LOCAL, window.mod);
+        if (shows) WINDOWS?.resignKey();
         update();
         if (shows) host.show();
     }
 
     // `seat` pressed in the window, on its frame or in its content: its input reached the window's mod, and the
-    // window comes in front in its order, as its key window, whichever other seats' key window it is.
+    // window comes in front in its order, as its key window, whichever other seats' key window it is; the local seat's
+    // takes the keyboard from an overlay window.
     function press(seat, window) {
         if (!windows.has(window.id)) return;
         ACTIVATION.input(seat, window.mod);
         MANAGER.orderFront(seat, window.id);
         pressers.set(window.id, seat);
+        if (seat === LOCAL) WINDOWS?.resignKey();
         update();
     }
 
@@ -556,12 +560,14 @@ export function createDesktop({
 
     // Each of the mod's windows brought forward for `seat`, in the order it had them, those it minimized and those of
     // other spaces too, as orderFront brings one: in front, the front one key, which takes the seat to its space, where
-    // the mod may activate for the seat. Answers whether the mod has any.
+    // the mod may activate for the seat, an overlay window giving up the local seat's keyboard. Answers whether the mod
+    // has any.
     function activate(seat, mod) {
         const ids = MANAGER.orderOf(seat, { every: true }).filter((id) => windows.get(id).mod === mod);
         if (!ids.length) return false;
         if (ACTIVATION.mayActivate(seat, mod)) {
             for (const id of ids) MANAGER.orderFront(seat, id);
+            if (seat === LOCAL) WINDOWS?.resignKey();
         } else holdBack(seat, ids, mod);
         update();
         return true;
@@ -839,9 +845,12 @@ export function createDesktop({
 
     // A press down of `seat` in `page`, or in none: the view shown for it is put away unless the press spares it
     // (sparedBy). One in the desktop's page or on its backdrop, in no window, reached no mod: what the seat handed
-    // is over.
+    // is over. The local seat's takes the keyboard from an overlay window as WINDOWS.pressed says.
     function pressedDown(seat, hand, page) {
-        if (seat === LOCAL) localPress = { count: localPress.count + 1, at: hand.pointer };
+        if (seat === LOCAL) {
+            localPress = { count: localPress.count + 1, at: hand.pointer };
+            WINDOWS?.pressed(page, hand.pointer);
+        }
         const own = [desktop.page, desktop.surfaces.get(PAGE.BACKDROP)];
         if (page && own.includes(page)) ACTIVATION.input(seat, null);
         if (SHOWING.pressed(seat, sparedBy(page, hand.pointer))) update();
