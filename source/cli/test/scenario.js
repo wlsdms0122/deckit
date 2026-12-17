@@ -250,8 +250,8 @@ function storeOf(data, partition) {
 }
 
 // Whether two rects are the same to a point.
-function near(a, b) {
-    return !!a && !!b && ['x', 'y', 'width', 'height'].every((key) => Math.abs(a[key] - b[key]) <= 1);
+function near(a, b, by = 1) {
+    return !!a && !!b && ['x', 'y', 'width', 'height'].every((key) => Math.abs(a[key] - b[key]) <= by);
 }
 
 // What a reading of the capsule (`capsuleNow`) says of the bar beside its clock, whose label changes width as the time
@@ -429,11 +429,27 @@ async function walk({
     // its parent places it, the test's own mods are opened as a person opens them, and the rest run as their work asks
     // for them.
     // The pages are read until the background mods' are among them.
+    // On the native host Notifications is a native mod, with no page: it runs where the bar's item counts the record
+    // seeded, which only the running owner of deckit/notifications sets.
     let launchedAtStart = [];
     const runsAtStart = (id) => launchedAtStart.some((url) => url.startsWith(`deckit://${id}.mod`));
+    const notificationsItem = async () => {
+        for (const each of await pages('about:blank')) {
+            const name = await each.evaluate(
+                `document.querySelector('.status-bar-item[data-item="notifications"]')?.getAttribute('aria-label')`
+            );
+            if (name) return name;
+        }
+        return null;
+    };
+    let notificationsRuns = false;
     await until(async () => {
         launchedAtStart = (await targets()).map(({ url }) => url);
-        return ['switcher', 'notifications', 'calendar', 'settings'].every(runsAtStart);
+        notificationsRuns =
+            host === 'swift'
+                ? (await notificationsItem()) === `Notifications, ${NOTED.length}`
+                : runsAtStart('notifications');
+        return notificationsRuns && ['switcher', 'calendar', 'settings'].every(runsAtStart);
     });
     check(
         'a background mod runs as the app starts',
@@ -442,8 +458,8 @@ async function walk({
     );
     check(
         'Notifications, the owner of deckit/notifications, runs as the app starts',
-        launchedAtStart.some((url) => url.startsWith('deckit://notifications.mod')),
-        launchedAtStart.join(' ')
+        notificationsRuns,
+        JSON.stringify({ item: await notificationsItem(), pages: launchedAtStart })
     );
     check(
         'a mod that is not a background mod does not run as the app starts',
@@ -4029,34 +4045,107 @@ async function walk({
         {
             // A press on the Notifications item runs its command, which stands the notification center under the item,
             // their right edges in line, 8 under the bar, as high as the record's two rows, and it takes the keyboard.
+            // On the native host Notifications is a native mod, with no page: a seat reads its views, panel windows of
+            // the mod's in its reading of the desktop, presses the item in the bar's panel window, and sends its keys
+            // to its key window, which a view is while it has the keyboard. The seat that presses is the one that
+            // reads.
+            const seated = () => sitting(home, 'notifications-reader', 'Notifications Reader');
+            let reader = host === 'swift' ? await seated() : null;
+            const rectOf = (line) => {
+                const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(line ?? '') ?? [];
+                return x === undefined ? null : { x: +x, y: +y, width: +width, height: +height };
+            };
+            const desktopRead = () => reader.as('read', 'desktop').split('\n');
+            const seatKey = (lines) =>
+                /\bkey (w\d+)/.exec(lines.find((line) => /^seat .*\(you\)$/.test(line)) ?? '')?.[1] ?? null;
+            // A panel window of a mod's, its edge after the mod where it has one.
+            const panelOf = (lines, mod) => {
+                const line = lines.find((each) => new RegExp(`^panel w\\d+ .* ${mod}(?: \\S+)? at `).test(each));
+                return line ? { id: line.split(' ')[1], rect: rectOf(line) } : null;
+            };
+            // The lines of a window's reading, `{ role, name, states, ref }` each.
+            const elementsOf = (id) =>
+                reader
+                    .as('read', 'window', id)
+                    .split('\n')
+                    .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?) (\S+)$/))
+                    .filter(Boolean)
+                    .map(([, role, name, states, ref]) => ({ role, name: name ?? '', states, ref }));
+            const viewSeen = () => {
+                const lines = desktopRead();
+                const view = panelOf(lines, 'notifications');
+                return view && { ...view, responder: seatKey(lines) === view.id };
+            };
+            // The bar's bottom and the item's right edge on the desktop, where the seat reads them.
+            const barSeen = () => {
+                const bar = panelOf(desktopRead(), 'status-bar');
+                const item =
+                    bar &&
+                    elementsOf(bar.id).find(({ role, name }) => role === 'button' && /^Notifications\b/.test(name));
+                const rect = item && rectOf(reader.as('read', 'node', item.ref).split('\n')[0]);
+                return (
+                    bar && rect && { bottom: bar.rect.y + bar.rect.height, right: rect.x + rect.width, ref: item.ref }
+                );
+            };
             const centerNow = async () =>
-                (await laidNow())
-                    .flatMap(({ stages }) => stages.flatMap(({ pages: laid }) => laid))
-                    .find(
-                        ({ opener, name }) =>
-                            opener.startsWith('deckit://notifications.mod') && /^deckit-window-/.test(name)
-                    ) ?? null;
+                reader
+                    ? viewSeen()
+                    : ((await laidNow())
+                          .flatMap(({ stages }) => stages.flatMap(({ pages: laid }) => laid))
+                          .find(
+                              ({ opener, name }) =>
+                                  opener.startsWith('deckit://notifications.mod') && /^deckit-window-/.test(name)
+                          ) ?? null);
             const centerPage = async () => {
                 for (const each of await pages('about:blank'))
                     if (await each.evaluate(`!!document.querySelector('.notifications-head')`)) return each;
                 return null;
             };
             const bell = async () => (await capsuleNow()).items.find(({ id }) => id === 'notifications') ?? null;
+            const seatRows = () => {
+                const view = viewSeen();
+                const options = view ? elementsOf(view.id).filter(({ role }) => role === 'option') : null;
+                return (
+                    options && {
+                        titles: options.map(({ name }) => name.split(', ')[0]),
+                        active: options.findIndex(({ states }) => /\[[^\]]*\bselected\b/.test(states)),
+                        high: options.reduce(
+                            (sum, { ref }) =>
+                                sum + (rectOf(reader.as('read', 'node', ref).split('\n')[0])?.height ?? 0),
+                            0
+                        ),
+                    }
+                );
+            };
+            // A key to the center: the seat's to its key window on the native host.
+            const centerKey = async (code, modifiers, keyCode) =>
+                reader
+                    ? reader.as('key', modifiers === META ? `Meta+${code}` : code)
+                    : (await centerPage())?.key(code, code, modifiers, keyCode);
+            const pressBell = async () => (reader ? reader.as('press', barSeen()?.ref) : pressItem('notifications'));
             const rowsNow = async () =>
-                (await centerPage())?.evaluate(`(() => ({
+                reader
+                    ? seatRows()
+                    : (await centerPage())?.evaluate(`(() => ({
                 titles: [...document.querySelectorAll('.notifications-rows .notifications-title')].map((node) => node.textContent),
                 active: [...document.querySelectorAll('.notifications-rows .notifications-item')].findIndex((node) => node.hasAttribute('data-active')),
                 high: [...document.querySelectorAll('.notifications-rows .notifications-item')].reduce((sum, node) => sum + node.getBoundingClientRect().height, 0),
                 empty: document.querySelector('.deckit-empty')?.textContent ?? null,
             }))()`);
             const bellAt = await bell();
-            await pressItem('notifications');
+            await pressBell();
             const centerOpened = await until(async () => {
                 const [now, bar, rows] = [await centerNow(), (await capsuleNow()).bar, await rowsNow()];
-                const right = bar && bellAt && bar.x + bellAt.x + bellAt.width;
+                const seen = reader && barSeen();
+                const right = reader ? seen?.right : bar && bellAt && bar.x + bellAt.x + bellAt.width;
+                const top = reader ? seen && seen.bottom + 8 : 60;
                 const high = rows && 4 + 32 + 4 + rows.high + 4 + 4;
-                const under = now && rows?.titles.length === 2 && { x: right - 360, y: 60, width: 360, height: high };
-                return under && near(now.rect, under) && now.responder && { rect: now.rect, under, rows };
+                const under = now &&
+                    right &&
+                    rows?.titles.length === 2 && { x: right - 360, y: top, width: 360, height: high };
+                // A height a seat reads is whole: each row's is rounded.
+                const close = near(now?.rect, under, reader ? 2 : 1);
+                return under && close && now.responder && { rect: now.rect, under, rows };
             }, 6000);
             check(
                 'a press on the Notifications item stands the center under it, as high as its rows, with the keyboard',
@@ -4067,12 +4156,11 @@ async function walk({
             );
             // Its keys: the arrows move along the rows from the first, Command-Delete removes the row they are on,
             // and Return runs the row's command on its sender and takes it away; the item counts what is left.
-            const center = await centerPage();
-            await center?.key('ArrowDown', 'ArrowDown', 0, 40);
+            await centerKey('ArrowDown', 0, 40);
             const onFirst = await until(async () => (await rowsNow())?.active === 0, 3000);
-            await center?.key('ArrowDown', 'ArrowDown', 0, 40);
+            await centerKey('ArrowDown', 0, 40);
             const moved = onFirst && (await until(async () => (await rowsNow())?.active === 1, 3000));
-            await center?.key('Backspace', 'Backspace', META, 8);
+            await centerKey('Backspace', META, 8);
             const removed = await until(
                 async () =>
                     (await rowsNow())?.titles.join() === NOTED[0][1] && (await bell())?.name === 'Notifications, 1',
@@ -4080,7 +4168,7 @@ async function walk({
             );
             const lower = await until(async () => {
                 const [now, rows] = [await centerNow(), await rowsNow()];
-                return now && rows && Math.abs(now.rect.height - (4 + 32 + 4 + rows.high + 4)) <= 1;
+                return now && rows && Math.abs(now.rect.height - (4 + 32 + 4 + rows.high + 4)) <= (reader ? 2 : 1);
             }, 4000);
             check(
                 'in the center the arrows move along the rows and Command-Delete removes one: the view is as high as what is left',
@@ -4094,7 +4182,7 @@ async function walk({
                     bell: await bell(),
                 })
             );
-            await center?.key('Enter', 'Enter', 0, 13);
+            await centerKey('Enter', 0, 13);
             const ranNoted = await until(async () => (await mark(joinsPage, 'noted')) === 'pressed', 6000);
             const emptied = await until(
                 async () => (await rowsNow())?.titles.length === 0 && (await bell())?.name === 'Notifications',
@@ -4107,21 +4195,34 @@ async function walk({
             );
             // A second press on the item puts it away; Escape does, and a press on a normal window, by the shell's
             // rule.
-            await pressItem('notifications');
+            await pressBell();
             const centerAway = await until(async () => !(await centerNow()), 4000);
-            await pressItem('notifications');
+            await pressBell();
             const centerAgain = await until(async () => (await centerNow())?.responder, 4000);
-            await (await centerPage())?.key('Escape', 'Escape', 0, 27);
+            await centerKey('Escape', 0, 27);
             const escaped = await until(async () => !(await centerNow()), 4000);
-            await pressItem('notifications');
+            await pressBell();
             const centerThird = await until(async () => (await centerNow())?.responder, 4000);
-            await probeWindow.press('#drop');
-            const taken = await until(async () => !(await centerNow()) && (await keyMod()) === 'window-probe', 4000);
+            // The seat presses the middle of the probe's window, a normal window, which becomes its key window.
+            const probeSeen = reader && desktopRead().find((line) => /^window w\d+ .* window-probe at /.test(line));
+            const probeRect = rectOf(probeSeen);
+            const probeMiddle = probeRect && [probeRect.x + probeRect.width / 2, probeRect.y + probeRect.height / 2];
+            if (reader) reader.as('press', probeMiddle?.map(Math.round).join(','));
+            else await probeWindow.press('#drop');
+            const taken = await until(
+                async () =>
+                    !(await centerNow()) &&
+                    (reader
+                        ? seatKey(desktopRead()) === probeSeen?.split(' ')[1]
+                        : (await keyMod()) === 'window-probe'),
+                4000
+            );
             check(
                 'a second press on the item puts the center away, and so do Escape and a press on a normal window',
                 centerAway && centerAgain && escaped && centerThird && taken,
                 JSON.stringify({ centerAway, centerAgain, escaped, centerThird, taken, key: await keyMod() })
             );
+            await reader?.leaves();
             // The clock says the time: a press on it runs nothing.
             const clockTakes = await (
                 await barPage()
@@ -4244,6 +4345,12 @@ async function walk({
             const quiet = (await systemNotifications()) === false;
             check("a run raises none of the system's notifications", quiet, JSON.stringify({ quiet }));
             if (quiet) {
+                reader = host === 'swift' ? await seated() : null;
+                // The toasts a seat reads, an `alert` each in the mod's view, named by its title and body.
+                const alerts = () => {
+                    const view = viewSeen();
+                    return view ? elementsOf(view.id).filter(({ role }) => role === 'alert') : [];
+                };
                 const toastsPage = async () => {
                     for (const each of await pages('about:blank'))
                         if (
@@ -4257,23 +4364,31 @@ async function walk({
                     `delete document.documentElement.dataset.posted; document.dispatchEvent(new CustomEvent('test-post', { detail: ${JSON.stringify(TOAST)} }))`
                 );
                 const toastStood = await until(async () => {
-                    const [now, toast] = [await centerNow(), await toastsPage()];
-                    const stage = await desktopLaid();
-                    const right = stage && stage.rect.width - 8;
+                    const [now, toast] = [await centerNow(), reader ? alerts()[0] : await toastsPage()];
+                    // The stage a seat reads is its desktop, `desktop <width>x<height>` the reading's first line.
+                    const wide = reader
+                        ? Number(/^desktop (\d+)x/.exec(desktopRead()[0])?.[1])
+                        : (await desktopLaid())?.rect.width;
+                    const right = wide && wide - 8;
+                    const top = reader ? (barSeen()?.bottom ?? NaN) + 8 : 60;
                     return (
                         now &&
                         toast &&
                         right &&
                         Math.abs(now.rect.x + now.rect.width - right) <= 1 &&
-                        Math.abs(now.rect.y - 60) <= 1 &&
+                        Math.abs(now.rect.y - top) <= 1 &&
                         now.rect.width === 360 &&
                         !now.responder && { rect: now.rect, right }
                     );
                 }, 8000);
                 const counted = await until(async () => /^Notifications, 1\b/.test((await bell())?.name ?? ''), 4000);
-                const toastSays = await (
-                    await toastsPage()
-                )?.evaluate(`document.querySelector('.notifications-item .notifications-title')?.textContent ?? null`);
+                const toastSays = reader
+                    ? (alerts()[0]?.name.split(', ')[0] ?? null)
+                    : await (
+                          await toastsPage()
+                      )?.evaluate(
+                          `document.querySelector('.notifications-item .notifications-title')?.textContent ?? null`
+                      );
                 check(
                     'a post stands as a toast at the top right of the stage, in a view that takes no keyboard, and the item counts it',
                     toastStood && counted && toastSays === TOAST.title && (await keyMod()) === keyBefore,
@@ -4287,7 +4402,8 @@ async function walk({
                         key: [keyBefore, await keyMod()],
                     })
                 );
-                await (await toastsPage())?.press('.notifications-item .notifications-title');
+                if (reader) reader.as('press', alerts()[0]?.ref);
+                else await (await toastsPage())?.press('.notifications-item .notifications-title');
                 const toastRan = await until(async () => (await mark(joinsPage, 'noted')) === TOAST.args.word, 6000);
                 const toastGone = await until(
                     async () => !(await centerNow()) && (await bell())?.name === 'Notifications',
@@ -4304,6 +4420,7 @@ async function walk({
                     })
                 );
             }
+            await reader?.leaves();
         }
         await show('window-probe');
 
