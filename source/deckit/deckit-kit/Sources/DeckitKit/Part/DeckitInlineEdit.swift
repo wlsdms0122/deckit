@@ -28,7 +28,7 @@ public struct DeckitInlineEdit: View {
             TextField(name, text: $draft)
                 .textFieldStyle(.plain)
                 .font(DeckitToken.body.font)
-                .read(role: "textbox", name: name, states: isFocused ? ["focused"] : [], value: draft)
+                .read(role: "textbox", name: name, value: draft)
                 .focused($isFocused)
                 .onSubmit { end(closing: false) }
                 .onExitCommand { isEditing = false }

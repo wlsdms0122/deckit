@@ -182,10 +182,36 @@ struct PartTests {
         ])
     }
 
+    @Test("an inline edit while editing reads as the page's field: a textbox by its name, focused, with its value")
+    func inlineEditReads() throws {
+        let surface = HostedSurface(
+            DeckitInlineEdit("Work", isEditing: .constant(true), name: "Space name") { _ in nil }
+        )
+        defer { surface.window.close() }
+        surface.window.orderFrontRegardless()
+        surface.window.makeKey()
+        Self.settle(surface.hosting)
+        let line = try #require(Self.items(Self.member(surface.reading.answer("outline({})"), "lines"))?.first)
+        #expect(Self.member(line, "role") == .string("textbox"))
+        #expect(Self.member(line, "name") == .string("Space name"))
+        #expect(Self.member(line, "states") == .array([.string("focused"), .string("value \"Work\"")]))
+        let client = try #require(surface.window.firstResponder as? NSTextInputClient)
+        client.insertText("Home", replacementRange: NSRange(location: NSNotFound, length: 0))
+        Self.settle(surface.hosting)
+        let typed = try #require(Self.items(Self.member(surface.reading.answer("outline({})"), "lines"))?.first)
+        #expect(Self.member(typed, "states") == .array([.string("focused"), .string("value \"Home\"")]))
+    }
+
     // MARK: - Private
     private static func colour(_ red: Double, _ green: Double, _ blue: Double) -> TokenColour {
         let channel = { (value: Double) in Double(String(format: "%.4f", value / 255)) ?? 0 }
         return TokenColour(red: channel(red), green: channel(green), blue: channel(blue), opacity: 1)
+    }
+
+    // The events sent so far handled and `view` laid out again.
+    private static func settle(_ view: NSView) {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        view.layoutSubtreeIfNeeded()
     }
 
     private static func window(_ view: NSView) -> NSWindow {
