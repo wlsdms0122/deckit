@@ -8,7 +8,8 @@
 import SwiftUI
 
 // The kit's listbox, as `ui.listbox` makes one: a row of `row` for each item, one of them picked, the item whose key is
-// `active`, laid in `columns` columns `spacing` apart. A press on a row, a seat's too, picks it and takes the focus;
+// `active`, laid in `columns` columns `spacing` apart. A press on a row, a seat's too, picks it, chooses it and takes
+// the focus, as the page's listbox chooses on the press;
 // while it holds the focus, the arrows step the pick, left and right by one and up and down by a row where there is
 // more than one column, a step past either end staying, Home and End take the first and last, and Return chooses the
 // one picked. It reads as a `listbox` named `name`,
@@ -83,6 +84,7 @@ public struct DeckitListbox<Item, Key: Hashable, Row: View>: View {
                         guard phase == .down else { return }
                         active = item[keyPath: key]
                         isFocused = true
+                        choose(item)
                     }
                 }
         }

@@ -12,22 +12,24 @@ import Testing
 @testable import DeckitKit
 
 // The parts that take a press themselves, a press sent to a window that is not key as a seat's press is: a listbox
-// row picked by it, and a presentation's backdrop closing the presentation. The window is ordered in, away from
-// every screen, and never made key.
+// row picked and chosen by it, and a presentation's backdrop closing the presentation. The window is ordered in, away
+// from every screen, and never made key.
 @Suite("Press")
 @MainActor
 struct PressTests {
     // MARK: - Public
-    @Test("a press sent on a listbox row picks it, read as selected")
+    @Test("a press sent on a listbox row picks it and chooses it, read as selected")
     func listboxRowPicked() throws {
         let picked = PickedKey()
+        var chosen: [String] = []
         let surface = HostedSurface(
             DeckitListbox(
                 ["One", "Two"],
                 key: \.self,
                 active: Binding(get: { picked.key }, set: { picked.key = $0 }),
                 name: "Spaces",
-                label: { $0 }
+                label: { $0 },
+                choose: { chosen.append($0) }
             ) { _, _ in
                 Color.clear.frame(height: 30)
             }
@@ -39,6 +41,7 @@ struct PressTests {
         Self.press(at: CGPoint(x: 40, y: 45), in: surface)
 
         #expect(picked.key == "Two")
+        #expect(chosen == ["Two"])
         let lines = try #require(Self.lines(surface))
         let selected = lines.filter { Self.member($0, "states") == .array([.string("selected")]) }
         #expect(selected.map { Self.member($0, "name") } == [.string("Two")])
