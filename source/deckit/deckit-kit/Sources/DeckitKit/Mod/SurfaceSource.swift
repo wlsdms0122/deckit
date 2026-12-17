@@ -40,6 +40,7 @@ final class SurfaceSource {
     private let view: NSView
     private let presentations: OpenPresentations
     private let wheel = SurfaceWheel()
+    private let dragRegions = SurfaceDragRegions()
     private var ticker: SurfaceTicker?
     private var changed = true
 
@@ -75,6 +76,9 @@ final class SurfaceSource {
                 .environment(\.surfaceWheel, wheel)
                 .onPreferenceChange(ReadParts.self) { parts in
                     MainActor.assumeIsolated { reading.update(parts) }
+                }
+                .onPreferenceChange(DragRegions.self) { [dragRegions] rects in
+                    MainActor.assumeIsolated { dragRegions.rects = rects }
                 }
             let hosting = SurfaceHostingView(rootView: AnyView(read))
             reading.view = hosting
@@ -165,6 +169,16 @@ final class SurfaceSource {
             NSApp.postEvent(made, atStart: false)
             return false
         }
+    }
+
+    // Whether `event`, an event the app put, is a press on a drag region of the content, which drags the window.
+    func drags(_ event: [JSONName: JSONValue]) -> Bool {
+        guard Self.text(event["type"]) == "down" else { return false }
+        return dragRegions.drags(
+            at: CGPoint(x: Self.number(event["x"]) ?? 0, y: Self.number(event["y"]) ?? 0),
+            button: Int(Self.number(event["button"]) ?? 0),
+            in: view
+        )
     }
 
     func end() {

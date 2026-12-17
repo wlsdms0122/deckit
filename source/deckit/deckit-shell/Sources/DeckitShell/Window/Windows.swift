@@ -340,12 +340,17 @@ public final class Windows {
             ])
             try? channels?.tell(page, on: Channels.ShellSurface.size, told)
         }
-        surface.onInput = { [weak self, weak page] event, seat in
+        surface.onInput = { [weak self, weak page, weak surface] event, seat in
             guard let channels = self?.channels, let page, !page.isGone else { return false }
             let told: JSONValue = .object(["id": .number(Double(id)), "seat": .string(seat), "event": event])
             let answer = try? await channels.ask(page, on: Channels.ShellSurface.input, told, timeout: 2)
-            guard case let .object(members)? = answer, case .bool(true)? = members["taken"] else { return false }
-            return true
+            guard case let .object(members)? = answer else { return false }
+            if case .bool(true)? = members["drags"] { surface?.drags() }
+            return members["taken"] == .bool(true)
+        }
+        surface.onMove = { [weak self, weak surface] move in
+            guard let self, let surface else { return }
+            desktop.move(holding: surface.view, move)
         }
         surface.onRead = { [weak self, weak page] call in
             guard let channels = self?.channels, let page, !page.isGone else { return nil }

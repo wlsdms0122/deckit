@@ -26,6 +26,8 @@ public final class SurfaceView: OverlaySurface, ReadPage {
     public var onInput: ((JSONValue, String) async -> Bool)?
     public var onUnhandled: ((NSEvent) -> Void)?
     public var onRead: ((String) async -> JSONValue?)?
+    // Each move of the window its content's drag regions ask, as the press follows the pointer.
+    public var onMove: ((PageMove) -> Void)?
     // The pid of the process that draws it, nil before one is known.
     public var drawer: pid_t? { carrier?.drawer }
     // Whether a layer context shows it, which the app has no picture of.
@@ -36,6 +38,8 @@ public final class SurfaceView: OverlaySurface, ReadPage {
     private let layerView = SurfaceLayerView()
     private var told: CGSize?
     private var toldScale: CGFloat?
+    private var press: SurfacePress?
+    private var dragging = false // whether the press drags its window
     private static let modifiers: [String: NSEvent.ModifierFlags] = [
         "alt": .option, "control": .control, "meta": .command, "shift": .shift
     ]
@@ -91,6 +95,14 @@ public final class SurfaceView: OverlaySurface, ReadPage {
         }
     }
 
+    // The press the primary button holds drags the window the surface is in, as its content answers of a press on a
+    // drag region: told begun where it went down, then as it follows the pointer. Nothing where no press is held.
+    public func drags() {
+        guard let press, !dragging else { return }
+        dragging = true
+        onMove?(.began(pressed: press.inView))
+    }
+
     public func reader(_ call: String) async -> JSONValue? {
         guard !isClosed, let onRead else { return nil }
         return await onRead(call)
@@ -139,6 +151,7 @@ public final class SurfaceView: OverlaySurface, ReadPage {
         default:
             guard let type = Self.pointers[event.type] else { return }
             let point = layerView.convert(event.locationInWindow, from: nil)
+            follow(event, at: point, seat: seat)
             told["type"] = .string(type)
             told["x"] = .number(Double(point.x))
             told["y"] = .number(Double(point.y))
@@ -170,6 +183,42 @@ public final class SurfaceView: OverlaySurface, ReadPage {
             guard let key, !taken else { return }
             self?.onUnhandled?(key)
         }
+    }
+
+    // The press of the primary button `event` makes, follows or lets go at `point`, by `seat`: a drag of the window
+    // once it drags.
+    private func follow(_ event: NSEvent, at point: CGPoint, seat: String) {
+        switch event.type {
+        case .leftMouseDown:
+            let onScreen = layerView.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+            press = SurfacePress(onScreen: onScreen, inView: point, isPut: seat != Desktop.local)
+            dragging = false
+
+        case .leftMouseDragged:
+            guard dragging else { return }
+            onMove?(.changed(by: moved(to: event, at: point)))
+
+        case .leftMouseUp:
+            defer {
+                press = nil
+                dragging = false
+            }
+            guard dragging else { return }
+            onMove?(.ended(by: moved(to: event, at: point)))
+
+        default:
+            break
+        }
+    }
+
+    // How far the pointer of `event`, at `point` in the surface, is from the press, down and to the right.
+    private func moved(to event: NSEvent, at point: CGPoint) -> CGPoint {
+        guard let press else { return .zero }
+        guard press.isPut else {
+            let onScreen = layerView.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+            return CGPoint(x: onScreen.x - press.onScreen.x, y: press.onScreen.y - onScreen.y)
+        }
+        return CGPoint(x: point.x - press.inView.x, y: point.y - press.inView.y)
     }
 
     private func show() {

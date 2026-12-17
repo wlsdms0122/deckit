@@ -58,7 +58,8 @@ public final class ShellWindows {
         }
     }
 
-    // `surface-input`: the event put into the window's content, answered with whether a key down was taken.
+    // `surface-input`: the event put into the window's content, answered with whether a key down was taken and
+    // whether it is a press on a drag region of the content, which drags the window.
     // `surface-read`: what the reader of the window's content answers a call, null where nothing reads it.
     func asked(_ channel: String, _ body: JSONValue) -> JSONValue? {
         switch channel {
@@ -66,7 +67,10 @@ public final class ShellWindows {
             guard case let .object(members) = body, case let .number(number)? = members["id"],
                 case let .object(event)? = members["event"]
             else { return .object(["taken": .bool(false)]) }
-            return .object(["taken": .bool(window(of: Int(number))?.input(Int(number), event) ?? false)])
+            let window = window(of: Int(number))
+            let drags = window?.drags(Int(number), event) ?? false
+            let taken = window?.input(Int(number), event) ?? false
+            return .object(["taken": .bool(taken), "drags": .bool(drags)])
 
         case Channels.ShellSurface.read.name:
             guard case let .object(members) = body, case let .number(number)? = members["id"],

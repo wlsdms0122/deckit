@@ -156,7 +156,7 @@ public final class Attach {
         self.principals = principals
         let allowSurface: Overlay.AllowSurface = { page, name, onOpen in Self.allowSurface(page, name, onOpen) }
         weak var moves: Desktop?
-        let took = Self.taking(read) { view, move in moves.map { desktop in Self.move(desktop, view, move) } }
+        let took = Self.taking(read) { view, move in moves.map { desktop in desktop.move(holding: view, move) } }
         let overlay = Overlay(allowSurface: allowSurface)
         overlay.took = took
         let state = KeptState(folder: Self.name)
@@ -398,23 +398,6 @@ public final class Attach {
         guard let page = page as? ModPage else { return false }
         page.allowSurface(name) { surface in onOpen(surface) }
         return true
-    }
-
-    // The move `move` of the window whose content holds `view` on `desktop`, in its points from the press.
-    private static func move(_ desktop: Desktop, _ view: NSView, _ move: PageMove) {
-        switch move {
-        case let .began(pressed):
-            desktop.move(holding: view, .began, by: Point(x: 0, y: 0), pressed: Point(x: pressed.x, y: pressed.y))
-
-        case let .changed(by):
-            desktop.move(holding: view, .changed, by: Point(x: by.x, y: by.y))
-
-        case let .ended(by):
-            desktop.move(holding: view, .ended, by: Point(x: by.x, y: by.y))
-
-        case .doubleClick:
-            desktop.doubleClick(holding: view)
-        }
     }
 
     // Each mod's page the shell takes, once: what the readers of the page and its documents seal is told to `read`,

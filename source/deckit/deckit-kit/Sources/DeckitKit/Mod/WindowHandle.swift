@@ -122,6 +122,12 @@ public final class WindowHandle {
         return source.input(event)
     }
 
+    // Whether `event`, put into its surface `surface`, is a press on a drag region of the content.
+    func drags(_ surface: Int, _ event: [JSONName: JSONValue]) -> Bool {
+        guard let source = source(of: surface), !isClosed else { return false }
+        return source.drags(event)
+    }
+
     // What the reader of its surface `surface` answers `call`, one of a page reader's calls; nil where nothing reads
     // it.
     func read(_ surface: Int, _ call: String) -> JSONValue? {

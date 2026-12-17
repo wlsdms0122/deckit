@@ -7,6 +7,7 @@
 
 import AppKit
 import IOSurface
+import DeckitWeb
 import Testing
 @testable import DeckitShell
 
@@ -75,7 +76,51 @@ struct SurfaceViewTests {
         #expect(numbers == [0, 1, 2, 2])
     }
 
+    @Test("a press its content answers on a drag region moves the window by the drag from it, until let go")
+    func dragsWindow() throws {
+        // Given
+        let sut = SurfaceView(id: 3, carrier: nil) { _, _ in }
+        let view = sut.view
+        view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+        var moves: [PageMove] = []
+        sut.onMove = { moves.append($0) }
+
+        // When
+        view.mouseDown(with: try Self.mouse(.leftMouseDown, x: 10, y: 50))
+        view.mouseDragged(with: try Self.mouse(.leftMouseDragged, x: 20, y: 50))
+        sut.drags()
+        view.mouseDragged(with: try Self.mouse(.leftMouseDragged, x: 40, y: 30))
+        view.mouseUp(with: try Self.mouse(.leftMouseUp, x: 45, y: 30))
+        view.mouseDragged(with: try Self.mouse(.leftMouseDragged, x: 60, y: 30))
+        sut.drags()
+
+        // Then
+        #expect(
+            moves == [
+                .began(pressed: CGPoint(x: 10, y: 50)),
+                .changed(by: CGPoint(x: 30, y: 20)),
+                .ended(by: CGPoint(x: 35, y: 20))
+            ]
+        )
+    }
+
     // MARK: - Private
+    private static func mouse(_ type: NSEvent.EventType, x: Double, y: Double) throws -> NSEvent {
+        try #require(
+            NSEvent.mouseEvent(
+                with: type,
+                location: CGPoint(x: x, y: y),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+        )
+    }
+
     // An IOSurface of BGRA pixels at `width` by `height`, each `pixel`.
     private static func surface(width: Int, height: Int, pixel: [UInt8]) -> IOSurfaceRef? {
         let properties: [CFString: Any] = [
