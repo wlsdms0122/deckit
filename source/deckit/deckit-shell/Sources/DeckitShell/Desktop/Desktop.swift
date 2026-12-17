@@ -249,6 +249,7 @@ public final class Desktop {
     private var laidChildren: [Child] = [] // back to front, as last laid
     // The window a drag moves, the frame it had at the press, and where the press was in that frame.
     private var moving: (id: Int, from: Rect, grab: Point)?
+    private var movingFloating: (id: Int, from: Rect)? // the overlay window a drag moves and its frame at the press
     private let clock: any DesktopClock
     private var drawing = Drawing<Int>()
     private(set) var dialogs = Dialogs<Int, Int>() // the dialogs up, by window
@@ -1115,6 +1116,44 @@ public final class Desktop {
         floating.first { $0.id == id }
     }
 
+    // The overlay window whose content or page is `page`, or nil.
+    func floatingAt(_ page: any StagePage) -> Int? {
+        floating.first { one in one.content === page || one.page === page }?.id
+    }
+
+    // The normal or overlay window whose content holds `view`, or nil.
+    private func holderOf(_ view: NSView) -> Int? {
+        if let window = windows.values.first(where: { window in holds(window.content, view) }) { return window.id }
+        return floating.first { one in holds(one.content, view) || holds(one.page, view) }?.id
+    }
+
+    // The seat whose press is held in the page holding `view`, the local one where none is.
+    private func seatPressing(_ view: NSView) -> String {
+        hands.first { _, hand in hand.down.map { down in holds(down.page, view) } ?? false }?.key ?? Self.local
+    }
+
+    // Whether `view` is in `page` or in the overlay over it, a document of its own beside the page.
+    private func holds(_ page: (any StagePage)?, _ view: NSView) -> Bool {
+        guard let page else { return false }
+        if view.isDescendant(of: page.view) { return true }
+
+        return overlay.surfaceOver(page).map { surface in view.isDescendant(of: surface.view) } ?? false
+    }
+
+    // A drag of overlay window `id` `by` from the press, which moves it, the frame it is left at kept. Answers whether
+    // `id` is an overlay window.
+    private func moved(floating id: Int, _ phase: Phase, by: Point) -> Bool {
+        guard let one = floatingOf(id) else { return false }
+        if phase == .began { movingFloating = (id, one.frame) }
+        guard let from = movingFloating, from.id == id, phase != .began else { return true }
+        one.frame = Rect(x: from.from.x + by.x, y: from.from.y + by.y, size: from.from.size)
+        machine.place(id, at: one.frame)
+        guard phase == .ended else { return true }
+        movingFloating = nil
+        if let name = one.name { keep(one.frame, of: one.mod, name, level: Self.floatingLevel) }
+        return true
+    }
+
     // The page the floating window `id` shows and the window's frame, or nil.
     // The overlay window that holds `page`: none while a normal or panel window has it, else the first opened.
     private func holderOf(_ page: any StagePage) -> Floating? {
@@ -1404,6 +1443,7 @@ extension Desktop: FrameHand {
     // the pointer at a side of the tile area, a resizable window takes the tile there, which DropMark shows over the
     // windows while the pointer is there; otherwise it is left where its title bar can be reached.
     public func move(_ id: Int, _ phase: Phase, by: Point, pressed: Point? = nil, seat: String = Desktop.local) {
+        if moved(floating: id, phase, by: by) { return }
         guard let window = windows[id], !manager.isMinimized(seat, id), let from = manager.frameOf(id) else {
             return
         }
@@ -1474,6 +1514,19 @@ extension Desktop: FrameHand {
             manager.setFrame(by: seat, id, Layout.kept(frame, desktop: area, bar: window.bar.height))
             if phase == .ended { remember(id) }
         }
+    }
+
+    // A drag of the drag regions of the content holding `view`, a normal or overlay window's, pressed at `pressed` in
+    // the view, `by` from the press, by the seat whose press is held in it, the local one where none is.
+    public func move(holding view: NSView, _ phase: Phase, by: Point, pressed: Point? = nil) {
+        guard let id = holderOf(view) else { return }
+        move(id, phase, by: by, pressed: pressed, seat: seatPressing(view))
+    }
+
+    // A double click on the drag regions of the content holding `view`: its title bar's, for a normal window.
+    public func doubleClick(holding view: NSView) {
+        guard let id = holderOf(view), windows[id] != nil else { return }
+        doubleClick(id, by: seatPressing(view))
     }
 
     // A double click on its title bar does what the person set it to, where the window's button for it acts.
