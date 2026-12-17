@@ -1098,8 +1098,10 @@ public final class Desktop {
             if fronts[key] == nil { pages.append(key) }
             fronts[key] = (page, one.frame, window.id)
         }
-        var spreads: [ObjectIdentifier: Rect] = [:] // the pages whose front window is a panel window, over the stage
+        // The pages whose front window is a panel window, and each panel's content, over the stage.
+        var spreads: [ObjectIdentifier: Rect] = [:]
         for (panel, frame) in panelsStanding() {
+            if let content = panel.content { spreads[ObjectIdentifier(content)] = Rect(x: 0, y: 0, size: stage.size) }
             guard let page = panel.page, fronts[ObjectIdentifier(page)] == nil,
                 !childPages.contains(ObjectIdentifier(page))
             else { continue }
