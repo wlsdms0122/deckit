@@ -163,9 +163,14 @@ public final class Windows {
         return id.map { id in (id, place?.frame) }
     }
 
-    // A press in `page` is a press on its window.
+    // A press in `page` is a press on its window, or in its panel window where the window is one.
     func pressed(_ page: any Page) {
-        if let window = windowOf(page) { desktop.press(window.id) }
+        guard let window = windowOf(page) else { return }
+        if desktop.panel(window.id) != nil {
+            desktop.pressPanel(window.id)
+        } else {
+            desktop.press(window.id)
+        }
     }
 
     // Whose a page that asks a dialog is: the mod whose page shows it as a web page, apart or laid in it, or the mod
