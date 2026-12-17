@@ -15,7 +15,8 @@ import DeckitWire
 public final class ShellApps {
     // MARK: - Property
     private unowned let handle: DeckitHandle
-    private var listeners: [() -> Void] = []
+    private var listeners: [Int: () -> Void] = [:]
+    private var next = 0
     private var isWatched = false
 
     // MARK: - Initializer
@@ -27,13 +28,13 @@ public final class ShellApps {
     // `apps-changed`: what `list` or `recent` answers changed, each listener told, answered with nothing.
     func asked(_ channel: String, _ body: JSONValue) -> JSONValue? {
         guard channel == Channels.ShellApps.changed.name else { return nil }
-        for listener in listeners { listener() }
+        for id in listeners.keys.sorted() { listeners[id]?() }
         return .null
     }
 
     // What it heard, let go as the lifecycle ends.
     func end() {
-        listeners = []
+        listeners = [:]
     }
 
     // MARK: - Public
@@ -75,14 +76,18 @@ public final class ShellApps {
         return icon
     }
 
-    // `listener` hears each change of what `list` or `recent` answers, with nothing said of it, until the lifecycle
-    // ends.
-    public func onChange(_ listener: @escaping () -> Void) async throws {
+    // `listener` hears each change of what `list` or `recent` answers, with nothing said of it, until the off it
+    // returns lets it go or the lifecycle ends.
+    @discardableResult
+    public func onChange(_ listener: @escaping () -> Void) async throws -> Off {
         if !isWatched {
             _ = try await handle.ask(Channels.ShellApps.watch, [:])
             isWatched = true
         }
-        listeners.append(listener)
+        next += 1
+        let id = next
+        listeners[id] = listener
+        return Off { [weak self] in self?.listeners[id] = nil }
     }
 
     // MARK: - Private
