@@ -158,6 +158,9 @@ final class ModFixture: NativeMod {
         case "apps":
             try await apps(shell, deckit)
 
+        case "spaces":
+            try await spaces(shell, deckit)
+
         default:
             break
         }
@@ -222,6 +225,28 @@ final class ModFixture: NativeMod {
         try await records.set("icon", .string(try await shell.mods.icon("b")))
         try await records.set("recent", .array(try await shell.mods.recent().map { .string($0) }))
         try await records.set("apps", .array(try await shell.mods.list().map { .string($0.id) }))
+    }
+
+    private func spaces(_ shell: ShellHandle, _ deckit: DeckitHandle) async throws {
+        let records = deckit.storage.records
+        var changes = 0
+        try await shell.spaces.onChange {
+            changes += 1
+            let kept = changes
+            Task { try? await records.set("changes", .number(Double(kept))) }
+        }
+        try await shell.spaces.add("Three")
+        try await shell.spaces.rename("b", "Two")
+        try await shell.spaces.setBackground("b", nil)
+        try await shell.spaces.reorder(["b", "a"])
+        try await shell.spaces.moveWindow(4, "b")
+        try await shell.spaces.go("b")
+        try await shell.spaces.remove("b")
+        let size = try await shell.spaces.size()
+        try await records.set("size", .array([.number(size.width), .number(size.height)]))
+        let spaces = try await shell.spaces.list()
+        try await records.set("windows", .array(spaces.flatMap(\.windows).map { .number(Double($0.id)) }))
+        try await records.set("spaces", .array(spaces.map { .string("\($0.id) \($0.name) \($0.seats)") }))
     }
 
     // What `body` answered, or the kind of its refusal.
