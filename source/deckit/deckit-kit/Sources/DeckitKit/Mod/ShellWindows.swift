@@ -30,6 +30,9 @@ public final class ShellWindows {
         case Channels.ShellWindow.closed.name:
             open.removeValue(forKey: Int(number))?.closed()
 
+        case Channels.ShellWindow.state.name:
+            open[Int(number)]?.told(members)
+
         case Channels.ShellSurface.size.name:
             guard case let .number(width)? = members["width"], case let .number(height)? = members["height"],
                 case let .number(scale)? = members["scale"]
