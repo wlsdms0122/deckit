@@ -153,12 +153,12 @@ final class SurfaceReading {
     }
 
     // What has the focus of the window `view` is in: the pressable part that holds it, else the innermost of `parts`
-    // its first responder's middle is in, and for a field, what its text editor selects.
+    // the middle of its first responder is in where that is a text editor, and for a field, what the editor selects.
     private func focus(in parts: [ReadPart]) -> ReadFocus? {
         if let held = parts.first(where: \.focused) {
             return ReadFocus(number: held.number, selection: nil, caret: nil, selected: [])
         }
-        guard let view, let responder = view.window?.firstResponder as? NSView, responder !== view,
+        guard let view, let responder = view.window?.firstResponder as? NSTextView,
             responder.isDescendant(of: view)
         else { return nil }
         let shown = placed(view.convert(responder.visibleRect, from: responder), in: view)
@@ -167,7 +167,8 @@ final class SurfaceReading {
             .filter({ $0.role != Self.text && $0.frame.contains(middle) })
             .min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
         else { return nil }
-        guard let editor = responder as? NSTextView, Self.fields.contains(part.role) else {
+        let editor = responder
+        guard Self.fields.contains(part.role) else {
             return ReadFocus(number: part.number, selection: nil, caret: nil, selected: [])
         }
         let selection = editor.selectedRange()

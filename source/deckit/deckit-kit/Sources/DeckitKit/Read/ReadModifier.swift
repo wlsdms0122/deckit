@@ -8,17 +8,13 @@
 import SwiftUI
 
 // A view marked as a part a seat reads, with its role, name and state words: its number is kept as long as the view
-// is, its frame is measured in the surface's coordinate space, and the parts its content marks are held in it. A
-// `text` part, read with no ref, takes a number below zero, so the parts with refs keep theirs in a row.
+// is, its frame is measured in the surface's coordinate space, and the parts its content marks are held in it.
 struct ReadModifier: ViewModifier {
     // MARK: - Property
-    private static var last = 0
-    private static var lastText = 0
-
     let role: String
     let name: String
     let states: [String]
-    @State private var number: Int
+    @StateObject private var number: ReadNumber
     @Environment(\.readParent) private var parent
     @Environment(\.readFocused) private var focused
 
@@ -27,13 +23,13 @@ struct ReadModifier: ViewModifier {
         self.role = role
         self.name = name
         self.states = states
-        _number = State(initialValue: Self.next(role))
+        _number = StateObject(wrappedValue: ReadNumber(role: role))
     }
 
     // MARK: - Public
     func body(content: Content) -> some View {
         content
-            .environment(\.readParent, number)
+            .environment(\.readParent, number.value)
             .environment(\.readFocused, false)
             .background(
                 GeometryReader { proxy in
@@ -41,7 +37,7 @@ struct ReadModifier: ViewModifier {
                         key: ReadParts.self,
                         value: [
                             ReadPart(
-                                number: number,
+                                number: number.value,
                                 role: role,
                                 name: name,
                                 states: states,
@@ -53,15 +49,5 @@ struct ReadModifier: ViewModifier {
                     )
                 }
             )
-    }
-
-    // MARK: - Private
-    private static func next(_ role: String) -> Int {
-        guard role != SurfaceReading.text else {
-            lastText -= 1
-            return lastText
-        }
-        last += 1
-        return last
     }
 }
