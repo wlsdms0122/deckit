@@ -36,6 +36,11 @@ struct NativeRunTests {
         Permission(id: "system.clipboard-write", name: "Clipboard Write", description: "to test"),
         Permission(id: "system.notifications", name: "Notifications", description: "to test")
     ]
+    // The permissions of the shell's channels the kit's mod asks for.
+    private static let shellPermissions = [
+        Permission(id: "deckit.panel-windows", name: "Panel Windows", description: "to test"),
+        Permission(id: "deckit.seats", name: "Seats", description: "to test")
+    ]
 
     private let root = FileManager.default.temporaryDirectory.appending(path: "native-run-tests-\(UUID().uuidString)")
     private let core = Core()
@@ -489,6 +494,106 @@ struct NativeRunTests {
         await maker.endAll()
     }
 
+    @Test("a mod made with the kit opens a panel under an anchor and one at a place, moves it and hears its state")
+    func kitPanels() async throws {
+        // Given
+        let sut = try await runner(["s": "kit panels"], asking: ["s": ["deckit.panel-windows"]])
+        let records = Records(core: core, passage: passage, identity: identity)
+        let setup = Setup(passage: passage, identity: identity)
+        setup.stack(Layer(name: "shell"))
+        var opened: [String: [JSONName: JSONValue]] = [:]
+        var opener: (any Page)?
+        var toggled: [[JSONName: JSONValue]] = []
+        var resized: [[JSONName: JSONValue]] = []
+        try passage.layerChannels.answer(Channels.ShellWindow.open) { payload, page in
+            guard case let .string(name)? = payload["name"] else { return .null }
+            opened[name] = payload
+            opener = page
+            return .object(["id": .number(name == "placed" ? 8 : 7), "surface": .string("deckit-window-\(name)")])
+        }
+        try passage.layerChannels.hear(Channels.ShellWindow.close) { _, _ in }
+        try passage.layerChannels.hear(Channels.ShellWindow.toggle) { payload, _ in toggled.append(payload) }
+        try passage.layerChannels.hear(Channels.ShellWindow.resize) { payload, _ in resized.append(payload) }
+
+        // When
+        try await sut.launch("s")
+        _ = try await record("s", "panel", .number(8))
+        try await until { !resized.isEmpty }
+        let page = try #require(opener)
+        let room: JSONValue = .object(["width": .number(120), "height": .number(24)])
+        let shown: JSONValue = .object(["id": .number(8), "shown": .bool(true), "key": .bool(true), "room": .null])
+        let resigned: JSONValue = .object(["id": .number(8), "shown": .bool(true), "key": .bool(false), "room": room])
+        try passage.layerChannels.tell(page, on: Channels.ShellWindow.state, shown)
+        try passage.layerChannels.tell(page, on: Channels.ShellWindow.state, resigned)
+        try passage.layerChannels.tell(page, on: Channels.ShellWindow.closed, .object(["id": .number(8)]))
+        let events: JSONValue = .array(["didAppear", "didResignKey", "didChangeRoom", "didClose"].map(JSONValue.string))
+        _ = try await record("s", "events", events)
+        try await sut.quit("s")
+
+        // Then
+        let anchored = try #require(opened["anchored"])
+        let placed = try #require(opened["placed"])
+        #expect(anchored["level"] == .string("panel"))
+        #expect(anchored["anchor"] == .object(["mod": .string("o"), "id": .string("slot")]))
+        #expect(anchored["activates"] == .bool(false))
+        #expect(anchored["place"] == nil)
+        #expect(placed["place"] == .string("top-right"))
+        #expect(placed["activates"] == .bool(true))
+        #expect(placed["anchor"] == nil)
+        #expect(toggled == [["id": .number(8)], ["id": .number(8)]])
+        #expect(resized == [["id": .number(8), "width": .number(320), "height": .number(200)]])
+        withExtendedLifetime((records, setup)) {}
+        await sut.end()
+        await maker.endAll()
+    }
+
+    @Test("a mod made with the kit lists the seats, follows one and hears a change of who sits")
+    func kitSeats() async throws {
+        // Given
+        let sut = try await runner(["s": "kit seats"], asking: ["s": ["deckit.seats"]])
+        let records = Records(core: core, passage: passage, identity: identity)
+        let setup = Setup(passage: passage, identity: identity)
+        setup.stack(Layer(name: "shell"))
+        var watcher: (any Page)?
+        var followed: [JSONValue?] = []
+        let seats: JSONValue = .array(["a", "b"].map { id in
+            .object([
+                "id": .string(id),
+                "name": .string("Seat \(id)"),
+                "colour": .string("#336699"),
+                "idle": .bool(false),
+                "following": .bool(false)
+            ])
+        })
+        try passage.layerChannels.answer(Channels.ShellSeats.read) { _, _ in .object(["seats": seats]) }
+        try passage.layerChannels.answer(Channels.ShellSeats.watch) { _, page in
+            watcher = page
+            return .null
+        }
+        try passage.layerChannels.answer(Channels.ShellSeats.follow) { payload, _ in
+            followed.append(payload["seat"])
+            return .bool(true)
+        }
+
+        // When
+        try await sut.launch("s")
+        let listed = try await record("s", "seats")
+        let page = try #require(watcher)
+        _ = try await passage.layerChannels.ask(page, on: Channels.ShellSeats.changed)
+        let changes = try await record("s", "changes", .number(1))
+        let follows = try await record("s", "followed")
+        try await sut.quit("s")
+
+        // Then
+        #expect(listed == .array([.string("a"), .string("b")]))
+        #expect(changes == .number(1))
+        #expect(follows == .bool(true))
+        #expect(followed == [.string("b")])
+        withExtendedLifetime((records, setup)) {}
+        await sut.end()
+        await maker.endAll()
+    }
+
     @Test("a mod made with the kit renders its SwiftUI view over the frames carrier, held by the app at its size")
     func kitFrames() async throws {
         // Given
@@ -756,7 +861,8 @@ struct NativeRunTests {
             ship: reaching.map { id in ShippedMod(folder: shipped.appending(path: id), system: true) },
             sources: [sources],
             api: try #require(Version("1.0.0")),
-            permissions: [MainProcess.permission] + Self.machinePermissions + WebPages.permissions,
+            permissions: [MainProcess.permission] + Self.machinePermissions + Self.shellPermissions
+                + WebPages.permissions,
             fields: [NativeMaking.field]
         )
         _ = try await core.installShipped()

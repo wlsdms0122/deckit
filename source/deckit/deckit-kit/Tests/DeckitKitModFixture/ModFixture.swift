@@ -19,7 +19,11 @@ import DeckitKit
 // or it calls its web session `main` on the address its second argument names and its downloads, keeping what each
 // answered, or the kind it was refused with, in the record `web`, or "none" where it has no `web`, and a download it
 // is told of in `told` (web), or, where the shell is stacked, it opens the window `main` as it attaches and keeps its
-// id in the record `window` (windows), or a window `main` that shows a SwiftUI view of `colour` (frames).
+// id in the record `window` (windows), or a window `main` that shows a SwiftUI view of `colour` (frames), or two panels
+// as it attaches, one under the anchor `slot` of `o` that does not activate, the other at `top-right`, toggled twice
+// and resized to 320 by 200, the events the placed one hears kept in the record `events` and its id in `panel`
+// (panels), or it watches the seats, counting each change in the record `changes`, keeps whether it follows the seat
+// `b` in `followed` and the ids of who sits in `seats` (seats).
 final class ModFixture: NativeMod {
     // MARK: - Property
     // The colour the frames mode shows, whose BGRA bytes are 0x20, 0x40, 0xC0, 0xFF.
@@ -136,11 +140,22 @@ final class ModFixture: NativeMod {
     }
 
     override func attach(_ shell: ShellHandle, _ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {
-        guard mode == "windows" || mode == "frames" else { return }
-        let content: WindowContent = mode == "frames" ? .view(AnyView(Self.colour)) : .appKit(NSView())
-        let options = WindowOptions(name: "main", title: "Main", content: content)
-        let window = try await shell.windows.open(options)
-        try await deckit.storage.records.set("window", .number(Double(window.id)))
+        switch mode {
+        case "windows", "frames":
+            let content: WindowContent = mode == "frames" ? .view(AnyView(Self.colour)) : .appKit(NSView())
+            let options = WindowOptions(name: "main", title: "Main", content: content)
+            let window = try await shell.windows.open(options)
+            try await deckit.storage.records.set("window", .number(Double(window.id)))
+
+        case "panels":
+            try await panels(shell, deckit)
+
+        case "seats":
+            try await seats(shell, deckit)
+
+        default:
+            break
+        }
     }
 
     override func stop() async {
@@ -148,6 +163,42 @@ final class ModFixture: NativeMod {
     }
 
     // MARK: - Private
+    private func panels(_ shell: ShellHandle, _ deckit: DeckitHandle) async throws {
+        let records = deckit.storage.records
+        let anchored = WindowOptions(
+            name: "anchored",
+            level: "panel",
+            anchor: WindowAnchor(mod: "o", id: "slot"),
+            activates: false,
+            content: .appKit(NSView())
+        )
+        let placed = WindowOptions(name: "placed", level: "panel", place: "top-right", content: .appKit(NSView()))
+        _ = try await shell.windows.open(anchored)
+        let window = try await shell.windows.open(placed)
+        var events: [Value] = []
+        window.onEvent = { event in
+            events.append(.string(String(describing: event)))
+            let kept = events
+            Task { try? await records.set("events", .array(kept)) }
+        }
+        try window.toggle()
+        try window.toggle()
+        try window.resize(width: 320, height: 200)
+        try await records.set("panel", .number(Double(window.id)))
+    }
+
+    private func seats(_ shell: ShellHandle, _ deckit: DeckitHandle) async throws {
+        let records = deckit.storage.records
+        var changes = 0
+        try await shell.seats.watch {
+            changes += 1
+            let kept = changes
+            Task { try? await records.set("changes", .number(Double(kept))) }
+        }
+        try await records.set("followed", .bool(try await shell.seats.follow("b")))
+        try await records.set("seats", .array(try await shell.seats.list().map { .string($0.id) }))
+    }
+
     // What `body` answered, or the kind of its refusal.
     private func attempt(_ body: () async throws -> Value) async -> Value {
         do {
