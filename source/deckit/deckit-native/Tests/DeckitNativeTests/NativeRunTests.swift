@@ -613,7 +613,7 @@ struct NativeRunTests {
     @Test("a mod made with the kit lists the apps, opens and quits one, asks an icon and hears a change of them")
     func kitApps() async throws {
         // Given
-        let sut = try await runner(["s": "kit apps"], asking: ["s": ["deckit.mods"]])
+        let sut = try await runner(["s": "kit apps"], reaching: ["s"], asking: ["s": ["deckit.mods"]])
         let records = Records(core: core, passage: passage, identity: identity)
         let setup = Setup(passage: passage, identity: identity)
         setup.stack(Layer(name: "shell"))
