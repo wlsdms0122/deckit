@@ -223,6 +223,7 @@ final class ModFixture: NativeMod {
         try await shell.mods.open("b")
         try await shell.mods.quit("b")
         try await records.set("icon", .string(try await shell.mods.icon("b")))
+        try await records.set("active", .bool(try await shell.active()))
         try await records.set("recent", .array(try await shell.mods.recent().map { .string($0) }))
         try await records.set("apps", .array(try await shell.mods.list().map { .string($0.id) }))
     }

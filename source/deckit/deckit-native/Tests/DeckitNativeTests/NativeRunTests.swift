@@ -611,7 +611,7 @@ struct NativeRunTests {
         await maker.endAll()
     }
 
-    @Test("a mod made with the kit lists the apps, opens and quits one, asks an icon and hears a change of them")
+    @Test("a mod made with the kit lists the apps, opens and quits one, asks an icon and whether the app is in front")
     func kitApps() async throws {
         // Given
         let sut = try await runner(["s": "kit apps"], reaching: ["s"], asking: ["s": ["deckit.mods"]])
@@ -636,6 +636,7 @@ struct NativeRunTests {
             if case let .string(id)? = payload["id"] { return .string("icon-\(id)") }
             return .string("")
         }
+        try passage.layerChannels.answer(Channels.ShellKey.active) { _, _ in .bool(true) }
         try passage.layerChannels.answer(Channels.ShellApps.open) { payload, _ in
             asked.append("open \(payload["id"] ?? .null)")
             return .null
@@ -657,6 +658,7 @@ struct NativeRunTests {
         let changes = try await record("s", "changes", .number(1))
         let recent = try await record("s", "recent")
         let icon = try await record("s", "icon")
+        let active = try await record("s", "active")
         try await sut.quit("s")
 
         // Then
@@ -664,6 +666,7 @@ struct NativeRunTests {
         #expect(changes == .number(1))
         #expect(recent == .array([.string("b")]))
         #expect(icon == .string("icon-b"))
+        #expect(active == .bool(true))
         #expect(asked == ["open \(JSONValue.string("b"))", "quit \(JSONValue.string("b"))"])
         withExtendedLifetime((records, setup)) {}
         await sut.end()

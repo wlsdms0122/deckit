@@ -7,12 +7,14 @@
 
 import Foundation
 import Deck
+import DeckitWire
 
 // `shell`, what a native mod's attach is handed where the app stacks the shell over deckit: its windows, seats and
-// theme, its apps and its spaces.
+// theme, its apps and its spaces, and whether the app is in front.
 @MainActor
 public final class ShellHandle {
     // MARK: - Property
+    private unowned let handle: DeckitHandle
     public let windows: ShellWindows
     public let seats: ShellSeats
     public let theme: ShellTheme
@@ -21,6 +23,7 @@ public final class ShellHandle {
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?) {
+        self.handle = handle
         let theme = ShellTheme(handle)
         self.theme = theme
         windows = ShellWindows(handle, carrier: carrier, theme: theme)
@@ -47,5 +50,13 @@ public final class ShellHandle {
         mods.end()
         spaces.end()
         theme.end()
+    }
+
+    // MARK: - Public
+    // Whether the app is in front, as `shell.active` answers: one of its windows has the keyboard.
+    public func active() async throws -> Bool {
+        let answer = try await handle.ask(Channels.ShellKey.active, [:])
+        guard case let .bool(active) = answer else { return false }
+        return active
     }
 }
