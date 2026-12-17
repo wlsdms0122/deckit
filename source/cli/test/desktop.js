@@ -2461,9 +2461,9 @@ function anchoredChecks({ ANCHOR, ANCHORED }, check) {
 }
 
 // The anchors the desktop keeps (desktop/main), over the stand-ins, on a stage 1200 by 800 under a bar 28 high: each
-// on the stage where its window's content is, gone with its window; and a view under one: standing nowhere until its
-// anchor is told, then under it, over the panel windows at an edge, for every seat, moving and going as the anchor
-// does, held to its sizes, and refused an anchor given to another mod.
+// on the stage where its window's content is, a point on it anchored for its mod only, gone with its window; and a
+// view under one: standing nowhere until its anchor is told, then under it, over the panel windows at an edge, for
+// every seat, moving and going as the anchor does, held to its sizes, and refused an anchor given to another mod.
 async function anchorChecks({ LAYOUT, createDesktop }, check) {
     const desk = desktopOver(createDesktop, {});
     desk.desktop.control.present({ titleBar: { height: 28, controlsWidth: 70 } });
@@ -2508,6 +2508,16 @@ async function anchorChecks({ LAYOUT, createDesktop }, check) {
                 { window: 2, owner: 'bar', id: 'clock', rect: rect(1092, 6, 60, 16), mod: 'clock' },
             ]) && content.y === desk.desktop.control.windows()[0].frame.y + LAYOUT.DEFAULT_BAR.height,
         { anchors: anchors(), content }
+    );
+    const onClock = { x: 1100, y: 10 };
+    check(
+        'a point on an anchor is anchored for the mod it is told for, and for no other mod; no point is anchored for ' +
+            'none',
+        desk.desktop.anchoredAt('clock', onClock) &&
+            !desk.desktop.anchoredAt('bar', onClock) &&
+            !desk.desktop.anchoredAt('clock', { x: 1000, y: 10 }) &&
+            !desk.desktop.anchoredAt('clock', null),
+        anchors()
     );
     desk.desktop.setAnchors(band, [{ id: 'bell', rect: rect(20, 2, 24, 16), mod: 'bell' }]);
     desk.desktop.minimize(titled);
