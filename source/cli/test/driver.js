@@ -29,17 +29,28 @@ function connect({ port, shots }) {
     let arrived;
     const connected = new Promise((resolve) => (arrived = resolve));
     const server = net.createServer((made) => {
+        const before = socket;
+        let stranger = false;
         socket = made;
         made.setEncoding('utf8');
         let buffered = '';
         made.on('data', (data) => {
             buffered += data;
-            for (let end; (end = buffered.indexOf('\n')) >= 0; buffered = buffered.slice(end + 1)) {
-                const answer = JSON.parse(buffered.slice(0, end));
+            for (let end; !stranger && (end = buffered.indexOf('\n')) >= 0; buffered = buffered.slice(end + 1)) {
+                const line = buffered.slice(0, end);
+                // A line that is not JSON comes from another program on the port (a devtools probe), not the app.
+                if (!line.startsWith('{')) {
+                    stranger = true;
+                    if (socket === made) socket = before;
+                    made.destroy();
+                    return;
+                }
+                const answer = JSON.parse(line);
                 waiting.get(answer.id)?.(answer);
             }
         });
         made.on('close', () => {
+            if (stranger) return;
             for (const resolve of waiting.values()) resolve({ error: 'the app has gone' });
         });
         arrived(made);
