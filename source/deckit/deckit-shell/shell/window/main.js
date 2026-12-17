@@ -329,7 +329,8 @@ export function createWindows({
     // coordinates.
     function float(window, { activates }) {
         // `giving` while the host is to give it the keyboard as the shell asked.
-        const host = { control: null, stage: null, unheard: null, key: false, giving: false };
+        // `pressed`, the count of the local seat's presses down as it last took the keyboard.
+        const host = { control: null, stage: null, unheard: null, key: false, giving: false, pressed: 0 };
         host.control = Object.freeze({
             mod: window.mod,
             name: window.name,
@@ -356,14 +357,18 @@ export function createWindows({
             focus: () => {
                 if (!host.giving) DESKTOP.activation.input(DESKTOP.localSeat, window.mod);
                 host.giving = false;
+                host.pressed = DESKTOP.localPress().count;
                 if (window.surface) PAGES.focus(window.surface);
                 setKey(window, true);
             },
             // The host window lost the keyboard, with the machine's pointer at the stage's `pointer`, or at none it
-            // knows: a press on an item the bar told for the window's mod leaves the window its key.
+            // knows: a press on an item the bar told for the window's mod leaves the window its key. A local press
+            // down the desktop heard since the window took the keyboard is where that press was, put or the machine's.
             didResignKey: (pointer = null) => {
                 host.giving = false;
-                if (!DESKTOP.anchoredAt(window.mod, pointer)) setKey(window, false);
+                const press = DESKTOP.localPress();
+                const at = press.count > host.pressed && press.at ? press.at : pointer;
+                if (!DESKTOP.anchoredAt(window.mod, at)) setKey(window, false);
             },
             didMove: (frame) => DESKTOP.remember(window, frame),
         });

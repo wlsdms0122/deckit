@@ -157,6 +157,19 @@ async function main() {
         keptOnItem === 'b' && !shell.windows.keyOverlay(),
         { keptOnItem, after: shell.windows.keyOverlay()?.mod }
     );
+    // A press put on its item after it took the keyboard, with the machine's pointer on another item.
+    shown.control.focus();
+    desktop.localPress = { count: desktop.localPress.count + 1, at: { x: 10, y: 4 } };
+    shown.control.didResignKey({ x: 40, y: 4 });
+    const keptByPress = shell.windows.keyOverlay()?.mod;
+    shown.control.focus();
+    shown.control.didResignKey({ x: 40, y: 4 });
+    check(
+        'an overlay window that loses the keyboard goes by the point of a local press since it took it, not the ' +
+            "machine's pointer, and by the pointer where none came",
+        keptByPress === 'b' && !shell.windows.keyOverlay(),
+        { keptByPress, after: shell.windows.keyOverlay()?.mod }
+    );
     const keptBefore = shown.control.keptFrame;
     shown.control.didMove({ x: 40, y: 60, width: 400, height: 300 });
     check(
@@ -474,6 +487,7 @@ function windowsOver(createWindows) {
         panelsToggled: [],
         anchors: [],
         items: [],
+        localPress: { count: 0, at: null },
         foreign: new Set(),
         change: () => changes.forEach((listener) => listener()),
     };
@@ -522,6 +536,7 @@ function windowsOver(createWindows) {
         togglePanel: (window) => desktop.panelsToggled.push(window.id),
         setAnchors: (window, anchors) => desktop.anchors.push({ id: window.id, anchors }),
         anchoredAt: (mod, point) => !!point && desktop.items.some((item) => item.mod === mod && item.x === point.x),
+        localPress: () => desktop.localPress,
         refusesAnchor: (mod, name) => desktop.foreign.has(`${mod}:${name.mod}/${name.id}`),
         isPlace: (name) => name === 'top-right',
         keyPanel: () => null,

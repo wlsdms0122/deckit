@@ -158,6 +158,8 @@ export function createDesktop({
     // id -> what is drawn of a window: `{ window, motion, value, velocity, late, leaving, gone }`, `value` its frame
     // and opacity as drawn last, `leaving` 'closed' or 'minimized' while it goes, `gone()` once a closed one has
     const drawn = new Map();
+    // The local seat's presses down so far, `count`, and the stage's point of the last, `at`, or null where it told none.
+    let localPress = { count: 0, at: null };
     const handHeld = new Set(); // the windows whose frame follows the hand now, drawn where it is at once
     // Whether the system asks for reduced motion, as the desktop's page tells it, or null until it does: a frame is
     // then drawn where it is at once.
@@ -839,6 +841,7 @@ export function createDesktop({
     // (sparedBy). One in the desktop's page or on its backdrop, in no window, reached no mod: what the seat handed
     // is over.
     function pressedDown(seat, hand, page) {
+        if (seat === LOCAL) localPress = { count: localPress.count + 1, at: hand.pointer };
         const own = [desktop.page, desktop.surfaces.get(PAGE.BACKDROP)];
         if (page && own.includes(page)) ACTIVATION.input(seat, null);
         if (SHOWING.pressed(seat, sparedBy(page, hand.pointer))) update();
@@ -2419,6 +2422,7 @@ export function createDesktop({
         press: (window) => press(LOCAL, window),
         pressPanel: (window) => pressPanel(LOCAL, window),
         anchoredAt,
+        localPress: () => localPress,
         minimize: (window) => minimize(presserOf(window), window),
         zoom: (window) => zoom(presserOf(window), window),
         resize,
