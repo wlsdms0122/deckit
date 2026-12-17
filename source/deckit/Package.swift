@@ -28,7 +28,8 @@ let package = Package(
         .executable(name: "mods-Mod", targets: ["ModsMod"]),
         .executable(name: "spaces-Mod", targets: ["SpacesMod"]),
         .executable(name: "notifications-Mod", targets: ["NotificationsMod"]),
-        .executable(name: "status-bar-Mod", targets: ["StatusBarMod"])
+        .executable(name: "status-bar-Mod", targets: ["StatusBarMod"]),
+        .executable(name: "switcher-Mod", targets: ["SwitcherMod"])
     ],
     targets: [
         .target(
@@ -266,6 +267,15 @@ let package = Package(
             ],
             path: "mods/status-bar/Sources/StatusBarMod"
         ),
+        // The Switcher mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "SwitcherMod",
+            dependencies: [
+                "Deck",
+                "DeckitKit"
+            ],
+            path: "mods/switcher/Sources/SwitcherMod"
+        ),
         .executableTarget(
             name: "DeckitApp",
             dependencies: [
@@ -343,6 +353,14 @@ let package = Package(
                 "StatusBarMod"
             ],
             path: "mods/status-bar/Tests/StatusBarModTests"
+        ),
+        .testTarget(
+            name: "SwitcherModTests",
+            dependencies: [
+                "DeckitKit",
+                "SwitcherMod"
+            ],
+            path: "mods/switcher/Tests/SwitcherModTests"
         ),
         .testTarget(
             name: "DeckitWireTests",

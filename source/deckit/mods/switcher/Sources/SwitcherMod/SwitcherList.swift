@@ -1,0 +1,68 @@
+//
+//  SwitcherList.swift
+//  SwitcherMod
+//
+//  Created by JSilver on 12/18/26.
+//
+
+import DeckitKit
+
+// The Switcher's list for a query. With none: the apps, those last in front first, then each mod's actions under
+// its name. With one: the apps and actions it matches, best first, with no headings.
+enum SwitcherList {
+    // The most rows a query lists.
+    static let searchLimit = 60
+
+    static func items(
+        apps: [ShellApp],
+        recent: [String],
+        actions: [SwitcherAction],
+        query: String
+    ) -> [SwitcherItem] {
+        let ordered = order(apps, by: recent)
+        let actionItems = actions.enumerated().map { SwitcherItem.action($1, at: $0) }
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard trimmed.isEmpty else {
+            return search(ordered.map(SwitcherItem.app) + actionItems, trimmed)
+        }
+        var listed = ordered.isEmpty ? [] : [SwitcherItem.heading("Apps")] + ordered.map(SwitcherItem.app)
+        var sections: [String] = []
+        for item in actionItems where !sections.contains(item.action?.mod ?? "") {
+            sections.append(item.action?.mod ?? "")
+        }
+        for mod in sections {
+            let name = apps.first { $0.id == mod }?.name ?? mod
+            listed.append(.heading(name))
+            listed += actionItems.filter { $0.action?.mod == mod }
+        }
+        return listed
+    }
+
+    private static func order(_ apps: [ShellApp], by recent: [String]) -> [ShellApp] {
+        let ranked = Dictionary(recent.enumerated().map { ($1, $0) }) { first, _ in first }
+        return apps.enumerated()
+            .sorted { left, right in
+                let leftRank = ranked[left.element.id] ?? recent.count + left.offset
+                let rightRank = ranked[right.element.id] ?? recent.count + right.offset
+                return leftRank < rightRank
+            }
+            .map(\.element)
+    }
+
+    private static func search(_ items: [SwitcherItem], _ query: String) -> [SwitcherItem] {
+        let found = items.compactMap { item -> SwitcherFound? in
+            let fields = [MatchField(item.label, isName: true)] + keywords(of: item).map { MatchField($0) }
+            return Match.find(in: fields, query).map { SwitcherFound(item: item, match: $0) }
+        }
+        let sorted = found.enumerated().sorted { left, right in
+            if left.element.match.beats(right.element.match) { return true }
+            if right.element.match.beats(left.element.match) { return false }
+            return left.offset < right.offset
+        }
+        return sorted.prefix(searchLimit).map(\.element.item)
+    }
+
+    private static func keywords(of item: SwitcherItem) -> [String] {
+        item.app?.keywords ?? item.action?.keywords ?? []
+    }
+}
