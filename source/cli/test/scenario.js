@@ -1981,8 +1981,11 @@ async function walk({
                     JSON.stringify({ drawn: !!alertUp, pressedBeside, waits, alerted })
                 );
             }
+            // What the page's press answered, down and up: `{ error }` for one refused.
             const press = async () => {
-                for (const type of ['down', 'up']) await mouseIn(openerId, { type, x: 40, y: 40 });
+                const answers = [];
+                for (const type of ['down', 'up']) answers.push(await mouseIn(openerId, { type, x: 40, y: 40 }));
+                return answers;
             };
             await press();
             const titled = async () => (await webPage(openerId).state())?.title;
@@ -1999,16 +2002,15 @@ async function walk({
             );
             await pressTab(openerPage);
             await until(async () => (await shownAt()) === openerPage, 3000);
-            // A press is lost while the tab comes back on screen, so it is pressed until the page counts it.
-            await until(async () => {
-                if ((await titled()).split(' ')[1] === '1') await press();
-                return (await titled()).split(' ')[1] === '2';
-            }, 5000);
+            // The Browser shows the tab before its page is back in the window: it is pressed once it is on screen.
+            const visible = `document.visibilityState`;
+            const onScreen = await until(async () => (await webPage(openerId).evaluate(visible)) === 'visible', 3000);
+            const pressedAgain = await press();
             await until(async () => (await titled()) === 'held 2 2', 8000);
             check(
                 'a window opened again by its name is the same tab',
                 (await titled()) === 'held 2 2' && (await browser?.evaluate(tabs)) === tabsBefore + 1,
-                JSON.stringify({ title: await titled(), tabs: await browser?.evaluate(tabs) })
+                JSON.stringify({ title: await titled(), tabs: await browser?.evaluate(tabs), onScreen, pressedAgain })
             );
             await pressTab(`${openerPage}child`);
             const windowId = await until(async () => {
@@ -3467,11 +3469,29 @@ async function walk({
         const started = `performance.timeOrigin`;
         const origin = await user?.evaluate(started);
         const childOrigin = await child.evaluate(started);
+        const parentOrigin = await parent.evaluate(started);
+        const lasting = await mark(user, 'lasting');
         await provider?.evaluate('location.reload()');
         await parent.evaluate('location.reload()');
-        await sleep(1500);
-        check("a mod whose interface's owner ran again runs on", (await user?.evaluate(started)) === origin, '');
-        check('a child whose parent ran again runs on', (await child.evaluate(started)) === childOrigin, '');
+        // The owner ran again once the user's document hears it connect again, and the parent once its page is a new
+        // document that has run: each is read then.
+        const heard = await until(async () => (await mark(user, 'lasting')) !== lasting, 6000);
+        const parentAgain = await until(async () => {
+            const now = await parent.evaluate(started);
+            return typeof now === 'number' && now !== parentOrigin;
+        }, 6000);
+        const userNow = await user?.evaluate(started);
+        const childNow = await child.evaluate(started);
+        check(
+            "a mod whose interface's owner ran again runs on",
+            heard && userNow === origin,
+            JSON.stringify({ heard, lasting: await mark(user, 'lasting'), origin, userNow })
+        );
+        check(
+            'a child whose parent ran again runs on',
+            parentAgain && childNow === childOrigin,
+            JSON.stringify({ parentAgain, childOrigin, childNow })
+        );
         await user?.evaluate('location.reload()');
         const disconnected = await until(async () => (await mark(screen, 'disconnected')) === 'broker-user true', 3000);
         check(
