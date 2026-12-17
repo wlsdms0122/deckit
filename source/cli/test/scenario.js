@@ -4150,10 +4150,23 @@ async function walk({
                 return id ? named(id, 'option') : [];
             };
             // The seat that reads the map is the one that opens it, by a press on the item in the bar's panel window.
-            const pressSpaces = () => {
+            const pressBar = (item) => {
                 const bar = /^panel (w\d+) .*\bstatus-bar\b/m.exec(spacesSeat.as('read', 'desktop'))?.[1];
-                const item = bar && named(bar, 'button').find(({ name }) => /^Spaces\b/.test(name));
-                return spacesSeat.as('press', item?.ref);
+                const button = bar && named(bar, 'button').find(({ name }) => new RegExp(`^${item}\\b`).test(name));
+                return spacesSeat.as('press', button?.ref);
+            };
+            const pressSpaces = () => pressBar('Spaces');
+            // The item names the space of the seat the host window shows, so the reader is that seat while it reads:
+            // the local seat follows it, and stops, by a press on the reader's row of the Seats view, as a person
+            // follows a seat. Answers whether the row says it is followed after.
+            const follows = async (following) => {
+                const row = async () => {
+                    const id = /^panel (w\d+) .* seats at /m.exec(spacesSeat.as('read', 'desktop'))?.[1];
+                    return id && named(id, 'button').find(({ name }) => /^Spaces Reader\b/.test(name));
+                };
+                if (!(await row())) pressBar('Seats');
+                spacesSeat.as('press', (await until(row, 3000))?.ref);
+                return until(async () => /\bfollowing\b/.test((await row())?.name ?? '') === following, 3000);
             };
             const mapNow = async () =>
                 spacesSeat
@@ -4166,6 +4179,7 @@ async function walk({
                     if (await each.evaluate(`!!document.querySelector('.spaces-add')`)) return each;
                 return null;
             };
+            const followed = spacesSeat ? await follows(true) : true;
             const first = await spacesSays();
             if (spacesSeat) pressSpaces();
             else await pressItem('spaces');
@@ -4196,13 +4210,32 @@ async function walk({
                 async () => !(await mapNow()) && (await spacesSays()) === `Spaces, ${added}`,
                 3000
             );
-            await desktopKey('ArrowLeft', 'ArrowLeft', CTRL);
+            // A seat's key reaches only its key window, which the reader has none of: it goes back by the map.
+            if (spacesSeat) {
+                pressSpaces();
+                const cell = await until(
+                    async () => (await options()).find(({ name }) => `Spaces, ${name}` === first),
+                    3000
+                );
+                spacesSeat.as('press', cell?.ref);
+            } else await desktopKey('ArrowLeft', 'ArrowLeft', CTRL);
             const back = await until(async () => (await spacesSays()) === first, 3000);
+            const unfollowed = spacesSeat ? await follows(false) : true;
             await spacesSeat?.leaves();
             check(
                 'the map of spaces adds one, a press on its miniature goes there and the item names it, the key comes back',
-                mapShown && added && went && back,
-                JSON.stringify({ first, mapShown, added, went, back, now: await spacesSays(), map: await mapNow() })
+                followed && mapShown && added && went && back && unfollowed,
+                JSON.stringify({
+                    followed,
+                    first,
+                    mapShown,
+                    added,
+                    went,
+                    back,
+                    unfollowed,
+                    now: await spacesSays(),
+                    map: await mapNow(),
+                })
             );
             // A post of the joining mod's stands as a toast at the top right of the stage, 8 inside its right side and
             // 8 under the bar, 360 wide, in a view that takes no keyboard, while the app is not in front; the item
