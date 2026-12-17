@@ -9,7 +9,8 @@ import Testing
 import DeckitKit
 @testable import ModsMod
 
-// The Mods mod's search as the web mod's is checked (test/all-mods.js).
+// The Mods mod's search as the web mod's is checked (test/all-mods.js); each order found is what the web mod's search
+// (src/search/search.js) gives for the same mods and query.
 @Suite("Mods search")
 struct ModsSearchTests {
     // MARK: - Property
@@ -18,6 +19,13 @@ struct ModsSearchTests {
         Self.mod("note", "Note", ["memo", "text"]),
         Self.mod("settings", "Settings", ["설정", "preferences"]),
         Self.mod("texts", "Texts", [])
+    ]
+    private static let more = mods + [
+        Self.mod("report", "Report Tool", ["export"]),
+        Self.mod("browser", "브라우저", ["web"]),
+        Self.mod("calendar", "캘린더", ["date", "schedule"]),
+        Self.mod("notes", "Sticky Notes", ["memo"]),
+        Self.mod("switcher", "Window Switcher", ["switch"])
     ]
 
     // MARK: - Public
@@ -48,8 +56,29 @@ struct ModsSearchTests {
         #expect(Self.ids("zzz").isEmpty)
     }
 
+    @Test(
+        "a query lists the mods the web mod's search lists, in its order",
+        arguments: [
+            ["rt", "report"],
+            ["report tool", "report"],
+            ["ㅂㄹ", "browser"],
+            ["블", "browser"],
+            ["캘린", "calendar"],
+            ["ㅋ", "calendar"],
+            ["ws", "switcher"],
+            ["sw", "switcher"],
+            ["note", "note,notes,switcher"],
+            ["memo", "notes,note"],
+            ["stn", "notes,settings"],
+            ["e", "editor,texts,settings,report,note,notes,switcher,browser,calendar"]
+        ]
+    )
+    func asTheWebMod(_ given: [String]) {
+        #expect(Self.ids(given[0], in: Self.more).joined(separator: ",") == given[1])
+    }
+
     // MARK: - Private
-    private static func ids(_ query: String) -> [String] {
+    private static func ids(_ query: String, in mods: [ShellApp] = mods) -> [String] {
         ModsSearch.search(mods, query).map(\.id)
     }
 
