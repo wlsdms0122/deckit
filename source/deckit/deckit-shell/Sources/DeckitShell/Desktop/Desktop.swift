@@ -814,14 +814,21 @@ public final class Desktop {
         update()
     }
 
-    // `seat`'s press on the panel window whose content is `page`: its input reached the panel's mod, and the seat's
-    // keyboard stays where it is. Answers the panel's id, or nil for a page of no panel window.
+    // `seat`'s press on the panel window whose content is `page`: its input reached the panel's mod, the local seat's
+    // takes the keyboard from an overlay window, which resigns key, and the seat's key window stays. Answers the
+    // panel's id, or nil for a page of no panel window.
     func pressed(by seat: String, panelOf page: any StagePage, at point: Point? = nil) -> Int? {
         guard let panel = panels.first(where: { panel in panel.content === page }) else { return nil }
         activation.input(seat, panel.mod)
+        if seat == Self.local { takeFromOverlay() }
         _ = showing.pressed(seat, spared: [panel.id] + underAnchorAt(point))
         update()
         return panel.id
+    }
+
+    // The local seat's keyboard taken from the overlay window that has it, which resigns key as the desktop updates.
+    func takeFromOverlay() {
+        floatingKey = nil
     }
 
     // `seat`'s press on the desktop where no window lies: its input reached no mod, and the local seat's takes the
