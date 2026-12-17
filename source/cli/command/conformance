@@ -13,6 +13,7 @@ const { pathToFileURL } = require('url');
 const root = path.join(__dirname, '..', '..', '..');
 const APP = require(path.join(root, 'source', 'cli', 'app.js'));
 const ELECTRON = require(path.join(root, 'source', 'cli', 'electron.js'));
+const NATIVE = require(path.join(root, 'source', 'cli', 'native.js'));
 const SERIES = require(path.join(root, 'source', 'cli', 'conformance', 'series.js'));
 const CASE = require(path.join(root, 'source', 'cli', 'conformance', 'case.js'));
 const RUN = require(path.join(root, 'source', 'cli', 'conformance', 'run.js'));
@@ -146,6 +147,11 @@ const main = async () => {
     if (cases.some(({ why }) => !why)) {
         execFileSync(path.join(__dirname, 'build'), { cwd: root, stdio: 'inherit' });
         await assemble(APP.builtArchive(), hostApp);
+        // The Swift host ships each native mod's native build, as the native app does.
+        if (host === 'swift') {
+            const bin = NATIVE.buildNative(['--package-path', path.join(root, 'source', 'deckit')]);
+            NATIVE.shipNative(path.join(hostApp, 'deckit'), bin);
+        }
         launch = HOSTS[host](hostApp);
         clean = webKitStores(WEBKIT_NAMES[host]());
     }
