@@ -339,6 +339,21 @@ function statusBar({ pages, desktopLaid }) {
 
 // The desktop and the shipped apps, as a person walks through them from the app's start. `logged()` is the app's log so
 // far; `home` the app's folder; `id` the id it runs under; `local` the local seat, `desktop` the desktop's page.
+// Whether the line of the window `read` that `pattern` finds is of a document listed as an overlay: a document is
+// numbered as a seat is first told of it.
+function inOverlay(read, pattern) {
+    const lines = read.split('\n');
+    const overlays = lines
+        .filter((line) => /^\s*document \d+ overlay\b/.test(line))
+        .map((line) => line.trim().split(' ')[1]);
+    const ref = lines
+        .find((line) => pattern.test(line))
+        ?.trim()
+        .split(' ')
+        .at(-1);
+    return !!ref && overlays.includes(ref.split('.')[0]);
+}
+
 async function walk({
     page,
     pageById,
@@ -3793,14 +3808,6 @@ async function walk({
             // the menu is drawn in the content's overlay, a document of the window's listed as an overlay, numbered as
             // the seat is first told of it, where a seat reads it and its items and presses one by its ref, and the
             // menu runs it and closes.
-            const inOverlay = (read, pattern) => {
-                const overlays = read
-                    .split('\n')
-                    .filter((line) => /^\s*document \d+ overlay\b/.test(line))
-                    .map((line) => line.trim().split(' ')[1]);
-                const ref = lineOf(read, pattern)?.trim().split(' ').at(-1);
-                return !!ref && overlays.includes(ref.split('.')[0]);
-            };
             const readOf = (read) => read.split('\n').filter((line) => /\b(document|menu|menuitem)\b/.test(line));
             const menuLine = nativeRead ? lineOf(nativeRead, /\bbutton\b.*\bMenu\b/) : '';
             const menuRef = menuLine.trim().split(' ').at(-1);
@@ -4305,6 +4312,25 @@ async function walk({
             if (spacesSeat) pressSpaces();
             else await pressItem('spaces');
             const mapShown = await until(mapNow, 4000);
+            // A seat's secondary press on a space opens its menu, drawn in the map's overlay, and its Escape, to the
+            // map the press made its key window, closes it.
+            if (spacesSeat) {
+                const id = await spacesWindow();
+                const space = (await options()).find(({ name }) => name !== 'Add Space');
+                const readMap = () => (id ? spacesSeat.as('read', 'window', id) : '');
+                const pressed = spacesSeat.as('press', space?.ref, '--button', '2');
+                const opened = await until(() => inOverlay(readMap(), /\bmenuitem\b.*"Rename"/), 3000);
+                const read = readMap()
+                    .split('\n')
+                    .filter((line) => /\b(document|menu|menuitem)\b/.test(line));
+                spacesSeat.as('key', 'Escape');
+                const closed = await until(() => !/\bmenuitem\b/.test(readMap()), 3000);
+                check(
+                    "a seat's secondary press on a space of the map opens its menu, read in the map's overlay",
+                    !!opened && !!closed,
+                    JSON.stringify({ space, pressed, closed, read })
+                );
+            }
             let added;
             if (spacesSeat) {
                 const before = (await options()).map(({ name }) => name);
