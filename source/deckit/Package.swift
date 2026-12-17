@@ -23,7 +23,8 @@ let package = Package(
         .executable(name: "finder-Disk", targets: ["FinderDisk"]),
         .executable(name: "note-NotesFolder", targets: ["NoteNotesFolder"]),
         .executable(name: "bot-Bot", targets: ["BotBot"]),
-        .executable(name: "forge-Forge", targets: ["ForgeForge"])
+        .executable(name: "forge-Forge", targets: ["ForgeForge"]),
+        .executable(name: "seats-Mod", targets: ["SeatsMod"])
     ],
     targets: [
         .target(
@@ -215,6 +216,14 @@ let package = Package(
                 "DeckitKit"
             ],
             path: "mods/forge/native/Forge"
+        ),
+        // The Seats mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "SeatsMod",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "mods/seats/Sources/SeatsMod"
         ),
         .executableTarget(
             name: "DeckitApp",
