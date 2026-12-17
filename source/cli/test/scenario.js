@@ -822,6 +822,37 @@ async function walk({
             );
             if (await listed()) await (await overlayOf(switcherPage))?.key('Escape', 'Escape', 0, 27);
             await until(async () => (await listed()) === 0, 3000);
+            // Its item toggles it: pressed again while it is open puts it away, the release does not show it again,
+            // and pressed once more shows it. Opened a moment past the press outside, which put it away.
+            await sleep(500);
+            const onceMore = await openedByBar();
+            if (onceMore.keyed) await machinePress(onceMore.at);
+            const pressedShut = !!(await until(async () => (await listed()) === 0, 3000));
+            await sleep(1000);
+            const stays = (await listed()) === 0;
+            const reopened = onceMore.keyed && stays ? await openedByBar() : null;
+            check(
+                "the switcher opened from the bar goes as the bar's item is pressed again, and shows on the next",
+                onceMore.keyed && pressedShut && stays && !!reopened?.keyed,
+                JSON.stringify({ onceMore, pressedShut, stays, reopened, keyboard: await keyboardNow(null) })
+            );
+            // Another item of the bar pressed while it is open takes the keyboard from it, which puts it away; what
+            // that item shows goes by a press on the desktop.
+            const { bar: capsule, items: laid } = await capsuleNow();
+            const other = laid.find(({ id, width }) => id !== 'switcher' && width > 0);
+            const otherAt = capsule &&
+                other && { x: capsule.x + other.x + other.width / 2, y: capsule.y + other.y + other.height / 2 };
+            if (reopened?.keyed && otherAt) await machinePress(otherAt);
+            const byOther = !!(await until(async () => (await listed()) === 0, 3000));
+            check(
+                "the switcher opened from the bar goes as another of the bar's items is pressed",
+                !!reopened?.keyed && !!otherAt && byOther,
+                JSON.stringify({ other: other?.id, otherAt, rows: await listed(), keyboard: await keyboardNow(null) })
+            );
+            const away = await bare();
+            if (away) await machinePress(away);
+            if (await listed()) await (await overlayOf(switcherPage))?.key('Escape', 'Escape', 0, 27);
+            await until(async () => (await listed()) === 0, 3000);
             await show('note');
             await until(async () => (await keyMod()) === 'note', 3000);
         }
