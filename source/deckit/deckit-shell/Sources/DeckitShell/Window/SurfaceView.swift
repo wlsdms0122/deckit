@@ -100,6 +100,18 @@ public final class SurfaceView: OverlaySurface, ReadPage {
         layerView.clear()
     }
 
+    // The button of the pointer's `event` is, numbered as a seat and the web number it: 0 the primary, 1 the middle,
+    // 2 the secondary, and those past the middle as the machine numbers them, by the kind of the event, as one made
+    // for a seat numbers none.
+    static func button(of event: NSEvent) -> Int {
+        switch event.type {
+        case .leftMouseDown, .leftMouseUp, .leftMouseDragged: 0
+        case .rightMouseDown, .rightMouseUp, .rightMouseDragged: 2
+        case .otherMouseDown, .otherMouseUp, .otherMouseDragged: event.buttonNumber > 2 ? event.buttonNumber : 1
+        default: 0
+        }
+    }
+
     // MARK: - Private
     private func take(_ event: NSEvent, seat: String) {
         let modifiers = Self.modifiers.filter { event.modifierFlags.contains($0.value) }.keys.sorted()
@@ -117,7 +129,7 @@ public final class SurfaceView: OverlaySurface, ReadPage {
             told["type"] = .string(type)
             told["x"] = .number(Double(point.x))
             told["y"] = .number(Double(point.y))
-            told["button"] = .number(Double(event.buttonNumber))
+            told["button"] = .number(Double(Self.button(of: event)))
             told["count"] = .number(Double(event.clickCount))
         }
         send(.object(told), seat: seat, key: event.type == .keyDown ? event : nil)

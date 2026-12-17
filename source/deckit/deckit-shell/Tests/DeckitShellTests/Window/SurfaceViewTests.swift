@@ -48,6 +48,33 @@ struct SurfaceViewTests {
         #expect(holder.dropped == [3] && picture == nil && sut.isClosed)
     }
 
+    @Test("a surface view numbers the pointer's buttons as a seat and the web do")
+    func buttons() throws {
+        // Given
+        let types: [NSEvent.EventType] = [.leftMouseDown, .otherMouseDown, .rightMouseUp, .rightMouseDragged]
+
+        // When
+        let numbers = try types.map { type in
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: type,
+                    location: .zero,
+                    modifierFlags: [],
+                    timestamp: 0,
+                    windowNumber: 0,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: 1,
+                    pressure: 1
+                )
+            )
+            return SurfaceView.button(of: event)
+        }
+
+        // Then
+        #expect(numbers == [0, 1, 2, 2])
+    }
+
     // MARK: - Private
     // An IOSurface of BGRA pixels at `width` by `height`, each `pixel`.
     private static func surface(width: Int, height: Int, pixel: [UInt8]) -> IOSurfaceRef? {

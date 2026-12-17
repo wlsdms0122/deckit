@@ -24,11 +24,11 @@ final class SurfaceSource {
         "alt": .option, "control": .control, "meta": .command, "shift": .shift
     ]
     private static let escape: UInt16 = 53
-    // The event of each kind of the pointer's, by the button: the left, the right, any other.
+    // The event of each kind of the pointer's, by the button: the primary, any other, the secondary.
     private static let pointers: [String: [NSEvent.EventType]] = [
-        "down": [.leftMouseDown, .rightMouseDown, .otherMouseDown],
-        "up": [.leftMouseUp, .rightMouseUp, .otherMouseUp],
-        "drag": [.leftMouseDragged, .rightMouseDragged, .otherMouseDragged],
+        "down": [.leftMouseDown, .otherMouseDown, .rightMouseDown],
+        "up": [.leftMouseUp, .otherMouseUp, .rightMouseUp],
+        "drag": [.leftMouseDragged, .otherMouseDragged, .rightMouseDragged],
         "move": [.mouseMoved, .mouseMoved, .mouseMoved]
     ]
 
@@ -136,8 +136,8 @@ final class SurfaceSource {
 
         default:
             let button = Int(Self.number(event["button"]) ?? 0)
-            guard let kind = Self.pointers[type], let made = NSEvent.mouseEvent(
-                with: kind[min(button, 2)],
+            guard let kind = Self.pointer(type, button: button), let made = NSEvent.mouseEvent(
+                with: kind,
                 location: CGPoint(
                     x: Self.number(event["x"]) ?? 0,
                     y: view.bounds.height - (Self.number(event["y"]) ?? 0)
@@ -174,6 +174,13 @@ final class SurfaceSource {
         } catch {
             log("surface \(id) not rendered: \(error)")
         }
+    }
+
+    // The event of the pointer's of the kind `type`, `button` numbered as a seat and the web number it: 0 the
+    // primary, 1 the middle, 2 the secondary, any other an other; nil for a kind of none.
+    static func pointer(_ type: String, button: Int) -> NSEvent.EventType? {
+        guard let kind = pointers[type] else { return nil }
+        return kind[button == 0 || button == 2 ? button : 1]
     }
 
     // MARK: - Private
