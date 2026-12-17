@@ -56,11 +56,20 @@ function createApp({ WINDOW, THEME }) {
                 size: { width: control.width, height: control.height },
                 place: (window) => control.place(window),
                 focus: control.focus,
-                blur: control.didResignKey,
+                blur: () => control.didResignKey(pointerOnStage()),
                 didMove: control.didMove,
             });
             state.windows.set(control, window);
             return window;
+        }
+
+        // The machine's pointer as read, on the stage that fills the host window, or null with that window closed.
+        function pointerOnStage() {
+            const window = live(state.window);
+            if (!window) return null;
+            const { x, y } = require('electron').screen.getCursorScreenPoint();
+            const frame = window.frame();
+            return frame && { x: x - frame.x, y: y - frame.y };
         }
 
         return {

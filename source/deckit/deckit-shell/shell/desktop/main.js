@@ -848,11 +848,22 @@ export function createDesktop({
     // shows or what it presents over itself, and each whose anchor the point is on.
     function sparedBy(page, point) {
         const inside = page ? windowAt(page)?.id : undefined;
-        const on = point ? standing().anchors.filter(({ rect }) => within(rect, point)) : [];
+        const on = anchorsAt(point);
         const names = (anchor, mod) =>
             on.some((one) => one.owner === anchor.mod && one.id === anchor.id && one.mod === mod);
         const under = [...panels.values()].filter(({ anchor, mod }) => anchor && names(anchor, mod));
         return [...(inside === undefined ? [] : [inside]), ...under.map(({ id }) => id)];
+    }
+
+    // The anchors that stand where the stage's `point` is, or none where there is no point.
+    function anchorsAt(point) {
+        return point ? standing().anchors.filter(({ rect }) => within(rect, point)) : [];
+    }
+
+    // Whether the stage's `point` is on an anchor told for `mod`: a press there is on that mod's own item, which an
+    // overlay window of the mod keeps the keyboard through.
+    function anchoredAt(mod, point) {
+        return anchorsAt(point).some((anchor) => anchor.mod === mod);
     }
 
     // The seat that pressed the window last, or the one the host window shows where none did.
@@ -2407,6 +2418,7 @@ export function createDesktop({
         // the content asks of its window is asked by the seat that pressed it last.
         press: (window) => press(LOCAL, window),
         pressPanel: (window) => pressPanel(LOCAL, window),
+        anchoredAt,
         minimize: (window) => minimize(presserOf(window), window),
         zoom: (window) => zoom(presserOf(window), window),
         resize,

@@ -359,9 +359,11 @@ export function createWindows({
                 if (window.surface) PAGES.focus(window.surface);
                 setKey(window, true);
             },
-            didResignKey: () => {
+            // The host window lost the keyboard, with the machine's pointer at the stage's `pointer`, or at none it
+            // knows: a press on an item the bar told for the window's mod leaves the window its key.
+            didResignKey: (pointer = null) => {
                 host.giving = false;
-                setKey(window, false);
+                if (!DESKTOP.anchoredAt(window.mod, pointer)) setKey(window, false);
             },
             didMove: (frame) => DESKTOP.remember(window, frame),
         });

@@ -420,9 +420,9 @@ async function main() {
 // `end(page)` are a page taking the keyboard and its document ending; `webOf` maps a web page to the mod's page that
 // shows it. `desktop` records what the desktop was asked, `key` the id of its key window, `may` the mods that may
 // activate for the local seat, `frames` the frames it keeps, by the level, the mod and the name, `foreign` the anchors
-// it refuses, each `<asker>:<mod>/<id>`; `host` what the host
-// app was asked; `stages` the stages made, each with what it laid last; `sent` what the pages were told, by the
-// channel's last word.
+// it refuses, each `<asker>:<mod>/<id>`, `items` the items a point is anchored on, each `{ mod, x }`, by its x;
+// `host` what the host app was asked; `stages` the stages made, each with what it laid last; `sent` what the pages
+// were told, by the channel's last word.
 function windowsOver(createWindows) {
     const handlers = {};
     const guards = {};
@@ -460,6 +460,7 @@ function windowsOver(createWindows) {
         panelsFronted: [],
         panelsToggled: [],
         anchors: [],
+        items: [],
         foreign: new Set(),
         change: () => changes.forEach((listener) => listener()),
     };
@@ -507,6 +508,7 @@ function windowsOver(createWindows) {
             desktop.panelsFronted.push({ id: window.id, activates }),
         togglePanel: (window) => desktop.panelsToggled.push(window.id),
         setAnchors: (window, anchors) => desktop.anchors.push({ id: window.id, anchors }),
+        anchoredAt: (mod, point) => !!point && desktop.items.some((item) => item.mod === mod && item.x === point.x),
         refusesAnchor: (mod, name) => desktop.foreign.has(`${mod}:${name.mod}/${name.id}`),
         isPlace: (name) => name === 'top-right',
         keyPanel: () => null,
