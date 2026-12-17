@@ -64,3 +64,19 @@ extension DeckitRow where Glyph == EmptyView {
         self.init(size: size, active: active, glyph: { EmptyView() }, label: label)
     }
 }
+
+extension DeckitRow where Label == DeckitText {
+    // MARK: - Initializer
+    // A row of `words`, read as its part's `text`, as the page's row reads its words.
+    public init(_ words: String, size: RowSize = .medium, active: Bool = false, @ViewBuilder glyph: () -> Glyph) {
+        self.init(size: size, active: active, glyph: glyph, label: { DeckitText(words) })
+    }
+}
+
+extension DeckitRow where Glyph == EmptyView, Label == DeckitText {
+    // MARK: - Initializer
+    // A row of `words` with no glyph.
+    public init(_ words: String, size: RowSize = .medium, active: Bool = false) {
+        self.init(size: size, active: active, glyph: { EmptyView() }, label: { DeckitText(words) })
+    }
+}

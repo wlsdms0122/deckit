@@ -9,7 +9,8 @@ import SwiftUI
 import DeckitKit
 
 // The Seats view, read as the group `Seats`: a row for each seat, each a button by its name and what is so of it,
-// pressed while its seat is followed. A press follows its seat, or ends that where it is followed.
+// pressed while its seat is followed, its name and what is so of it read as its text. A press follows its seat, or
+// ends that where it is followed.
 struct SeatsView: View {
     // MARK: - Property
     @Environment(\.shellLook) private var look
@@ -23,10 +24,10 @@ struct SeatsView: View {
                 DeckitRow {
                     dot(row)
                 } label: {
-                    Text(row.name)
+                    DeckitText(row.name)
                         .foregroundStyle(row.idle ? look.token.muted.color : look.token.text.color)
                     if !row.says.isEmpty {
-                        Text(row.says)
+                        DeckitText(row.says)
                             .foregroundStyle(look.token.muted.color)
                     }
                 }

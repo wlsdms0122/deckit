@@ -17,6 +17,8 @@ final class SurfaceReading {
     // MARK: - Property
     // The name of the coordinate space a surface's content is measured in, from its top left.
     static let space = "deckit-surface"
+    // The role of words a part holds, read with no ref and no state, as a page's reader reads an element's text.
+    static let text = "text"
     // The roles of a field whose node answers what is selected in it.
     private static let fields: Set<String> = ["textbox", "searchbox", "combobox", "spinbutton"]
 
@@ -159,7 +161,7 @@ final class SurfaceReading {
         let shown = placed(view.convert(responder.visibleRect, from: responder), in: view)
         let middle = CGPoint(x: shown.midX, y: shown.midY)
         guard let part = parts
-            .filter({ $0.frame.contains(middle) })
+            .filter({ $0.role != Self.text && $0.frame.contains(middle) })
             .min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
         else { return nil }
         guard let editor = responder as? NSTextView, Self.fields.contains(part.role) else {
@@ -210,10 +212,12 @@ final class SurfaceReading {
         var line: [JSONName: JSONValue] = [
             "depth": .number(Double(depth)),
             "role": .string(part.role),
-            "name": .string(String(part.name.prefix(text))),
-            "states": .array(states.map(JSONValue.string)),
-            "number": .number(Double(part.number))
+            "name": .string(String(part.name.prefix(text)))
         ]
+        if part.role != Self.text {
+            line["states"] = .array(states.map(JSONValue.string))
+            line["number"] = .number(Double(part.number))
+        }
         if part.name.count > text { line["length"] = .number(Double(part.name.count)) }
         return line
     }
