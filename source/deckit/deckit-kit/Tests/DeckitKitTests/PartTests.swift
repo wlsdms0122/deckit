@@ -13,7 +13,7 @@ import DeckitWire
 @testable import DeckitKit
 
 // The kit's token, theme and parts: the typed token as the JS token gives it, the shell's look in a view's
-// environment, and a list of rows read as the web list is.
+// environment, a list of rows read as the web list is, and the parts Mods uses read as the web parts are.
 @Suite("Part")
 @MainActor
 struct PartTests {
@@ -92,6 +92,61 @@ struct PartTests {
             [.string("button"), .string("Ada"), .array([.string("pressed"), .string("selected")])],
             [.string("button"), .string("Lin"), .array([.string("not pressed")])],
             [.string("button"), .string("Kim"), .array([])]
+        ])
+    }
+
+    @Test("the parts Mods uses read as the web parts do: each by its role, name and states, their words as text")
+    func partsRead() throws {
+        let reading = SurfaceReading(size: { CGSize(width: 400, height: 600) }) { _, _ in }
+        let root = VStack(spacing: 0) {
+            DeckitTitleBar("Mods") {
+                DeckitField(text: .constant("ad"), placeholder: "Search", clearable: true) { EmptyView() }
+            }
+            DeckitEmptyState(title: "No mods to open", hint: "Install a mod in Settings.") {
+                EmptyView()
+            } actions: {
+                DeckitButton("Open Settings", size: .small, variant: .primary) {}
+            }
+            DeckitNotice("Could not list the mods.", details: "gone", action: PartAction("Try Again") {})
+            DeckitNotice("Look out.", kind: .warning)
+            DeckitToast("Could not open it.", kind: .failure) {}
+            DeckitToast("Opened.") {}
+            DeckitAppIcon("", size: .grid, alt: "Seats")
+            DeckitAppIcon("", size: .grid)
+        }
+        .frame(width: 400, alignment: .topLeading)
+        .coordinateSpace(.named(SurfaceReading.space))
+        .onPreferenceChange(ReadParts.self) { parts in
+            MainActor.assumeIsolated { reading.update(parts) }
+        }
+        let window = Self.window(NSHostingView(rootView: root))
+        defer { window.close() }
+
+        let outline = try #require(reading.answer("outline({})"))
+        let lines = try #require(Self.items(Self.member(outline, "lines")))
+        let read = lines.map { line in
+            [Self.member(line, "role"), Self.member(line, "name"), Self.member(line, "states")]
+        }
+        let none: JSONValue = .array([])
+        #expect(read == [
+            [.string("toolbar"), .string("Mods"), none],
+            [.string("text"), .string("Mods"), nil],
+            [.string("textbox"), .string("Search"), .array([.string("value \"ad\"")])],
+            [.string("button"), .string("Clear"), none],
+            [.string("text"), .string("No mods to open"), nil],
+            [.string("text"), .string("Install a mod in Settings."), nil],
+            [.string("button"), .string("Open Settings"), none],
+            [.string("alert"), .string(""), none],
+            [.string("text"), .string("Could not list the mods."), nil],
+            [.string("button"), .string("Details"), none],
+            [.string("button"), .string("Try Again"), none],
+            [.string("text"), .string("Look out."), nil],
+            [.string("alert"), .string(""), none],
+            [.string("text"), .string("Could not open it."), nil],
+            [.string("button"), .string("Close"), none],
+            [.string("status"), .string(""), none],
+            [.string("text"), .string("Opened."), nil],
+            [.string("img"), .string("Seats"), none]
         ])
     }
 
