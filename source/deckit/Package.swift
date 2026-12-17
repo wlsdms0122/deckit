@@ -264,6 +264,14 @@ let package = Package(
             path: "deckit/Tests/DeckitTests"
         ),
         .testTarget(
+            name: "SeatsModTests",
+            dependencies: [
+                "DeckitKit",
+                "SeatsMod"
+            ],
+            path: "mods/seats/Tests/SeatsModTests"
+        ),
+        .testTarget(
             name: "DeckitWireTests",
             dependencies: [
                 "Deck",
