@@ -70,6 +70,26 @@ struct FrameTests {
         )
     }
 
+    @Test("a window's content and its buttons are cut to the rounded corners of its frame")
+    func cut() {
+        // Given
+        let content = DesktopTests.Page()
+
+        // When
+        open(1)
+        desktop.setContent(1, content)
+
+        // Then
+        let cut = stage.laid.compactMap { layer -> Double? in
+            guard case let .page(page, _, clip, _, _, _) = layer, !(page is WindowFrame) else { return nil }
+            return clip?.cornerRadius ?? 0
+        }
+        #expect(
+            cut == [Layout.radius, Layout.radius],
+            "a window's content and its buttons are cut to the rounded corners of its frame"
+        )
+    }
+
     @Test("a window dragged to a side of the desktop takes that half, and leaves it at its frame as it moves again")
     func tiled() {
         // Given
