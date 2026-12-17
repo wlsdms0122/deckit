@@ -197,7 +197,97 @@ struct SurfaceReadingTests {
         #expect(top >= 44)
     }
 
+    @Test("a button row reads its words as text lines under it, with no ref and no state")
+    func readsRowText() throws {
+        let surface = HostedSurface(
+            VStack(spacing: 0) {
+                DeckitRow("Ada Lovelace")
+                    .read(role: "button", name: "Ada Lovelace", states: ["not pressed"])
+                DeckitRow {
+                    DeckitText("Bob Hope")
+                    DeckitText("following")
+                }
+                .read(role: "button", name: "Bob Hope, following", states: ["pressed"])
+            }
+        )
+        let window = surface.window
+        let hosting = surface.hosting
+        let reading = surface.reading
+        hosting.layoutSubtreeIfNeeded()
+        defer { window.close() }
+        let outline = try #require(reading.answer("outline({})"))
+        let lines = try #require(Self.items(Self.member(outline, "lines")))
+        let names = ["Ada Lovelace", "Ada Lovelace", "Bob Hope, following", "Bob Hope", "following"]
+        #expect(lines.map { Self.member($0, "name") } == names.map(JSONValue.string))
+        let roles = ["button", "text", "button", "text", "text"]
+        #expect(lines.map { Self.member($0, "role") } == roles.map(JSONValue.string))
+        #expect(lines.map { Self.member($0, "depth") } == [0, 1, 0, 1, 1].map(JSONValue.number))
+        #expect(lines.map { Self.member($0, "number") == nil } == [false, true, false, true, true])
+        #expect(lines.map { Self.member($0, "states") == nil } == [false, true, false, true, true])
+    }
+
+    @Test("a pressed row holds the focus and reads focused, and Return presses it again")
+    func readsPressedRowFocus() throws {
+        var presses = 0
+        let surface = HostedSurface(
+            DeckitRow("Ada Lovelace")
+                .read(role: "button", name: "Ada Lovelace", states: ["not pressed"])
+                .press { presses += 1 }
+        )
+        let window = surface.window
+        let hosting = surface.hosting
+        let reading = surface.reading
+        hosting.layoutSubtreeIfNeeded()
+        defer { window.close() }
+        let row = try #require(Self.items(Self.member(reading.answer("outline({})"), "lines"))?.first)
+        #expect(Self.member(row, "states") == .array([.string("not pressed")]))
+        let middle = CGPoint(x: 140, y: hosting.bounds.height - 10)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: type,
+                    location: middle,
+                    modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: 1,
+                    pressure: 1
+                )
+            )
+            window.sendEvent(event)
+        }
+        Self.settle(hosting)
+        #expect(presses == 1)
+        let pressed = try #require(Self.items(Self.member(reading.answer("outline({})"), "lines"))?.first)
+        #expect(Self.member(pressed, "states") == .array([.string("not pressed"), .string("focused")]))
+        let key = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                characters: "\r",
+                charactersIgnoringModifiers: "\r",
+                isARepeat: false,
+                keyCode: 36
+            )
+        )
+        window.sendEvent(key)
+        Self.settle(hosting)
+        #expect(presses == 2)
+    }
+
     // MARK: - Private
+    // The events sent so far handled and `view` laid out again.
+    private static func settle(_ view: NSView) {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        view.layoutSubtreeIfNeeded()
+    }
+
     // The first text field in `view` or under it.
     private static func field(in view: NSView) -> NSTextField? {
         if let field = view as? NSTextField { return field }
