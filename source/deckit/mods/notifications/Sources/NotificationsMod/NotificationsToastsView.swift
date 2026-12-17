@@ -26,8 +26,7 @@ struct NotificationsToastsView: View {
                 )
                 .contentShape(Rectangle())
                 .onTapGesture { board.onPress(record.id, nil) }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(NotificationsBoard.name(record))
+                .read(role: "alert", name: NotificationsBoard.name(record))
                 .transition(DeckitMotion.way(x: NotificationsModel.slide, reduced: isReduced))
             }
         }

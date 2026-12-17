@@ -8,7 +8,8 @@
 import SwiftUI
 import DeckitKit
 
-// The center under the item: the recent notifications as a listbox, newest first, or a word that there are none.
+// The center under the item, a region read as "Notifications": the recent notifications as a listbox, newest first,
+// or a word that there are none.
 struct NotificationsCenterView: View {
     // MARK: - Property
     @Bindable var board: NotificationsBoard
@@ -18,9 +19,10 @@ struct NotificationsCenterView: View {
             HStack {
                 Text("Notifications")
                     .font(.headline)
+                    .read(role: "text", name: "Notifications")
                 Spacer()
                 if !board.records.isEmpty {
-                    DeckitButton("Clear", size: .small) { board.onClear() }
+                    DeckitButton("Clear All", size: .small) { board.onClear() }
                 }
             }
             .frame(height: NotificationsModel.head)
@@ -54,5 +56,6 @@ struct NotificationsCenterView: View {
             }
         }
         .padding(NotificationsModel.room)
+        .read(role: "region", name: "Notifications")
     }
 }

@@ -18,16 +18,20 @@ struct NotificationCard: View {
     let onPress: (Int?) -> Void
     let onRemove: () -> Void
 
+    private var title: String { record.title.isEmpty ? record.sender.name : record.title }
+
     var body: some View {
         HStack(alignment: .top, spacing: NotificationsModel.inset) {
             DeckitAppIcon(icon, alt: record.sender.name)
             VStack(alignment: .leading, spacing: NotificationsModel.gap) {
-                Text(record.title.isEmpty ? record.sender.name : record.title)
+                Text(title)
                     .font(.headline)
                     .lineLimit(1)
+                    .read(role: "text", name: title)
                 if !record.body.isEmpty {
                     Text(record.body)
                         .lineLimit(2)
+                        .read(role: "text", name: record.body)
                 }
                 if !record.actions.isEmpty {
                     HStack(spacing: NotificationsModel.gap) {
