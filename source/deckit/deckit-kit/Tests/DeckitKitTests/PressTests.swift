@@ -12,8 +12,8 @@ import Testing
 @testable import DeckitKit
 
 // The parts that take a press themselves, a press sent to a window that is not key as a seat's press is: a listbox
-// row picked and chosen by it, and a presentation's backdrop closing the presentation. The window is ordered in, away
-// from every screen, and never made key.
+// row picked and chosen by it, and a presentation's backdrop closing the presentation; and a chord the row's view then
+// takes. The window is ordered in, away from every screen, and never made key.
 @Suite("Press")
 @MainActor
 struct PressTests {
@@ -45,6 +45,43 @@ struct PressTests {
         let lines = try #require(Self.lines(surface))
         let selected = lines.filter { Self.member($0, "states") == .array([.string("selected")]) }
         #expect(selected.map { Self.member($0, "name") } == [.string("Two")])
+    }
+
+    @Test("a key with Command reaches the view a press gave the keyboard, as a plain key does, and is taken")
+    func commandKeyTaken() throws {
+        let picked = PickedKey()
+        var removed: [String] = []
+        let surface = HostedSurface(
+            DeckitListbox(
+                ["One", "Two"],
+                key: \.self,
+                active: Binding(get: { picked.key }, set: { picked.key = $0 }),
+                name: "Rows",
+                label: { $0 },
+                choosesOnPress: false
+            ) { _, _ in
+                Color.clear.frame(height: 30)
+            }
+            .onKeyPress(.delete, phases: .down) { press in
+                guard press.modifiers.contains(.command), let key = picked.key else { return .ignored }
+                removed.append(key)
+                return .handled
+            }
+        )
+        defer { surface.window.close() }
+        surface.window.orderFrontRegardless()
+        surface.hosting.layoutSubtreeIfNeeded()
+        Self.press(at: CGPoint(x: 40, y: 45), in: surface)
+        try Self.key(51, "\u{7F}", .command, in: surface)
+        try Self.key(126, "\u{F700}", [], in: surface)
+        let arrowMissed = surface.window.missed
+
+        surface.window.missed = false
+        try Self.key(51, "\u{7F}", .command, in: surface)
+
+        #expect(!arrowMissed && picked.key == "One")
+        #expect(removed.last == "One")
+        #expect(!surface.window.missed)
     }
 
     @Test("a press sent on a presentation's backdrop closes it")
@@ -86,6 +123,28 @@ struct PressTests {
         }
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         surface.hosting.layoutSubtreeIfNeeded()
+    }
+
+    // A key down of `code` and `characters` held with `modifiers`, made as a seat's key is and sent to the surface's
+    // window, the window's miss cleared first.
+    private static func key(
+        _ code: UInt16,
+        _ characters: String,
+        _ modifiers: NSEvent.ModifierFlags,
+        in surface: HostedSurface
+    ) throws {
+        let event = try #require(
+            surface.window.keyEvent(
+                .keyDown,
+                characters: characters,
+                modifiers: modifiers,
+                code: code,
+                isARepeat: false
+            )
+        )
+        surface.window.missed = false
+        surface.window.sendEvent(event)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
     }
 
     private static func lines(_ surface: HostedSurface) -> [JSONValue]? {

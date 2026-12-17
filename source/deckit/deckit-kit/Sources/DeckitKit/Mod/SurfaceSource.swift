@@ -107,17 +107,12 @@ final class SurfaceSource {
         switch type {
         case "keyDown", "keyUp":
             let characters = Self.text(event["characters"]) ?? ""
-            guard let made = NSEvent.keyEvent(
-                with: type == "keyDown" ? .keyDown : .keyUp,
-                location: .zero,
-                modifierFlags: flags,
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber,
-                context: nil,
+            guard let made = window.keyEvent(
+                type == "keyDown" ? .keyDown : .keyUp,
                 characters: characters,
-                charactersIgnoringModifiers: characters,
-                isARepeat: event["repeat"] == .bool(true),
-                keyCode: UInt16(Self.number(event["code"]) ?? 0)
+                modifiers: flags,
+                code: UInt16(Self.number(event["code"]) ?? 0),
+                isARepeat: event["repeat"] == .bool(true)
             ) else { return false }
             if type == "keyDown", made.keyCode == Self.escape || characters == "\u{1B}", presentations.closeLast() {
                 return true
