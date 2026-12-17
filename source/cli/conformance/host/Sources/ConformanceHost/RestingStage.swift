@@ -60,6 +60,10 @@ final class RestingStage: DesktopStage {
         stage.gate(mayTake)
     }
 
+    func whenPressed(_ listener: @escaping (Point) -> Void) {
+        stage.whenPressed(listener)
+    }
+
     @discardableResult
     func whenResized(_ listener: @escaping () -> Void) -> () -> Void {
         stage.whenResized(listener)
