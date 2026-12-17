@@ -27,7 +27,8 @@ let package = Package(
         .executable(name: "seats-Mod", targets: ["SeatsMod"]),
         .executable(name: "mods-Mod", targets: ["ModsMod"]),
         .executable(name: "spaces-Mod", targets: ["SpacesMod"]),
-        .executable(name: "notifications-Mod", targets: ["NotificationsMod"])
+        .executable(name: "notifications-Mod", targets: ["NotificationsMod"]),
+        .executable(name: "status-bar-Mod", targets: ["StatusBarMod"])
     ],
     targets: [
         .target(
@@ -256,6 +257,15 @@ let package = Package(
             ],
             path: "mods/notifications/Sources/NotificationsMod"
         ),
+        // The Status Bar mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "StatusBarMod",
+            dependencies: [
+                "Deck",
+                "DeckitKit"
+            ],
+            path: "mods/status-bar/Sources/StatusBarMod"
+        ),
         .executableTarget(
             name: "DeckitApp",
             dependencies: [
@@ -325,6 +335,14 @@ let package = Package(
                 "NotificationsMod"
             ],
             path: "mods/notifications/Tests/NotificationsModTests"
+        ),
+        .testTarget(
+            name: "StatusBarModTests",
+            dependencies: [
+                "DeckitKit",
+                "StatusBarMod"
+            ],
+            path: "mods/status-bar/Tests/StatusBarModTests"
         ),
         .testTarget(
             name: "DeckitWireTests",
