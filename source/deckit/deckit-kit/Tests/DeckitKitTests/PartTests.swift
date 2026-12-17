@@ -230,6 +230,13 @@ struct PartTests {
         ])
     }
 
+    @Test("a spinner turns once each 750 ms, a quarter of a turn at a quarter of it")
+    func spinnerTurns() {
+        #expect(DeckitSpinner.angle(at: 0).degrees == 0)
+        #expect(abs(DeckitSpinner.angle(at: 0.1875).degrees - 90) < 0.0001)
+        #expect(abs(DeckitSpinner.angle(at: 0.75 + 0.375).degrees - 180) < 0.0001)
+    }
+
     @Test("an inline edit while editing reads as the page's field: a textbox by its name, focused, with its value")
     func inlineEditReads() throws {
         let surface = HostedSurface(
