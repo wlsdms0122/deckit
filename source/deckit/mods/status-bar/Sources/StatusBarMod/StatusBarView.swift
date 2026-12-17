@@ -13,6 +13,8 @@ import DeckitKit
 // item is one view in either region, so it keeps its ref as it is kept or no longer kept.
 struct StatusBarView: View {
     // MARK: - Property
+    // How far from an end of the scrolled region what goes on past that end fades.
+    private static let fade: CGFloat = 12
     @ObservedObject var board: StatusBarBoard
 
     var body: some View {
@@ -25,9 +27,7 @@ struct StatusBarView: View {
                 let drawn = Self.drawn(laid, in: layout)
                 button(laid, opening: Self.opening(laid, drawn: drawn, in: layout))
                     .mask(alignment: .topLeading) {
-                        Rectangle()
-                            .frame(width: drawn.shown.width, height: drawn.shown.height)
-                            .offset(x: drawn.shown.minX - drawn.at.minX, y: drawn.shown.minY - drawn.at.minY)
+                        Self.mask(laid, drawn: drawn, in: layout)
                     }
                     .allowsHitTesting(!drawn.shown.isEmpty)
                     .offset(x: drawn.at.minX, y: drawn.at.minY)
@@ -59,6 +59,35 @@ struct StatusBarView: View {
         )
         let shown = at.intersection(scrolled)
         return StatusBarDrawnItem(at: at, shown: shown.isNull ? CGRect(origin: at.origin, size: .zero) : shown)
+    }
+
+    // What of an item shows, in it: a fixed one whole, a scrolled one where the scrolled region lies, fading out at an
+    // end of the region past which more goes on.
+    @ViewBuilder
+    private static func mask(
+        _ laid: StatusBarLaidItem,
+        drawn: StatusBarDrawnItem,
+        in layout: StatusBarLayout
+    ) -> some View {
+        if laid.region == .scrolled, let scrolled = layout.scrolled, scrolled.width > 0 {
+            let edge = min(fade / scrolled.width, 0.5)
+            LinearGradient(
+                stops: [
+                    .init(color: .black.opacity(layout.scroll > 0 ? 0 : 1), location: 0),
+                    .init(color: .black, location: edge),
+                    .init(color: .black, location: 1 - edge),
+                    .init(color: .black.opacity(layout.scroll < layout.most ? 0 : 1), location: 1)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: scrolled.width, height: scrolled.height)
+            .offset(x: scrolled.minX - drawn.at.minX, y: scrolled.minY - drawn.at.minY)
+        } else {
+            Rectangle()
+                .frame(width: drawn.shown.width, height: drawn.shown.height)
+                .offset(x: drawn.shown.minX - drawn.at.minX, y: drawn.shown.minY - drawn.at.minY)
+        }
     }
 
     // Where the menu of an item opens in it: under the capsule at the left end of what shows of it, as the model has
