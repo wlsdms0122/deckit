@@ -379,7 +379,7 @@ public enum Channels {
         public static let `open` = Channel(
             name: "deckit-shell:overlay-open",
             to: .main,
-            fields: [],
+            fields: [Field("id", .number, optional: true)],
             reply: true,
             sync: true,
             guard: .anyPage
@@ -387,7 +387,7 @@ public enum Channels {
         public static let state = Channel(
             name: "deckit-shell:overlay-state",
             to: .main,
-            fields: [Field("shows", .boolean), Field("focused", .boolean), Field("regions", .array), Field("materials", .array)],
+            fields: [Field("shows", .boolean), Field("focused", .boolean), Field("regions", .array), Field("materials", .array), Field("id", .number, optional: true)],
             reply: false,
             sync: false,
             guard: .anyPage
@@ -395,7 +395,7 @@ public enum Channels {
         public static let take = Channel(
             name: "deckit-shell:overlay-take",
             to: .main,
-            fields: [],
+            fields: [Field("id", .number, optional: true)],
             reply: false,
             sync: false,
             guard: .anyPage

@@ -1,10 +1,12 @@
 // Between main and a page the shell draws in, about the page's overlay.
 import * as CHANNEL from '../../deckit/channel/index.js';
 
-// The page may open its overlay: answers the name it opens it by (window.open('', name)), at once.
+// The page may open its overlay: answers the name it opens it by (window.open('', name)), at once. A page that lays
+// no content of its own names, on each of these, `id`, the window whose content's overlay it is; that overlay is
+// drawn as the window's content is, in the surface `-id`.
 export const open = CHANNEL.pageToMain(
     'deckit-shell:overlay-open',
-    {},
+    { id: 'number?' },
     { reply: true, sync: true, guard: CHANNEL.GUARD.ANY }
 );
 // What the overlay holds: `shows`, anything drawn, so it is laid over the page; `focused`, an element drawn in it
@@ -19,11 +21,12 @@ export const state = CHANNEL.pageToMain(
         focused: 'boolean',
         regions: 'array',
         materials: 'array',
+        id: 'number?',
     },
     { guard: CHANNEL.GUARD.ANY }
 );
 // Where the overlay is laid, `{ x, y, width, height }` from the page's top left: at the page's rect, or wider, so what
-// it draws for the page may lie past the page's edges. Told as it changes.
+// it draws for the page may lie past the page's edges, with `id` where the page named one. Told as it changes.
 export const frame = CHANNEL.mainToPage('deckit-shell:overlay-frame');
 // The overlay asks for the keyboard its page has, for an element drawn in it that holds the focus.
-export const take = CHANNEL.pageToMain('deckit-shell:overlay-take', {}, { guard: CHANNEL.GUARD.ANY });
+export const take = CHANNEL.pageToMain('deckit-shell:overlay-take', { id: 'number?' }, { guard: CHANNEL.GUARD.ANY });

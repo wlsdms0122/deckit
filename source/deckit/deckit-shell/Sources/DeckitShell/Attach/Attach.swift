@@ -178,6 +178,7 @@ public final class Attach {
         self.desktop = desktop
         let windows = Windows(desktop: desktop, allowSurface: allowSurface, modOf: principals.of)
         overlay.keyboardOf = { [weak windows] page in windows?.keyboardOf(page) ?? page }
+        overlay.contentOf = { [weak windows] page, id in windows?.contentOf(page, id) }
         windows.took = took
         windows.sealed = { [weak read] page, key, count in read?.told(page, key: key, count: count) }
         self.windows = windows
