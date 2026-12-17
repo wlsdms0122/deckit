@@ -146,6 +146,7 @@ final class ModHost {
         if layers.contains("shell") {
             let shell = ShellHandle(handle, carrier: carrier(members["carrier"]))
             self.shell = shell
+            await shell.theme.setup()
             do {
                 try await instance.attach(shell, handle, Frameworks(web: web))
             } catch {

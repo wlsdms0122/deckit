@@ -8,22 +8,27 @@
 import Foundation
 import Deck
 
-// `shell`, what a native mod's attach is handed where the app stacks the shell over deckit: its windows and seats.
+// `shell`, what a native mod's attach is handed where the app stacks the shell over deckit: its windows, seats and
+// theme.
 @MainActor
 public final class ShellHandle {
     // MARK: - Property
     public let windows: ShellWindows
     public let seats: ShellSeats
+    public let theme: ShellTheme
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?) {
-        windows = ShellWindows(handle, carrier: carrier)
+        let theme = ShellTheme(handle)
+        self.theme = theme
+        windows = ShellWindows(handle, carrier: carrier, theme: theme)
         seats = ShellSeats(handle)
     }
 
     // MARK: - Lifecycle
     func heard(_ channel: String, _ body: JSONValue) {
         windows.heard(channel, body)
+        theme.heard(channel, body)
     }
 
     func asked(_ channel: String, _ body: JSONValue) -> JSONValue? {
@@ -34,5 +39,6 @@ public final class ShellHandle {
     func end() {
         windows.closeAll()
         seats.end()
+        theme.end()
     }
 }

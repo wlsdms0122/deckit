@@ -8,6 +8,7 @@
 import Foundation
 import Deck
 import DeckitWire
+import SwiftUI
 
 // The windows the mod opens on the app's desktop, each closed at the lifecycle's end.
 @MainActor
@@ -15,12 +16,14 @@ public final class ShellWindows {
     // MARK: - Property
     private unowned let handle: DeckitHandle
     private let carrier: (any SurfaceCarrier)?
+    private let theme: ShellTheme
     private var open: [Int: WindowHandle] = [:]
 
     // MARK: - Initializer
-    init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?) {
+    init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?, theme: ShellTheme) {
         self.handle = handle
         self.carrier = carrier
+        self.theme = theme
     }
 
     // MARK: - Lifecycle
@@ -98,12 +101,19 @@ public final class ShellWindows {
         let window = WindowHandle(
             id: id,
             title: options.title ?? "",
-            content: options.content,
+            content: themed(options.content),
             handle: handle,
             carrier: carrier
         )
         open[id] = window
 
         return window
+    }
+
+    // MARK: - Private
+    // A SwiftUI content in the theme's current look.
+    private func themed(_ content: WindowContent) -> WindowContent {
+        guard case let .view(root) = content else { return content }
+        return .view(AnyView(root.modifier(ThemeEnvironment(theme: theme))))
     }
 }
