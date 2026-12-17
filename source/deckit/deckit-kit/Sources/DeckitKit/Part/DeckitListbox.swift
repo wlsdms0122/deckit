@@ -8,11 +8,12 @@
 import SwiftUI
 
 // The kit's listbox, as `ui.listbox` makes one: a row of `row` for each item, one of them picked, the item whose key is
-// `active`, laid in `columns` columns `spacing` apart. A press on a row, a seat's too, picks it, chooses it and takes
-// the focus, as the page's listbox chooses on the press;
+// `active`, laid in `columns` columns `spacing` apart. A press on a row, a seat's too, picks it, chooses it unless
+// `choosesOnPress` is false, where the row runs its own press as it is let go, and takes the focus, as the page's
+// listbox chooses on the press;
 // while it holds the focus, the arrows step the pick, left and right by one and up and down by a row where there is
 // more than one column, a step past either end staying, Home and End take the first and last, and Return chooses the
-// one picked. It reads as a `listbox` named `name`,
+// one picked. It reads as a `listbox` named `name`, never focused, as the page's listbox takes no focus,
 // each row an `option` named by `label` and `selected` while it is picked, as the page's listbox reads.
 public struct DeckitListbox<Item, Key: Hashable, Row: View>: View {
     // MARK: - Property
@@ -23,13 +24,14 @@ public struct DeckitListbox<Item, Key: Hashable, Row: View>: View {
     private let name: String
     private let label: (Item) -> String
     private let choose: (Item) -> Void
+    private let choosesOnPress: Bool
     private let row: (Item, Bool) -> Row
     private let columns: Int
     private let spacing: Double
 
     public var body: some View {
         laid
-            .read(role: "listbox", name: name, states: isFocused ? ["focused"] : [])
+            .read(role: "listbox", name: name)
             .focusable()
             .focused($isFocused)
             .focusEffectDisabled()
@@ -46,6 +48,7 @@ public struct DeckitListbox<Item, Key: Hashable, Row: View>: View {
         name: String = "",
         label: @escaping (Item) -> String,
         choose: @escaping (Item) -> Void = { _ in },
+        choosesOnPress: Bool = true,
         columns: Int = 1,
         spacing: Double = 0,
         @ViewBuilder row: @escaping (Item, Bool) -> Row
@@ -56,6 +59,7 @@ public struct DeckitListbox<Item, Key: Hashable, Row: View>: View {
         self.name = name
         self.label = label
         self.choose = choose
+        self.choosesOnPress = choosesOnPress
         self.row = row
         self.columns = max(columns, 1)
         self.spacing = spacing
@@ -84,7 +88,7 @@ public struct DeckitListbox<Item, Key: Hashable, Row: View>: View {
                         guard phase == .down else { return }
                         active = item[keyPath: key]
                         isFocused = true
-                        choose(item)
+                        if choosesOnPress { choose(item) }
                     }
                 }
         }

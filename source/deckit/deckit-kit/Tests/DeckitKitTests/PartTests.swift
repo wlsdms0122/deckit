@@ -98,7 +98,7 @@ struct PartTests {
         ])
     }
 
-    @Test("a listbox reads as the web listbox does: by its name, each option by its name, the picked one selected")
+    @Test("a listbox reads as the web listbox does: by its name, never focused, each option by its name, one selected")
     func listboxReads() throws {
         let reading = SurfaceReading(size: { CGSize(width: 200, height: 100) }) { _, _ in }
         let root = DeckitListbox(
@@ -172,10 +172,12 @@ struct PartTests {
             [.string("text"), .string("No mods to open"), nil],
             [.string("text"), .string("Install a mod in Settings."), nil],
             [.string("button"), .string("Open Settings"), none],
+            [.string("text"), .string("Open Settings"), nil],
             [.string("alert"), .string(""), none],
             [.string("text"), .string("Could not list the mods."), nil],
             [.string("button"), .string("Details"), none],
             [.string("button"), .string("Try Again"), none],
+            [.string("text"), .string("Try Again"), nil],
             [.string("text"), .string("Look out."), nil],
             [.string("alert"), .string(""), none],
             [.string("text"), .string("Could not open it."), nil],

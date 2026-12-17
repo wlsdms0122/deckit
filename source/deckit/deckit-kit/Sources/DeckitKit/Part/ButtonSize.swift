@@ -13,7 +13,7 @@ public enum ButtonSize: Sendable {
     // MARK: - Property
     var height: Double {
         switch self {
-        case .small: 22
+        case .small: 24
         case .medium: 28
         }
     }
