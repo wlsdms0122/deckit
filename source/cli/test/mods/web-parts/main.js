@@ -15,20 +15,20 @@ class WebParts {
             made.append(...elements);
             return made;
         };
+        // A select reports a choice and its caller sets it, as an app keeps what is picked.
+        const choice = ui.select({
+            label: 'Choice',
+            options: ['One', 'Two', 'Three'].map((label) => ({ value: label.toLowerCase(), label })),
+            value: 'two',
+            onChange: (value) => choice.set(value),
+        });
         const body = ui.element('div', { className: 'parts-body' });
         body.append(
             row(
                 ui.element('span', { text: 'Font' }),
                 ui.select({ label: 'Font', options: ui.textFonts(), value: '' }).element
             ),
-            row(
-                ui.element('span', { text: 'Choice' }),
-                ui.select({
-                    label: 'Choice',
-                    options: ['One', 'Two', 'Three'].map((label) => ({ value: label.toLowerCase(), label })),
-                    value: 'two',
-                }).element
-            ),
+            row(ui.element('span', { text: 'Choice' }), choice.element),
             row(ui.element('span', { text: 'Wrap' }), ui.toggle({ label: 'Wrap', value: true }).element),
             row(
                 ui.element('span', { text: 'Text nothing styles.' }),
