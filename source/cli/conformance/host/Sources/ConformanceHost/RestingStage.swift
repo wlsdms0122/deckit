@@ -19,6 +19,7 @@ final class RestingStage: DesktopStage {
     private static let waits = Duration.seconds(2)
 
     var size: Size { stage.size }
+    var origin: Point? { stage.origin }
 
     private let stage: Stage
     private(set) var pages: [(page: any StagePage, rect: Rect)] = [] // each page laid last, back to front

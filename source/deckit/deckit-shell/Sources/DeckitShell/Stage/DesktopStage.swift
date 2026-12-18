@@ -12,6 +12,8 @@ import AppKit
 @MainActor
 public protocol DesktopStage: AnyObject {
     var size: Size { get }
+    // Its top left on the machine's screen, from the main display's top left, or nil while it is in no window.
+    var origin: Point? { get }
     func lay(_ layers: [Stage.Layer])
     // The page a press at `point` reaches were `layers` what is laid, and the point from that page's top left.
     func hit(_ layers: [Stage.Layer], at point: Point) -> (page: any StagePage, at: Point)?

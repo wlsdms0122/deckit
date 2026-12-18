@@ -288,7 +288,7 @@ public final class Desktop {
     private(set) var laidLayers: [Stage.Layer] = [] // back to front, as last laid
     // before overlays
     private var laidParts = Laid(under: [], windows: [:], over: [], panels: [:], spreads: [:], fronts: [:])
-    private weak var focused: NSView? // the key window's content, given the keyboard last
+    private weak var focused: NSView? // the view given the keyboard last
     private weak var handed: NSView? // a web page laid in a page, while the keyboard is handed to it
 
     // Where the normal windows show: the stage under the host's bar.
@@ -705,6 +705,26 @@ public final class Desktop {
         }
     }
 
+    // The overlay windows, back to front, each frame in the desktop's points, from the top left of its stage, where
+    // both stages are in windows, or else on the machine's screen.
+    public func floatingRead() -> [Seen] {
+        floating.map { one in
+            let frame = stage.origin.flatMap { desktop in
+                one.stage.origin.map { at in
+                    Rect(x: at.x - desktop.x, y: at.y - desktop.y, width: one.frame.width, height: one.frame.height)
+                }
+            }
+            return Seen(
+                id: one.id,
+                mod: one.mod,
+                name: one.name,
+                frame: frame ?? one.frame,
+                key: isKey(one.id),
+                minimized: false
+            )
+        }
+    }
+
     // The mod active at the desktop for `seat`, and the mods that ask for its attention.
     public func active(_ seat: String = Desktop.local) -> String? { activation.activeOf(seat) }
     public func attention(_ seat: String = Desktop.local) -> [String] { activation.attentionOf(seat) }
@@ -1001,10 +1021,17 @@ public final class Desktop {
         for listener in listeners.values { listener() }
     }
 
-    // The keyboard of the host app's window given to the key window's content, or to its dialogs while one is up,
-    // where no overlay window has it; taken from the view that had it where no window is key.
+    // The keyboard of the host app's window given to the key window's content, or to its dialogs while one is up; the
+    // keyboard of the machine's window of the overlay window that has it given to its content; taken from the view
+    // that had it where no window is key.
     private func focus() {
-        guard floatingKey == nil else { return }
+        if let overlay = floatingKey.flatMap(floatingOf) {
+            let content = (overlay.content ?? overlay.page)?.view
+            guard content !== focused else { return }
+            focused = content
+            content?.window?.makeFirstResponder(content)
+            return
+        }
         let window = manager.keyOf(Self.local).flatMap { id in windows[id] }
         let view = showing.of(Self.local).flatMap { id in panel(id)?.content?.view }
         let content = followed != nil || ending ? following : view ?? window.flatMap { key -> NSView? in

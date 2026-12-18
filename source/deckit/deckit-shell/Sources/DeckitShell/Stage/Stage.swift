@@ -19,6 +19,14 @@ public final class Stage {
 
     public let view: NSView = StageView()
     public private(set) var size = Size(width: 0, height: 0)
+    // Its top left on the machine's screen, from the main display's top left, or nil while it is in no window.
+    public var origin: Point? {
+        guard let window = view.window else { return nil }
+        let rect = window.convertToScreen(view.convert(view.bounds, to: nil))
+        let height = NSScreen.screens.first?.frame.height ?? 0
+
+        return Point(x: rect.minX, y: height - rect.maxY)
+    }
     public private(set) var laid: [Laid] = []
     public private(set) weak var window: HostWindow?
     private let webPagesIn: WebPages

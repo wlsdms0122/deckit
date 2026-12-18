@@ -9,6 +9,7 @@ import AppKit
 import WebKit
 import Deck
 import DeckitShell
+import DeckitSystem
 import DeckitWeb
 
 // Answers a driver on the loopback port `port`, a call `{ id, kind, ... }` a line, with `{ id, value }` or
@@ -18,12 +19,13 @@ import DeckitWeb
 // - `evaluate { page, expression, world }`: the expression's value as JSON, in the page's world or, for `deckit`,
 //   in deckit's;
 // - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first,
-//   or with no `page` handed to the host window, as a key to the desktop;
+//   or with no `page` handed to the machine's window of the overlay window that holds the local seat's keyboard, or
+//   else to the host window, as a key to the desktop;
 // - `mouse { page, type, x, y, button, clicks }`: `down`, `up`, `dragged` or `moved` at the point from the page's
 //   top left, a press pressing the window or panel that holds the page, then giving the page the keyboard;
 // - `mouseAt { type, x, y, button, clicks }`: the machine's pointer at the point of the host window's content from
-//   its top left, handed to the view the window's hit test finds there, or to the view its press reached until the
-//   let go;
+//   its top left, handed to the view the hit test of the window on top there finds (the overlay window in front
+//   whose frame holds the point, else the host window), or to the view its press reached until the let go;
 // - `kill { page }`: the page's web process, or the process that draws a native window's surface view by its
 //   surface name, ended by `SIGKILL`, as a crash ends it;
 // - `snapshot { page }`: what the page draws, clear where it draws nothing, a PNG in base64; a native window's
@@ -59,6 +61,7 @@ import DeckitWeb
 // - `inputTold`: `[{ event, type, page, key, buttons, x }]`, the machine's keys and pointer told since the last call,
 //   none at the first, which starts the telling;
 // - `process`: the app's process id;
+// - `runs`: `[{ mod, state }]`, each mod's latest run and its state, as the core tells the runs;
 // - `quit`: the app quitting as a quit from its menu does, the mods stopping first;
 // - `restart`: the app restarting as a mod's restart does.
 // Input goes to the page's view alone, in the window it is in.
@@ -119,6 +122,7 @@ final class Driver {
     private let stage: Stage
     private let input: InputMonitor
     private let machine: HeldMachine
+    private let runs: @MainActor () async throws -> [ModRun]
     private let surfaceViews: @MainActor () -> [String: SurfaceView]
     private let modPages: @MainActor () -> [ModPage]
     private var socket: DriverSocket?
@@ -134,6 +138,7 @@ final class Driver {
         stage: Stage,
         input: InputMonitor,
         machine: HeldMachine,
+        runs: @escaping @MainActor () async throws -> [ModRun],
         surfaceViews: @escaping @MainActor () -> [String: SurfaceView],
         modPages: @escaping @MainActor () -> [ModPage]
     ) {
@@ -141,6 +146,7 @@ final class Driver {
         self.stage = stage
         self.input = input
         self.machine = machine
+        self.runs = runs
         self.surfaceViews = surfaceViews
         self.modPages = modPages
         socket = DriverSocket(port: port, heard: { [weak self] message in self?.answer(message) }, closed: {})
@@ -195,6 +201,11 @@ final class Driver {
 
         case "menuRoles":
             return .array(menuRoles())
+
+        case "runs":
+            return try await .array(runs().map { run in
+                .object(["mod": .string(run.mod), "state": .string(run.state.rawValue)])
+            })
 
         case "boxes":
             return .array(machine.boxes.map { .string($0.message) })
@@ -504,7 +515,7 @@ final class Driver {
     }
 
     private func key(_ call: [JSONName: JSONValue], into view: WKWebView?) throws {
-        let window = try view.map(Self.window(of:)) ?? hostWindow()
+        let window = try view.map(Self.window(of:)) ?? overlayKeyWindow() ?? hostWindow()
         let name = Self.text(call["code"]) ?? ""
         guard let code = KeyCode(name: name) else {
             throw Failure("no key code \(call["code"] ?? .null)")
@@ -542,6 +553,14 @@ final class Driver {
             default: view.flagsChanged(with: event)
             }
         }
+    }
+
+    // The machine's window of the overlay window that holds the local seat's keyboard, where a key of the machine's
+    // goes, or nil.
+    private func overlayKeyWindow() -> NSWindow? {
+        guard let overlay = desktop.floatingNow().first(where: { $0.key }) else { return nil }
+
+        return overlayWindow(overlay.id)
     }
 
     private func hostWindow() throws -> NSWindow {
@@ -625,15 +644,29 @@ final class Driver {
     }
 
     private func mouseAt(_ call: [JSONName: JSONValue]) throws {
-        guard let host, let content = host.contentView else { throw Failure("no host window") }
-        let location = Self.point(call, in: content)
-        let event = try Self.mouseEvent(call, at: location, in: host)
-        if !input.took(event) {
-            let hit = content.hitTest(content.superview?.convert(location, from: nil) ?? location)
-            let down = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type)
-            if down { pressed = hit }
-            if let view = (down ? hit : pressed ?? hit) { hand(event, to: view, in: host) }
-        }
+        guard let host else { throw Failure("no host window") }
+        let point = Point(x: Self.number(call["x"]) ?? 0, y: Self.number(call["y"]) ?? 0)
+        let down = Self.text(call["type"]) == "down"
+        let held = down ? nil : pressed.flatMap { $0.window == nil ? nil : $0 }
+        let overlays = desktop.floatingRead().reversed()
+        let overlay = held.map { view in overlays.first { overlayWindow($0.id) === view.window } }
+            ?? overlays.first { $0.frame.contains(point) && overlayWindow($0.id) != nil }
+        let window = held?.window ?? overlay.flatMap { overlayWindow($0.id) } ?? host
+        guard let content = window.contentView else { throw Failure("no window content") }
+        var local = call
+        local["x"] = .number(point.x - (overlay?.frame.x ?? 0))
+        local["y"] = .number(point.y - (overlay?.frame.y ?? 0))
+        let location = Self.point(local, in: content)
+        let event = try Self.mouseEvent(call, at: location, in: window)
+        guard !input.took(event) else { return }
+        let hit = content.hitTest(content.superview?.convert(location, from: nil) ?? location)
+        if down { pressed = hit }
+        if let view = held ?? hit { hand(event, to: view, in: window) }
+    }
+
+    // The machine's window of overlay window `id`, or nil.
+    private func overlayWindow(_ id: Int) -> NSWindow? {
+        desktop.pagesRead(id).lazy.compactMap { $0.page.view.window }.first
     }
 
     // A press in `view` by `event` is a press on the local seat's window that holds it, as a page's own press is. A

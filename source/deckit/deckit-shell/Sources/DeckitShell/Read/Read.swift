@@ -147,9 +147,28 @@ final class Read {
             size: desktop.sizeRead,
             mark: mark,
             seats: seats,
-            windows: desktop.windowsRead(seat).map { Self.factOf($0, names) },
+            windows: overlaysOf(names) + desktop.windowsRead(seat).map { Self.factOf($0, names) },
             panels: desktop.panelsRead(seat).map { Self.factOf($0, names) }
         )
+    }
+
+    // The overlay windows, front to back, each `overlay` with its frame in the desktop's points and the local seat's
+    // keyboard where it holds it.
+    func overlaysOf(_ names: [String: String]) -> [Reading.Window] {
+        desktop.floatingRead().reversed().map { one in
+            Reading.Window(
+                kind: "overlay",
+                id: "w\(one.id)",
+                title: one.name ?? names[one.mod].flatMap { $0.isEmpty ? nil : $0 } ?? one.mod,
+                mod: one.mod,
+                edge: nil,
+                frame: one.frame,
+                key: one.key ? [Desktop.local] : nil,
+                minimized: false,
+                zoomed: false,
+                tile: nil
+            )
+        }
     }
 
     // The desktop's lines by ref, in the order they read; `held` as they are held against what was read before, a
@@ -178,8 +197,11 @@ final class Read {
         names: [String: String],
         knobs: JSONValue
     ) async throws -> Reading.Outline {
-        let fact = desktop.windowRead(id, for: seat) ?? desktop.panelsRead(seat).first { $0.id == id }
-        guard let fact else { throw Self.refusal("NOT_FOUND", "no window \(id) is open") }
+        let fact = (desktop.windowRead(id, for: seat) ?? desktop.panelsRead(seat).first { $0.id == id })
+            .map { Self.factOf($0, names) }
+        guard let window = fact ?? overlaysOf(names).first(where: { $0.id == "w\(id)" }) else {
+            throw Self.refusal("NOT_FOUND", "no window \(id) is open")
+        }
         let read = desktop.pagesRead(id).compactMap { one in
             (one.page as? any ReadPage).flatMap { page in waits(page) ? nil : (fact: one, page: page) }
         }
@@ -198,7 +220,7 @@ final class Read {
                                     lines: lines)
         }
         return Reading.Outline(
-            window: Self.factOf(fact, names),
+            window: window,
             mark: mark,
             parts: partsOf(id, for: seat).map(\.line),
             documents: documents

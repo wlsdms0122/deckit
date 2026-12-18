@@ -80,6 +80,26 @@ struct AppsTests {
         #expect(Self.refusal(opened) == "launch NOT_LOADABLE", "an app whose launch deckit refuses is refused so")
     }
 
+    @Test("an app a page that is no web page opens, its overlay window put away, opens its window as the key window")
+    func openedAfterOverlay() async {
+        // Given
+        sut.serve(deckit)
+        open(1, mod: "c")
+        desktop.input("switcher")
+        desktop.openFloating(9, mod: "switcher", name: "main", size: Size(width: 400, height: 300), activates: true)
+        desktop.close(9)
+
+        // When
+        _ = await page.ask(Channels.ShellApps.open.name, .object(["id": .string("a")]))
+        open(2, mod: "a")
+
+        // Then
+        #expect(
+            desktop.isKey(2) && !desktop.isKey(1),
+            "an app a page that is no web page opens, its overlay window put away, opens its window as the key window"
+        )
+    }
+
     @Test("the apps open leave out a mod that is no app, though its window is open")
     func recentApps() async {
         // Given

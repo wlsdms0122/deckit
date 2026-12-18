@@ -188,7 +188,7 @@ struct NumberingTests {
         #expect(documents == "1 1.2,2 2.2")
     }
 
-    @Test("a floating window shows its content, then the overlay over it, each at its frame")
+    @Test("a floating window shows its content, then the overlay over it, each at its frame in the desktop's points")
     func floating() async throws {
         // Given
         let folder = FileManager.default.temporaryDirectory.appending(path: "numbering-tests-\(UUID().uuidString)")
@@ -220,10 +220,12 @@ struct NumberingTests {
         // When
         let read = desktop.pagesRead(2)
         // Then
-        let frame = try #require(desktop.floatingNow().first).frame
+        let frame = try #require(desktop.floatingRead().first).frame
         #expect(read.map(\.part) == ["content", "overlay"])
         #expect(read.first?.page === page && read.last?.page === surface, "its content, then the overlay over it")
         #expect(read.allSatisfy { $0.rect == frame }, "each at its frame")
+        #expect(desktop.pageRead(page)?.window == 2, "its page found in it, as a node of it is read")
+        #expect(desktop.shows(page) && desktop.shows(surface), "its pages shown, so what a seat read of them is kept")
     }
 
     @Test("a floating window holds its mod's page where the mod has no other window: the page's overlay is read")

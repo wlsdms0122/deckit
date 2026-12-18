@@ -13,6 +13,7 @@ import AppKit
 final class RecordingStage: DesktopStage {
     // MARK: - Property
     var size = Size(width: 1280, height: 800)
+    var origin: Point?
     private(set) var laid: [Stage.Layer] = []
     private(set) var pictures: [(layers: [Stage.Layer], rect: Rect, scale: Double)] = [] // each picture asked for
     private var resized: [() -> Void] = []
