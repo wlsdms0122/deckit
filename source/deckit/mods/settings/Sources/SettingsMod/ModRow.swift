@@ -30,6 +30,12 @@ struct ModRow: Identifiable, Equatable {
     // What its row shows opened.
     let details: ModDetails
 
+    // What is wrong with the interfaces it uses, said quietly as the web's note: a use that reaches no one stops
+    // nothing. Empty where nothing is.
+    var usesNote: String {
+        details.uses.map(\.problem).filter { problem in !problem.isEmpty }.joined(separator: "\n")
+    }
+
     // MARK: - Public
     // The rows of what `deckit.mods.list()` answers, in its order, each with its run of `runs` as
     // `deckit.mods.runs()` answers them, the interfaces it uses of `interfaces` as `deckit.mods.interfaces()` answers

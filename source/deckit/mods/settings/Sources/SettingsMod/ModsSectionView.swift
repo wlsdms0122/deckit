@@ -118,8 +118,12 @@ struct ModsSectionView: View {
             }
             .frame(minHeight: 30)
             if !mod.failure.isEmpty {
-                DeckitText(mod.failure)
+                DeckitSelectableText(mod.failure)
                     .foregroundStyle(.red)
+            }
+            if !mod.usesNote.isEmpty {
+                DeckitSelectableText(mod.usesNote)
+                    .opacity(0.6)
             }
             if isOpen {
                 ModDetailsView(

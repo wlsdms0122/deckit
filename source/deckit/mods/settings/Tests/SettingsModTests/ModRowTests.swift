@@ -41,6 +41,25 @@ struct ModRowTests {
         #expect(rows.map(\.isRunning) == [true, true, true, true, true, false])
     }
 
+    @Test("what is wrong with an interface a mod uses is said quietly in its row, each on its own line")
+    func usesNote() {
+        let client = { (id: String, problem: String?) -> Value in
+            var members: [String: Value] = ["id": .string(id), "major": .number(2)]
+            if let problem { members["problem"] = .string(problem) }
+            return .object(members)
+        }
+        let interfaces = Value.array([
+            .object([
+                "interface": .string("a/b"),
+                "owner": .string("provider"),
+                "clients": .array([client("screen", "it reaches no one"), client("other", nil)])
+            ])
+        ])
+        let list = Value.array([Self.entry("screen", manifest: [:]), Self.entry("other", manifest: [:])])
+        let rows = ModRow.rows(list, interfaces: interfaces)
+        #expect(rows.map(\.usesNote) == ["it reaches no one", ""])
+    }
+
     // MARK: - Private
     private static func entry(_ id: String, manifest: [String: Value]) -> Value {
         .object(["id": .string(id), "mod": .object(manifest)])

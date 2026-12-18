@@ -3682,13 +3682,20 @@ async function walk({
             /is not handed on/.test(handedOn || ''),
             handedOn
         );
-        notYet = settings ? '' : 'the Mods section is not native yet';
+        // On the native host a mod's row in the Mods section is read by a seat: its lines, up to the next row's.
+        if (!settings) await settingsSection('Mods');
+        const modRowText = async (name) => {
+            const cards = await settingsCards('Mods', 'Activity', (read) => {
+                const names = Object.keys(read);
+                return names.includes(name) && names.indexOf(name) < names.length - 1;
+            });
+            return (cards[name] ?? []).map(({ name: lineName }) => lineName).join('\n');
+        };
         const refusedFailure = `${rowOf('Broker Refused')}?.querySelector('.settings-mod-failure')?.textContent || ''`;
+        const refusedText = async () =>
+            settings ? await settings.evaluate(refusedFailure) : await modRowText('Broker Refused');
         const refusedRow = await until(
-            async () =>
-                /broker-refuser\/refusals did not connect: .*no connections here/.test(
-                    await settings?.evaluate(refusedFailure)
-                ),
+            async () => /broker-refuser\/refusals did not connect: .*no connections here/.test(await refusedText()),
             4000
         );
         // Using an interface is never required: the user starts without the connection refused, and hears the refusal.
@@ -3698,7 +3705,7 @@ async function walk({
             refusedRow &&
                 (await mark(refusedPage, 'started')) === '1' &&
                 (await mark(refusedPage, 'refused')) === 'call REFUSED',
-            `${await settings?.evaluate(refusedFailure)} started: ${await mark(refusedPage, 'started')} ` +
+            `${await refusedText()} started: ${await mark(refusedPage, 'started')} ` +
                 `refused: ${await mark(refusedPage, 'refused')}`
         );
         const failureBoxes = `(() => {
@@ -3707,16 +3714,22 @@ async function walk({
             return { failure: box('.settings-mod-failure'), row: box('.settings-mod-row') };
         })()`;
         const { failure, row } = (await settings?.evaluate(failureBoxes)) ?? {};
+        // A seat reads a row's lines up to the next row's: the failure read among them is inside the row.
+        const refusedLines = settings ? '' : await refusedText();
         check(
             'what is wrong with a mod is said inside its row, which the pointer washes and a press opens',
-            failure?.height > 0 && failure.top >= row.top && failure.bottom <= row.bottom,
-            JSON.stringify({ failure, row })
+            settings
+                ? failure?.height > 0 && failure.top >= row.top && failure.bottom <= row.bottom
+                : /did not connect/.test(refusedLines),
+            settings ? JSON.stringify({ failure, row }) : refusedLines.slice(0, 300)
         );
 
-        const screenNote = `${rowOf('Broker Screen')}?.querySelector('.settings-mod-note')?.textContent || ''`;
+        const screenNoteOf = `${rowOf('Broker Screen')}?.querySelector('.settings-mod-note')?.textContent || ''`;
+        const screenNote = async () =>
+            settings ? await settings.evaluate(screenNoteOf) : await modRowText('Broker Screen');
         const mismatched = await until(
             async () =>
-                ((await settings?.evaluate(screenNote)) ?? '').includes(
+                ((await screenNote()) ?? '').includes(
                     'uses broker-provider/broker 2, and its owner broker-provider provides it at 1, so it reaches no one'
                 ),
             4000
@@ -3724,9 +3737,8 @@ async function walk({
         check(
             'an interface used at a major its owner does not provide reaches no one, and the row says why, quietly',
             mismatched,
-            await settings?.evaluate(screenNote)
+            await screenNote()
         );
-        notYet = '';
 
         // Keys, as Keymap runs them: a mod's key that works anywhere in the app, declared to run its command,
         // launching its mod as it is pressed, and bound again by the window probe, a system mod, through deckit/keys.
