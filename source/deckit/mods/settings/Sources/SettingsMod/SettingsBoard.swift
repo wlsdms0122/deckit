@@ -21,6 +21,15 @@ final class SettingsBoard: ObservableObject {
     // What each opened mod has where deck keeps it, by its id, read as its row opens.
     @Published var usages: [String: ModUsage] = [:]
     @Published var toast: String?
+    // What the mods picked last that could not install need, over the list; empty where none does.
+    @Published var unmet = ""
+    // What is asked before the mods picked install, and the mods it installs.
+    @Published var question: ModInstallQuestion?
+    var installing: ModInstall?
+    // What is asked before a mod is removed.
+    @Published var removal: ModRemoval?
+    // The files dropped on the Mods section.
+    var files: ShellFiles?
     // The app's keys, a key cell records through.
     var keys: ShellKeys?
     // Heard as the person sets the fonts in the General section.
@@ -32,4 +41,11 @@ final class SettingsBoard: ObservableObject {
     var onRestart: (ModRow) -> Void = { _ in }
     // Heard as the person opens a mod's row.
     var onOpen: (ModRow) -> Void = { _ in }
+    // Heard as the person asks to choose folders to install, drops folders, and agrees to install what was asked.
+    var onChoose: () -> Void = {}
+    var onDrop: ([String]) -> Void = { _ in }
+    var onInstall: (ModInstall) -> Void = { _ in }
+    // Heard as the person asks to remove a mod, and as they agree, `true` where what it stored goes too.
+    var onAskRemove: (ModRow) -> Void = { _ in }
+    var onRemove: (ModRemoval, Bool) -> Void = { _, _ in }
 }

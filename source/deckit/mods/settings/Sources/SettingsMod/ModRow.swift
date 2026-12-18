@@ -25,6 +25,8 @@ struct ModRow: Identifiable, Equatable {
     let failure: String
     // It has a run to restart.
     let isRunning: Bool
+    // It was installed, so it can be removed here.
+    let isInstalled: Bool
     // What its row shows opened.
     let details: ModDetails
 
@@ -71,6 +73,7 @@ struct ModRow: Identifiable, Equatable {
             note: note,
             failure: failure,
             isRunning: !state.isEmpty,
+            isInstalled: entry.member("installed") == .bool(true),
             details: ModDetails(
                 manifest: manifest,
                 folder: entry.member("folder")?.string,

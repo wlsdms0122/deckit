@@ -17,16 +17,57 @@ struct ModsSectionView: View {
         + "need. Open a row to see what it adds, what it needs and where its files are."
 
     @ObservedObject var board: SettingsBoard
+    // Files are held over the section.
+    @State private var isTargeted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            DeckitText(Self.description)
-                .opacity(0.7)
+            HStack(alignment: .top, spacing: 8) {
+                DeckitText(Self.description)
+                    .opacity(0.7)
+                Spacer(minLength: 8)
+                DeckitButton("Install Mod…") { board.onChoose() }
+            }
+            .padding(.horizontal, 4)
+            if !board.unmet.isEmpty {
+                HStack(spacing: 8) {
+                    DeckitText(board.unmet)
+                    DeckitButton(ModInstall.chooseAgain) { board.onChoose() }
+                }
                 .padding(.horizontal, 4)
+            }
             DeckitSection("Mods") {
                 ForEach(board.mods) { mod in
                     line(mod)
                 }
+            }
+        }
+        .overlay {
+            if isTargeted {
+                DeckitText("Drop to install mods")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.regularMaterial)
+            }
+        }
+        .modifier(ModsDrop(files: board.files, isTargeted: $isTargeted, dropped: board.onDrop))
+        .alert(
+            board.removal?.title ?? "",
+            isPresented: Binding(get: { board.removal != nil }, set: { shown in if !shown { board.removal = nil } }),
+            presenting: board.removal
+        ) { removal in
+            Button("Remove", role: .destructive) { board.onRemove(removal, false) }
+            if removal.hasData {
+                Button("Remove with data") { board.onRemove(removal, true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { removal in
+            Text(removal.message.joined(separator: " "))
+        }
+        .sheet(item: $board.question) { question in
+            ModInstallQuestionView(question: question, mods: board.mods) { agreed in
+                if agreed, let install = board.installing { board.onInstall(install) }
+                board.installing = nil
+                board.question = nil
             }
         }
     }
@@ -55,6 +96,16 @@ struct ModsSectionView: View {
                 }
                 .opacity(mod.isRunning ? 1 : 0)
                 .disabled(!mod.isRunning)
+                if mod.isInstalled {
+                    DeckitIconButton(
+                        symbol: "xmark",
+                        title: "Remove this mod",
+                        size: .small,
+                        muted: true
+                    ) {
+                        board.onAskRemove(mod)
+                    }
+                }
                 DeckitIconButton(
                     symbol: isOpen ? "chevron.down" : "chevron.right",
                     title: isOpen ? "Hide details" : "Show details",
