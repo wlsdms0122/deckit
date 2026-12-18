@@ -95,6 +95,39 @@ struct BrowserPartTests {
         #expect(DeckitSplitView<EmptyView, EmptyView>.drawn(500, total: 400) == 240)
     }
 
+    @Test("an address field reads as the page's combobox, closed while nothing is typed")
+    func comboboxReads() throws {
+        let root = DeckitCombobox(
+            text: .constant("deckit"),
+            candidates: ["deckit.dev", "deckit.dev/mods"],
+            key: \.self,
+            label: "Address",
+            labelOf: { $0 },
+            choose: { _ in }
+        ) { candidate, _ in
+            Text(candidate)
+        }
+        let read = try Self.lines(root).map { line in
+            [Self.member(line, "role"), Self.member(line, "name"), Self.member(line, "states")]
+        }
+        let states = JSONValue.array(["not expanded", "haspopup=listbox", "value \"deckit\""].map(JSONValue.string))
+        #expect(read == [[.string("combobox"), .string("Address"), states]])
+    }
+
+    @Test("a combobox's arrows step its candidates, down to the last, up from the first back to the text")
+    func comboboxSteps() {
+        let keys = ["a", "b", "c"]
+        let step = { (active: String?, by: Int) in
+            DeckitCombobox<String, String, EmptyView>.stepped(active, by: by, keys: keys)
+        }
+        #expect(step(nil, 1) == "a")
+        #expect(step("a", 1) == "b")
+        #expect(step("c", 1) == "c")
+        #expect(step("b", -1) == "a")
+        #expect(step("a", -1) == nil)
+        #expect(step(nil, -1) == nil)
+    }
+
     // MARK: - Private
     private static func lines(_ root: some View) throws -> [JSONValue] {
         let reading = SurfaceReading(size: { CGSize(width: 700, height: 600) }) { _, _ in }

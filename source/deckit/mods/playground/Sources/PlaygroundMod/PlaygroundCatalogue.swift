@@ -351,6 +351,14 @@ enum PlaygroundCatalogue {
             kitType: "DeckitTree, TreeNode",
             group: .browser,
             keywords: ["outline", "group", "tabs", "disclosure"]
+        ),
+        PlaygroundPart(
+            "combobox",
+            name: "Address field",
+            line: "A field whose candidates open under it as one types, the arrows picking and Return choosing.",
+            kitType: "DeckitCombobox",
+            group: .browser,
+            keywords: ["autocomplete", "candidates", "suggestions", "url"]
         )
     ]
 
