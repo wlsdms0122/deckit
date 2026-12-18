@@ -1903,13 +1903,18 @@ async function walk({
                 opened && shows(names) && /\d+ commands?/.test(contributes),
                 names.join(' | ').slice(0, 200)
             );
-            // The lines of the part titled `title` of an opened row's `names`, up to the next part's title.
+            // The lines of the part titled `title` of an opened row's `names`, up to the next part's title. A part has a
+            // line under its title, so a title's word right under a title is that part's line, as "View" among what a
+            // mod contributes, not a part's title.
             const titles = ['Contributes', 'Interfaces', 'View', 'Permissions', 'Opens', 'Keys', 'Location'];
             const partOf = (read, title) => {
-                const at = read.indexOf(title);
-                const rest = at < 0 ? [] : read.slice(at + 1);
-                const end = rest.findIndex((line) => titles.includes(line));
-                return rest.slice(0, end < 0 ? rest.length : end);
+                const heads = [];
+                read.forEach((line, at) => {
+                    if (titles.includes(line) && heads.at(-1) !== at - 1) heads.push(at);
+                });
+                const at = heads.find((head) => read[head] === title);
+                if (at === undefined) return [];
+                return read.slice(at + 1, heads.find((head) => head > at) ?? read.length);
             };
             const interfaces = partOf(names, 'Interfaces');
             check(
