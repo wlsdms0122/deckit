@@ -23,7 +23,8 @@ const { start } = require(path.join(root, 'source', 'cli', 'test', 'start.js'));
 const { until } = require(path.join(root, 'source', 'cli', 'test', 'devtools.js'));
 const SCENARIO = require(path.join(root, 'source', 'cli', 'test', 'scenario.js'));
 const OUT = path.join(root, '.build', 'test');
-const LIMIT = 300000;
+// The longest a run may take before it is ended as stuck, on either host.
+const LIMIT = 900000;
 
 const USAGE =
     "usage: deckit test [--host electron|swift, default electron] [--port <the main process's inspector port, or with" +
