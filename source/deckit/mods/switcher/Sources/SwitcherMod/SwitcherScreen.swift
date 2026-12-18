@@ -19,6 +19,8 @@ final class SwitcherScreen {
     static let tallest = 420.0
     // What the field shows inside a list an action opened, the chip before it naming the list.
     static let insidePlaceholder = "Search…"
+    // How long the list waits for the mods' Now actions before it shows without those still to come.
+    static let nowWait: Duration = .milliseconds(150)
 
     private let shell: ShellHandle
     private let deckit: DeckitHandle
@@ -32,6 +34,10 @@ final class SwitcherScreen {
     private var recent: [String] = []
     private var actions: [SwitcherAction] = []
     private var now: [SwitcherAction] = []
+    // The Now actions the last read asked for.
+    private var landing: SwitcherNowLanding?
+    // Each app's icon by its id, those of mods with actions listed and no app shown read one by one.
+    private var icons: [String: String] = [:]
     private var uses: [String: SwitcherUse] = [:]
     private var inside: SwitcherAction?
     // How many times the list opened, which tells a run whether the list it was picked in is still open.
@@ -126,10 +132,24 @@ final class SwitcherScreen {
     }
 
     private func read() async {
+        let landing = given.now()
+        self.landing = landing
         apps = (try? await shell.mods.list()) ?? []
         recent = (try? await shell.mods.recent()) ?? []
         actions = await given.actions() + declared()
-        now = await given.now()
+        icons = Dictionary(apps.map { ($0.id, $0.icon) }) { first, _ in first }
+        for mod in Set(actions.map(\.mod)).sorted() where icons[mod] == nil {
+            icons[mod] = (try? await shell.mods.icon(mod)) ?? ""
+        }
+        await landing.settle(within: Self.nowWait)
+        guard self.landing === landing else { return }
+        now = landing.actions
+        // A slow mod's Now actions join the strip as they land.
+        landing.onLanded = { [weak self, weak landing] in
+            guard let self, let landing, self.landing === landing else { return }
+            now = landing.actions
+            relist()
+        }
         uses = SwitcherUses.read(try? await deckit.storage.records.get(SwitcherUses.record))
         relist()
     }
@@ -164,7 +184,7 @@ final class SwitcherScreen {
     }
 
     private func relist() {
-        board.icons = Dictionary(apps.map { ($0.id, $0.icon) }) { first, _ in first }
+        board.icons = icons
         board.items = SwitcherList.items(
             apps: apps,
             recent: recent,

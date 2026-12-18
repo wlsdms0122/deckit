@@ -250,7 +250,9 @@ struct SwitcherModelTests {
         }
         given.set(now(["M1", "M2", "M3"]), of: "m")
         given.set(now(["N1"]), of: "n")
-        let actions = await given.now()
+        let landing = given.now()
+        await landing.settle(within: .seconds(5))
+        let actions = landing.actions
         #expect(actions.map(\.label) == ["M1", "N1", "M2"])
         let items = SwitcherList.items(apps: Self.apps, recent: [], actions: [], now: actions, query: "")
         #expect(items.prefix(5).map(\.label) == ["Now", "M1", "N1", "M2", "Apps"])
@@ -269,7 +271,33 @@ struct SwitcherModelTests {
         ])
         given.set(source, of: "m")
         #expect(await given.actions().map(\.label) == ["Listed"])
-        #expect(await given.now().map(\.label) == ["Now"])
+        let landing = given.now()
+        await landing.settle(within: .seconds(5))
+        #expect(landing.actions.map(\.label) == ["Now"])
+    }
+
+    @Test("the Now strip waits a moment for a slow mod, then takes its actions as they land")
+    @MainActor
+    func nowWaits() async {
+        let given = SwitcherGiven()
+        let now = { (label: String, delay: Duration) in
+            Value.object([
+                "now": .function(Function { _ in
+                    try await Task.sleep(for: delay)
+                    return .array([.object(["label": .string(label), "value": .string(label)])])
+                })
+            ])
+        }
+        given.set(now("Fast", .zero), of: "a")
+        given.set(now("Slow", .milliseconds(500)), of: "b")
+        let landing = given.now()
+        await landing.settle(within: .milliseconds(100))
+        #expect(landing.actions.map(\.label) == ["Fast"])
+        #expect(!landing.isLanded)
+        await withCheckedContinuation { landed in
+            landing.onLanded = { landed.resume() }
+        }
+        #expect(landing.actions.map(\.label) == ["Fast", "Slow"])
     }
 
     @Test("a tone colours the glyph, only alert washes a Now row, and each breathes in its own colour")

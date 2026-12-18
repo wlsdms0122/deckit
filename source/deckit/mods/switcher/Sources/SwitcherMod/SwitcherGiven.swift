@@ -52,18 +52,20 @@ final class SwitcherGiven {
         return actions
     }
 
-    // The Now actions: each mod's first, then each one's second, and so on, `nowLimit` at most.
-    func now() async -> [SwitcherAction] {
-        var buckets: [[SwitcherAction]] = []
-        for mod in given.keys.sorted() {
+    // The Now actions, each mod with `now()` asked at once, landing as they answer.
+    func now() -> SwitcherNowLanding {
+        var asked: [String: Function] = [:]
+        for mod in given.keys {
             guard case let .function(now)? = given[mod]?.member("now") else { continue }
-            buckets.append(Self.read((try? await now.call([])) ?? .null, of: mod))
+            asked[mod] = now
         }
-        var actions: [SwitcherAction] = []
-        for depth in 0..<(buckets.map(\.count).max() ?? 0) {
-            actions += buckets.filter { $0.count > depth }.map { $0[depth] }
+        let landing = SwitcherNowLanding(asking: Set(asked.keys))
+        for (mod, now) in asked {
+            Task {
+                landing.land(Self.read((try? await now.call([])) ?? .null, of: mod), of: mod)
+            }
         }
-        return Array(actions.prefix(Self.nowLimit))
+        return landing
     }
 
     // What mods answer for `query`, or, `within` an action whose list is open, what its mod answers there.
