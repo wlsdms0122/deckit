@@ -144,8 +144,10 @@ function seat({
     // The mod `id` opened as the person opens it: the Switcher's list opened by the machine's press on its item in the
     // status bar, or by what presses the bar's items where one is told (`pressesBar`), the mod's name (NAMES) typed,
     // which ranks its cell first in the row of apps, and that cell pressed. On the native host the name is typed by
-    // the local seat's keys and its row, selected first, picked by Enter.
+    // the local seat's keys and its row selected by the arrow keys and picked by Enter.
     let pressItem = null;
+    // The Switcher's rows as the last pick on the native host read them, the selected one in brackets.
+    let picked = [];
     const pick = async (id) => {
         await switcherAway();
         if (pressItem) await pressItem('switcher');
@@ -154,6 +156,19 @@ function seat({
         if (reading) {
             const name = NAMES[id] ?? id;
             if (list) await typed(name);
+            // The option named `name` is selected by the arrow keys from the selected one, whichever the list ranks
+            // first, and picked by Enter.
+            const rows = await until(async () => {
+                const read = await switcherRead();
+                return read?.rows.some((row) => row.name === name) && read.rows;
+            }, 3000);
+            picked = (rows || (await switcherRead())?.rows || []).map((row) =>
+                row.selected ? `[${row.name}]` : row.name
+            );
+            if (!rows) return;
+            const steps = rows.findIndex((row) => row.name === name) - rows.findIndex(({ selected }) => selected);
+            const arrow = steps > 0 ? 'ArrowDown' : 'ArrowUp';
+            for (let step = 0; step < Math.abs(steps); step++) await reading.key(arrow, arrow);
             const first = async () => (await switcherRead())?.rows.find(({ selected }) => selected)?.name === name;
             if (await until(first, 3000)) await reading.key('Enter', 'Enter');
             return;
@@ -322,6 +337,7 @@ function seat({
         windowOf,
         switcherLaid,
         pick,
+        picked: () => picked,
         switcherAway,
         show,
         open,

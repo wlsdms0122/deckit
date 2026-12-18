@@ -656,7 +656,7 @@ async function walk({
         "a press on an app's Show row in the Switcher, opened by its item in the status bar, launches it, its window " +
             'in front as the key window',
         (await keyMod()) === 'finder',
-        JSON.stringify(await windowsNow())
+        JSON.stringify({ windows: await windowsNow(), picked: local.picked() })
     );
     const shownAsOpened = [];
     for (const id of [...SHIPPED, PROBE]) {
