@@ -1755,6 +1755,13 @@ async function walk({
             await local.pressAt({ x: rect.x + Math.round(rect.width / 2), y: rect.y + Math.round(rect.height / 2) });
             return true;
         };
+        // The lines of `lines` in the row of the mod `name`, up to the next row; none where it is not read.
+        const settingsRow = (lines, name) => {
+            const at = lines.findIndex((line) => line.role === 'group' && line.name === name);
+            const row = at < 0 ? [] : lines.slice(at + 1);
+            const end = row.findIndex((line) => line.role === 'group');
+            return row.slice(0, end < 0 ? row.length : end);
+        };
         // On the native host the button whose name starts `button` in the row of the mod `name` in the Mods section,
         // pressed by the local seat; false where it is not read.
         // A seat reads the rows in view alone, so the section is scrolled by the settings reader's wheel, over the
@@ -1762,12 +1769,9 @@ async function walk({
         const settingsRowPress = async (name, button) => {
             let lines = await settingsSection('Mods');
             for (let turn = 0; turn < 24; turn += 1) {
-                const at = lines.findIndex((line) => line.role === 'group' && line.name === name);
-                const row = at < 0 ? [] : lines.slice(at + 1);
-                const end = row.findIndex((line) => line.role === 'group');
-                const pressed = row
-                    .slice(0, end < 0 ? row.length : end)
-                    .find((line) => line.role === 'button' && line.name.startsWith(button));
+                const pressed = settingsRow(lines, name).find(
+                    (line) => line.role === 'button' && line.name.startsWith(button)
+                );
                 if (pressed) return settingsPress(pressed);
                 const window = lines.find((line) => line.role === 'window')?.states ?? '';
                 const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
@@ -1843,11 +1847,7 @@ async function walk({
         if (!settings) {
             const opened = await settingsRowPress('Editor', 'Show details');
             const editorRow = async () => {
-                const lines = await settingsLines();
-                const at = lines.findIndex((line) => line.role === 'group' && line.name === 'Editor');
-                const row = at < 0 ? [] : lines.slice(at + 1);
-                const end = row.findIndex((line) => line.role === 'group');
-                return row.slice(0, end < 0 ? row.length : end).map(({ name }) => name);
+                return settingsRow(await settingsLines(), 'Editor').map(({ name }) => name);
             };
             const shows = (names) => ['Contributes', 'Location'].every((word) => names.includes(word));
             await until(async () => shows(await editorRow()), 3000);
@@ -4388,12 +4388,26 @@ async function walk({
         const providerOrigin = await (await page('deckit://broker-provider.mod'))?.evaluate(started);
         if (settings)
             await settings.evaluate(`${rowOf('Broker Provider')}.querySelector('[title^="Restart this mod"]').click()`);
-        else await settingsRowPress('Broker Provider', 'Restart this mod');
+        const providerPressed = settings ? null : await settingsRowPress('Broker Provider', 'Restart this mod');
         const relaunched = await until(async () => {
             const now = await (await page('deckit://broker-provider.mod'))?.evaluate(started);
             return typeof now === 'number' && now !== providerOrigin;
         }, 6000);
-        check('a mod restarted from Settings runs again, in a new document', relaunched, '');
+        const providerRow = settings
+            ? []
+            : settingsRow(await settingsLines(), 'Broker Provider').map(({ role, name, states }) =>
+                  `${role} ${name}${states}`.trim()
+              );
+        check(
+            'a mod restarted from Settings runs again, in a new document',
+            relaunched,
+            JSON.stringify({
+                providerOrigin: providerOrigin ?? null,
+                now: (await (await page('deckit://broker-provider.mod'))?.evaluate(started)) ?? null,
+                pressed: providerPressed,
+                row: providerRow,
+            }).slice(0, 400)
+        );
         notYet = '';
 
         // A main process module finds the window its mod's page is shown in while the mod has a window on the desktop,
