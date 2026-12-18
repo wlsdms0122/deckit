@@ -486,7 +486,7 @@ async function walk({
     home,
     files,
     id: appId,
-    check,
+    check: checked,
     local,
     strip,
     desktopKey,
@@ -501,6 +501,9 @@ async function walk({
 }) {
     const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
     const { stagePicture } = local;
+    // A check that fails while `notYet` names what the native host has not drawn yet says so first in its detail.
+    let notYet = '';
+    const check = (name, ok, detail = '') => checked(name, ok, !ok && notYet ? `${notYet}; ${detail}` : detail);
     // The apps as `shell.mods.list()` answers them to the window probe, `{ id, open, attention }` each, in order.
     const appsNow = async () => {
         const probe = await page('deckit://window-probe.mod');
@@ -557,8 +560,11 @@ async function walk({
     // The pages are read until the background mods' are among them.
     // On the native host Notifications is a native mod, with no page: it runs where the bar's item counts the record
     // seeded, which only the running owner of deckit/notifications sets.
+    // A native mod, which has no page, runs where the driver reads its run as running.
     let launchedAtStart = [];
-    const runsAtStart = (id) => launchedAtStart.some((url) => url.startsWith(`deckit://${id}.mod`));
+    let nativeAtStart = [];
+    const runsAtStart = (id) =>
+        nativeAtStart.includes(id) || launchedAtStart.some((url) => url.startsWith(`deckit://${id}.mod`));
     const { capsuleNow, countedWide, pressItem, itemNow, itemAt, leaves, seated } = statusBar({
         pages,
         desktopLaid,
@@ -579,6 +585,10 @@ async function walk({
     let notificationsRuns = false;
     await until(async () => {
         launchedAtStart = (await targets()).map(({ url }) => url);
+        const runs = host === 'swift' ? await modRuns() : [];
+        nativeAtStart = (Array.isArray(runs) ? runs : [])
+            .filter(({ state }) => state === 'running')
+            .map(({ mod }) => mod);
         notificationsRuns =
             host === 'swift'
                 ? (await notificationsItem()) === `Notifications, ${NOTED.length}`
@@ -1714,18 +1724,60 @@ async function walk({
         await show('settings');
         const settingsPage = await page('deckit://settings.mod');
         const settings = await windowOf('settings');
-        // The rows come after the sections, once the list of mods is read.
-        const versions = /Editor[\s\S]*1\.0\.0/;
-        await until(async () => versions.test((await settings?.evaluate('document.body.innerText')) || ''), 4000);
-        const text = (await settings?.evaluate('document.body.innerText')) || '';
+        // Settings as a person meets it, read by a seat and pressed by the local seat on both hosts: its sidebar a
+        // `navigation` holding a listbox, an option for each section; a section a `group` named for it.
+        const settingsSeat = await sitting(home, 'settings-reader', 'Settings Reader');
+        const settingsLines = async () => {
+            const id = (await windowsNow()).find(({ mod }) => mod === 'settings')?.id;
+            if (id === undefined) return [];
+            return settingsSeat
+                .as('read', 'window', `w${id}`)
+                .split('\n')
+                .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?) (\S+)$/))
+                .filter(Boolean)
+                .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
+        };
+        const settingsText = async () => (await settingsLines()).map(({ name }) => name).join('\n');
+        // `line` pressed at the middle of its rect by the local seat; false where it is not read.
+        const settingsPress = async (line) => {
+            const read = line ? settingsSeat.as('read', 'node', line.ref).split('\n')[0] : '';
+            const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(read) ?? [];
+            if (x === undefined) return false;
+            await local.pressAt({ x: +x + Math.round(width / 2), y: +y + Math.round(height / 2) });
+            return true;
+        };
+        // The section `name` gone to by its option in the sidebar, and the lines read then, once its group is read.
+        const notDrawn = 'This section is not drawn in this window yet.';
+        const settingsSection = async (name) => {
+            const option = (await settingsLines()).find((line) => line.role === 'option' && line.name === name);
+            await settingsPress(option);
+            await until(
+                async () => (await settingsLines()).some((line) => line.role === 'group' && line.name === name),
+                3000
+            );
+            const lines = await settingsLines();
+            notYet = lines.some((line) => line.name === notDrawn) ? `the ${name} section is not native yet` : '';
+            return lines;
+        };
+        await until(async () => (await settingsLines()).some((line) => line.role === 'option'), 4000);
+        const sectionNames = (await settingsLines()).filter((line) => line.role === 'option').map(({ name }) => name);
         check(
             'settings shows its sections',
-            ['Mods', 'Mod Settings', 'URL Schemes', 'Interfaces', 'Keyboard'].every((word) => text.includes(word)),
-            text.slice(0, 400)
+            ['Mods', 'Mod Settings', 'URL Schemes', 'Interfaces', 'Keyboard'].every((word) =>
+                sectionNames.includes(word)
+            ),
+            sectionNames.join()
         );
-        check('settings lists the mods with versions', versions.test(text), '');
+        // The rows come after the section, once the list of mods is read.
+        const versions = /Editor[\s\S]*1\.0\.0/;
+        await settingsSection('Mods');
+        await until(async () => versions.test(await settingsText()), 4000);
+        const text = await settingsText();
+        check('settings lists the mods with versions', versions.test(text), text.slice(0, 200));
+        notYet = '';
         // URLs leaves out an entry beside a mod's "*", which takes every address: the mod is in each scheme's list by
         // its "*" alone, as Settings' URL Schemes lists them.
+        await settingsSection('URL Schemes');
         const starred = `[...document.querySelectorAll('.settings-handler')]
             .filter((row) => row.querySelector('.settings-handler-name')?.textContent === '${BROKEN}')
             .map((row) => row.querySelector('.settings-scheme-patterns')?.textContent)`;
@@ -1738,6 +1790,7 @@ async function walk({
             Array.isArray(listedBy) && listedBy.every((patterns) => patterns === 'every address'),
             JSON.stringify(listedBy || (await settings?.evaluate(starred)))
         );
+        await settingsSection('Mods');
         const selectable = await settings?.evaluate(`({
             unprefixed: CSS.supports('user-select', 'text'),
             failure: getComputedStyle(document.querySelector('.settings-mod-failure')).webkitUserSelect,
@@ -1748,6 +1801,8 @@ async function walk({
             JSON.stringify(selectable)
         );
         // The kit's primary button stands out in the key window only: off key it draws as a plain one.
+        const styleUnread = settings ? '' : "read from a page's style, which the native Settings has no page for";
+        notYet = styleUnread;
         const primaryLook = await settings?.evaluate(`(() => {
             const root = document.documentElement;
             const was = root.dataset.deckitKey;
@@ -1782,6 +1837,7 @@ async function walk({
             JSON.stringify(primaryLook)
         );
         await settings?.shot('settings');
+        await settingsSection('Activity');
         const activity = `[...document.querySelectorAll('.settings-section')].find((section) => section.querySelector('.settings-section-title').textContent === 'Activity')`;
         await settings?.evaluate(`${activity}.scrollIntoView({ block: 'start' })`);
         await sleep(200);
@@ -1799,6 +1855,7 @@ async function walk({
                 /Notifications\s+Takes the notifications mods send/.test(background || ''),
             activityText.slice(0, 600)
         );
+        await settingsSection('Interfaces');
         const interfaces = `[...document.querySelectorAll('.settings-section')].find((section) => section.querySelector('.settings-section-title').textContent === 'Interfaces')`;
         await settings?.evaluate(`${interfaces}.scrollIntoView({ block: 'start' })`);
         await sleep(200);
@@ -1816,7 +1873,6 @@ async function walk({
         // The size set in the General section is the Editor's, which leaves its own to the fonts, and is kept.
         const general = `[...document.querySelectorAll('.settings-section')].find((section) => section.querySelector('.settings-section-title').textContent === 'General')`;
         const less = `${general}.querySelector('.deckit-stepper-button[title="Less"]')`;
-        const sizeShown = `${general}.querySelector('.deckit-stepper-input').value`;
         const codeSize = `getComputedStyle(document.querySelector('.cm-editor')).fontSize`;
         const sizeBefore = await editor.evaluate(codeSize);
         await settings?.evaluate(`${less}.scrollIntoView({ block: 'center' })`);
@@ -1835,6 +1891,7 @@ async function walk({
                 divider: !!rect('.deckit-split-divider')?.width,
             };
         })()`;
+        notYet = styleUnread;
         const sidebarOpen = await settings?.evaluate(sidebarNow);
         await settings?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
         const sidebarFolded = await settings?.evaluate(sidebarNow);
@@ -1855,9 +1912,26 @@ async function walk({
             JSON.stringify({ sidebarOpen, sidebarFolded, sidebarBack })
         );
         await settings?.shot('settings-general');
-        check('the text size starts at the default, 14', (await settings?.evaluate(sizeShown)) === '14 px', '');
-        await settings?.evaluate(`${less}.click()`);
-        await settings?.evaluate(`${less}.click()`);
+        // The General section's size is a spinbutton "Text size" read with its value, its button "Less" before it.
+        notYet = '';
+        const sizeLine = async () =>
+            (await settingsLines()).find((line) => line.role === 'spinbutton' && line.name === 'Text size');
+        const sizeValue = async () => /\bvalue "([^"]*)"/.exec((await sizeLine())?.states ?? '')?.[1] ?? null;
+        const pressLess = async () => {
+            const lines = await settingsLines();
+            const at = lines.findIndex((line) => line.role === 'spinbutton' && line.name === 'Text size');
+            const button = lines
+                .slice(0, Math.max(at, 0))
+                .reverse()
+                .find((line) => line.role === 'button');
+            return settingsPress(button);
+        };
+        await settingsSection('General');
+        const sizeAtStart = await until(sizeValue, 3000);
+        check('the text size starts at the default, 14', sizeAtStart === '14 px', String(sizeAtStart));
+        await pressLess();
+        await sleep(200);
+        await pressLess();
         const sized = await until(async () => (await editor.evaluate(codeSize)) === '12px', 3000);
         check(
             "the fonts' size picked in Settings is the Editor's text size",
@@ -1865,11 +1939,13 @@ async function walk({
             `${sizeBefore} -> ${await editor.evaluate(codeSize)}`
         );
         const pageSize = `getComputedStyle(document.body).fontSize`;
+        notYet = styleUnread;
         check(
             "a page's text that nothing styles is in the General size",
             (await settings?.evaluate(pageSize)) === '12px',
             await settings?.evaluate(pageSize)
         );
+        notYet = '';
         const fontsKept = path.join(home, 'state', 'shell', 'fonts.json');
         const sizeKept = await until(
             () => fs.existsSync(fontsKept) && JSON.parse(fs.readFileSync(fontsKept, 'utf8')).size === 12,
@@ -1882,6 +1958,7 @@ async function walk({
         );
         // The Editor's size, left unset, shows Default and follows the General one; stepped, it is the Editor's own
         // from the General one, and cleared it is unset again.
+        await settingsSection('Mod Settings');
         const editorSize = `[...document.querySelectorAll('.settings-setting-card')]
             .find((card) => card.querySelector('.settings-card-title')?.textContent === 'Editor')
             ?.querySelector('.deckit-stepper')`;
@@ -1914,6 +1991,7 @@ async function walk({
         );
         // The General font offers every family installed, not a list of its own.
         const fontSelect = `${general}.querySelector('.deckit-select')`;
+        notYet = styleUnread;
         // A scroll under a menu puts it away, so each one in the window's content from here on is kept, when on the
         // page's clock, in what and how far, with the rows of Activity as they read now, for a check of the menu to
         // say as it fails.
@@ -1946,7 +2024,7 @@ async function walk({
                 };
             })()`);
         await settings?.evaluate(`${fontSelect}.click()`);
-        await until(() => settingsOverlay.evaluate(menus), 2000);
+        await until(() => settingsOverlay?.evaluate(menus), 2000);
         const families = await settingsOverlay?.evaluate(
             `document.querySelectorAll('.deckit-menu [role^="menuitem"]').length`
         );
@@ -2012,7 +2090,7 @@ async function walk({
             delete window.scrolledUnderMenu;
         })()`);
         await settingsOverlay?.key('Escape', 'Escape', 0, 27);
-        await until(async () => !(await settingsOverlay.evaluate(menus)), 2000);
+        await until(async () => !(await settingsOverlay?.evaluate(menus)), 2000);
         // A switch's knob slides by the `move` spring: its running transition takes the token's length and curve and
         // settles at the end. With reduced motion (the token's still lengths, as the system's setting lays them) it is
         // there at once. Its state is set on the switch itself, so no setting changes. The engine writes a curve back
@@ -2080,11 +2158,11 @@ async function walk({
         await settings?.evaluate(`${firstSelect}.scrollIntoView()`);
         await sleep(200);
         await settings?.evaluate(`${firstSelect}.click()`);
-        const opened = await until(() => settingsOverlay.evaluate(menus), 2000);
+        const opened = await until(() => settingsOverlay?.evaluate(menus), 2000);
         check(
             'a select opens its menu',
             opened === 1,
-            `${before} ${opened} ${await settingsOverlay.evaluate(`[...document.querySelectorAll('.deckit-menu')].map((m) => m.dataset.state + m.className).join()`)}`
+            `${before} ${opened} ${await settingsOverlay?.evaluate(`[...document.querySelectorAll('.deckit-menu')].map((m) => m.dataset.state + m.className).join()`)}`
         );
         // The menu is glass: the host lays a material under it, rounded as the menu is, at all of it once the menu is
         // still, and takes it off once the menu has closed.
@@ -2144,7 +2222,7 @@ async function walk({
         const after = await settings?.evaluate(`${firstSelect}?.textContent`);
         check(
             'the keys pick from it and close it',
-            after !== before && !(await settingsOverlay.evaluate(menus)),
+            after !== before && !(await settingsOverlay?.evaluate(menus)),
             `${before} -> ${after}`
         );
         // Configuration keeps the values set in its records, one record for each mod.
@@ -2155,7 +2233,7 @@ async function walk({
         );
         check("a mod's configuration set is kept in Configuration's records", configurationKept, configurationFolder);
         await settings?.evaluate(`${firstSelect}.click()`);
-        await until(() => settingsOverlay.evaluate(menus), 2000);
+        await until(() => settingsOverlay?.evaluate(menus), 2000);
         // A mod's menu is in its page's overlay, over everything on the desktop, at its window; the mod's page,
         // which draws nothing there, is under every window. Each read from the stage's `layers`, as both hosts lay them.
         const settingsFrame = async () => (await windowsNow()).find(({ mod }) => mod === 'settings')?.rect;
@@ -2179,7 +2257,7 @@ async function walk({
         );
         await settingsOverlay?.key('Escape', 'Escape', 0, 27);
         await sleep(400);
-        check('Escape puts a menu away', !(await settingsOverlay.evaluate(menus)), '');
+        check('Escape puts a menu away', !(await settingsOverlay?.evaluate(menus)), '');
         // Each window's frame and buttons are read where the host lays them as pages of their own, and the
         // desktop's page where it is one.
         const settled = await layersNow();
@@ -2203,7 +2281,7 @@ async function walk({
         // A menu opened from a window behind the key window is drawn at that window, over all.
         await show('finder');
         await settings?.evaluate(`${firstSelect}.click()`);
-        await until(() => settingsOverlay.evaluate(menus), 2000);
+        await until(() => settingsOverlay?.evaluate(menus), 2000);
         const behind = await menuLaid();
         check(
             'a menu opened from a window behind the key window is drawn at that window, over all',
@@ -2211,15 +2289,16 @@ async function walk({
             JSON.stringify({ ...behind, key: await keyMod() })
         );
         await settingsOverlay?.key('Escape', 'Escape', 0, 27);
-        await until(async () => !(await settingsOverlay.evaluate(menus)), 2000);
+        await until(async () => !(await settingsOverlay?.evaluate(menus)), 2000);
         await show('settings');
         await settings?.evaluate(`${firstSelect}.click()`);
-        await until(() => settingsOverlay.evaluate(menus), 2000);
+        await until(() => settingsOverlay?.evaluate(menus), 2000);
         await settingsOverlay?.evaluate(
             `document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`
         );
         await sleep(400);
-        check('a press outside puts a menu away', !(await settingsOverlay.evaluate(menus)), '');
+        check('a press outside puts a menu away', !(await settingsOverlay?.evaluate(menus)), '');
+        await settingsSection('Mods');
         const rowOf = (name) =>
             `[...document.querySelectorAll('.settings-mod')].find((row) => row.querySelector('.settings-mod-name')?.textContent === ${JSON.stringify(name)})`;
         await settings?.evaluate(`document.querySelector('.settings-body').scrollTo({ top: 0, behavior: 'instant' })`);
@@ -2237,7 +2316,7 @@ async function walk({
         const editorRow = `[...document.querySelectorAll('.settings-mod')].find((row) => row.querySelector('.settings-mod-name')?.textContent === 'Editor')`;
         await settings?.evaluate(`${editorRow}.querySelector('.settings-mod-row').click()`);
         const usageLine = `${editorRow}.querySelector('.settings-details-location > :last-child')?.textContent || ''`;
-        const usage = await until(() => settings.evaluate(usageLine), 3000);
+        const usage = await until(() => settings?.evaluate(usageLine), 3000);
         await settings?.evaluate(`${editorRow}.querySelector('.settings-mod-row').click()`);
         const counted = (count, noun) => (count ? `${count} ${noun}${count === 1 ? '' : 's'}` : '');
         // What a layer keeps of the mod in its own state: the web engine its sessions and downloads, the shell the
@@ -2282,16 +2361,18 @@ async function walk({
         const notMod = path.join(home, '..', 'not-a-mod');
         fs.mkdirSync(notMod, { recursive: true });
         const settingsId = (await windowsNow()).find(({ mod }) => mod === 'settings')?.content;
-        const modsHead = await settings.evaluate(`(() => {
+        const modsHead = await settings?.evaluate(`(() => {
             const head = document.querySelector('.settings-mods .settings-section-head');
             head.scrollIntoView();
             const box = head.getBoundingClientRect();
             return { x: box.left + 20, y: box.top + 10 };
         })()`);
+        // Files dropped at the Mods section's head, where it is read.
+        const dropOnMods = (files) => (modsHead ? drop(settingsId, files) : Promise.resolve(null));
         const dropped = { files: [fs.realpathSync(notMod)], ...modsHead };
-        const dropping = drop(settingsId, dropped);
+        const dropping = dropOnMods(dropped);
         const covered = await until(
-            () => settings.evaluate(`getComputedStyle(document.querySelector('.settings-drop')).opacity === '1'`),
+            () => settings?.evaluate(`getComputedStyle(document.querySelector('.settings-drop')).opacity === '1'`),
             1000
         );
         check('files dragged over the Mods section show where they install', covered, '');
@@ -2307,7 +2388,7 @@ async function walk({
             await settingsOverlay?.evaluate(toastText)
         );
         // A second refusal stacks on the first, at the bottom right of the page, clear of its title bar.
-        await drop(settingsId, dropped);
+        await dropOnMods(dropped);
         const stackOf = `(() => {
             const toasts = [...document.querySelectorAll('.deckit-toast')];
             const stack = document.querySelector('.deckit-toasts')?.getBoundingClientRect();
@@ -2315,7 +2396,7 @@ async function walk({
         })()`;
         const stacked = await until(async () => (await settingsOverlay?.evaluate(stackOf))?.count === 2, 4000);
         const stackSeen = await settingsOverlay?.evaluate(stackOf);
-        const titleBottom = await settings.evaluate(
+        const titleBottom = await settings?.evaluate(
             `document.querySelector('.deckit-title-bar').getBoundingClientRect().bottom`
         );
         check(
@@ -2339,7 +2420,7 @@ async function walk({
         fs.writeFileSync(path.join(needsAbsent, 'main.js'), 'module.exports = class { start() {} };\n');
         fs.writeFileSync(path.join(needsAbsent, 'package.toml'), '[dependencies]\nabsent-mod = "1.2"\n');
         const droppedNeeds = { files: [fs.realpathSync(needsAbsent)], ...modsHead };
-        await drop(settingsId, droppedNeeds);
+        await dropOnMods(droppedNeeds);
         const unmetOf = `(() => {
             const notice = document.querySelector('.settings-mods .deckit-notice');
             return notice && !notice.hidden && {
@@ -2348,7 +2429,7 @@ async function walk({
                 buttons: [...notice.querySelectorAll('button')].map((one) => one.textContent),
             };
         })()`;
-        const unmetShown = await until(() => settings.evaluate(unmetOf), 4000);
+        const unmetShown = await until(() => settings?.evaluate(unmetOf), 4000);
         const sheetShown = await settingsOverlay?.evaluate(`!!document.querySelector('.deckit-modal')`);
         check(
             'a folder whose dependency is not installed is said over the list, naming it and its version, with no sheet',
@@ -2359,6 +2440,8 @@ async function walk({
                 !sheetShown,
             JSON.stringify({ unmetShown, sheetShown })
         );
+        notYet = '';
+        await settingsSeat.leaves();
         const browserPage = await page('deckit://browser.mod');
         const browser = await windowOf('browser');
         // A tab's page is reached through its element, which names it once main has given it its id.
@@ -3308,11 +3391,12 @@ async function walk({
             /is not handed on/.test(handedOn || ''),
             handedOn
         );
+        notYet = settings ? '' : 'the Mods section is not native yet';
         const refusedFailure = `${rowOf('Broker Refused')}?.querySelector('.settings-mod-failure')?.textContent || ''`;
         const refusedRow = await until(
             async () =>
                 /broker-refuser\/refusals did not connect: .*no connections here/.test(
-                    await settings.evaluate(refusedFailure)
+                    await settings?.evaluate(refusedFailure)
                 ),
             4000
         );
@@ -3323,7 +3407,7 @@ async function walk({
             refusedRow &&
                 (await mark(refusedPage, 'started')) === '1' &&
                 (await mark(refusedPage, 'refused')) === 'call REFUSED',
-            `${await settings.evaluate(refusedFailure)} started: ${await mark(refusedPage, 'started')} ` +
+            `${await settings?.evaluate(refusedFailure)} started: ${await mark(refusedPage, 'started')} ` +
                 `refused: ${await mark(refusedPage, 'refused')}`
         );
         const failureBoxes = `(() => {
@@ -3331,7 +3415,7 @@ async function walk({
             const box = (selector) => row?.querySelector(selector)?.getBoundingClientRect().toJSON();
             return { failure: box('.settings-mod-failure'), row: box('.settings-mod-row') };
         })()`;
-        const { failure, row } = await settings.evaluate(failureBoxes);
+        const { failure, row } = (await settings?.evaluate(failureBoxes)) ?? {};
         check(
             'what is wrong with a mod is said inside its row, which the pointer washes and a press opens',
             failure?.height > 0 && failure.top >= row.top && failure.bottom <= row.bottom,
@@ -3341,7 +3425,7 @@ async function walk({
         const screenNote = `${rowOf('Broker Screen')}?.querySelector('.settings-mod-note')?.textContent || ''`;
         const mismatched = await until(
             async () =>
-                (await settings.evaluate(screenNote)).includes(
+                ((await settings?.evaluate(screenNote)) ?? '').includes(
                     'uses broker-provider/broker 2, and its owner broker-provider provides it at 1, so it reaches no one'
                 ),
             4000
@@ -3349,8 +3433,9 @@ async function walk({
         check(
             'an interface used at a major its owner does not provide reaches no one, and the row says why, quietly',
             mismatched,
-            await settings.evaluate(screenNote)
+            await settings?.evaluate(screenNote)
         );
+        notYet = '';
 
         // Keys, as Keymap runs them: a mod's key that works anywhere in the app, declared to run its command,
         // launching its mod as it is pressed, and bound again by the window probe, a system mod, through deckit/keys.
@@ -4213,12 +4298,14 @@ async function walk({
             await mark(screen, 'disconnected')
         );
         const providerOrigin = await (await page('deckit://broker-provider.mod'))?.evaluate(started);
+        notYet = settings ? '' : 'the Mods section is not native yet';
         await settings?.evaluate(`${rowOf('Broker Provider')}.querySelector('[title^="Restart this mod"]').click()`);
         const relaunched = await until(async () => {
             const now = await (await page('deckit://broker-provider.mod'))?.evaluate(started);
             return typeof now === 'number' && now !== providerOrigin;
         }, 6000);
         check('a mod restarted from Settings runs again, in a new document', relaunched, '');
+        notYet = '';
 
         // A main process module finds the window its mod's page is shown in while the mod has a window on the desktop,
         // and none once it has none.
@@ -4260,6 +4347,7 @@ async function walk({
         await probe.evaluate('delete document.documentElement.dataset.installed');
         await probeWindow.press('#install');
         const nativeInstalled = await until(async () => (await mark(probe, 'installed')) || false, 8000);
+        notYet = settings ? '' : 'the Mods section is not native yet';
         await settings?.evaluate(`${rowOf('Native Version')}.querySelector('[title^="Restart this mod"]').click()`);
         const nativeAfter = await until(async () => ((await versionOf()) === '2 2' ? '2 2' : false), 8000);
         check(
@@ -4271,6 +4359,7 @@ async function walk({
                 nativeAfter: nativeAfter || (await versionOf()),
             })
         );
+        notYet = '';
         // A native mod launched from the probe's page opens its window on the desktop, and a picture of the window's
         // surface shows its SwiftUI view: the left half one colour, the right half another. Its zoom button, pressed by a
         // seat, fills the tile area with it, and a picture at its new size shows the halves at that size.
