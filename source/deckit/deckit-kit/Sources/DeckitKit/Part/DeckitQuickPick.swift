@@ -26,6 +26,7 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
     static var messagePadding: CGSize { CGSize(width: 12, height: 10) }
 
     @Environment(\.shellLook) private var look
+    @Environment(\.surfaceModifiers) private var surfaceModifiers
     @Binding private var text: String
     @Binding private var active: Key?
     @FocusState private var isFocused: Bool
@@ -75,7 +76,7 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
         }
         .onAppear {
             isFocused = true
-            watch.start(commandKey)
+            watch.start(surfaceModifiers, commandKey)
         }
         .onDisappear { watch.stop(commandKey) }
         .onChange(of: isFocused) { _, focused in

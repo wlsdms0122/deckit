@@ -83,7 +83,7 @@ public final class SurfaceView: OverlaySurface, ReadPage {
             take(made, seat: seat)
 
         case let .key(key):
-            guard let made = key.event(window: window.windowNumber), made.type != .flagsChanged else { return }
+            guard let made = key.event(window: window.windowNumber) else { return }
             if made.type == .keyDown { putting(made) }
             take(made, seat: seat)
 
@@ -147,6 +147,9 @@ public final class SurfaceView: OverlaySurface, ReadPage {
             told["code"] = .number(Double(event.keyCode))
             told["characters"] = .string(event.characters ?? "")
             told["repeat"] = .bool(event.isARepeat)
+
+        case .flagsChanged:
+            told["type"] = .string("flagsChanged")
 
         default:
             guard let type = Self.pointers[event.type] else { return }

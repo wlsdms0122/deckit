@@ -15,6 +15,7 @@ struct SwitcherView: View {
 
     // MARK: - Public
     var body: some View {
+        let numbered = board.isNumbered ? SwitcherList.numbered(board.items) : []
         DeckitModal(name: "Switcher") {
             DeckitQuickPick(
                 board.items,
@@ -27,6 +28,7 @@ struct SwitcherView: View {
                 kind: { $0.kind == .heading ? .heading : .option },
                 label: \.label,
                 pick: { board.onPick($0) },
+                commandKey: { board.isNumbered = $0 },
                 height: { board.onHeight($0) },
                 tallest: SwitcherScreen.tallest,
                 drags: true,
@@ -37,6 +39,7 @@ struct SwitcherView: View {
                     item: item,
                     modIcon: board.icons[item.action?.mod ?? ""] ?? "",
                     status: board.marks.status(of: item.action),
+                    number: numbered.firstIndex(of: item.id).map { $0 + 1 },
                     onQuit: { board.onQuit(item) }
                 )
             }

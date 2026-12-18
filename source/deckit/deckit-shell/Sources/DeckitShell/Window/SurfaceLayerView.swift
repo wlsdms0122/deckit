@@ -64,6 +64,7 @@ final class SurfaceLayerView: NSView {
     override func scrollWheel(with event: NSEvent) { onInput?(event) }
     override func keyDown(with event: NSEvent) { onInput?(event) }
     override func keyUp(with event: NSEvent) { onInput?(event) }
+    override func flagsChanged(with event: NSEvent) { onInput?(event) }
 
     // MARK: - Public
     // `put` puts what is shown on the surface's layer, with no animation; `clear` takes all of it off.

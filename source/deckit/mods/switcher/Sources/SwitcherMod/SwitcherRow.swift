@@ -12,7 +12,8 @@ import DeckitKit
 // or, listed under its mod with none, the Switcher's action glyph, and its hint. A Now row leads with its own icon or
 // its mod's app icon, its hint under its label, on a ground its tone washes, and breathes once where it asks for
 // attention. A row inside a list an action opened shows only the icon it gives. The tone colours the glyph. A picked
-// action's row ends with its run's status: a spinner while it runs, then a check or a cross.
+// action's row ends with its run's status: a spinner while it runs, then a check or a cross, and with the number ⌘
+// takes it by, if any, while Command is held.
 struct SwitcherRow: View {
     // MARK: - Property
     static let actionGlyph = "play"
@@ -20,11 +21,17 @@ struct SwitcherRow: View {
     static let leadRadius = 10.0
     // The room before a run's status past the row's spacing, as `.switcher-status` sets it apart.
     static let markGap = 2.0
+    // The room before the number ⌘ takes the row by past the row's spacing, and its size, as `.switcher-number` sets
+    // them.
+    static let numberGap = 2.0
+    static let numberSize = 11.0
 
     let item: SwitcherItem
     // The app icon of the action's mod, for a Now row that gives no icon.
     let modIcon: String
     let status: SwitcherStatus?
+    // The number ⌘ takes the row by, shown while Command is held, nil while it is not or for a row no number takes.
+    let number: Int?
     let onQuit: () -> Void
 
     @Environment(\.shellLook) private var look
@@ -50,6 +57,12 @@ struct SwitcherRow: View {
                     .foregroundStyle(.secondary)
             }
             mark
+            if let number {
+                Text("⌘\(number)")
+                    .font(.system(size: Self.numberSize).monospacedDigit())
+                    .foregroundStyle(look.token.muted.color)
+                    .padding(.leading, Self.numberGap)
+            }
             if item.app?.open == true {
                 Button {
                     isMenuShown = true

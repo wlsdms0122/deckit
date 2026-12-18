@@ -27,6 +27,8 @@ final class SwitcherBoard: ObservableObject {
     @Published var icons: [String: String] = [:]
     // Each run's status on its row and what the last said under the list.
     @Published var marks = SwitcherMarks()
+    // Whether Command is held, the rows showing the numbers ⌘ takes them by.
+    @Published var isNumbered = false
 
     var onQuery: (String) -> Void = { _ in }
     var onPick: (SwitcherItem) -> Void = { _ in }

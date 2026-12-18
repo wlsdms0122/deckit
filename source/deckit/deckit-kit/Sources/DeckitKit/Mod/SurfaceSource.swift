@@ -40,6 +40,7 @@ final class SurfaceSource {
     private let view: NSView
     private let presentations: OpenPresentations
     private let wheel = SurfaceWheel()
+    private let modifiers = SurfaceModifiers()
     private let dragRegions = SurfaceDragRegions()
     private var ticker: SurfaceTicker?
     private var changed = true
@@ -74,6 +75,7 @@ final class SurfaceSource {
                 .modifier(PresentationLayer(open: presentations, overlay: overlay))
                 .coordinateSpace(.named(SurfaceReading.space))
                 .environment(\.surfaceWheel, wheel)
+                .environment(\.surfaceModifiers, modifiers)
                 .onPreferenceChange(ReadParts.self) { [weak reading] parts in
                     MainActor.assumeIsolated { reading?.update(parts) }
                 }
@@ -110,8 +112,9 @@ final class SurfaceSource {
     // An event of the pointer or keyboard the app put, in the surface's points from its top left: a press, a move or
     // a let go is posted into the app's queue, so a control's tracking loop hears what follows; a key goes to the
     // window at once, but Escape closes the last presentation open, if any; a turn of the wheel, `deltaX` and `deltaY`
-    // down and to the right, goes to the part that takes it there, else scrolls the scroll view laid last there.
-    // Whether a key down was taken.
+    // down and to the right, goes to the part that takes it there, else scrolls the scroll view laid last there; a
+    // change of the modifier keys, `modifiers` those held after it, goes to the parts that hear them. Whether a key
+    // down was taken.
     func input(_ event: [JSONName: JSONValue]) -> Bool {
         changed = true
         var flags = NSEvent.ModifierFlags()
@@ -135,6 +138,10 @@ final class SurfaceSource {
             window.missed = false
             window.sendEvent(made)
             return type == "keyDown" && !window.missed
+
+        case "flagsChanged":
+            modifiers.change(to: flags)
+            return false
 
         case "scroll":
             let point = CGPoint(x: Self.number(event["x"]) ?? 0, y: Self.number(event["y"]) ?? 0)
