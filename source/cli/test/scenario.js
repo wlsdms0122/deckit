@@ -2128,36 +2128,70 @@ async function walk({
         );
         // The Editor's size, left unset, shows Default and follows the General one; stepped, it is the Editor's own
         // from the General one, and cleared it is unset again.
+        // On the native host the Editor's card is read by a seat: its size unset is a button Default alone, which sets
+        // it to the General one; Increase steps it from there, and the Default after it clears it, which the app takes.
         await settingsSection('Mod Settings');
         const editorSize = `[...document.querySelectorAll('.settings-setting-card')]
             .find((card) => card.querySelector('.settings-card-title')?.textContent === 'Editor')
             ?.querySelector('.deckit-stepper')`;
-        const unsetShown = await settings?.evaluate(`(() => {
-            const input = ${editorSize}?.querySelector('input');
-            return input && { value: input.value, placeholder: input.placeholder };
-        })()`);
+        const editorCard = async () => {
+            const lines = await settingsLines();
+            const from = lines.findIndex((line) => line.role === 'group' && line.name === 'Mod Settings');
+            return settingsRow(lines.slice(from + 1), 'Editor');
+        };
+        const cardSize = (card) => card.find((line) => line.role === 'spinbutton' && line.name === 'Font size');
+        const cardButton = (card, name) => card.find((line) => line.role === 'button' && line.name === name);
+        const cardText = (card) => card.map(({ role, name, states }) => `${role} ${name}${states}`.trim()).join(' | ');
+        const cardValue = (card) => /\bvalue "([^"]*)"/.exec(cardSize(card)?.states ?? '')?.[1] ?? '';
+        const unsetCard = settings ? [] : await editorCard();
+        const unsetShown = settings
+            ? await settings.evaluate(`(() => {
+                const input = ${editorSize}?.querySelector('input');
+                return input && { value: input.value, placeholder: input.placeholder };
+            })()`)
+            : { value: cardValue(unsetCard), placeholder: cardButton(unsetCard, 'Default') ? 'Default' : '' };
         check(
             "a mod's size left unset shows Default",
             unsetShown?.value === '' && unsetShown?.placeholder === 'Default',
-            JSON.stringify(unsetShown)
+            settings ? JSON.stringify(unsetShown) : cardText(unsetCard).slice(0, 200)
         );
-        await settings?.evaluate(`${editorSize}.querySelector('[title="More"]').click()`);
+        const steppedValue = async () =>
+            settings
+                ? await settings.evaluate(`${editorSize}.querySelector('input').value`)
+                : cardValue(await editorCard());
+        if (settings) {
+            await settings.evaluate(`${editorSize}.querySelector('[title="More"]').click()`);
+        } else {
+            await settingsPress(cardButton(await editorCard(), 'Default'));
+            await until(async () => !!cardSize(await editorCard()), 3000);
+            await settingsPress(cardButton(await editorCard(), 'Increase'));
+        }
         const stepped = await until(async () => (await editor.evaluate(codeSize)) === '13px', 3000);
         check(
             "a mod's size steps from the General one",
-            stepped && (await settings?.evaluate(`${editorSize}.querySelector('input').value`)) === '13 px',
-            `${await editor.evaluate(codeSize)} ${await settings?.evaluate(`${editorSize}.querySelector('input').value`)}`
+            stepped && (await steppedValue()) === '13 px',
+            `${await editor.evaluate(codeSize)} ${await steppedValue()}`
         );
-        await settings?.evaluate(`(() => {
-            const input = ${editorSize}.querySelector('input');
-            input.value = '';
-            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-        })()`);
+        if (settings) {
+            await settings.evaluate(`(() => {
+                const input = ${editorSize}.querySelector('input');
+                input.value = '';
+                input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            })()`);
+        } else {
+            await settingsPress(cardButton(await editorCard(), 'Default'));
+        }
         const unsetAgain = await until(async () => (await editor.evaluate(codeSize)) === '12px', 3000);
+        const clearedCard = settings
+            ? []
+            : await until(async () => {
+                  const card = await editorCard();
+                  return !cardSize(card) && cardButton(card, 'Default') && card;
+              }, 3000);
         check(
             "a mod's size cleared follows the General one again",
-            unsetAgain && (await settings?.evaluate(`${editorSize}.querySelector('input').value`)) === '',
-            await editor.evaluate(codeSize)
+            unsetAgain && (settings ? (await steppedValue()) === '' : !!clearedCard),
+            `${await editor.evaluate(codeSize)} ${settings ? '' : cardText(await editorCard()).slice(0, 200)}`
         );
         // The General font offers every family installed, not a list of its own.
         const fontSelect = `${general}.querySelector('.deckit-select')`;
