@@ -1774,6 +1774,40 @@ async function walk({
             }
             return false;
         };
+        // The lines of the row of the mod `name` read whole. A seat reads the lines in view alone, so the section is
+        // scrolled down by the settings reader's wheel a little at a time; each read's lines of the row are joined to
+        // those kept where the two overlap, until the next row is read or a turn reads nothing new. The section is
+        // then scrolled back as far, so a read again starts where this one did.
+        const settingsRowWhole = async (name) => {
+            let lines = await settingsLines();
+            const row = settingsRow(lines, name);
+            const key = ({ role, name: lineName }) => `${role} ${lineName}`;
+            const ended = (read) => {
+                const at = read.findIndex((line) => line.role === 'group' && line.name === name);
+                return at < 0 || read.slice(at + 1).some((line) => line.role === 'group');
+            };
+            const window = lines.find((line) => line.role === 'window')?.states ?? '';
+            const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
+            const point = x === undefined ? '' : `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
+            let turns = 0;
+            while (point && turns < 16 && row.length && !ended(lines)) {
+                settingsSeat.as('scroll', point, '0,120');
+                turns += 1;
+                await sleep(200);
+                lines = await settingsLines();
+                const visible = settingsRow(lines, name);
+                const keys = row.map(key);
+                let overlap = Math.min(keys.length, visible.length);
+                while (overlap > 0 && keys.slice(-overlap).join('\n') !== visible.slice(0, overlap).map(key).join('\n'))
+                    overlap -= 1;
+                const more = visible.slice(overlap);
+                if (!overlap || !more.length) break;
+                row.push(...more);
+            }
+            for (let turn = 0; turn < turns; turn += 1) settingsSeat.as('scroll', point, '0,-120');
+            if (turns) await sleep(200);
+            return row;
+        };
         // The section `name` gone to by its option in the sidebar, and the lines read then, once its option is selected.
         // The web page lays every section on one scrolled page and its checks scroll to what they read, so there it is
         // not pressed: a press scrolls the page from under the checks that follow.
@@ -2398,7 +2432,7 @@ async function walk({
         // On the native host the row is opened again by its button, so its usage is read then, and the line after
         // its folder under Location is read.
         const nativeUsage = async () => {
-            const names = settingsRow(await settingsLines(), 'Editor').map(({ name }) => name);
+            const names = (await settingsRowWhole('Editor')).map(({ name }) => name);
             return names.includes('Location') ? names[names.indexOf('Location') + 2] || '' : '';
         };
         if (!settings) {
