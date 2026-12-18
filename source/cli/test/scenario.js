@@ -1748,8 +1748,12 @@ async function walk({
         // pressed by the local seat; false where it is not read.
         // A seat reads the rows in view alone, so the section is scrolled by the settings reader's wheel, over the
         // window's content, until the row's button is read.
+        // What the last press read at its first two turns: where the wheel went, the rows read before and after.
+        let settingsTurns = [];
+        const settingsGroups = (lines) => lines.filter((line) => line.role === 'group').map(({ name }) => name);
         const settingsRowPress = async (name, button) => {
             let lines = await settingsSection('Mods');
+            settingsTurns = [];
             for (let turn = 0; turn < 24; turn += 1) {
                 const pressed = settingsRow(lines, name).find(
                     (line) => line.role === 'button' && line.name.startsWith(button)
@@ -1759,9 +1763,11 @@ async function walk({
                 const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
                 if (x === undefined) return false;
                 const point = `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
-                settingsSeat.as('scroll', point, '0,240');
+                const said = settingsSeat.as('scroll', point, '0,240');
                 await sleep(200);
+                const before = settingsGroups(lines);
                 lines = await settingsLines();
+                if (turn < 2) settingsTurns.push({ point, said, before, after: settingsGroups(lines) });
             }
             return false;
         };
@@ -4388,7 +4394,8 @@ async function walk({
                 now: (await (await page('deckit://broker-provider.mod'))?.evaluate(started)) ?? null,
                 pressed: providerPressed,
                 row: providerRow,
-            }).slice(0, 400)
+                turns: settingsTurns,
+            }).slice(0, 1200)
         );
         notYet = '';
 
