@@ -24,7 +24,10 @@ import DeckitWeb
 public final class SurfaceView: OverlaySurface, ReadPage {
     // MARK: - Property
     public var view: NSView { layerView }
-    public var inputRegion: [CGRect]?
+    public var inputRegion: [CGRect]? {
+        get { layerView.inputRegion }
+        set { layerView.inputRegion = newValue }
+    }
     public private(set) var isClosed = false
     public private(set) var droppedFiles: [String] = []
     public private(set) var dropOrder = 0

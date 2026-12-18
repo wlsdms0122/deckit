@@ -11,7 +11,7 @@ import AppKit
 // tells its size in points and its scale at each layout and each change of its backing. The machine's pointer, wheel
 // and keyboard it has go to `onInput`, a first press too; a drag of files from outside the app goes to `onDrag` where
 // it is over it, in its points, and nil as it leaves, and the files dropped on it to `onDrop` with where they were
-// dropped.
+// dropped. It takes the pointer only inside its `inputRegion` while it has one.
 @MainActor
 final class SurfaceLayerView: NSView {
     // MARK: - Property
@@ -20,6 +20,7 @@ final class SurfaceLayerView: NSView {
     var onInput: ((NSEvent) -> Void)?
     var onDrag: ((CGPoint?) -> Void)?
     var onDrop: (([URL], CGPoint) -> Void)?
+    var inputRegion: [CGRect]? // the rects that take the pointer, from its top left; nil, all of it
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
@@ -58,6 +59,16 @@ final class SurfaceLayerView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
+    }
+
+    // Outside its input region a press, a move and a scroll go to what is under it.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let inputRegion {
+            let local = convert(point, from: superview)
+            guard inputRegion.contains(where: { $0.contains(local) }) else { return nil }
+        }
+
+        return super.hitTest(point)
     }
 
     override func mouseDown(with event: NSEvent) { onInput?(event) }

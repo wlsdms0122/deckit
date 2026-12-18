@@ -172,6 +172,26 @@ struct SurfaceViewTests {
         )
     }
 
+    @Test("a surface view takes the pointer only inside its input region, and all over it with none")
+    func inputRegion() {
+        // Given
+        let sut = SurfaceView(id: 3, carrier: nil) { _, _ in }
+        let holder = NSView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        sut.view.frame = CGRect(x: 50, y: 50, width: 100, height: 100)
+        holder.addSubview(sut.view)
+
+        // When
+        let everywhere = sut.view.hitTest(CGPoint(x: 140, y: 60))
+        sut.inputRegion = [CGRect(x: 0, y: 0, width: 20, height: 20)]
+        let outside = sut.view.hitTest(CGPoint(x: 140, y: 60))
+        let inside = sut.view.hitTest(CGPoint(x: 60, y: 140))
+
+        // Then
+        #expect(everywhere === sut.view)
+        #expect(outside == nil)
+        #expect(inside === sut.view)
+    }
+
     // MARK: - Private
     private static func mouse(_ type: NSEvent.EventType, x: Double, y: Double) throws -> NSEvent {
         try #require(
