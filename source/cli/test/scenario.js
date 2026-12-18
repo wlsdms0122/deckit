@@ -444,7 +444,7 @@ function statusBar({ pages, desktopLaid, home, host, pressAt }) {
         await seat?.leaves();
         seat = null;
     };
-    return { barPage, capsuleNow, countedWide, pressItem, itemNow, itemAt, leaves };
+    return { barPage, capsuleNow, countedWide, pressItem, itemNow, itemAt, leaves, seated };
 }
 
 // The desktop and the shipped apps, as a person walks through them from the app's start. `logged()` is the app's log so
@@ -476,6 +476,7 @@ async function walk({
     load,
     drop,
     keyWindow,
+    modRuns,
     downloaded,
     menuRoles,
     systemNotifications,
@@ -558,14 +559,22 @@ async function walk({
     // seeded, which only the running owner of deckit/notifications sets.
     let launchedAtStart = [];
     const runsAtStart = (id) => launchedAtStart.some((url) => url.startsWith(`deckit://${id}.mod`));
-    const { capsuleNow, countedWide, pressItem, itemNow, itemAt, leaves } = statusBar({
+    const { capsuleNow, countedWide, pressItem, itemNow, itemAt, leaves, seated } = statusBar({
         pages,
         desktopLaid,
         home,
         host,
         pressAt: local.pressAt,
     });
-    if (host === 'swift') local.pressesBar(pressItem);
+    if (host === 'swift') {
+        local.pressesBar(pressItem);
+        local.readsSwitcher({
+            desktop: async () => (await seated()).as('read', 'desktop'),
+            window: async (id) => (await seated()).as('read', 'window', id),
+            node: async (ref) => (await seated()).as('read', 'node', ref),
+            key: (key, code, modifiers = 0) => desktopKey(key, code, modifiers),
+        });
+    }
     const notificationsItem = async () => (await itemNow('notifications'))?.name ?? null;
     let notificationsRuns = false;
     await until(async () => {
@@ -574,12 +583,26 @@ async function walk({
             host === 'swift'
                 ? (await notificationsItem()) === `Notifications, ${NOTED.length}`
                 : runsAtStart('notifications');
-        return notificationsRuns && ['switcher', 'calendar', 'settings'].every(runsAtStart);
+        return (
+            notificationsRuns &&
+            [host === 'swift' ? [] : ['switcher'], 'calendar', 'settings'].flat().every(runsAtStart)
+        );
     });
+    // On the native host the Switcher has no page: it runs where the core's runs, as the driver reads them, say so.
+    let switcherRead = null;
+    const switcherRuns =
+        host === 'swift'
+            ? await until(async () => {
+                  const read = await modRuns();
+                  switcherRead = JSON.stringify(read).slice(0, 200);
+                  const run = (Array.isArray(read) ? read : []).find(({ mod }) => mod === 'switcher');
+                  return run?.state === 'running' && `switcher ${run.state}`;
+              }, 5000)
+            : launchedAtStart.some((url) => url.startsWith('deckit://switcher.mod')) && launchedAtStart.join(' ');
     check(
         'a background mod runs as the app starts',
-        launchedAtStart.some((url) => url.startsWith('deckit://switcher.mod')),
-        launchedAtStart.join(' ')
+        !!switcherRuns,
+        String(switcherRuns || switcherRead || launchedAtStart.join(' '))
     );
     check(
         'Notifications, the owner of deckit/notifications, runs as the app starts',
@@ -820,12 +843,23 @@ async function walk({
                 mod: await keyMod(),
             };
         };
-        await editor.key(' ', 'Space', ALT, 32);
-        const switcherPage = await until(() => page('deckit://switcher.mod'));
+        // On the native host the chord is the local seat's keys and the list is read as a seat reads it, then put
+        // away; the checks of its page are the web's.
+        const chordOpens = async () => {
+            await desktopKey(' ', 'Space', ALT);
+            const read = await until(async () =>
+                (await local.switcherRead())?.rows.some(({ name }) => /Notes/.test(name))
+            );
+            await local.switcherAway();
+            return !!read;
+        };
+        const opensOnChord = host === 'swift' && (await chordOpens());
+        if (host !== 'swift') await editor.key(' ', 'Space', ALT, 32);
+        const switcherPage = host === 'swift' ? null : await until(() => page('deckit://switcher.mod'));
         // The switcher is a quick pick, a layer: drawn in its page's overlay, which has the keys while it is open.
         const switcher = switcherPage && (await until(() => overlayOf(switcherPage)));
         await until(async () => /Notes/.test((await switcher?.evaluate('document.body.innerText')) || ''));
-        check('switcher opens on its chord', switcher);
+        check('switcher opens on its chord', switcher || opensOnChord);
         if (switcher) {
             // Its window is an overlay one, a window of the host app's of its own, never on the desktop.
             const floating = await until(async () => {
@@ -1048,19 +1082,196 @@ async function walk({
             await until(async () => (await keyMod()) === 'note', 3000);
         }
 
+        // On the native host the same, as a seat reads the Switcher's windows and the local seat acts: its keys, and
+        // the machine's presses on the desktop and the bar.
+        if (host === 'swift') {
+            const read = () => local.switcherRead();
+            const shown = async () => !!(await read());
+            const named = (rows, name) => rows?.find(({ selected }) => selected)?.name ?? name;
+            const desktopLine = async (id) =>
+                (await (await seated()).as('read', 'desktop')).split('\n').find((each) => each.includes(` ${id} `));
+            const keyed = async () => / \[[^\]]*\bkey local\b/.test((await desktopLine((await read())?.id)) || '');
+            const opened = async () => {
+                await desktopKey(' ', 'Space', ALT);
+                return until(async () => (await read())?.rows.some(({ name }) => /Notes/.test(name)) && read(), 5000);
+            };
+            const list = await opened();
+            check(
+                "the switcher's window is an overlay one, in a window of the host app's of its own",
+                !!list && !(await windowsNow()).some(({ mod }) => mod === 'switcher'),
+                JSON.stringify({ line: list && (await desktopLine(list.id)), windows: await windowsNow() }).slice(
+                    0,
+                    200
+                )
+            );
+            const names = (list?.rows ?? []).map(({ name }) => name);
+            check('switcher lists mods', names.includes('Notes'), names.join(', ').slice(0, 200));
+            const tree = list ? await (await seated()).as('read', 'window', list.id) : '';
+            const leads = { bare: /^\s*img "Action"/m.test(tree), cell: /^\s*img "[^"]+ icon"/m.test(tree) };
+            check(
+                "an action with no icon leads with the Switcher's action glyph, an app's cell with its app icon",
+                leads.bare && leads.cell,
+                JSON.stringify(leads)
+            );
+            const first = named((await read())?.rows, null);
+            await desktopKey('ArrowDown', 'ArrowDown');
+            await sleep(200);
+            const second = named((await read())?.rows, null);
+            await desktopKey('ArrowUp', 'ArrowUp');
+            await sleep(200);
+            const third = named((await read())?.rows, null);
+            check(
+                'arrows move the active row',
+                first && second && first !== second && third === first,
+                `${first} -> ${second} -> ${third}`
+            );
+            // Its field is its drag region: the machine's press on it, moved and let go, drags its window live.
+            {
+                const frameNow = async () => (await read())?.rect ?? null;
+                const fieldAt = async () => {
+                    const { id, rect } = (await read()) ?? {};
+                    const ref = id && /^\s*combobox\b.* (\S+)$/m.exec(await (await seated()).as('read', 'window', id));
+                    const node = ref && (await (await seated()).as('read', 'node', ref[1])).split('\n')[0];
+                    const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(node || '') ?? [];
+                    if (x === undefined) return null;
+                    const center = { x: Math.round(+x + width / 2), y: Math.round(+y + height / 2) };
+                    const within = center.x < rect.width && center.y < rect.height;
+                    return within ? { x: rect.x + center.x, y: rect.y + center.y } : center;
+                };
+                const field = await fieldAt();
+                const movedFrom = (from, by) => async () => {
+                    const frame = await frameNow();
+                    const off = frame && { x: frame.x - from.x, y: frame.y - from.y };
+                    return off && (by ? Math.abs(off.x - by.x) + Math.abs(off.y - by.y) <= 2 : off.x || off.y) && off;
+                };
+                const drag = async (step) => {
+                    const from = await frameNow();
+                    const start = await fieldAt();
+                    const at = (count) => ({ x: start.x + step.x * count, y: start.y + step.y * count });
+                    await mouseAt('down', start);
+                    let live = null;
+                    for (let count = 1; count <= 20 && !live; count++) {
+                        await mouseAt('dragged', at(count));
+                        live = await until(movedFrom(from), 150);
+                    }
+                    await mouseAt('dragged', at(25));
+                    await mouseAt('up', at(25));
+                    const by = { x: step.x * 25, y: step.y * 25 };
+                    return { from, live, by, end: await until(movedFrom(from, by), 2000), frame: await frameNow() };
+                };
+                const there = field && (await drag({ x: 4, y: 3 }));
+                check(
+                    "the switcher's field drags its window by a seat's press, live, by the pointer's way",
+                    there && there.live && there.end,
+                    JSON.stringify({ field, there })
+                );
+                const before = await frameNow();
+                const twice = await fieldAt();
+                if (twice)
+                    for (const clicks of [1, 2]) for (const type of ['down', 'up']) await mouseAt(type, twice, clicks);
+                const moved = before && (await until(movedFrom(before), 400));
+                check(
+                    "a double click on the switcher's field leaves its window where it is",
+                    !!twice && !moved && (await shown()),
+                    JSON.stringify({ before, moved, after: await frameNow() })
+                );
+                const back = there && (await shown()) ? await drag({ x: -4, y: -3 }) : null;
+                check(
+                    "the switcher's field drags its window back",
+                    back?.end && Math.abs(back.frame.x - there.from.x) + Math.abs(back.frame.y - there.from.y) <= 2,
+                    JSON.stringify({ was: there?.from, back })
+                );
+            }
+            if (!(await shown())) await opened();
+            for (const char of 'Notes') await desktopKey(char, `Key${char.toUpperCase()}`);
+            const picked = await until(async () => named((await read())?.rows, null) === 'Notes', 4000);
+            await desktopKey('Enter', 'Enter');
+            await until(async () => (await keyMod()) === 'note', 4000);
+            check('switcher shows Notes', (await keyMod()) === 'note', `${picked}: ${await keyMod()}`);
+            await local.switcherAway();
+
+            // Opened by the machine's press on the bar's item, it has the keyboard, and goes by Escape, by a press on
+            // the desktop outside it, by its item pressed again, and by another item of the bar pressed.
+            const gone = async () => !!(await until(async () => !(await shown()), 3000));
+            const openedByBar = async () => {
+                const at = await itemAt('switcher');
+                await pressItem('switcher');
+                const isShown = !!(await until(shown, 5000));
+                const isKeyed = !!(await until(keyed, 3000));
+                return { at, shown: isShown, keyed: isKeyed, line: await desktopLine((await read())?.id) };
+            };
+            const byBar = await openedByBar();
+            check(
+                "the switcher opened by the machine's press on the bar's item has the keyboard",
+                byBar.shown && byBar.keyed,
+                JSON.stringify(byBar)
+            );
+            if (byBar.keyed) await desktopKey('Escape', 'Escape');
+            const escaped = await gone();
+            check('the switcher opened from the bar goes by Escape', byBar.keyed && escaped, String(await shown()));
+            const bare = async () => {
+                const { rect } = await desktopLaid();
+                const taken = [...(await windowsNow()), ...(await panels())].map((one) => one.rect).filter(Boolean);
+                const listRect = (await read())?.rect;
+                const inside = (x, y) =>
+                    [...taken, listRect]
+                        .filter(Boolean)
+                        .some((one) => x >= one.x && x < one.x + one.width && y >= one.y && y < one.y + one.height);
+                for (let y = rect.height - 40; y > 60; y -= 40)
+                    for (let x = 40; x < rect.width - 40; x += 40) if (!inside(x, y)) return { x, y };
+                return null;
+            };
+            const again = await openedByBar();
+            const outside = await bare();
+            if (again.keyed && outside) await local.pressAt(outside);
+            const pressedAway = await gone();
+            check(
+                'the switcher opened from the bar goes as the machine presses the desktop outside it',
+                again.keyed && outside && pressedAway,
+                JSON.stringify({ again, outside, shown: await shown(), mod: await keyMod() })
+            );
+            await local.switcherAway();
+            await sleep(500);
+            const onceMore = await openedByBar();
+            if (onceMore.keyed) await pressItem('switcher');
+            const pressedShut = await gone();
+            await sleep(1000);
+            const stays = !(await shown());
+            const reopened = onceMore.keyed && stays ? await openedByBar() : null;
+            check(
+                "the switcher opened from the bar goes as the bar's item is pressed again, and shows on the next",
+                onceMore.keyed && pressedShut && stays && !!reopened?.keyed,
+                JSON.stringify({ onceMore, pressedShut, stays, reopened })
+            );
+            const { items: laid } = await capsuleNow();
+            const other = laid.find(({ id, width }) => id !== 'switcher' && width > 0);
+            if (reopened?.keyed && other) await pressItem(other.id);
+            const byOther = await gone();
+            check(
+                "the switcher opened from the bar goes as another of the bar's items is pressed",
+                !!reopened?.keyed && !!other && byOther,
+                JSON.stringify({ other: other?.id, shown: await shown(), mod: await keyMod() })
+            );
+            const away = await bare();
+            if (away) await local.pressAt(away);
+            await local.switcherAway();
+            await show('note');
+            await until(async () => (await keyMod()) === 'note', 3000);
+        }
+
         // Option-Tab, the Switcher's, goes through the apps by when they were last in front. Each key is the app's
         // own, sent to the page that has the keyboard: Tab with Option held, then Option let go, its own key.
         {
             const tab = (shift) => ({ code: 'Tab', key: 'Tab', alt: true, shift: !!shift });
             const letGo = { code: 'AltLeft', key: '' };
+            // On the native host the local seat presses them, as the machine's keys go, a modifier by its own key.
             const sent = async (id, keys) => {
-                const session = await pageById(id);
-                for (const { key, code, alt, ctrl, meta, shift } of keys)
-                    await session?.key(
-                        key,
-                        code,
-                        (alt ? ALT : 0) | (ctrl ? CTRL : 0) | (meta ? META : 0) | (shift ? SHIFT : 0)
-                    );
+                const session = host === 'swift' ? null : await pageById(id);
+                for (const { key, code, alt, ctrl, meta, shift } of keys) {
+                    const modifiers = (alt ? ALT : 0) | (ctrl ? CTRL : 0) | (meta ? META : 0) | (shift ? SHIFT : 0);
+                    if (host === 'swift') await desktopKey(key, code, modifiers);
+                    else await session?.key(key, code, modifiers);
+                }
             };
             const keyPage = async () => (await windowOf(await until(keyMod, 3000)))?.id;
             const tapped = async () => {
@@ -1075,7 +1286,16 @@ async function walk({
             const again = await tapped();
             check('a second tap of Option-Tab comes back', again === front, `${before} -> ${again}`);
 
-            const row = async () => overlayOf(await page('deckit://switcher.mod'));
+            // On the native host the row is read as a seat reads it, its cells options, a handle with no page.
+            const row = async () =>
+                host === 'swift'
+                    ? local.switcherRowRead().then((read) => read && { id: read.id, evaluate: rowPick, shot: () => {} })
+                    : overlayOf(await page('deckit://switcher.mod'));
+            const rowPick = async () => {
+                const apps = (await local.switcherRowRead())?.apps ?? [];
+                const at = apps.findIndex(({ selected }) => selected);
+                return apps.length > 1 ? `${at} ${apps.map(({ mod }) => mod).join()}` : null;
+            };
             const pick = `(() => { const cells = [...document.querySelectorAll('.switcher-app')]; return cells.length > 1 ? cells.findIndex((cell) => cell.hasAttribute('data-active')) + ' ' + cells.map((cell) => cell.dataset.modId).join() : null; })()`;
             const picked = async (session) => {
                 const [at, ids] = ((await session?.evaluate(pick)) || ' ').split(' ');
@@ -1093,7 +1313,27 @@ async function walk({
             );
             // Measured once the card has come, as it grows into place.
             await until(() => overlay?.evaluate('!document.getAnimations().length'), 2000);
-            const fits = await overlay?.evaluate(`(() => {
+            // On the native host each cell's place is its node's as a seat reads it, and the cells the row scrolls
+            // by are those its window does not hold.
+            const fitsRead = async () => {
+                const { rect, apps } = (await local.switcherRowRead()) ?? { apps: [] };
+                if (!apps.length) return null;
+                const cells = apps.map((each) => each.rect);
+                const most = Math.min(cells.length, 9);
+                const left = cells[0].x - rect.x;
+                const right = rect.x + rect.width - (cells[most - 1].x + cells[most - 1].width);
+                const held = cells.filter(({ x, width }) => x + width <= rect.x + rect.width - left).length;
+                return {
+                    left,
+                    right,
+                    scrolls: cells.length - held,
+                    past: cells.length - most,
+                };
+            };
+            const fits =
+                host === 'swift'
+                    ? await fitsRead()
+                    : await overlay?.evaluate(`(() => {
                 const list = document.querySelector('.switcher-apps');
                 const cells = [...list.querySelectorAll('.switcher-app')].map((cell) => cell.getBoundingClientRect());
                 const most = Math.min(cells.length, 9);
@@ -2645,15 +2885,19 @@ async function walk({
         await sleep(1500);
         const stayed = (await targets()).filter((target) => target.url.startsWith('deckit://finder.mod')).length;
         check("a mod's view cannot move to another mod's origin", stayed === 1, stayed + ' finder pages');
+        // On the native host the chord is the local seat's keys and the Switcher's rows are read as a seat reads them.
         await show('editor');
-        await editor.key(' ', 'Space', ALT, 32);
-        const again = await overlayOf(await page('deckit://switcher.mod'));
-        const listed = await until(
-            async () => /Open Folder/.test((await again?.evaluate('document.body.innerText')) || ''),
-            5000
-        );
+        if (host === 'swift') await desktopKey(' ', 'Space', ALT);
+        else await editor.key(' ', 'Space', ALT, 32);
+        const again = host === 'swift' ? null : await overlayOf(await page('deckit://switcher.mod'));
+        const switcherText = async () =>
+            host === 'swift'
+                ? ((await local.switcherRead())?.rows.map(({ name }) => name).join('\n') ?? '')
+                : (await again?.evaluate('document.body.innerText')) || '';
+        const listed = await until(async () => /Open Folder/.test(await switcherText()), 5000);
         check('a refused navigation leaves the page its keys', listed, '');
-        await again?.key('Escape', 'Escape', 0, 27);
+        if (host === 'swift') await local.switcherAway();
+        else await again?.key('Escape', 'Escape', 0, 27);
         // A stage shown with no page shown on it draws nothing and still takes the window's clicks: the switcher's
         // window goes with it.
         const stagesNow = async () =>
@@ -2891,26 +3135,60 @@ async function walk({
             wider && (await mark(pathOpener, 'opened')) === deep,
             `${await mark(pathOpener, 'opened')} ${await mark(opener, 'opened')}`
         );
-        await editor.key(' ', 'Space', ALT, 32);
-        const query = await until(async () => overlayOf(await page('deckit://switcher.mod')));
-        await until(async () => /Notes/.test((await query?.evaluate('document.body.innerText')) || ''));
-        await query?.type('probe open user');
-        const resolved = await until(
-            async () => /Open User Probe/.test((await query?.evaluate('document.body.innerText')) || ''),
-            4000
-        );
-        // An app whose name matches what is typed holds the pick in the row over the list: Down goes to the list's first
-        // row, what the mod resolved.
-        if (await query?.evaluate(`!!document.querySelector('.switcher-cell[data-active]')`))
-            await query.key('ArrowDown', 'ArrowDown', 0, 40);
-        await query?.key('Enter', 'Enter', 0, 13);
-        const picked = await until(async () => (await mark(opener, 'ran')) === '1', 3000);
+        // On the native host the chord, what is typed and the keys are the local seat's, and the list is read as a
+        // seat reads it.
+        let query = null;
+        let resolved = false;
+        let picked = false;
+        if (host === 'swift') {
+            await desktopKey(' ', 'Space', ALT);
+            // Keys go on only to the list open, or they reach the app that has the keyboard.
+            const opened = await until(async () =>
+                (await local.switcherRead())?.rows.some(({ name }) => /Notes/.test(name))
+            );
+            if (opened) await local.typed('probe open user');
+            const named = async () =>
+                (await local.switcherRead())?.rows.some(({ name }) => /Open User Probe/.test(name));
+            resolved = !!opened && !!(await until(named, 4000));
+            // An app whose name matches what is typed holds the pick, under the answers: the keys go up or down to
+            // what the mod resolved.
+            for (let step = 0; resolved && step < 9; step++) {
+                const rows = (await local.switcherRead())?.rows ?? [];
+                const at = rows.findIndex(({ selected }) => selected);
+                const aim = rows.findIndex(({ name }) => /Open User Probe/.test(name));
+                if (at === aim) break;
+                const key = aim < at ? 'ArrowUp' : 'ArrowDown';
+                await desktopKey(key, key);
+            }
+            if (resolved) await desktopKey('Enter', 'Enter');
+            picked = resolved && !!(await until(async () => (await mark(opener, 'ran')) === '1', 3000));
+            await local.switcherAway();
+        } else {
+            await editor.key(' ', 'Space', ALT, 32);
+            query = await until(async () => overlayOf(await page('deckit://switcher.mod')));
+            await until(async () => /Notes/.test((await query?.evaluate('document.body.innerText')) || ''));
+            await query?.type('probe open user');
+            resolved = await until(
+                async () => /Open User Probe/.test((await query?.evaluate('document.body.innerText')) || ''),
+                4000
+            );
+            // An app whose name matches what is typed holds the pick in the row over the list: Down goes to the
+            // list's first row, what the mod resolved.
+            if (await query?.evaluate(`!!document.querySelector('.switcher-cell[data-active]')`))
+                await query.key('ArrowDown', 'ArrowDown', 0, 40);
+            await query?.key('Enter', 'Enter', 0, 13);
+            picked = await until(async () => (await mark(opener, 'ran')) === '1', 3000);
+        }
         check('what a mod resolves is in the switcher and runs', resolved && picked, `${resolved} ${picked}`);
 
         // The switcher opens by its command too, run by the window probe, a system mod, through deckit/commands, and a
         // mod's own window holds its page at the size the mod gives.
-        const rowsOf = async () => query?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
-        await query?.key('Escape', 'Escape', 0, 27);
+        const rowsOf = async () =>
+            host === 'swift'
+                ? ((await local.switcherRead())?.rows.length ?? 0)
+                : query?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
+        const escaped = async () => (host === 'swift' ? local.switcherAway() : query?.key('Escape', 'Escape', 0, 27));
+        await escaped();
         await until(async () => (await rowsOf()) === 0, 3000);
         const windowed = await page('deckit://window-user.mod');
         await services?.evaluate(`document.dispatchEvent(new CustomEvent('test-switcher'))`);
@@ -2921,7 +3199,7 @@ async function walk({
             byCommand,
             JSON.stringify(byCommand ? {} : { asAsked, after: await keyboardNow(query) })
         );
-        await query?.key('Escape', 'Escape', 0, 27);
+        await escaped();
         await until(async () => (await rowsOf()) === 0, 3000);
         // A mod's windows on the desktop, as the window user opens them by name: the first, opened on its own while
         // another mod's window is key, right behind the key window, not key, its app asking for attention until the
@@ -4149,12 +4427,17 @@ async function walk({
             JSON.stringify({ view: await itemView(), ran: await mark(joinsPage, 'ran') })
         );
         // The switcher, an overlay window that holds the keyboard, stays open as an item is set anew to what it is:
-        // the capsule and its anchors are as they were, so the shell is told nothing and lays nothing again.
+        // the capsule and its anchors are as they were, so the shell is told nothing and lays nothing again. On the
+        // native host the chord is the local seat's keys and the list is read as a seat reads it.
         await show('editor');
-        await (await windowOf('editor'))?.key(' ', 'Space', ALT, 32);
-        const switcherOver = await until(async () => overlayOf(await page('deckit://switcher.mod')), 5000);
-        const switcherRows = () =>
-            switcherOver?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
+        if (host === 'swift') await desktopKey(' ', 'Space', ALT);
+        else await (await windowOf('editor'))?.key(' ', 'Space', ALT, 32);
+        const switcherOver =
+            host === 'swift' ? null : await until(async () => overlayOf(await page('deckit://switcher.mod')), 5000);
+        const switcherRows = async () =>
+            host === 'swift'
+                ? ((await local.switcherRead())?.rows.length ?? 0)
+                : switcherOver?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
         const switcherListed = await until(async () => (await switcherRows()) > 0, 5000);
         await setItem({ name: 'Star', icon: 'star', command: 'show', count: 120, tone: 'attention' });
         const setAsItIs = await until(async () => (await mark(joinsPage, 'set')) === 'set', 4000);
@@ -4165,7 +4448,8 @@ async function walk({
             switcherListed && setAsItIs && switcherStays,
             JSON.stringify({ switcherListed, setAsItIs, rows: await switcherRows() })
         );
-        if (await switcherRows()) await switcherOver?.key('Escape', 'Escape', 0, 27);
+        if (host === 'swift') await local.switcherAway();
+        else if (await switcherRows()) await switcherOver?.key('Escape', 'Escape', 0, 27);
         await until(async () => (await switcherRows()) === 0, 3000);
         await show(PROBE);
         await setItem(null);
