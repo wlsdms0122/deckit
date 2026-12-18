@@ -104,6 +104,30 @@ public final class WebPage {
         try send(Channels.WebEngine.close, [:])
     }
 
+    // The page laid at `frame`, in points from the top left of the content of the mod's window `window`, shown
+    // where `visible`.
+    public func place(window: Int, frame: CGRect, visible: Bool) throws {
+        let rect: JSONValue = .object([
+            "x": .number(Double(frame.minX)),
+            "y": .number(Double(frame.minY)),
+            "width": .number(Double(frame.width)),
+            "height": .number(Double(frame.height))
+        ])
+        try send(
+            Channels.WebEngine.place,
+            ["window": .number(Double(window)), "frame": rect, "visible": .bool(visible)]
+        )
+    }
+
+    // The keyboard handed to the page laid in a window, or taken back from it.
+    public func focus(_ on: Bool) throws {
+        try send(Channels.WebEngine.focus, ["on": .bool(on)])
+    }
+
+    public func zoom(_ factor: Double) throws {
+        try send(Channels.WebEngine.zoom, ["factor": .number(factor)])
+    }
+
     // MARK: - Private
     private func navigate(_ to: String) throws {
         try send(Channels.WebEngine.navigate, ["to": .string(to)])

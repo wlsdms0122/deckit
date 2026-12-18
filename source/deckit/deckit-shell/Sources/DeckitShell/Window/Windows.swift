@@ -80,6 +80,14 @@ public final class Windows {
         })
     }
 
+    // The surface view the window `id` of `page`'s shows, nil for a window of another page's or one laying its own
+    // content.
+    func content(of page: any Page, window id: Int) -> SurfaceView? {
+        guard let held = windows[id], held.page === page else { return nil }
+
+        return held.surface as? SurfaceView
+    }
+
     func bind(_ channels: LayerChannels) throws {
         self.channels = channels
         desktop.onState = { [weak self] id, state in self?.tell(id, state) }

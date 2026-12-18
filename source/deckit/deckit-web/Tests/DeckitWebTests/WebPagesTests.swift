@@ -129,6 +129,44 @@ struct WebPagesTests {
         #expect(plain.told.isEmpty)
     }
 
+    @Test("a page laid in a window of its mod's shows at the frame its view asks, in that window's content alone")
+    func laidInWindow() async throws {
+        // Given
+        let (web, files, plain) = try make()
+        let content = FlippedView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        web.windowContent = { page, window in
+            page === files && window == 3 ? (content, content) : nil
+        }
+        let shown = await files.ask(Channels.WebEngine.show.name, ["name": .string("main"), "url": .string("")])
+        let id = try #require(shown.members?["value"]?.number)
+        let place = { (window: Int, visible: Bool) -> [JSONName: JSONValue] in
+            let frame: JSONValue = .object([
+                "x": .number(10),
+                "y": .number(40),
+                "width": .number(200),
+                "height": .number(100)
+            ])
+            return ["id": .number(Double(id)), "window": .number(Double(window)), "frame": frame, "visible": .bool(visible)]
+        }
+        let view = try #require(web.view(of: id))
+        let hidden = view.isHidden
+
+        // When
+        files.tell(Channels.WebEngine.place.name, place(3, true))
+        let laid = (view.superview === content, view.frame, view.isHidden)
+        files.tell(Channels.WebEngine.zoom.name, ["id": .number(Double(id)), "factor": .number(1.25)])
+        plain.tell(Channels.WebEngine.zoom.name, ["id": .number(Double(id)), "factor": .number(2)])
+        let zoom = view.pageZoom
+        files.tell(Channels.WebEngine.place.name, place(9, true))
+
+        // Then
+        #expect(hidden, "a page shown is hidden until it is placed")
+        #expect(laid.0 && laid.1 == NSRect(x: 10, y: 40, width: 200, height: 100) && !laid.2)
+        #expect(zoom == 1.25, "another page's zoom is not heard")
+        #expect(view.isHidden, "a window of no content of the page's hides it")
+        #expect(web.isLaid(view))
+    }
+
     @Test("a site asks the mod showing it, once per question, and has only what it is let have")
     func asking() async throws {
         // Given

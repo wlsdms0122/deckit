@@ -50,6 +50,50 @@ struct WebPageTests {
         #expect(told[5].body == .object(["id": .number(7), "ask": .number(3), "allow": .bool(false)]))
     }
 
+    @Test("a page laid in a view asks its place in the view's window, hidden as the view goes or when empty")
+    func pageLaid() throws {
+        var told: [WebTold] = []
+        let page = WebPage(id: 4, session: "web") { channel, body in
+            told.append(WebTold(channel: channel.name, body: .object(body)))
+        }
+        let frame = CGRect(x: 10, y: 52, width: 300, height: 200)
+
+        DeckitWebView.lay(page, window: 2, frame: frame, visible: true)
+        DeckitWebView.lay(page, window: nil, frame: frame, visible: true)
+        DeckitWebView.lay(page, window: 2, frame: .zero, visible: true)
+        DeckitWebView.lay(page, window: 2, frame: frame, visible: false)
+        try page.focus(true)
+        try page.zoom(1.5)
+        page.closed()
+        DeckitWebView.lay(page, window: 2, frame: frame, visible: true)
+
+        let rect: JSONValue = .object([
+            "x": .number(10),
+            "y": .number(52),
+            "width": .number(300),
+            "height": .number(200)
+        ])
+        #expect(told.map(\.channel) == [
+            Channels.WebEngine.place.name,
+            Channels.WebEngine.place.name,
+            Channels.WebEngine.place.name,
+            Channels.WebEngine.focus.name,
+            Channels.WebEngine.zoom.name
+        ])
+        #expect(told[0].body == .object([
+            "id": .number(4),
+            "window": .number(2),
+            "frame": rect,
+            "visible": .bool(true)
+        ]))
+        let zero: JSONValue = .object(["x": .number(0), "y": .number(0), "width": .number(0), "height": .number(0)])
+        let window: JSONValue = .number(2)
+        #expect(told[1].body == .object(["id": .number(4), "window": window, "frame": zero, "visible": .bool(false)]))
+        #expect(told[2].body == .object(["id": .number(4), "window": window, "frame": rect, "visible": .bool(false)]))
+        #expect(told[3].body == .object(["id": .number(4), "on": .bool(true)]))
+        #expect(told[4].body == .object(["id": .number(4), "factor": .number(1.5)]))
+    }
+
     @Test("the state the shell tells reads whole, a member left out as a blank page has it")
     func stateRead() {
         let state = WebPageState(.object([

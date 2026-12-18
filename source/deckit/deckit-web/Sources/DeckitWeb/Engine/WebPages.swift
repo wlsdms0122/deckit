@@ -26,6 +26,10 @@ public final class WebPages {
     // The channels it declares as deckit's own.
     private static let channels = [
         Web.window,
+        Web.show,
+        Web.place,
+        Web.focus,
+        Web.zoom,
         Web.load,
         Web.navigate,
         Web.state,
@@ -99,6 +103,9 @@ public final class WebPages {
     public var pressed: ((any Page) -> Void)?
     // Who hands a web page laid in a page the keyboard, as its window's gate lets it; nil, it is taken as any view's.
     public var handKeyboard: ((NSView) -> Void)?
+    // The content of the window `id` of a page's that lays none of its own, where a web page it shows is laid, as the
+    // host app holds it; nil where it holds none.
+    public var windowContent: ((any Page, Int) -> (page: AnyObject, view: NSView)?)?
     // Where each web page laid in a mod's page shows, by id: the page its element is in and its frame there.
     private var places: [Int: Place] = [:]
     // The web page whose element holds the focus of the document it is laid in, by that document's view.
@@ -176,6 +183,38 @@ public final class WebPages {
             }
 
             return .number(Double(tab.id))
+        }
+        passage.answer(Web.show) { [weak self] payload, page in
+            guard let self else { throw CallError("the web is gone") }
+            let tab = try open(in: page, session: Self.text(payload["name"]), inPage: true)
+            lay(tab)
+            let url = Self.text(payload["url"])
+            if !Site.isBlank(url), let address = URL(string: url) { tab.load(address) }
+
+            return .number(Double(tab.id))
+        }
+        passage.hear(Web.place) { [weak self] payload, page in
+            guard let self, let tab = guest(of: page, payload), case let .number(window) = payload["window"],
+                case let .object(frame) = payload["frame"]
+            else {
+                return
+            }
+            let over = windowContent?(page, Int(window))
+            let rect = Self.rect(frame, in: over?.view)
+            place(tab, over: over, frame: rect, visible: payload["visible"] == .bool(true))
+        }
+        passage.hear(Web.focus) { [weak self] payload, page in
+            guard let self, let tab = guest(of: page, payload) else { return }
+            if payload["on"] == .bool(true) {
+                hand(tab.view)
+            } else {
+                unhold(tab)
+                tab.view.window?.makeFirstResponder(tab.view.superview)
+            }
+        }
+        passage.hear(Web.zoom) { [weak self] payload, page in
+            guard case let .number(factor) = payload["factor"], factor > 0 else { return }
+            self?.guest(of: page, payload)?.view.pageZoom = factor
         }
         passage.hear(Web.load) { [weak self] payload, page in
             guard let tab = self?.guest(of: page, payload), let url = URL(string: Self.text(payload["url"])) else {
@@ -798,6 +837,19 @@ public final class WebPages {
         CallError("web.session.\(member): \(problem)", kind: "INVALID_ARGUMENT", stage: "call")
     }
 
+    // The frame `frame` gives in points from the top left of `view`, in `view`'s own points.
+    private static func rect(_ frame: [JSONName: JSONValue], in view: NSView?) -> NSRect {
+        let number = { (name: JSONName) -> Double in
+            if case let .number(value)? = frame[name] { return value }
+            return 0
+        }
+        let height = number("height")
+        let top = number("y")
+        let y = if let view, !view.isFlipped { view.bounds.height - top - height } else { top }
+
+        return NSRect(x: number("x"), y: y, width: number("width"), height: height)
+    }
+
     private static func text(_ value: JSONValue?) -> String {
         if case let .string(text) = value { return text }
         return ""
@@ -873,8 +925,13 @@ extension WebPages: PageEnvironment {
 
     // The web page `tab` laid in the mod's page `page`, hidden until it is placed.
     private func lay(_ tab: WebTab, in page: ModPage) {
-        tab.view.isHidden = true
         page.view.addSubview(tab.view)
+        lay(tab)
+    }
+
+    // The web page `tab` laid in a page, hidden until it is placed.
+    private func lay(_ tab: WebTab) {
+        tab.view.isHidden = true
         tab.pressed = { [weak self] tab in
             Self.told(tab, "press")
             self?.pressed?(tab)

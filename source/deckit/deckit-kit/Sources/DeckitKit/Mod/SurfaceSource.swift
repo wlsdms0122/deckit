@@ -77,6 +77,7 @@ final class SurfaceSource {
                 .coordinateSpace(.named(SurfaceReading.space))
                 .environment(\.surfaceWheel, wheel)
                 .environment(\.surfaceModifiers, modifiers)
+                .environment(\.surfaceWindow, id)
                 .onPreferenceChange(ReadParts.self) { [weak reading] parts in
                     MainActor.assumeIsolated { reading?.update(parts) }
                 }

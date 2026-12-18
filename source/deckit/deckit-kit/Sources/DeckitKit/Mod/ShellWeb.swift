@@ -85,5 +85,20 @@ public final class ShellWeb {
         return adopt(Int(id), session: session.name)
     }
 
+    // A page of the mod's session `session` at `url`, or blank for an empty one, laid in a window of the mod's by a
+    // `DeckitWebView` and hidden until then.
+    public func view(session: WebSession, url: String = "") async throws -> WebPage {
+        guard let handle else { throw DeckitError.call("ENDED", "the handle's lifecycle has ended") }
+        let answer = try await handle.ask(
+            Channels.WebEngine.show,
+            ["name": .string(session.name), "url": .string(url)]
+        )
+        guard case let .number(id) = answer else {
+            throw DeckitError.call("UNAVAILABLE", "web.view: the shell answered no page")
+        }
+
+        return adopt(Int(id), session: session.name)
+    }
+
     // MARK: - Private
 }
