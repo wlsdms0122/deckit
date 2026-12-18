@@ -1912,7 +1912,8 @@ async function walk({
             JSON.stringify({ sidebarOpen, sidebarFolded, sidebarBack })
         );
         await settings?.shot('settings-general');
-        // The General section's size is a spinbutton "Text size" read with its value, its button "Less" before it.
+        // The General section's size is a spinbutton "Text size" read with its value, its step down the button
+        // before it within the section: never a button of the window's.
         notYet = '';
         const sizeLine = async () =>
             (await settingsLines()).find((line) => line.role === 'spinbutton' && line.name === 'Text size');
@@ -1920,8 +1921,9 @@ async function walk({
         const pressLess = async () => {
             const lines = await settingsLines();
             const at = lines.findIndex((line) => line.role === 'spinbutton' && line.name === 'Text size');
+            const from = lines.findIndex((line) => line.role === 'group' && line.name === 'General');
             const button = lines
-                .slice(0, Math.max(at, 0))
+                .slice(Math.max(from, 0), Math.max(at, 0))
                 .reverse()
                 .find((line) => line.role === 'button');
             return settingsPress(button);

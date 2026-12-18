@@ -9,7 +9,7 @@ import SwiftUI
 
 // A number field with a step down and a step up, as `ui.stepper` draws one: Return, a step, or Up and Down in the field
 // set `value`, rounded to `step` and kept within `range`. It is read as a `spinbutton` named by `label`, its value the
-// number and `unit`.
+// number and `unit`, between a `button` "Decrease" and a `button` "Increase".
 public struct DeckitStepper: View {
     // MARK: - Property
     @Environment(\.shellLook) private var look
@@ -88,6 +88,7 @@ public struct DeckitStepper: View {
         }
         .buttonStyle(.plain)
         .help(title)
+        .read(role: "button", name: title)
     }
 
     // The number in `text`, its `unit` after it or not, or nil where there is none.

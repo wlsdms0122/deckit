@@ -16,7 +16,7 @@ import Deck
 @MainActor
 struct FormPartTests {
     // MARK: - Public
-    @Test("the form parts read as the web parts do: switch, combobox, radiogroup, spinbutton, key cell, chip, section")
+    @Test("the form parts read as the web parts do: switch, combobox, radiogroup, spinbutton, steps, key cell, chip")
     func formPartsRead() throws {
         let choices = [PartChoice("small", label: "Small"), PartChoice("large", label: "Large")]
         let root = VStack(alignment: .leading, spacing: 4) {
@@ -48,7 +48,9 @@ struct FormPartTests {
             [.string("radiogroup"), .string("Width"), none],
             [.string("radio"), .string("Small"), states(["checked"])],
             [.string("radio"), .string("Large"), states(["unchecked"])],
+            [.string("button"), .string("Decrease"), none],
             [.string("spinbutton"), .string("Text size"), states(["value \"13 pt\""])],
+            [.string("button"), .string("Increase"), none],
             [.string("button"), .string("Open Switcher"), states(["not pressed", "value \"⇧⌘K\""])],
             [.string("text"), .string("Beta"), nil],
             [.string("button"), .string("Remove Beta"), none],
