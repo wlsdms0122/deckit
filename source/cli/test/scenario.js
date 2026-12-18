@@ -1775,34 +1775,37 @@ async function walk({
             return false;
         };
         // The lines of the row of the mod `name` read whole. A seat reads the lines in view alone, so the section is
-        // scrolled down by the settings reader's wheel a little at a time; each read's lines of the row are joined to
-        // those kept where the two overlap, until the next row is read or a turn reads nothing new. The section is
-        // then scrolled back as far, so a read again starts where this one did.
+        // scrolled down by the settings reader's wheel a little at a time; each read's lines after the last lines kept
+        // (found anywhere in the read, as the row's name scrolls out of view first) are joined to them up to the next
+        // row, until the next row is read or a turn reads nothing new. The section is then scrolled back as far, so a
+        // read again starts where this one did.
         const settingsRowWhole = async (name) => {
             let lines = await settingsLines();
             const row = settingsRow(lines, name);
             const key = ({ role, name: lineName }) => `${role} ${lineName}`;
-            const ended = (read) => {
-                const at = read.findIndex((line) => line.role === 'group' && line.name === name);
-                return at < 0 || read.slice(at + 1).some((line) => line.role === 'group');
-            };
+            const at = lines.findIndex((line) => line.role === 'group' && line.name === name);
+            const ended = at < 0 || lines.slice(at + 1).some((line) => line.role === 'group');
             const window = lines.find((line) => line.role === 'window')?.states ?? '';
             const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
             const point = x === undefined ? '' : `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
             let turns = 0;
-            while (point && turns < 16 && row.length && !ended(lines)) {
+            while (point && turns < 24 && row.length && !ended) {
                 settingsSeat.as('scroll', point, '0,120');
                 turns += 1;
                 await sleep(200);
                 lines = await settingsLines();
-                const visible = settingsRow(lines, name);
-                const keys = row.map(key);
-                let overlap = Math.min(keys.length, visible.length);
-                while (overlap > 0 && keys.slice(-overlap).join('\n') !== visible.slice(0, overlap).map(key).join('\n'))
-                    overlap -= 1;
-                const more = visible.slice(overlap);
-                if (!overlap || !more.length) break;
+                const read = lines.map(key);
+                const kept = row.map(key);
+                let overlap = Math.min(kept.length, 8);
+                let from = -1;
+                const runAt = (run) =>
+                    read.findIndex((_, start) => run.every((line, index) => read[start + index] === line));
+                while (overlap > 0 && (from = runAt(kept.slice(-overlap))) < 0) overlap -= 1;
+                const after = from < 0 ? [] : lines.slice(from + overlap);
+                const end = after.findIndex((line) => line.role === 'group');
+                const more = after.slice(0, end < 0 ? after.length : end);
                 row.push(...more);
+                if (!more.length || end >= 0) break;
             }
             for (let turn = 0; turn < turns; turn += 1) settingsSeat.as('scroll', point, '0,-120');
             if (turns) await sleep(200);
@@ -1903,12 +1906,16 @@ async function walk({
             const opens = partOf(names, 'Opens');
             check(
                 "a mod's row opened shows each scheme it opens and where it stands in its turn",
-                opens.some((line) => /^File · (offered \w+|opens outside the app)$/.test(line)),
+                opens.some((line) => /^file: · (offered \w+|opens outside the app)$/.test(line)),
                 opens.join(' | ').slice(0, 200)
             );
-            // Another mod's row, opened and read whole, then closed again.
+            // Editor's row is closed, so the rows below it are as near as they were. Another mod's row is opened, read
+            // whole and closed again; where its button is not read, what the turns read is told.
+            await settingsRowPress('Editor', 'Hide details');
+            let otherTurns = [];
             const otherRow = async (name) => {
                 const pressed = await settingsRowPress(name, 'Show details');
+                otherTurns = pressed ? [] : settingsTurns;
                 const read =
                     (await until(async () => {
                         const found = await rowNames(name);
@@ -1921,14 +1928,14 @@ async function walk({
             check(
                 "a child's row opened shows in which mod's window its view is",
                 partOf(child, 'View').includes('Shown in Region Parent'),
-                child.join(' | ').slice(0, 200)
+                (child.length ? child.join(' | ') : JSON.stringify(otherTurns)).slice(0, 400)
             );
             const keyed = await otherRow('Keys User');
             const keys = partOf(keyed, 'Keys');
             check(
                 "a mod's row opened shows its shortcuts, each key before the command it runs",
                 keys.indexOf('Mark') > 0 && !['', 'None'].includes(keys[keys.indexOf('Mark') - 1]),
-                keyed.join(' | ').slice(0, 200)
+                (keyed.length ? keyed.join(' | ') : JSON.stringify(otherTurns)).slice(0, 400)
             );
         }
         notYet = '';
@@ -2476,16 +2483,13 @@ async function walk({
         const editorRow = `[...document.querySelectorAll('.settings-mod')].find((row) => row.querySelector('.settings-mod-name')?.textContent === 'Editor')`;
         await settings?.evaluate(`${editorRow}.querySelector('.settings-mod-row').click()`);
         const usageLine = `${editorRow}.querySelector('.settings-details-location > :last-child')?.textContent || ''`;
-        // On the native host the row is opened again by its button, so its usage is read then, and the line after
-        // its folder under Location is read.
+        // On the native host the row, closed after its details were read, is opened again by its button, so its usage
+        // is read then, and the line after its folder under Location is read.
         const nativeUsage = async () => {
             const names = (await settingsRowWhole('Editor')).map(({ name }) => name);
             return names.includes('Location') ? names[names.indexOf('Location') + 2] || '' : '';
         };
-        if (!settings) {
-            await settingsRowPress('Editor', 'Hide details');
-            await settingsRowPress('Editor', 'Show details');
-        }
+        if (!settings) await settingsRowPress('Editor', 'Show details');
         const usage = await until(() => (settings ? settings.evaluate(usageLine) : nativeUsage()), 3000);
         const usageTurns = settingsTurns;
         await settings?.evaluate(`${editorRow}.querySelector('.settings-mod-row').click()`);
