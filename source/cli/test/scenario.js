@@ -1831,8 +1831,21 @@ async function walk({
         };
         // On the native host the cards of the section `name`, each card's lines by its title, read by a seat. A seat
         // reads the lines in view alone, so the section is scrolled down by the settings reader's wheel until `enough`
-        // takes the cards, the section after it, `next`, is read, or a turn reads nothing new; a card read again whole
-        // takes the place of its part read before. The section is then scrolled back as far.
+        // takes the cards, the section after it, `next`, is read, or a turn reads nothing new; a card read again adds
+        // the lines read after the last ones it had, found again among them. The section is then scrolled back as far.
+        // The lines `kept` read before, with those of `read` after the last of them found again in it, up to eight;
+        // where none is found, the longer of the two.
+        const settingsJoined = (kept, read) => {
+            const key = ({ role, name: lineName }) => `${role} ${lineName}`;
+            const keys = read.map(key);
+            const tail = kept.map(key);
+            for (let overlap = Math.min(tail.length, 8); overlap > 0; overlap -= 1) {
+                const run = tail.slice(-overlap);
+                const from = keys.findIndex((_, start) => run.every((line, index) => keys[start + index] === line));
+                if (from >= 0) return [...kept, ...read.slice(from + overlap)];
+            }
+            return read.length > kept.length ? read : kept;
+        };
         const settingsCards = async (name, next, enough = () => false) => {
             let lines = await settingsSection(name);
             const cards = {};
@@ -1847,7 +1860,7 @@ async function walk({
                 const shown = end < 0 ? read : read.slice(0, end);
                 for (const title of settingsGroups(shown)) {
                     const card = settingsRow(shown, title);
-                    if (card.length >= (cards[title]?.length ?? 0)) cards[title] = card;
+                    cards[title] = settingsJoined(cards[title] ?? [], card);
                 }
                 if (end >= 0 || enough(cards) || !point || turns >= 24) break;
                 const before = JSON.stringify(lines);
@@ -2272,8 +2285,9 @@ async function walk({
             `${await editor.evaluate(codeSize)} ${settings ? '' : cardText(await editorCard()).slice(0, 200)}`
         );
         // The General font offers every family installed, not a list of its own: its menu's rows counted in the web
-        // page's overlay, or where a seat reads native Settings, the options of the listbox its combobox opens, closed
-        // again by a press on the one it shows.
+        // page's overlay, or where a seat reads native Settings, the options of the listbox its combobox opens. That
+        // list holds a height and scrolls past it, so it is read whole by the settings reader's wheel over it, down
+        // until a turn reads no option new, then back as far; it is closed by a press on the option it shows chosen.
         const settingsFamilies = async () => {
             if (settings) {
                 await settings.evaluate(`${general}.querySelector('.deckit-select').click()`);
@@ -2288,17 +2302,37 @@ async function walk({
             const combobox = (await settingsLines()).find((line) => line.role === 'combobox' && line.name === 'Font');
             if (!combobox) return null;
             settingsSeat.as('press', combobox.ref);
-            const options = await until(async () => {
+            const fontList = async () => {
                 const lines = await settingsLines();
                 const at = lines.findIndex((line) => line.role === 'listbox' && line.name === 'Font');
                 const ends = ['listbox', 'group', 'navigation', 'document', 'window'];
                 const end = lines.findIndex((line, index) => index > at && ends.includes(line.role));
                 const found = at < 0 ? [] : lines.slice(at + 1, end < 0 ? lines.length : end);
-                return found.some((line) => line.role === 'option') && found.filter((line) => line.role === 'option');
+                return { listbox: lines[at], options: found.filter((line) => line.role === 'option') };
+            };
+            const options = await until(async () => {
+                const { options: found } = await fontList();
+                return found.length > 0 && found;
             }, 3000);
-            const shown = options && (options.find((line) => /\bselected\b/.test(line.states)) ?? options[0]);
+            if (!options) return 0;
+            const families = new Set(options.map(({ name }) => name));
+            const rect = settingsRect((await fontList()).listbox);
+            const point = rect ? `${rect.x + Math.round(rect.width / 2)},${rect.y + Math.round(rect.height / 2)}` : '';
+            let turns = 0;
+            while (point && turns < 120) {
+                await settingsWheel(point, '0,240');
+                turns += 1;
+                await sleep(100);
+                const before = families.size;
+                for (const { name } of (await fontList()).options) families.add(name);
+                if (families.size === before) break;
+            }
+            for (let turn = 0; turn < turns; turn += 1) await settingsWheel(point, '0,-240');
+            if (turns) await sleep(200);
+            const shownNow = (await fontList()).options;
+            const shown = shownNow.find((line) => /\bselected\b/.test(line.states)) ?? shownNow[0];
             if (shown) settingsSeat.as('press', shown.ref);
-            return options ? options.length : 0;
+            return families.size;
         };
         const families = await settingsFamilies();
         check('the General font offers every family installed', families > 40, families);
@@ -3706,8 +3740,13 @@ async function walk({
             /is not handed on/.test(handedOn || ''),
             handedOn
         );
-        // On the native host a mod's row in the Mods section is read by a seat: its lines, up to the next row's.
-        if (!settings) await settingsSection('Mods');
+        // On the native host a mod's row in the Mods section is read by a seat: its lines, up to the next row's. The
+        // settings reader sits again for these reads, with Settings brought front, and leaves once they are done.
+        if (!settings) {
+            settingsSeat = await sitting(home, 'settings-reader', 'Settings Reader');
+            await show('settings');
+            await settingsSection('Mods');
+        }
         const modRowText = async (name) => {
             const cards = await settingsCards('Mods', 'Activity', (read) => {
                 const names = Object.keys(read);
@@ -3763,6 +3802,7 @@ async function walk({
             mismatched,
             await screenNote()
         );
+        if (!settings) await settingsSeat.leaves();
 
         // Keys, as Keymap runs them: a mod's key that works anywhere in the app, declared to run its command,
         // launching its mod as it is pressed, and bound again by the window probe, a system mod, through deckit/keys.
