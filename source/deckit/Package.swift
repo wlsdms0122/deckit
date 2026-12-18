@@ -30,6 +30,7 @@ let package = Package(
         .executable(name: "notifications-Mod", targets: ["NotificationsMod"]),
         .executable(name: "status-bar-Mod", targets: ["StatusBarMod"]),
         .executable(name: "switcher-Mod", targets: ["SwitcherMod"]),
+        .executable(name: "settings-Mod", targets: ["SettingsMod"]),
         .executable(name: "playground-Mod", targets: ["PlaygroundMod"])
     ],
     targets: [
@@ -241,6 +242,14 @@ let package = Package(
             ],
             path: "mods/mods/Sources/ModsMod"
         ),
+        // The Settings mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "SettingsMod",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "mods/settings/Sources/SettingsMod"
+        ),
         // The Spaces mod, which the native app ships in that mod's folder as native/Mod.
         .executableTarget(
             name: "SpacesMod",
@@ -339,6 +348,14 @@ let package = Package(
                 "ModsMod"
             ],
             path: "mods/mods/Tests/ModsModTests"
+        ),
+        .testTarget(
+            name: "SettingsModTests",
+            dependencies: [
+                "DeckitKit",
+                "SettingsMod"
+            ],
+            path: "mods/settings/Tests/SettingsModTests"
         ),
         .testTarget(
             name: "SpacesModTests",
