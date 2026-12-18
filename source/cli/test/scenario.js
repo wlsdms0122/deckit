@@ -733,17 +733,31 @@ async function walk({
         playgroundAll.length > 1 && playgroundAll.every(({ name, options }) => name && options.length),
         JSON.stringify(playgroundAll.map(({ name, options }) => `${name} ${options.length}`))
     );
-    const allParts = playgroundAll.flatMap(({ options }) => options.map((option) => option.name));
-    const sought = allParts.at(-1) ?? '';
+    // Every part its catalogue holds, as a seat reads only the rows on the screen: the web catalogue's on Electron, the
+    // native one's on the native host.
+    const playgroundFolder = path.join(__dirname, '..', '..', 'deckit', 'mods', 'playground');
+    const allParts =
+        host === 'swift'
+            ? [
+                  ...fs
+                      .readFileSync(
+                          path.join(playgroundFolder, 'Sources/PlaygroundMod/PlaygroundCatalogue.swift'),
+                          'utf8'
+                      )
+                      .matchAll(/^\s*name: "([^"]+)",$/gm),
+              ].map(([, name]) => name)
+            : require(path.join(playgroundFolder, 'src/catalogue/catalogue.js')).PARTS.map(({ name }) => name);
+    const listedFirst = playgroundAll.flatMap(({ options }) => options).length;
+    const sought = playgroundAll.at(-1)?.options.at(-1)?.name ?? '';
     await playgroundSearch(sought);
     const narrowed =
         (await until(async () => {
             const names = (await playgroundOptions()).map((option) => option.name);
-            return names.includes(sought) && names.length < allParts.length && names;
+            return names.includes(sought) && names.length < listedFirst && names;
         }, 3000)) || (await playgroundOptions()).map((option) => option.name);
     check(
         "typing a part's name in the UI Playground's search narrows its list to that part",
-        narrowed.includes(sought) && narrowed.length < allParts.length,
+        narrowed.includes(sought) && narrowed.length < listedFirst,
         JSON.stringify({ sought, narrowed })
     );
     const pickedShown = !!(await playgroundPick(sought));
@@ -768,7 +782,7 @@ async function walk({
         allParts.length > 20 && partsFailing.length === 0,
         `${allParts.length} parts; ${partsFailing.join('; ')}`.slice(0, 600)
     );
-    await playgroundSeat.leaves();
+    await playgroundSeat.rises();
     await sleep(3000);
     // The Mods mod lists every app, and opens one.
     await show('mods');
@@ -1661,8 +1675,10 @@ async function walk({
             JSON.stringify(JSON.parse(fs.readFileSync(path.join(home, 'deck.json'), 'utf8')).uncleared ?? []);
         const erased = await until(() => !left().length && uncleared() === '[]', 4000);
         check('what a mod removed with its data left is erased at start', erased, `${left()} ${uncleared()}`);
-        // The Mods reader, risen, is removed once that is read: a user removed is noted to erase at the next start.
+        // The Mods and Playground readers, risen, are removed once that is read: a user removed is noted to erase at
+        // the next start.
         await modsSeat?.leaves();
+        await playgroundSeat.leaves();
         await note?.shot('note');
         const noteOverlay = await overlayOf(notePage);
         check(
