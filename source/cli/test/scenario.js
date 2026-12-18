@@ -56,12 +56,14 @@ async function sitting(home, id, name) {
 // accessories, such as Deckit, the Switcher and Notifications.
 const SHIPPED = ['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', 'mods', 'note', 'playground'];
 // The test's own apps: the window probe, which the test ships with the app as a system mod and opens with the shipped
-// apps, the region parent, the window user, the web user and BROKEN. The region child and the rest are accessories, in
-// no list.
+// apps, the region parent, the window user, the web user, the web parts and BROKEN. The region child and the rest are
+// accessories, in no list.
 const PROBE = 'window-probe';
 // The probe's native module: the core package's product, built where the test's builds go, and its name in the mod.
 const PROBE_MODULE = { product: 'WindowProbeWindow', name: 'Window' };
-const TEST_APPS = 5;
+const TEST_APPS = 6;
+// The test's own web mod whose page draws the kit's parts the walk reads how a web page draws and moves, on both hosts.
+const PARTS = 'web-parts';
 // The surface probe, a native mod the test ships with the app on the native host, its executable the core package's
 // product placed at native/Mod in its folder.
 const SURFACE_PROBE = 'surface-probe';
@@ -496,7 +498,7 @@ async function walk({
     putInput,
     panels,
 }) {
-    const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
+    const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, open, desktopShot } = local;
     const { stagePicture } = local;
     // A check that fails while `notYet` names what the native host has not drawn yet says so first in its detail.
     let notYet = '';
@@ -924,7 +926,7 @@ async function walk({
         check(
             `the apps are the ${SHIPPED.length} shipped and the ${TEST_APPS} of the test's, and no accessory`,
             ids.length === SHIPPED.length + TEST_APPS + (host === 'swift' ? 1 : 0) &&
-                [...SHIPPED, PROBE, 'region-parent', 'window-user', 'web-user', BROKEN].every((id) =>
+                [...SHIPPED, PROBE, 'region-parent', 'window-user', 'web-user', PARTS, BROKEN].every((id) =>
                     ids.includes(id)
                 ) &&
                 !['deckit', 'switcher', 'notifications', 'region-child'].some((id) => ids.includes(id)),
@@ -2026,10 +2028,13 @@ async function walk({
             selectable?.failure === 'text',
             JSON.stringify(selectable)
         );
+        // How the kit's web parts draw and move is read from the test's page of them, a web mod on both hosts, opened
+        // once and left behind Settings until its menus are read.
+        const parts = await open(PARTS);
+        const partsOverlay = await overlayOf(await page(`deckit://${PARTS}.mod`));
+        await show('settings');
         // The kit's primary button stands out in the key window only: off key it draws as a plain one.
-        const styleUnread = settings ? '' : "read from a page's style, which the native Settings has no page for";
-        notYet = styleUnread;
-        const primaryLook = await settings?.evaluate(`(() => {
+        const primaryLook = await parts?.evaluate(`(() => {
             const root = document.documentElement;
             const was = root.dataset.deckitKey;
             const made = (variant) => {
@@ -2136,12 +2141,11 @@ async function walk({
                 divider: !!rect('.deckit-split-divider')?.width,
             };
         })()`;
-        notYet = styleUnread;
-        const sidebarOpen = await settings?.evaluate(sidebarNow);
-        await settings?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
-        const sidebarFolded = await settings?.evaluate(sidebarNow);
-        await settings?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
-        const sidebarBack = await settings?.evaluate(sidebarNow);
+        const sidebarOpen = await parts?.evaluate(sidebarNow);
+        await parts?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
+        const sidebarFolded = await parts?.evaluate(sidebarNow);
+        await parts?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
+        const sidebarBack = await parts?.evaluate(sidebarNow);
         check(
             "a sidebar's toggle stays past the window's buttons, folds the sidebar and brings it back, and the " +
                 "content's title bar starts past it while the sidebar is folded, with no divider to size it by",
@@ -2159,7 +2163,6 @@ async function walk({
         await settings?.shot('settings-general');
         // The General section's size is a spinbutton "Text size" read with its value, its step down the button
         // before it within the section: never a button of the window's.
-        notYet = '';
         const sizeLine = async () =>
             (await settingsLines()).find((line) => line.role === 'spinbutton' && line.name === 'Text size');
         const sizeValue = async () => /\bvalue "([^"]*)"/.exec((await sizeLine())?.states ?? '')?.[1] ?? null;
@@ -2186,13 +2189,11 @@ async function walk({
             `${sizeBefore} -> ${await editor.evaluate(codeSize)}`
         );
         const pageSize = `getComputedStyle(document.body).fontSize`;
-        notYet = styleUnread;
         check(
             "a page's text that nothing styles is in the General size",
-            (await settings?.evaluate(pageSize)) === '12px',
-            await settings?.evaluate(pageSize)
+            (await parts?.evaluate(pageSize)) === '12px',
+            await parts?.evaluate(pageSize)
         );
-        notYet = '';
         const fontsKept = path.join(home, 'state', 'shell', 'fonts.json');
         const sizeKept = await until(
             () => fs.existsSync(fontsKept) && JSON.parse(fs.readFileSync(fontsKept, 'utf8')).size === 12,
@@ -2270,16 +2271,44 @@ async function walk({
             unsetAgain && (settings ? (await steppedValue()) === '' : !!clearedCard),
             `${await editor.evaluate(codeSize)} ${settings ? '' : cardText(await editorCard()).slice(0, 200)}`
         );
-        // The General font offers every family installed, not a list of its own.
-        const fontSelect = `${general}.querySelector('.deckit-select')`;
-        notYet = styleUnread;
+        // The General font offers every family installed, not a list of its own: its menu's rows counted in the web
+        // page's overlay, or where a seat reads native Settings, the options of the listbox its combobox opens, closed
+        // again by a press on the one it shows.
+        const settingsFamilies = async () => {
+            if (settings) {
+                await settings.evaluate(`${general}.querySelector('.deckit-select').click()`);
+                await until(() => settingsOverlay?.evaluate(menus), 2000);
+                const rows = await settingsOverlay?.evaluate(
+                    `document.querySelectorAll('.deckit-menu [role^="menuitem"]').length`
+                );
+                await settingsOverlay?.key('Escape', 'Escape', 0, 27);
+                await until(async () => !(await settingsOverlay?.evaluate(menus)), 2000);
+                return rows;
+            }
+            const combobox = (await settingsLines()).find((line) => line.role === 'combobox' && line.name === 'Font');
+            if (!combobox) return null;
+            settingsSeat.as('press', combobox.ref);
+            const options = await until(async () => {
+                const lines = await settingsLines();
+                const at = lines.findIndex((line) => line.role === 'listbox' && line.name === 'Font');
+                const ends = ['listbox', 'group', 'navigation', 'document', 'window'];
+                const end = lines.findIndex((line, index) => index > at && ends.includes(line.role));
+                const found = at < 0 ? [] : lines.slice(at + 1, end < 0 ? lines.length : end);
+                return found.some((line) => line.role === 'option') && found.filter((line) => line.role === 'option');
+            }, 3000);
+            const shown = options && (options.find((line) => /\bselected\b/.test(line.states)) ?? options[0]);
+            if (shown) settingsSeat.as('press', shown.ref);
+            return options ? options.length : 0;
+        };
+        const families = await settingsFamilies();
+        check('the General font offers every family installed', families > 40, families);
+        // The page's font select, at its window's right edge, offers the same faces.
+        const fontSelect = `document.querySelector('.deckit-select')`;
+        await show(PARTS);
         // A scroll under a menu puts it away, so each one in the window's content from here on is kept, when on the
-        // page's clock, in what and how far, with the rows of Activity as they read now, for a check of the menu to
-        // say as it fails.
-        const activityRows = `[...document.querySelectorAll('.settings-activity-row')].map((row) => row.textContent)`;
-        await settings?.evaluate(`(() => {
+        // page's clock, in what and how far, for a check of the menu to say as it fails.
+        await parts?.evaluate(`(() => {
             const seen = (window.scrolledUnderMenu = { from: Math.round(performance.now()), scrolls: [] });
-            seen.rows = ${activityRows};
             seen.heard = ({ target }) =>
                 seen.scrolls.push({
                     at: Math.round(performance.now()),
@@ -2288,32 +2317,24 @@ async function walk({
                 });
             document.addEventListener('scroll', seen.heard, true);
         })()`);
-        // What the window's content did while the menu was open: the scrolls kept, the rows of Activity as they `were`
-        // and as they `are` where one reads otherwise, came or went, and whether the select still says its menu is
-        // open.
+        // What the window's content did while the menu was open: the scrolls kept, and whether the select still says
+        // its menu is open.
         const underTheMenu = () =>
-            settings?.evaluate(`(() => {
-                const { from, scrolls, rows } = window.scrolledUnderMenu;
-                const now = ${activityRows};
+            parts?.evaluate(`(() => {
+                const { from, scrolls } = window.scrolledUnderMenu;
                 return {
                     from,
                     at: Math.round(performance.now()),
                     scrolls,
-                    were: rows.filter((row) => !now.includes(row)),
-                    are: now.filter((row) => !rows.includes(row)),
                     expanded: ${fontSelect}.getAttribute('aria-expanded'),
                 };
             })()`);
-        await settings?.evaluate(`${fontSelect}.click()`);
-        await until(() => settingsOverlay?.evaluate(menus), 2000);
-        const families = await settingsOverlay?.evaluate(
-            `document.querySelectorAll('.deckit-menu [role^="menuitem"]').length`
-        );
-        check('the General font offers every family installed', families > 40, families);
+        await parts?.evaluate(`${fontSelect}.click()`);
+        await until(() => partsOverlay?.evaluate(menus), 2000);
         // A row wears its face as it nears the menu's view and the others a few each frame after, so a long list of
         // faces opens without reading them all in at once.
         const facedNow = () =>
-            settingsOverlay?.evaluate(`(() => {
+            partsOverlay?.evaluate(`(() => {
                 const labels = [...document.querySelectorAll('.deckit-menu .deckit-menu-label')];
                 const worn = labels.filter((label) => label.style.fontFamily).length;
                 return worn && { worn, rows: labels.length };
@@ -2332,13 +2353,13 @@ async function walk({
         // The menu opened at the window's right edge stays 8 inside the window, as it opens and once its rows wore
         // their faces and it grew.
         const menuIn = async () => {
-            const box = await settingsOverlay?.evaluate(`(() => {
+            const box = await partsOverlay?.evaluate(`(() => {
                 const { left, right, top, bottom } = document
                     .querySelector('.deckit-menu[data-state="open"]').getBoundingClientRect();
                 return { left, right, top, bottom };
             })()`);
             const laid = (await desktopLaid())?.pages || [];
-            const front = (await windowsNow()).filter(({ mod }) => mod === 'settings').at(-1);
+            const front = (await windowsNow()).filter(({ mod }) => mod === PARTS).at(-1);
             const opener = laid.find(({ id }) => id === front?.content)?.opener;
             const at = laid.find(({ name, opener: each }) => name === 'deckit-overlay' && each === opener)?.rect;
             const inside =
@@ -2366,18 +2387,18 @@ async function walk({
                 under: openedIn.inside && grownIn.inside ? null : await underTheMenu(),
             })
         );
-        await settings?.evaluate(`(() => {
+        await parts?.evaluate(`(() => {
             document.removeEventListener('scroll', window.scrolledUnderMenu.heard, true);
             delete window.scrolledUnderMenu;
         })()`);
-        await settingsOverlay?.key('Escape', 'Escape', 0, 27);
-        await until(async () => !(await settingsOverlay?.evaluate(menus)), 2000);
+        await partsOverlay?.key('Escape', 'Escape', 0, 27);
+        await until(async () => !(await partsOverlay?.evaluate(menus)), 2000);
         // A switch's knob slides by the `move` spring: its running transition takes the token's length and curve and
         // settles at the end. With reduced motion (the token's still lengths, as the system's setting lays them) it is
         // there at once. Its state is set on the switch itself, so no setting changes. The engine writes a curve back
         // to a hundredth.
         const knobMotion = async (still) => {
-            const started = await settings?.evaluate(`(() => {
+            const started = await parts?.evaluate(`(() => {
                 const root = document.documentElement;
                 const toggle = [...document.querySelectorAll('.deckit-toggle')].find((each) => each.getClientRects().length);
                 const knob = toggle?.querySelector('.deckit-toggle-knob');
@@ -2407,7 +2428,7 @@ async function walk({
             })()`);
             if (!started) return started;
             await sleep(started.length + 200);
-            const end = await settings?.evaluate(`(() => {
+            const end = await parts?.evaluate(`(() => {
                 const { toggle, knob, was } = window.knobTried;
                 const settled = !knob.getAnimations().length;
                 const at = new DOMMatrix(getComputedStyle(knob).transform).m41;
@@ -2432,18 +2453,18 @@ async function walk({
             JSON.stringify(stillKnob)
         );
         // The overlay: a select opens its menu, keys move and pick, Escape and a press outside put a menu away. The
-        // select is a mod's setting's.
-        const firstSelect = `document.querySelector('.settings-setting .deckit-select')`;
-        const before = await settings?.evaluate(`${firstSelect}?.textContent`);
+        // select is the page's second, a short one.
+        const firstSelect = `document.querySelectorAll('.deckit-select')[1]`;
+        const before = await parts?.evaluate(`${firstSelect}?.textContent`);
         // Scrolled first and clicked a frame later: a scroll that lands after a menu opened puts it away.
-        await settings?.evaluate(`${firstSelect}.scrollIntoView()`);
+        await parts?.evaluate(`${firstSelect}.scrollIntoView()`);
         await sleep(200);
-        await settings?.evaluate(`${firstSelect}.click()`);
-        const opened = await until(() => settingsOverlay?.evaluate(menus), 2000);
+        await parts?.evaluate(`${firstSelect}.click()`);
+        const opened = await until(() => partsOverlay?.evaluate(menus), 2000);
         check(
             'a select opens its menu',
             opened === 1,
-            `${before} ${opened} ${await settingsOverlay?.evaluate(`[...document.querySelectorAll('.deckit-menu')].map((m) => m.dataset.state + m.className).join()`)}`
+            `${before} ${opened} ${await partsOverlay?.evaluate(`[...document.querySelectorAll('.deckit-menu')].map((m) => m.dataset.state + m.className).join()`)}`
         );
         // The menu is glass: the host lays a material under it, rounded as the menu is, at all of it once the menu is
         // still, and takes it off once the menu has closed.
@@ -2454,7 +2475,7 @@ async function walk({
                 .split('\n')
                 .filter((line) => /^ *MaterialView .* radius 10(\.0)? material/.test(line) && still.test(line)).length;
         const laidUnder = await until(() => menuMaterials(/ material \d+$/), 2000);
-        const menuTinted = await settingsOverlay?.evaluate(
+        const menuTinted = await partsOverlay?.evaluate(
             `document.querySelector('.deckit-menu[data-state="open"]')?.hasAttribute('data-material')`
         );
         // A picture draws the material as the screen does: what is under the menu there blurred, not sharp, and the
@@ -2491,8 +2512,8 @@ async function walk({
                 materials: glassLaid.filter(({ material }) => material),
             })
         );
-        await settingsOverlay?.key('ArrowDown', 'ArrowDown', 0, 40);
-        await settingsOverlay?.key('Enter', 'Enter', 0, 13);
+        await partsOverlay?.key('ArrowDown', 'ArrowDown', 0, 40);
+        await partsOverlay?.key('Enter', 'Enter', 0, 13);
         await sleep(400);
         const leftUnder = await menuMaterials();
         check(
@@ -2500,10 +2521,10 @@ async function walk({
             laidUnder === 1 && menuTinted === true && leftUnder === 0,
             JSON.stringify({ laidUnder, menuTinted, leftUnder })
         );
-        const after = await settings?.evaluate(`${firstSelect}?.textContent`);
+        const after = await parts?.evaluate(`${firstSelect}?.textContent`);
         check(
             'the keys pick from it and close it',
-            after !== before && !(await settingsOverlay?.evaluate(menus)),
+            after !== before && !(await partsOverlay?.evaluate(menus)),
             `${before} -> ${after}`
         );
         // Configuration keeps the values set in its records, one record for each mod.
@@ -2513,20 +2534,20 @@ async function walk({
             2000
         );
         check("a mod's configuration set is kept in Configuration's records", configurationKept, configurationFolder);
-        await settings?.evaluate(`${firstSelect}.click()`);
-        await until(() => settingsOverlay?.evaluate(menus), 2000);
+        await parts?.evaluate(`${firstSelect}.click()`);
+        await until(() => partsOverlay?.evaluate(menus), 2000);
         // A mod's menu is in its page's overlay, over everything on the desktop, at its window; the mod's page,
         // which draws nothing there, is under every window. Each read from the stage's `layers`, as both hosts lay them;
         // the seats' cursors, laid over all while the reader of Settings sits beside the local seat, are not the desktop.
-        const settingsFrame = async () => (await windowsNow()).find(({ mod }) => mod === 'settings')?.rect;
+        const partsFrame = async () => (await windowsNow()).find(({ mod }) => mod === PARTS)?.rect;
         const menuLaid = async () => {
             const layers = await layersNow();
             const top = layers.findLast((layer) => namesOf([layer])[0] !== 'cursors');
             const contents = await contentsAt(layers);
-            const page = layers.findIndex((layer) => isModPage(layer, 'settings'));
+            const page = layers.findIndex((layer) => isModPage(layer, PARTS));
             return {
-                over: isOverlay(top, 'settings'),
-                at: near(top?.rect, await settingsFrame()),
+                over: isOverlay(top, PARTS),
+                at: near(top?.rect, await partsFrame()),
                 under: contents.length > 0 && page < Math.min(...contents),
                 layers: namesOf(layers),
             };
@@ -2537,9 +2558,9 @@ async function walk({
             floated.over && floated.at && floated.under,
             JSON.stringify(floated)
         );
-        await settingsOverlay?.key('Escape', 'Escape', 0, 27);
+        await partsOverlay?.key('Escape', 'Escape', 0, 27);
         await sleep(400);
-        check('Escape puts a menu away', !(await settingsOverlay?.evaluate(menus)), '');
+        check('Escape puts a menu away', !(await partsOverlay?.evaluate(menus)), '');
         // Each window's frame and buttons are read where the host lays them as pages of their own, and the
         // desktop's page where it is one.
         const settled = await layersNow();
@@ -2562,24 +2583,28 @@ async function walk({
         );
         // A menu opened from a window behind the key window is drawn at that window, over all.
         await show('finder');
-        await settings?.evaluate(`${firstSelect}.click()`);
-        await until(() => settingsOverlay?.evaluate(menus), 2000);
+        await parts?.evaluate(`${firstSelect}.click()`);
+        await until(() => partsOverlay?.evaluate(menus), 2000);
         const behind = await menuLaid();
         check(
             'a menu opened from a window behind the key window is drawn at that window, over all',
             behind.over && behind.at && (await keyMod()) === 'finder',
             JSON.stringify({ ...behind, key: await keyMod() })
         );
-        await settingsOverlay?.key('Escape', 'Escape', 0, 27);
-        await until(async () => !(await settingsOverlay?.evaluate(menus)), 2000);
-        await show('settings');
-        await settings?.evaluate(`${firstSelect}.click()`);
-        await until(() => settingsOverlay?.evaluate(menus), 2000);
-        await settingsOverlay?.evaluate(
+        await partsOverlay?.key('Escape', 'Escape', 0, 27);
+        await until(async () => !(await partsOverlay?.evaluate(menus)), 2000);
+        await show(PARTS);
+        await parts?.evaluate(`${firstSelect}.click()`);
+        await until(() => partsOverlay?.evaluate(menus), 2000);
+        await partsOverlay?.evaluate(
             `document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`
         );
         await sleep(400);
-        check('a press outside puts a menu away', !(await settingsOverlay?.evaluate(menus)), '');
+        check('a press outside puts a menu away', !(await partsOverlay?.evaluate(menus)), '');
+        // The parts' window closes by its key, and Settings is the key window again.
+        await parts?.key('w', 'KeyW', META, 87);
+        await until(async () => !(await windowsNow()).some(({ mod }) => mod === PARTS), 3000);
+        await show('settings');
         await settingsSection('Mods');
         const rowOf = (name) =>
             `[...document.querySelectorAll('.settings-mod')].find((row) => row.querySelector('.settings-mod-name')?.textContent === ${JSON.stringify(name)})`;
@@ -2731,7 +2756,6 @@ async function walk({
                 !sheetShown,
             JSON.stringify({ unmetShown, sheetShown })
         );
-        notYet = '';
         await settingsSeat.leaves();
         const browserPage = await page('deckit://browser.mod');
         const browser = await windowOf('browser');

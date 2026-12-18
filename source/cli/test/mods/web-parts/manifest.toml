@@ -1,0 +1,5 @@
+id = "web-parts"
+name = "Web Parts"
+version = "1.0.0"
+api = "1.0.0"
+main = "main.js"
