@@ -1831,8 +1831,10 @@ async function walk({
         };
         // On the native host the cards of the section `name`, each card's lines by its title, read by a seat. A seat
         // reads the lines in view alone, so the section is scrolled down by the settings reader's wheel until `enough`
-        // takes the cards, the section after it, `next`, is read, or a turn reads nothing new; a card read again adds
-        // the lines read after the last ones it had, found again among them. The section is then scrolled back as far.
+        // takes the cards, the section after it, `next`, is read, or a turn reads nothing new. A card's heading, its
+        // first line where that says its title, is not one of its lines. A card read again adds the lines read after
+        // the last ones it had, found again among them. A card whose text a window's reading cuts is read again as a
+        // node, whose reading cuts it later, as a person sees it whole. The section is then scrolled back as far.
         // The lines `kept` read before, with those of `read` after the last of them found again in it, up to eight;
         // where none is found, the longer of the two.
         const settingsJoined = (kept, read) => {
@@ -1859,8 +1861,14 @@ async function walk({
                 const end = read.findIndex((line) => line.role === 'group' && line.name === next);
                 const shown = end < 0 ? read : read.slice(0, end);
                 for (const title of settingsGroups(shown)) {
-                    const card = settingsRow(shown, title);
-                    cards[title] = settingsJoined(cards[title] ?? [], card);
+                    const cut = settingsRow(shown, title);
+                    const ref = cut.some(({ name: line }) => line.includes('…'))
+                        ? shown.find((line) => line.role === 'group' && line.name === title)?.ref
+                        : undefined;
+                    const whole = ref ? settingsRow(seatLines(settingsSeat.as('read', 'node', ref)), title) : [];
+                    const card = whole.length ? whole : cut;
+                    const heading = card[0]?.name === title ? 1 : 0;
+                    cards[title] = settingsJoined(cards[title] ?? [], card.slice(heading));
                 }
                 if (end >= 0 || enough(cards) || !point || turns >= 24) break;
                 const before = JSON.stringify(lines);
