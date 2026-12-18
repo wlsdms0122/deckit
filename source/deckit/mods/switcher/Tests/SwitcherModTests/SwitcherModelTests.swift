@@ -102,7 +102,7 @@ struct SwitcherModelTests {
 
     @Test("what a mod answers for a query comes above what it matches, and its fallbacks below")
     func answered() {
-        let found = SwitcherAction.given(.object(["label": .string("Probe")]), of: "m")
+        let found = SwitcherAction.given(.object(["label": .string("Probe"), "value": .string("probe")]), of: "m")
         let fallback = SwitcherAction.given(
             .object(["label": .string("Ask"), "fallback": .bool(true)]),
             of: "m"
@@ -120,7 +120,7 @@ struct SwitcherModelTests {
 
     @Test("typed, the first app matched is picked over an answer above it; with no app matched, the first row")
     func pickedFirst() {
-        let found = SwitcherAction.given(.object(["label": .string("Probe")]), of: "m")
+        let found = SwitcherAction.given(.object(["label": .string("Probe"), "value": .string("probe")]), of: "m")
         let answered = SwitcherList.items(
             apps: Self.apps,
             recent: [],
@@ -194,7 +194,9 @@ struct SwitcherModelTests {
         let board = SwitcherBoard()
         var picked: [String] = []
         board.onPick = { picked.append($0.label) }
-        let actions = (1...10).compactMap { SwitcherAction.given(.object(["label": .string("A\($0)")]), of: "m") }
+        let actions = (1...10).compactMap {
+            SwitcherAction.given(.object(["label": .string("A\($0)"), "value": .number(Double($0))]), of: "m")
+        }
         board.items = SwitcherList.items(apps: Self.apps, recent: [], actions: actions, query: "")
         #expect(SwitcherList.numbered(board.items).count == 9)
         #expect(board.takeNumber(1))
@@ -203,6 +205,118 @@ struct SwitcherModelTests {
         #expect(!board.takeNumber(10))
         #expect(!board.takeNumber(nil))
         #expect(picked == ["Alpha", "A1", "A6"])
+    }
+
+    @Test("with no query the Now actions come first under their heading, a round at a time across mods")
+    @MainActor
+    func nowFirst() async {
+        let given = SwitcherGiven()
+        let now = { (labels: [String]) in
+            Value.object([
+                "now": .function(Function { _ in
+                    .array(labels.map { .object(["label": .string($0), "value": .string($0)]) })
+                })
+            ])
+        }
+        given.set(now(["M1", "M2", "M3"]), of: "m")
+        given.set(now(["N1"]), of: "n")
+        let actions = await given.now()
+        #expect(actions.map(\.label) == ["M1", "N1", "M2"])
+        let items = SwitcherList.items(apps: Self.apps, recent: [], actions: [], now: actions, query: "")
+        #expect(items.prefix(5).map(\.label) == ["Now", "M1", "N1", "M2", "Apps"])
+        #expect(items[1].place == .now)
+        #expect(SwitcherList.picked(items, query: "") == items[1].id)
+        #expect(SwitcherList.items(apps: [], recent: [], actions: [], now: actions, query: "m").isEmpty)
+    }
+
+    @Test("a mod's list is what it lists under it, its Now actions apart")
+    @MainActor
+    func listApart() async {
+        let given = SwitcherGiven()
+        let source = Value.object([
+            "list": .function(Function { _ in .array([.object(["label": .string("Listed"), "value": .null])]) }),
+            "now": .function(Function { _ in .array([.object(["label": .string("Now"), "value": .bool(true)])]) })
+        ])
+        given.set(source, of: "m")
+        #expect(await given.actions().map(\.label) == ["Listed"])
+        #expect(await given.now().map(\.label) == ["Now"])
+    }
+
+    @Test("a tone colours the glyph, only alert washes a Now row, and each breathes in its own colour")
+    func toneLooks() {
+        let look = DeckitToken.dark
+        #expect(SwitcherTone.info.glyph(in: look) == nil)
+        #expect(SwitcherTone.warn.glyph(in: look) == look.warnInk)
+        #expect(SwitcherTone.alert.glyph(in: look) == look.alertInk)
+        #expect(SwitcherTone.ok.wash(in: look) == nil)
+        #expect(SwitcherTone.alert.wash(in: look)?.opacity == look.alert.opacity * 0.1)
+        #expect(SwitcherTone.info.peak(in: look) == look.selected)
+        #expect(SwitcherTone.alert.peak(in: look).red == look.alert.red)
+        #expect(SwitcherBreath.turns.map(\.strength) == [1, 0, 0.65, 0, 0.35, 0])
+    }
+
+    @Test("an action reads its icon, attention and opens; one with nothing to run is never picked")
+    func actionsAsTheWeb() {
+        let action = { (fields: [String: Value]) in
+            SwitcherAction.given(.object(fields.merging(["label": .string("Go")]) { given, _ in given }), of: "m")
+        }
+        let opening = action([
+            "icon": .string("star"),
+            "attention": .bool(true),
+            "value": .string("v"),
+            "opens": .bool(true)
+        ])
+        #expect(opening?.icon == "star")
+        #expect(opening?.attention == true)
+        #expect(opening?.opens == true)
+        #expect(action(["opens": .bool(true)])?.opens == false)
+        let readOnly = action([:])
+        #expect(readOnly?.isRunnable == false)
+        let declared = SwitcherAction.declared(.object(["label": .string("Go"), "opens": .bool(true)]), of: "m")
+        #expect(declared?.opens == false)
+        let items = SwitcherList.items(apps: [], recent: [], actions: [readOnly, opening].compactMap { $0 }, query: "")
+        let rows = items.filter { $0.kind == .action }
+        #expect(!SwitcherList.pickable(rows[0], running: []))
+        #expect(SwitcherList.pickable(rows[1], running: []))
+        #expect(SwitcherList.picked(items, query: "") == rows[1].id)
+        #expect(SwitcherList.numbered(items) == [rows[1].id])
+    }
+
+    @Test("an action whose run is under way is not picked again; inside one opened, only its mod's answers")
+    @MainActor
+    func runningAndInside() async throws {
+        let go = try #require(SwitcherAction.given(.object(["label": .string("Go"), "value": .number(1)]), of: "m"))
+        let item = SwitcherItem.action(go, at: 0)
+        #expect(!SwitcherList.pickable(item, running: [go]))
+        #expect(SwitcherList.pickable(item, running: []))
+        let given = SwitcherGiven()
+        let search = { (answer: String) in
+            Value.object([
+                "search": .function(Function { args in
+                    .array([.object(["label": .string("\(answer) \(args.last?.string ?? "")"), "value": .number(1)])])
+                })
+            ])
+        }
+        given.set(search("M"), of: "m")
+        given.set(search("N"), of: "n")
+        let opened = try #require(
+            SwitcherAction.given(
+                .object(["label": .string("Pick"), "value": .string("inner"), "opens": .bool(true)]),
+                of: "m"
+            )
+        )
+        let answered = await given.searched("x", within: opened)
+        #expect(answered.map(\.label) == ["M inner"])
+        let items = SwitcherList.items(
+            apps: Self.apps,
+            recent: [],
+            actions: [go],
+            searched: answered,
+            inside: opened,
+            query: "x"
+        )
+        #expect(items.map(\.label) == ["M inner"])
+        #expect(items.first?.place == .inside)
     }
 
     @Test("a query is asked once for each text set, the same text set again asking nothing")

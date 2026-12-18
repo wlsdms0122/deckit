@@ -13,6 +13,8 @@ import DeckitKit
 @MainActor
 final class SwitcherBoard: ObservableObject {
     // MARK: - Property
+    static let placeholder = "Search apps and actions"
+
     @Published var items: [SwitcherItem] = []
     @Published var text = "" {
         didSet {
@@ -20,6 +22,9 @@ final class SwitcherBoard: ObservableObject {
         }
     }
     @Published var active: String?
+    @Published var placeholder = SwitcherBoard.placeholder
+    // Each app's icon by its id, which a Now row of its mod leads with.
+    @Published var icons: [String: String] = [:]
 
     var onQuery: (String) -> Void = { _ in }
     var onPick: (SwitcherItem) -> Void = { _ in }

@@ -21,7 +21,7 @@ struct SwitcherView: View {
                 key: \.id,
                 text: $board.text,
                 active: $board.active,
-                placeholder: "Search apps and actions",
+                placeholder: board.placeholder,
                 kind: { $0.kind == .heading ? .heading : .option },
                 label: \.label,
                 pick: { board.onPick($0) },
@@ -31,7 +31,11 @@ struct SwitcherView: View {
                 onKey: { board.takeNumber(Self.number($0)) },
                 onClose: { board.onClose() }
             ) { item, _ in
-                SwitcherRow(item: item, onQuit: { board.onQuit(item) })
+                SwitcherRow(
+                    item: item,
+                    modIcon: board.icons[item.action?.mod ?? ""] ?? "",
+                    onQuit: { board.onQuit(item) }
+                )
             }
         }
     }

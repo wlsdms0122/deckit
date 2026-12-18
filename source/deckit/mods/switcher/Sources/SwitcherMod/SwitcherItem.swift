@@ -7,7 +7,7 @@
 
 import DeckitKit
 
-// A row of the Switcher's list: a heading, an app, or an action a mod gives.
+// A row of the Switcher's list: a heading, an app, or an action a mod gives, listed at `place`.
 struct SwitcherItem: Equatable {
     // MARK: - Property
     let id: String
@@ -16,6 +16,12 @@ struct SwitcherItem: Equatable {
     let hint: String
     let app: ShellApp?
     let action: SwitcherAction?
+    let place: SwitcherPlace
+
+    // Whether picking it does something: it opens an app, or its action is runnable.
+    var isActionable: Bool {
+        app != nil || action?.isRunnable == true
+    }
 
     // MARK: - Public
     // A heading; `id` tells apart two of one label, as a group named as a mod is.
@@ -26,7 +32,8 @@ struct SwitcherItem: Equatable {
             label: label,
             hint: "",
             app: nil,
-            action: nil
+            action: nil,
+            place: .listed
         )
     }
 
@@ -37,18 +44,20 @@ struct SwitcherItem: Equatable {
             label: app.name,
             hint: app.open ? "Open" : "",
             app: app,
-            action: nil
+            action: nil,
+            place: .listed
         )
     }
 
-    static func action(_ action: SwitcherAction, at index: Int) -> SwitcherItem {
+    static func action(_ action: SwitcherAction, at index: Int, place: SwitcherPlace = .listed) -> SwitcherItem {
         SwitcherItem(
-            id: "action:\(action.mod):\(index):\(action.label)",
+            id: "\(place == .listed ? "action" : "\(place)"):\(action.mod):\(index):\(action.label)",
             kind: .action,
             label: action.label,
             hint: action.hint,
             app: nil,
-            action: action
+            action: action,
+            place: place
         )
     }
 }

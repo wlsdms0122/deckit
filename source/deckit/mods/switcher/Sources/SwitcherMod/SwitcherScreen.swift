@@ -10,7 +10,8 @@ import SwiftUI
 import DeckitKit
 
 // The main window, over the app in front: the list of apps and actions, opened by `show`, put away as it loses the
-// key or one is picked. A picked app opens, a picked action runs, and an app's menu quits it.
+// key or one is picked. A picked app opens, a picked action runs, one that opens a list shows what its mod answers in
+// it until Escape leaves it, and an app's menu quits it. An action whose run is under way is not run again.
 @MainActor
 final class SwitcherScreen {
     // MARK: - Property
@@ -27,6 +28,9 @@ final class SwitcherScreen {
     private var apps: [ShellApp] = []
     private var recent: [String] = []
     private var actions: [SwitcherAction] = []
+    private var now: [SwitcherAction] = []
+    private var inside: SwitcherAction?
+    private var running: [SwitcherAction] = []
     private var searched: [SwitcherAction] = []
     private var searchedQuery = ""
     private var unheard: Off?
@@ -45,7 +49,7 @@ final class SwitcherScreen {
         board.onPick = { [weak self] item in self?.pick(item) }
         board.onQuit = { [weak self] item in self?.quit(item) }
         board.onHeight = { [weak self] height in self?.resize(height) }
-        board.onClose = { [weak self] in self?.putAway() }
+        board.onClose = { [weak self] in self?.close() }
     }
 
     // MARK: - Public
@@ -53,6 +57,7 @@ final class SwitcherScreen {
         guard !isOpen else { return }
         isOpening = true
         defer { isOpening = false }
+        inside = nil
         board.text = ""
         board.active = nil
         await read()
@@ -104,6 +109,7 @@ final class SwitcherScreen {
         apps = (try? await shell.mods.list()) ?? []
         recent = (try? await shell.mods.recent()) ?? []
         actions = await given.actions() + declared()
+        now = await given.now()
         relist()
     }
 
@@ -115,9 +121,10 @@ final class SwitcherScreen {
     private func search(_ query: String) {
         relist()
         board.active = SwitcherList.picked(board.items, query: query)
+        let within = inside
         Task {
-            let answered = await given.searched(query)
-            guard board.text == query else { return }
+            let answered = await given.searched(query, within: within)
+            guard board.text == query, inside == within else { return }
             searched = answered
             searchedQuery = query
             // What a mod answers moves the pick only where the person has not moved it.
@@ -130,15 +137,18 @@ final class SwitcherScreen {
     }
 
     private func relist() {
+        board.icons = Dictionary(apps.map { ($0.id, $0.icon) }) { first, _ in first }
         board.items = SwitcherList.items(
             apps: apps,
             recent: recent,
             actions: actions,
             searched: searchedQuery == board.text ? searched : [],
+            now: now,
+            inside: inside,
             query: board.text
         )
-        if !board.items.contains(where: { $0.id == board.active && $0.kind != .heading }) {
-            board.active = board.items.first { $0.kind != .heading }?.id
+        if !board.items.contains(where: { $0.id == board.active && $0.isActionable }) {
+            board.active = board.items.first(where: \.isActionable)?.id
         }
     }
 
@@ -148,17 +158,48 @@ final class SwitcherScreen {
     }
 
     private func pick(_ item: SwitcherItem) {
+        guard SwitcherList.pickable(item, running: running) else { return }
+        if let action = item.action, action.opens {
+            return enter(action)
+        }
         putAway()
         Task {
             do {
                 if let app = item.app {
                     try await shell.mods.open(app.id)
                 } else if let action = item.action {
+                    running.append(action)
+                    defer { running.removeAll { $0 == action } }
                     try await run(action)
                 }
             } catch {
                 Self.say("\(item.label) did not run: \(error)")
             }
+        }
+    }
+
+    // Shows what the mod of `action` answers inside it, from nothing typed.
+    private func enter(_ action: SwitcherAction) {
+        inside = action
+        searched = []
+        searchedQuery = ""
+        board.placeholder = "Search \(action.label)"
+        if board.text.isEmpty {
+            search("")
+        } else {
+            board.text = ""
+        }
+    }
+
+    // Leaves the list an action opened, or puts the Switcher away where none is open.
+    private func close() {
+        guard inside != nil else { return putAway() }
+        inside = nil
+        board.placeholder = SwitcherBoard.placeholder
+        if board.text.isEmpty {
+            search("")
+        } else {
+            board.text = ""
         }
     }
 

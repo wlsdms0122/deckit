@@ -8,11 +8,15 @@
 import DeckitKit
 
 // The actions each connected mod set through `switcher/actions`, kept until it disconnects: a list, or an object
-// whose `now()` answers one, whose `search(query, null)` answers those for what is typed, and whose `run(value)`
-// runs the value of one picked.
+// whose `list()` answers those listed under it, `now()` those on top until something is typed, `search(query,
+// within)` those for what is typed, `within` null or the value of the action whose list is open, and whose
+// `run(value)` runs the value of one picked.
 @MainActor
 final class SwitcherGiven {
     // MARK: - Property
+    // The most Now actions, taken a round at a time across mods.
+    static let nowLimit = 3
+
     private var given: [String: Value] = [:]
 
     // MARK: - Public
@@ -26,6 +30,11 @@ final class SwitcherGiven {
         ])
     }
 
+    // Keeps `actions` as what `mod` set, in place of what it set before.
+    func set(_ actions: Value, of mod: String) {
+        given[mod] = actions
+    }
+
     func leave(_ mod: String) {
         given[mod] = nil
     }
@@ -35,22 +44,36 @@ final class SwitcherGiven {
         for mod in given.keys.sorted() {
             guard let source = given[mod] else { continue }
             var listed = source
-            if case let .function(now)? = source.member("now") {
-                listed = (try? await now.call([])) ?? .null
+            if case let .function(list)? = source.member("list") {
+                listed = (try? await list.call([])) ?? .null
             }
-            guard case let .array(each) = listed else { continue }
-            actions += each.compactMap { SwitcherAction.given($0, of: mod) }
+            actions += Self.read(listed, of: mod)
         }
         return actions
     }
 
-    func searched(_ query: String) async -> [SwitcherAction] {
-        var actions: [SwitcherAction] = []
+    // The Now actions: each mod's first, then each one's second, and so on, `nowLimit` at most.
+    func now() async -> [SwitcherAction] {
+        var buckets: [[SwitcherAction]] = []
         for mod in given.keys.sorted() {
+            guard case let .function(now)? = given[mod]?.member("now") else { continue }
+            buckets.append(Self.read((try? await now.call([])) ?? .null, of: mod))
+        }
+        var actions: [SwitcherAction] = []
+        for depth in 0..<(buckets.map(\.count).max() ?? 0) {
+            actions += buckets.filter { $0.count > depth }.map { $0[depth] }
+        }
+        return Array(actions.prefix(Self.nowLimit))
+    }
+
+    // What mods answer for `query`, or, `within` an action whose list is open, what its mod answers there.
+    func searched(_ query: String, within: SwitcherAction? = nil) async -> [SwitcherAction] {
+        var actions: [SwitcherAction] = []
+        for mod in given.keys.sorted() where within == nil || within?.mod == mod {
             guard case let .function(search)? = given[mod]?.member("search"),
-                case let .array(each)? = try? await search.call([.string(query), .null])
+                let answered = try? await search.call([.string(query), within?.value ?? .null])
             else { continue }
-            actions += each.compactMap { SwitcherAction.given($0, of: mod) }
+            actions += Self.read(answered, of: mod)
         }
         return actions
     }
@@ -63,7 +86,8 @@ final class SwitcherGiven {
     }
 
     // MARK: - Private
-    private func set(_ actions: Value, of mod: String) {
-        given[mod] = actions
+    private static func read(_ actions: Value, of mod: String) -> [SwitcherAction] {
+        guard case let .array(each) = actions else { return [] }
+        return each.compactMap { SwitcherAction.given($0, of: mod) }
     }
 }

@@ -7,9 +7,10 @@
 
 import DeckitKit
 
-// The Switcher's list for a query. With none: the apps, those last in front first, then each mod's actions under
-// its name, grouped. With one: the actions mods answered for it (`searched`), then the apps and actions it matches,
-// best first, then the answered fallbacks, with no headings.
+// The Switcher's list for a query. With none: the Now actions, then the apps, those last in front first, then each
+// mod's actions under its name, grouped. With one: the actions mods answered for it (`searched`), then the apps and
+// actions it matches, best first, then the answered fallbacks, with no headings. Inside a list an action opened, only
+// what its mod answered there.
 enum SwitcherList {
     // The most rows a query lists.
     static let searchLimit = 60
@@ -21,8 +22,13 @@ enum SwitcherList {
         recent: [String],
         actions: [SwitcherAction],
         searched: [SwitcherAction] = [],
+        now: [SwitcherAction] = [],
+        inside: SwitcherAction? = nil,
         query: String
     ) -> [SwitcherItem] {
+        guard inside == nil else {
+            return searched.enumerated().map { SwitcherItem.action($1, at: $0, place: .inside) }
+        }
         let ordered = order(apps, by: recent)
         let actionItems = actions.enumerated().map { SwitcherItem.action($1, at: $0) }
         let trimmed = query.trimmingCharacters(in: .whitespaces)
@@ -32,7 +38,9 @@ enum SwitcherList {
             let below = answered.filter { $0.action?.isFallback == true }
             return above + search(ordered.map(SwitcherItem.app) + actionItems, trimmed) + below
         }
-        var listed = ordered.isEmpty ? [] : [SwitcherItem.heading("Apps")] + ordered.map(SwitcherItem.app)
+        var listed = now.isEmpty ? [] : [SwitcherItem.heading("Now")]
+        listed += now.enumerated().map { SwitcherItem.action($1, at: $0, place: .now) }
+        listed += ordered.isEmpty ? [] : [SwitcherItem.heading("Apps")] + ordered.map(SwitcherItem.app)
         var sections: [String] = []
         for item in actionItems where !sections.contains(item.action?.mod ?? "") {
             sections.append(item.action?.mod ?? "")
@@ -45,15 +53,20 @@ enum SwitcherList {
         return listed
     }
 
-    // The ids of the rows ⌘1 to ⌘9 pick: the first nine that are not headings.
+    // The ids of the rows ⌘1 to ⌘9 pick: the first nine whose pick does something.
     static func numbered(_ items: [SwitcherItem]) -> [String] {
-        items.filter { $0.kind != .heading }.prefix(numberedLimit).map(\.id)
+        items.filter(\.isActionable).prefix(numberedLimit).map(\.id)
+    }
+
+    // Whether picking `item` does something now: it is actionable and not an action whose run is under way.
+    static func pickable(_ item: SwitcherItem, running: [SwitcherAction]) -> Bool {
+        item.isActionable && !running.contains { $0 == item.action }
     }
 
     // The row picked in `items` as listed for `query`: with one typed, the first app it matches, or the first row
-    // where it matches none; with none, the first row.
+    // where it matches none; with none, the first row. Only a row whose pick does something.
     static func picked(_ items: [SwitcherItem], query: String) -> String? {
-        let rows = items.filter { $0.kind != .heading }
+        let rows = items.filter(\.isActionable)
         let typed = !query.trimmingCharacters(in: .whitespaces).isEmpty
         return (typed ? rows.first { $0.app != nil } : nil)?.id ?? rows.first?.id
     }
