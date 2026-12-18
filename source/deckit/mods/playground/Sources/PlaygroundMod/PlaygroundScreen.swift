@@ -15,9 +15,13 @@ final class PlaygroundScreen {
     private let board: PlaygroundBoard
 
     // MARK: - Initializer
-    init(shell: ShellHandle) {
+    init(shell: ShellHandle, web: WebHandle?) {
         self.shell = shell
-        board = PlaygroundBoard(keys: shell.keys, files: shell.files)
+        board = PlaygroundBoard(
+            keys: shell.keys,
+            files: shell.files,
+            page: web.map { PlaygroundPage(pages: shell.web, web: $0) }
+        )
     }
 
     // MARK: - Public

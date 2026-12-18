@@ -14,6 +14,8 @@ final class Playground: NativeMod {
 
     // Its window, while it is attached.
     private var screen: PlaygroundScreen?
+    // The web engine its page is shown by, none where the app puts no web engine on deckit.
+    private var web: WebHandle?
 
     // MARK: - Initializer
     required init() {
@@ -22,6 +24,7 @@ final class Playground: NativeMod {
 
     // MARK: - Public
     override func start(_ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {
+        web = frameworks.web
         deckit.exports.register(connect: { [unowned self] _ in
             .object([
                 "runCommand": .function(Function { [unowned self] args in
@@ -33,7 +36,7 @@ final class Playground: NativeMod {
     }
 
     override func attach(_ shell: ShellHandle, _ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {
-        screen = PlaygroundScreen(shell: shell)
+        screen = PlaygroundScreen(shell: shell, web: web)
     }
 
     override func detach() async {

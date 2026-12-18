@@ -20,6 +20,8 @@ final class PlaygroundBoard {
     let keys: ShellKeys?
     // The shell's files the drop target asks its dropped paths of, none where no shell is attached.
     let files: ShellFiles?
+    // The page the web view lays, none where no shell or web engine is there.
+    let page: PlaygroundPage?
 
     var shelves: [PlaygroundShelf] {
         PlaygroundCatalogue.shelves(PlaygroundCatalogue.search(query))
@@ -30,9 +32,10 @@ final class PlaygroundBoard {
     }
 
     // MARK: - Initializer
-    init(keys: ShellKeys? = nil, files: ShellFiles? = nil) {
+    init(keys: ShellKeys? = nil, files: ShellFiles? = nil, page: PlaygroundPage? = nil) {
         self.keys = keys
         self.files = files
+        self.page = page
     }
 
     // MARK: - Public

@@ -11,6 +11,7 @@ keywords = [
 
 [permissions]
 "system.main-process" = "to run as a native mod, whose window is a SwiftUI view"
+"system.files" = "to show its own page, a file in its folder, in the Web group without the network"
 
 [[contributes."deckit/commands"]]
 id = "show"

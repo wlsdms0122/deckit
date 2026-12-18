@@ -327,6 +327,14 @@ enum PlaygroundCatalogue {
             kitType: "DeckitToken, TokenTypeStep",
             group: .tokens,
             keywords: ["radius", "margin", "font", "type"]
+        ),
+        PlaygroundPart(
+            "web-view",
+            name: "Web view",
+            line: "A web page laid in the view, here the Playground's own page from its folder.",
+            kitType: "DeckitWebView, ShellWeb, WebPage",
+            group: .web,
+            keywords: ["page", "browser", "site", "html"]
         )
     ]
 

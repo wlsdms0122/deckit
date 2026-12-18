@@ -14,6 +14,7 @@ struct PlaygroundDetail: View {
     let part: PlaygroundPart
     let keys: ShellKeys?
     let files: ShellFiles?
+    let page: PlaygroundPage?
     @Environment(\.shellLook) private var look
 
     var body: some View {
@@ -45,6 +46,7 @@ struct PlaygroundDetail: View {
         case .dragAndDrop: PlaygroundDragDemo(id: part.id)
         case .motion: PlaygroundMotionDemo(id: part.id)
         case .tokens: PlaygroundTokensDemo(id: part.id)
+        case .web: PlaygroundWebDemo(id: part.id, page: page)
         }
     }
 }
