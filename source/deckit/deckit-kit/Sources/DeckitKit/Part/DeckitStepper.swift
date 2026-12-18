@@ -7,8 +7,9 @@
 
 import SwiftUI
 
-// A number field with a step down and a step up, as `ui.stepper` draws one: Return or a step sets `value`, rounded to
-// `step` and kept within `range`. It is read as a `spinbutton` named by `label`, its value the number and `unit`.
+// A number field with a step down and a step up, as `ui.stepper` draws one: Return, a step, or Up and Down in the field
+// set `value`, rounded to `step` and kept within `range`. It is read as a `spinbutton` named by `label`, its value the
+// number and `unit`.
 public struct DeckitStepper: View {
     // MARK: - Property
     @Environment(\.shellLook) private var look
@@ -23,14 +24,15 @@ public struct DeckitStepper: View {
         let token = look.token
         HStack(spacing: 2) {
             stepButton("minus", title: "Decrease") { commit(value - step) }
-            TextField(label, text: $text)
-                .textFieldStyle(.plain)
-                .multilineTextAlignment(.center)
-                .font(DeckitToken.body.font)
-                .foregroundStyle(token.text.color)
-                .frame(width: 48)
-                .onSubmit { commit(typed) }
-                .read(role: "spinbutton", name: label, value: shown)
+            StepperField(
+                text: $text,
+                label: label,
+                color: NSColor(token.text.color),
+                stepped: { direction in commit(typed + direction * step) },
+                submitted: { commit(typed) }
+            )
+            .frame(width: 48)
+            .read(role: "spinbutton", name: label, value: shown)
             stepButton("plus", title: "Increase") { commit(value + step) }
         }
         .padding(.horizontal, 4)

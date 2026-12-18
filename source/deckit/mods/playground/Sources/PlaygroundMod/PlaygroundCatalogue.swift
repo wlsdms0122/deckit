@@ -166,7 +166,7 @@ enum PlaygroundCatalogue {
             line: "A split view whose table of contents scrolls to each section and marks the one in view.",
             kitType: "DeckitContents, ContentsSection",
             group: .form,
-            keywords: ["split", "sidebar", "tree", "table of contents"]
+            keywords: ["split", "sidebar", "navigation", "table of contents"]
         ),
         PlaygroundPart(
             "files-drop",

@@ -92,6 +92,25 @@ struct FormPressTests {
         #expect(size == 23)
     }
 
+    @Test("Up and Down in a stepper's field step it within its range")
+    func stepperKeysStep() throws {
+        var size = 22.0
+        let surface = Self.hosted(
+            DeckitStepper(value: Binding(get: { size }, set: { size = $0 }), label: "Text size", range: 9...24)
+        )
+        defer { surface.window.close() }
+        let field = try #require(Self.textField(in: surface.hosting))
+        surface.window.makeFirstResponder(field)
+
+        Self.key(126, "\u{F700}", in: surface)
+        #expect(size == 23)
+        Self.key(126, "\u{F700}", in: surface)
+        Self.key(126, "\u{F700}", in: surface)
+        #expect(size == 24)
+        Self.key(125, "\u{F701}", in: surface)
+        #expect(size == 23)
+    }
+
     @Test("a key cell records a chord, Escape stops it untold, Delete clears, the next recording ends it")
     func keyCellRecords() throws {
         let keys = ShellKeys(nil)
@@ -130,7 +149,7 @@ struct FormPressTests {
         #expect(try Self.states("button", "Close", in: surface).contains(.string("pressed")))
     }
 
-    @Test("a table of contents reads as a tree of sections; an item pressed scrolls to its section and marks it")
+    @Test("a table of contents reads as a listbox of sections; an option pressed scrolls to its section and marks it")
     func contentsGoes() throws {
         var current = "general"
         let sections = ["General", "Keyboard", "Mods", "About"].map { title in
@@ -149,19 +168,21 @@ struct FormPressTests {
         )
 
         let read = Self.lines(surface).map { [Self.member($0, "role"), Self.member($0, "name")] }
-        #expect(read.contains([.string("tree"), .string("Sections")]))
-        #expect(read.filter { $0.first == .string("treeitem") }.count == 4)
-        #expect(try Self.states("treeitem", "General", in: surface).contains(.string("selected")))
-        try Self.press("treeitem", "Mods", in: surface)
+        #expect(read.contains([.string("navigation"), .string("Sections")]))
+        #expect(read.contains { $0.first == .string("listbox") })
+        #expect(!read.contains { $0.first == .string("tree") || $0.first == .string("treeitem") })
+        #expect(read.filter { $0.first == .string("option") }.count == 4)
+        #expect(try Self.states("option", "General", in: surface).contains(.string("selected")))
+        try Self.press("option", "Mods", in: surface)
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))
         surface.hosting.layoutSubtreeIfNeeded()
 
         #expect(current == "mods")
-        #expect(try Self.states("treeitem", "Mods", in: surface).contains(.string("selected")))
-        #expect(try !Self.states("treeitem", "General", in: surface).contains(.string("selected")))
+        #expect(try Self.states("option", "Mods", in: surface).contains(.string("selected")))
+        #expect(try !Self.states("option", "General", in: surface).contains(.string("selected")))
     }
 
-    @Test("the tree's arrows move by one within its items, Home and End to its ends")
+    @Test("the list's arrows move by one within its items, Home and End to its ends")
     func contentsKeysMove() {
         typealias Contents = DeckitContents<EmptyView>
         #expect(Contents.moved(.downArrow, from: 0, count: 4) == 1)
@@ -227,6 +248,33 @@ struct FormPressTests {
                 eventNumber: 0,
                 clickCount: 1,
                 pressure: type == .leftMouseDown ? 1 : 0
+            ) else { continue }
+            surface.window.sendEvent(event)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        surface.hosting.layoutSubtreeIfNeeded()
+    }
+
+    // The first text field in `view` and its subviews.
+    private static func textField(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable { return field }
+        return view.subviews.lazy.compactMap { textField(in: $0) }.first
+    }
+
+    // The key `code` typing `characters` pressed and let go in the surface's window, to its first responder.
+    private static func key(_ code: UInt16, _ characters: String, in surface: HostedSurface) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(
+                with: type,
+                location: .zero,
+                modifierFlags: [.numericPad, .function],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: surface.window.windowNumber,
+                context: nil,
+                characters: characters,
+                charactersIgnoringModifiers: characters,
+                isARepeat: false,
+                keyCode: code
             ) else { continue }
             surface.window.sendEvent(event)
         }

@@ -7,10 +7,10 @@
 
 import SwiftUI
 
-// A split view with a table of contents, as the web's settings sidebar draws one: a `tree` named `name` of a
-// `treeitem` for each section, beside a scroller of each section's view. An item pressed, or Up, Down, Home and End
-// in the tree, scrolls its section to the top; the section scrolled to the top, or the last one at the very bottom,
-// marks its item `selected` and sets `current`.
+// A split view with a table of contents, as the web's settings sidebar draws one: a `navigation` named `name` holding
+// a `listbox` of an `option` for each section, beside a scroller of each section's view. An option pressed, or Up,
+// Down, Home and End in the list, scrolls its section to the top; the section scrolled to the top, or the last one at
+// the very bottom, marks its option `selected` and sets `current`.
 public struct DeckitContents<Detail: View>: View {
     // MARK: - Property
     @Binding private var current: String
@@ -54,7 +54,7 @@ public struct DeckitContents<Detail: View>: View {
     }
 
     // MARK: - Public
-    // The index the tree's `key` moves to from `index` among `count` items: Up and Down by one within the items,
+    // The index the list's `key` moves to from `index` among `count` items: Up and Down by one within the items,
     // Home and End to the first and the last; nil for any other key.
     static func moved(_ key: KeyEquivalent, from index: Int, count: Int) -> Int? {
         guard count > 0 else { return nil }
@@ -116,10 +116,11 @@ public struct DeckitContents<Detail: View>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .read(role: "treeitem", name: section.title, states: isCurrent ? ["selected"] : [])
+                .read(role: "option", name: section.title, states: isCurrent ? ["selected"] : [])
             }
-            Spacer(minLength: 0)
         }
+        .read(role: "listbox", name: "")
+        .frame(maxHeight: .infinity, alignment: .top)
         .padding(.top, 10)
         .padding(.horizontal, 8)
         .focusable()
@@ -130,7 +131,7 @@ public struct DeckitContents<Detail: View>: View {
             go(sections[next], proxy)
             return .handled
         }
-        .read(role: "tree", name: name)
+        .read(role: "navigation", name: name)
     }
 
     // Whether the scroller is at its very bottom, once both its height and its content's are known.
