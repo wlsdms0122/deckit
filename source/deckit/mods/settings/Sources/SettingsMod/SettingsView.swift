@@ -39,6 +39,8 @@ struct SettingsView: View {
         switch section {
         case .general:
             GeneralSectionView(board: board)
+        case .keyboard:
+            KeyboardSectionView(board: board)
         default:
             DeckitSection(section.title) {
                 DeckitText("This section is not drawn in this window yet.")

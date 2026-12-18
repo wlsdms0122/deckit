@@ -17,13 +17,21 @@ final class SettingsScreen {
     private static let textSize = 14.0
 
     private let shell: ShellHandle
+    private let services: SettingsServices
     private let board = SettingsBoard()
     private var themeOff: Off?
 
     // MARK: - Initializer
-    init(shell: ShellHandle) {
+    init(shell: ShellHandle, services: SettingsServices) {
         self.shell = shell
+        self.services = services
+        board.keys = shell.keys
         board.onFonts = { [weak self] fonts in self?.set(fonts) }
+        board.onKey = { [weak self] shortcut, keystroke in self?.set(shortcut, keystroke) }
+        board.onReset = { [weak self] shortcut in self?.reset(shortcut) }
+        services.onChange = { [weak self] service in
+            if service == .keys { self?.drawKeys() }
+        }
     }
 
     // MARK: - Public
@@ -53,6 +61,59 @@ final class SettingsScreen {
             text: look.textFont,
             size: look.textSize ?? Self.textSize
         )
+        drawKeys()
+    }
+
+    // The app's keys and the keymap's, read again.
+    private func drawKeys() {
+        Task {
+            let own = (try? await shell.keys.list()) ?? []
+            let listed = try? await keymap("list", [])
+            board.keyboard = KeyboardKeys(own: own, listed: listed)
+        }
+    }
+
+    private func set(_ shortcut: KeyboardShortcut, _ keystroke: Keystroke?) {
+        change(shortcut) { [shell] in
+            guard let mod = shortcut.mod else {
+                _ = try await shell.keys.set(shortcut.command, keystroke)
+                return
+            }
+            _ = try await self.keymap(
+                "set",
+                [.string(mod.id), .string(shortcut.command), KeyboardKeys.value(keystroke)]
+            )
+        }
+    }
+
+    private func reset(_ shortcut: KeyboardShortcut) {
+        change(shortcut) { [shell] in
+            guard let mod = shortcut.mod else {
+                _ = try await shell.keys.reset(shortcut.command)
+                return
+            }
+            _ = try await self.keymap("reset", [.string(mod.id), .string(shortcut.command)])
+        }
+    }
+
+    // `changing` done, the keys drawn again after, a failure told in a toast.
+    private func change(_ shortcut: KeyboardShortcut, _ changing: @escaping () async throws -> Void) {
+        Task {
+            do {
+                try await changing()
+            } catch {
+                board.toast = "Could not change \(shortcut.title): \(error.localizedDescription)"
+            }
+            drawKeys()
+        }
+    }
+
+    // The keymap's function `name` called with `args`; it fails where the keymap is not running.
+    private func keymap(_ name: String, _ args: [Value]) async throws -> Value {
+        guard case let .function(function)? = services.exports(of: .keys)?.member(name) else {
+            throw SettingsError(message: "The keymap is not running")
+        }
+        return try await function.call(args)
     }
 
     private func set(_ fonts: TextFonts) {
