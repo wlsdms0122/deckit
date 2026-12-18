@@ -1737,7 +1737,11 @@ async function walk({
                 .filter(Boolean)
                 .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
         };
-        const settingsText = async () => (await settingsLines()).map(({ name }) => name).join('\n');
+        // The web page's text where it has one: a seat reads a row's version there with no name of its own.
+        const settingsText = async () =>
+            settings
+                ? (await settings.evaluate('document.body.innerText')) || ''
+                : (await settingsLines()).map(({ name }) => name).join('\n');
         // `line` pressed at the middle of its rect by the local seat; false where it is not read.
         const settingsPress = async (line) => {
             const read = line ? settingsSeat.as('read', 'node', line.ref).split('\n')[0] : '';
@@ -1747,8 +1751,11 @@ async function walk({
             return true;
         };
         // The section `name` gone to by its option in the sidebar, and the lines read then, once its group is read.
+        // The web page lays every section on one scrolled page and its checks scroll to what they read, so there it is
+        // not pressed: a press scrolls the page from under the checks that follow.
         const notDrawn = 'This section is not drawn in this window yet.';
         const settingsSection = async (name) => {
+            if (settings) return settingsLines();
             const option = (await settingsLines()).find((line) => line.role === 'option' && line.name === name);
             await settingsPress(option);
             await until(
