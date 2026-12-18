@@ -22,6 +22,8 @@ struct SwitcherView: View {
                 text: $board.text,
                 active: $board.active,
                 placeholder: board.placeholder,
+                message: board.marks.message(under: board.items),
+                isAlert: board.marks.said?.isAlert == true,
                 kind: { $0.kind == .heading ? .heading : .option },
                 label: \.label,
                 pick: { board.onPick($0) },
@@ -34,6 +36,7 @@ struct SwitcherView: View {
                 SwitcherRow(
                     item: item,
                     modIcon: board.icons[item.action?.mod ?? ""] ?? "",
+                    status: board.marks.status(of: item.action),
                     onQuit: { board.onQuit(item) }
                 )
             }

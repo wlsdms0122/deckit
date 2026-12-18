@@ -11,16 +11,20 @@ import DeckitKit
 // A row of the list: an app with its icon and, while it is open, its menu to quit it; an action with its own icon,
 // or, listed under its mod with none, the Switcher's action glyph, and its hint. A Now row leads with its own icon or
 // its mod's app icon, its hint under its label, on a ground its tone washes, and breathes once where it asks for
-// attention. A row inside a list an action opened shows only the icon it gives. The tone colours the glyph.
+// attention. A row inside a list an action opened shows only the icon it gives. The tone colours the glyph. A picked
+// action's row ends with its run's status: a spinner while it runs, then a check or a cross.
 struct SwitcherRow: View {
     // MARK: - Property
     static let actionGlyph = "play"
     static let glyphSide = 20.0
     static let leadRadius = 10.0
+    // The room before a run's status past the row's spacing, as `.switcher-status` sets it apart.
+    static let markGap = 2.0
 
     let item: SwitcherItem
     // The app icon of the action's mod, for a Now row that gives no icon.
     let modIcon: String
+    let status: SwitcherStatus?
     let onQuit: () -> Void
 
     @Environment(\.shellLook) private var look
@@ -45,6 +49,7 @@ struct SwitcherRow: View {
                 Text(item.hint)
                     .foregroundStyle(.secondary)
             }
+            mark
             if item.app?.open == true {
                 Button {
                     isMenuShown = true
@@ -71,6 +76,7 @@ struct SwitcherRow: View {
                 }
             }
             Spacer(minLength: 0)
+            mark
         }
         .padding(.vertical, 9)
         .padding(.horizontal, 11)
@@ -81,6 +87,34 @@ struct SwitcherRow: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Self.leadRadius))
+    }
+
+    @ViewBuilder
+    private var mark: some View {
+        switch status {
+        case .running:
+            DeckitSpinner(size: 12)
+                .foregroundStyle(look.token.muted.color)
+                .padding(.leading, Self.markGap)
+                .read(role: "img", name: SwitcherStatus.running.rawValue)
+
+        case .done:
+            markIcon("check", status: .done, colour: look.token.okInk)
+
+        case .failed:
+            markIcon("x", status: .failed, colour: look.token.alertInk)
+
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func markIcon(_ name: String, status: SwitcherStatus, colour: TokenColour) -> some View {
+        Image(systemName: DeckitIcon.symbols[name] ?? name)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(colour.color)
+            .padding(.leading, Self.markGap)
+            .read(role: "img", name: status.rawValue)
     }
 
     @ViewBuilder

@@ -30,7 +30,8 @@ final class SwitcherScreen {
     private var actions: [SwitcherAction] = []
     private var now: [SwitcherAction] = []
     private var inside: SwitcherAction?
-    private var running: [SwitcherAction] = []
+    // How many times the list opened, which tells a run whether the list it was picked in is still open.
+    private var openings = 0
     private var searched: [SwitcherAction] = []
     private var searchedQuery = ""
     private var unheard: Off?
@@ -58,6 +59,8 @@ final class SwitcherScreen {
         isOpening = true
         defer { isOpening = false }
         inside = nil
+        openings += 1
+        board.marks = SwitcherMarks()
         board.text = ""
         board.active = nil
         await read()
@@ -119,6 +122,7 @@ final class SwitcherScreen {
     }
 
     private func search(_ query: String) {
+        board.marks.forgetSettled()
         relist()
         board.active = SwitcherList.picked(board.items, query: query)
         let within = inside
@@ -158,22 +162,42 @@ final class SwitcherScreen {
     }
 
     private func pick(_ item: SwitcherItem) {
-        guard SwitcherList.pickable(item, running: running) else { return }
-        if let action = item.action, action.opens {
+        guard SwitcherList.pickable(item, running: board.marks.running) else { return }
+        guard let action = item.action else { return open(item) }
+        if action.opens {
             return enter(action)
         }
+        // The list stays: the run's row shows it running, then done or failed, with what it said under the list.
+        let opening = openings
+        board.marks.mark(action, .running)
+        Task {
+            var said: SwitcherSaid?
+            do {
+                if case let .string(left) = try await run(action), !left.isEmpty {
+                    said = SwitcherSaid(text: left, isAlert: false)
+                }
+            } catch {
+                said = SwitcherSaid(text: "\(error)", isAlert: true)
+            }
+            guard window != nil, openings == opening else {
+                if let said, said.isAlert {
+                    Self.say("\(item.label) did not run: \(said.text)")
+                }
+                return
+            }
+            board.marks.end(action, saying: said)
+        }
+    }
+
+    // Opens the app of `item`, which takes the keyboard from the list, so the list goes.
+    private func open(_ item: SwitcherItem) {
+        guard let app = item.app else { return }
         putAway()
         Task {
             do {
-                if let app = item.app {
-                    try await shell.mods.open(app.id)
-                } else if let action = item.action {
-                    running.append(action)
-                    defer { running.removeAll { $0 == action } }
-                    try await run(action)
-                }
+                try await shell.mods.open(app.id)
             } catch {
-                Self.say("\(item.label) did not run: \(error)")
+                Self.say("\(item.label) did not open: \(error)")
             }
         }
     }
@@ -203,12 +227,12 @@ final class SwitcherScreen {
         }
     }
 
-    private func run(_ action: SwitcherAction) async throws {
+    private func run(_ action: SwitcherAction) async throws -> Value {
         guard !action.command.isEmpty else { return try await given.run(action) }
         guard case let .function(run)? = commands()?.member("run") else {
             throw DeckitError("no mod runs commands now")
         }
-        _ = try await run.call([.string(action.mod), .string(action.command), action.args])
+        return try await run.call([.string(action.mod), .string(action.command), action.args])
     }
 
     private func quit(_ item: SwitcherItem) {

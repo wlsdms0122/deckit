@@ -319,6 +319,35 @@ struct SwitcherModelTests {
         #expect(items.first?.place == .inside)
     }
 
+    @Test("a run's row shows it running, then done or failed, with what it said under the list until typing")
+    @MainActor
+    func runMarks() async throws {
+        let go = try #require(SwitcherAction.given(.object(["label": .string("Go"), "value": .number(1)]), of: "m"))
+        let stop = try #require(SwitcherAction.given(.object(["label": .string("Stop"), "value": .number(2)]), of: "m"))
+        var marks = SwitcherMarks()
+        let items = [SwitcherItem.action(go, at: 0), SwitcherItem.action(stop, at: 1)]
+        #expect(marks.message(under: items).isEmpty)
+        #expect(marks.message(under: [.heading("Apps")]) == SwitcherMarks.noMatch)
+        marks.mark(go, .running)
+        marks.mark(stop, .running)
+        #expect(marks.running == [go, stop])
+        #expect(!SwitcherList.pickable(items[0], running: marks.running))
+        marks.end(go, saying: SwitcherSaid(text: "Copied", isAlert: false))
+        marks.end(stop, saying: SwitcherSaid(text: "No disk", isAlert: true))
+        #expect(marks.status(of: go) == .done)
+        #expect(marks.status(of: stop) == .failed)
+        #expect(marks.message(under: items) == "No disk")
+        #expect(marks.said?.isAlert == true)
+        marks.mark(go, .running)
+        marks.forgetSettled()
+        #expect(marks.said == nil)
+        #expect(marks.status(of: go) == .running)
+        #expect(marks.status(of: stop) == nil)
+        let given = SwitcherGiven()
+        given.set(.object(["run": .function(Function { _ in .string("Copied") })]), of: "m")
+        #expect(try await given.run(go) == .string("Copied"))
+    }
+
     @Test("a query is asked once for each text set, the same text set again asking nothing")
     @MainActor
     func queryAskedOnce() {

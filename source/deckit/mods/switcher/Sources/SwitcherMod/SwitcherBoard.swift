@@ -25,6 +25,8 @@ final class SwitcherBoard: ObservableObject {
     @Published var placeholder = SwitcherBoard.placeholder
     // Each app's icon by its id, which a Now row of its mod leads with.
     @Published var icons: [String: String] = [:]
+    // Each run's status on its row and what the last said under the list.
+    @Published var marks = SwitcherMarks()
 
     var onQuery: (String) -> Void = { _ in }
     var onPick: (SwitcherItem) -> Void = { _ in }

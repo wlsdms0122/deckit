@@ -78,11 +78,12 @@ final class SwitcherGiven {
         return actions
     }
 
-    func run(_ action: SwitcherAction) async throws {
+    // What the run left for the person, a string, or anything else where it left nothing to say.
+    func run(_ action: SwitcherAction) async throws -> Value {
         guard case let .function(run)? = given[action.mod]?.member("run") else {
             throw DeckitError("\(action.mod) runs no action now")
         }
-        _ = try await run.call([action.value])
+        return try await run.call([action.value])
     }
 
     // MARK: - Private
