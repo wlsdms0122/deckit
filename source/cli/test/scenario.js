@@ -2286,11 +2286,12 @@ async function walk({
         await settings?.evaluate(`${firstSelect}.click()`);
         await until(() => settingsOverlay?.evaluate(menus), 2000);
         // A mod's menu is in its page's overlay, over everything on the desktop, at its window; the mod's page,
-        // which draws nothing there, is under every window. Each read from the stage's `layers`, as both hosts lay them.
+        // which draws nothing there, is under every window. Each read from the stage's `layers`, as both hosts lay them;
+        // the seats' cursors, laid over all while the reader of Settings sits beside the local seat, are not the desktop.
         const settingsFrame = async () => (await windowsNow()).find(({ mod }) => mod === 'settings')?.rect;
         const menuLaid = async () => {
             const layers = await layersNow();
-            const top = layers.at(-1);
+            const top = layers.findLast((layer) => namesOf([layer])[0] !== 'cursors');
             const contents = await contentsAt(layers);
             const page = layers.findIndex((layer) => isModPage(layer, 'settings'));
             return {
