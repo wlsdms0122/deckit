@@ -128,6 +128,40 @@ struct BrowserPartTests {
         #expect(step(nil, -1) == nil)
     }
 
+    @Test("a find bar reads as the page's: its field, the case toggle, the count, previous, next and close")
+    func findBarReads() throws {
+        let root = DeckitFindBar(
+            text: .constant("kit"),
+            matchesCase: .constant(true),
+            active: 2,
+            matches: 5,
+            next: {},
+            previous: {},
+            done: {}
+        )
+        let read = try Self.lines(root).map { line in
+            [Self.member(line, "role"), Self.member(line, "name"), Self.member(line, "states")]
+        }
+        let none: JSONValue = .array([])
+        let states = { (words: [String]) in JSONValue.array(words.map(JSONValue.string)) }
+        #expect(read == [
+            [.string("textbox"), .string("Find in page"), states(["value \"kit\""])],
+            [.string("button"), .string("Match case"), states(["pressed"])],
+            [.string("text"), .string("2/5"), nil],
+            [.string("button"), .string("Previous (⇧↩)"), none],
+            [.string("button"), .string("Next (↩)"), none],
+            [.string("button"), .string("Close"), none]
+        ])
+    }
+
+    @Test("a find bar's count is blank before a word, 0/0 where nothing is found and a dash before the first is shown")
+    func findBarCounts() {
+        #expect(DeckitFindBar.count(text: "", active: 1, matches: 3) == "")
+        #expect(DeckitFindBar.count(text: "kit", active: 0, matches: 0) == "0/0")
+        #expect(DeckitFindBar.count(text: "kit", active: 0, matches: 3) == "\u{2013}/3")
+        #expect(DeckitFindBar.count(text: "kit", active: 2, matches: 3) == "2/3")
+    }
+
     // MARK: - Private
     private static func lines(_ root: some View) throws -> [JSONValue] {
         let reading = SurfaceReading(size: { CGSize(width: 700, height: 600) }) { _, _ in }

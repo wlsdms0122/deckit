@@ -359,6 +359,14 @@ enum PlaygroundCatalogue {
             kitType: "DeckitCombobox",
             group: .browser,
             keywords: ["autocomplete", "candidates", "suggestions", "url"]
+        ),
+        PlaygroundPart(
+            "find-bar",
+            name: "Find bar",
+            line: "A field to find in a page, with its count, previous and next, and a button to put it away.",
+            kitType: "DeckitFindBar",
+            group: .browser,
+            keywords: ["search", "match", "count", "find in page"]
         )
     ]
 

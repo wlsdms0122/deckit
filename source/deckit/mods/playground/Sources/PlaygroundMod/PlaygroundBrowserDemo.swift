@@ -8,7 +8,8 @@
 import SwiftUI
 import DeckitKit
 
-// The parts the Browser lays, live: a split view with its tabs in a tree and an address field with its candidates.
+// The parts the Browser lays, live: a split view with its tabs in a tree, an address field with its
+// candidates and a find bar.
 struct PlaygroundBrowserDemo: View {
     // MARK: - Property
     private static let tabs = [
@@ -24,6 +25,9 @@ struct PlaygroundBrowserDemo: View {
         TreeNode("mail", label: "Mail", symbol: "globe"),
         TreeNode("notes", label: "Notes", symbol: "globe")
     ]
+    private static let words = "the kit lays a page; the kit finds in it, and the kit counts what it found".split(
+        separator: " "
+    )
     private static let sites = ["deckit.dev", "deckit.dev/mods", "deckit.dev/kit", "news.example", "mail.example"]
 
     let id: String
@@ -32,6 +36,9 @@ struct PlaygroundBrowserDemo: View {
     @State private var width = DeckitSplitView<EmptyView, EmptyView>.minimum
     @State private var isCollapsed = false
     @State private var address = ""
+    @State private var sought = ""
+    @State private var matchesCase = false
+    @State private var shown = 0
     @State private var told = ""
     @Environment(\.shellLook) private var look
 
@@ -41,6 +48,7 @@ struct PlaygroundBrowserDemo: View {
             case "split-view": splitView
             case "tree": tree
             case "combobox": combobox
+            case "find-bar": findBar
             default: EmptyView()
             }
             if !told.isEmpty {
@@ -92,6 +100,27 @@ struct PlaygroundBrowserDemo: View {
                 }
             }
             .frame(maxWidth: 320)
+        }
+    }
+
+    private var findBar: some View {
+        let matches = Self.words.filter { !sought.isEmpty && $0.hasPrefix(sought) }.count
+        return PlaygroundBox("Type kit to count it in the line under the bar") {
+            DeckitFindBar(
+                text: $sought,
+                matchesCase: $matchesCase,
+                active: min(shown, matches),
+                matches: matches,
+                next: { shown = matches == 0 ? 0 : shown % matches + 1 },
+                previous: { shown = matches == 0 ? 0 : shown <= 1 ? matches : shown - 1 },
+                done: {
+                    sought = ""
+                    told = "Put the find bar away"
+                }
+            )
+            .frame(maxWidth: 420)
+            Text(Self.words.joined(separator: " "))
+                .foregroundStyle(look.token.muted.color)
         }
     }
 
