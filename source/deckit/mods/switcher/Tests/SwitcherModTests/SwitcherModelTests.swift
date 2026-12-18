@@ -188,6 +188,23 @@ struct SwitcherModelTests {
         #expect(tone(nil) == .info)
     }
 
+    @Test("⌘ with a number picks that row of the first nine, headings not counted; past them it picks none")
+    @MainActor
+    func numbers() {
+        let board = SwitcherBoard()
+        var picked: [String] = []
+        board.onPick = { picked.append($0.label) }
+        let actions = (1...10).compactMap { SwitcherAction.given(.object(["label": .string("A\($0)")]), of: "m") }
+        board.items = SwitcherList.items(apps: Self.apps, recent: [], actions: actions, query: "")
+        #expect(SwitcherList.numbered(board.items).count == 9)
+        #expect(board.takeNumber(1))
+        #expect(board.takeNumber(4))
+        #expect(board.takeNumber(9))
+        #expect(!board.takeNumber(10))
+        #expect(!board.takeNumber(nil))
+        #expect(picked == ["Alpha", "A1", "A6"])
+    }
+
     @Test("a query is asked once for each text set, the same text set again asking nothing")
     @MainActor
     func queryAskedOnce() {

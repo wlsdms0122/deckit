@@ -26,4 +26,16 @@ final class SwitcherBoard: ObservableObject {
     var onQuit: (SwitcherItem) -> Void = { _ in }
     var onHeight: (Double) -> Void = { _ in }
     var onClose: () -> Void = {}
+
+    // MARK: - Public
+    // Picks the row ⌘ with `number` names, the first nine rows that are not headings counted from 1. Whether one was.
+    func takeNumber(_ number: Int?) -> Bool {
+        let numbered = SwitcherList.numbered(items)
+        guard let number, numbered.indices.contains(number - 1),
+              let item = items.first(where: { $0.id == numbered[number - 1] }) else {
+            return false
+        }
+        onPick(item)
+        return true
+    }
 }

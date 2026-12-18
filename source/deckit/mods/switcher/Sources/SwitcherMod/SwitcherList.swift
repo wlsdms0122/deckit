@@ -13,6 +13,8 @@ import DeckitKit
 enum SwitcherList {
     // The most rows a query lists.
     static let searchLimit = 60
+    // The most rows a number picks.
+    static let numberedLimit = 9
 
     static func items(
         apps: [ShellApp],
@@ -41,6 +43,11 @@ enum SwitcherList {
             listed += grouped(actionItems.filter { $0.action?.mod == mod }, of: mod)
         }
         return listed
+    }
+
+    // The ids of the rows ⌘1 to ⌘9 pick: the first nine that are not headings.
+    static func numbered(_ items: [SwitcherItem]) -> [String] {
+        items.filter { $0.kind != .heading }.prefix(numberedLimit).map(\.id)
     }
 
     // The row picked in `items` as listed for `query`: with one typed, the first app it matches, or the first row

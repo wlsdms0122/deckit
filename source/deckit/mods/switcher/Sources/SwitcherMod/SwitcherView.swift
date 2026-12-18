@@ -28,10 +28,20 @@ struct SwitcherView: View {
                 height: { board.onHeight($0) },
                 tallest: SwitcherScreen.tallest,
                 drags: true,
+                onKey: { board.takeNumber(Self.number($0)) },
                 onClose: { board.onClose() }
             ) { item, _ in
                 SwitcherRow(item: item, onQuit: { board.onQuit(item) })
             }
         }
+    }
+
+    // MARK: - Private
+    // The number ⌘ with a digit from 1 to 9 names, none for any other key.
+    private static func number(_ press: KeyPress) -> Int? {
+        guard press.modifiers == .command, let digit = Int(press.characters), (1...9).contains(digit) else {
+            return nil
+        }
+        return digit
     }
 }
