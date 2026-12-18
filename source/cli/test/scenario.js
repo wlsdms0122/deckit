@@ -2296,6 +2296,8 @@ async function walk({
         // page's overlay, or where a seat reads native Settings, the options of the listbox its combobox opens. That
         // list holds a height and scrolls past it, so it is read whole by the settings reader's wheel over it, down
         // until a turn reads no option new, then back as far; it is closed by a press on the option it shows chosen.
+        // Where the wheel went and what the first two turns read are kept for the check to say as it fails.
+        let fontTurns = [];
         const settingsFamilies = async () => {
             if (settings) {
                 await settings.evaluate(`${general}.querySelector('.deckit-select').click()`);
@@ -2327,12 +2329,15 @@ async function walk({
             const rect = settingsRect((await fontList()).listbox);
             const point = rect ? `${rect.x + Math.round(rect.width / 2)},${rect.y + Math.round(rect.height / 2)}` : '';
             let turns = 0;
+            fontTurns = [{ point, listbox: (await fontList()).listbox?.states, count: families.size }];
             while (point && turns < 120) {
-                await settingsWheel(point, '0,240');
+                const said = await settingsWheel(point, '0,240');
                 turns += 1;
                 await sleep(100);
                 const before = families.size;
-                for (const { name } of (await fontList()).options) families.add(name);
+                const read = (await fontList()).options;
+                for (const { name } of read) families.add(name);
+                if (turns <= 2) fontTurns.push({ said, read: read.length, first: read[0]?.name, count: families.size });
                 if (families.size === before) break;
             }
             for (let turn = 0; turn < turns; turn += 1) await settingsWheel(point, '0,-240');
@@ -2343,7 +2348,11 @@ async function walk({
             return families.size;
         };
         const families = await settingsFamilies();
-        check('the General font offers every family installed', families > 40, families);
+        check(
+            'the General font offers every family installed',
+            families > 40,
+            `${families} ${JSON.stringify(fontTurns)}`.slice(0, 600)
+        );
         // The page's font select, at its window's right edge, offers the same faces.
         const fontSelect = `document.querySelector('.deckit-select')`;
         await show(PARTS);
