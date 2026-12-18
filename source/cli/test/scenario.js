@@ -1755,6 +1755,14 @@ async function walk({
             await local.pressAt({ x: rect.x + Math.round(rect.width / 2), y: rect.y + Math.round(rect.height / 2) });
             return true;
         };
+        // On the native host the button whose name starts `button` in the row of the mod `name` in the Mods section,
+        // pressed by the local seat; false where it is not read.
+        const settingsRowPress = async (name, button) => {
+            const lines = await settingsSection('Mods');
+            const at = lines.findIndex((line) => line.role === 'group' && line.name === name);
+            const pressed = at < 0 ? null : lines.slice(at + 1).find((line) => line.role === 'button');
+            return pressed?.name.startsWith(button) ? settingsPress(pressed) : false;
+        };
         // The section `name` gone to by its option in the sidebar, and the lines read then, once its option is selected.
         // The web page lays every section on one scrolled page and its checks scroll to what they read, so there it is
         // not pressed: a press scrolls the page from under the checks that follow.
@@ -4341,8 +4349,9 @@ async function walk({
             await mark(screen, 'disconnected')
         );
         const providerOrigin = await (await page('deckit://broker-provider.mod'))?.evaluate(started);
-        notYet = settings ? '' : 'the Mods section is not native yet';
-        await settings?.evaluate(`${rowOf('Broker Provider')}.querySelector('[title^="Restart this mod"]').click()`);
+        if (settings)
+            await settings.evaluate(`${rowOf('Broker Provider')}.querySelector('[title^="Restart this mod"]').click()`);
+        else await settingsRowPress('Broker Provider', 'Restart this mod');
         const relaunched = await until(async () => {
             const now = await (await page('deckit://broker-provider.mod'))?.evaluate(started);
             return typeof now === 'number' && now !== providerOrigin;
@@ -4391,7 +4400,9 @@ async function walk({
         await probeWindow.press('#install');
         const nativeInstalled = await until(async () => (await mark(probe, 'installed')) || false, 8000);
         notYet = settings ? '' : 'the Mods section is not native yet';
-        await settings?.evaluate(`${rowOf('Native Version')}.querySelector('[title^="Restart this mod"]').click()`);
+        if (settings)
+            await settings.evaluate(`${rowOf('Native Version')}.querySelector('[title^="Restart this mod"]').click()`);
+        else await settingsRowPress('Native Version', 'Restart this mod');
         const nativeAfter = await until(async () => ((await versionOf()) === '2 2' ? '2 2' : false), 8000);
         check(
             'a mod with a main process module, its next revision installed and restarted from Settings, runs its new code',

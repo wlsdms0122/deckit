@@ -15,6 +15,7 @@ final class SettingsBoard: ObservableObject {
     @Published var current = SettingsSection.mods.rawValue
     @Published var general = GeneralFonts(families: [], text: nil, size: 14)
     @Published var keyboard = KeyboardKeys(shortcuts: [])
+    @Published var mods: [ModRow] = []
     @Published var toast: String?
     // The app's keys, a key cell records through.
     var keys: ShellKeys?
@@ -23,4 +24,6 @@ final class SettingsBoard: ObservableObject {
     // Heard as the person records a shortcut's keys, nil where cleared, and as the person sets one back.
     var onKey: (KeyboardShortcut, Keystroke?) -> Void = { _, _ in }
     var onReset: (KeyboardShortcut) -> Void = { _ in }
+    // Heard as the person restarts a mod from its row.
+    var onRestart: (ModRow) -> Void = { _ in }
 }

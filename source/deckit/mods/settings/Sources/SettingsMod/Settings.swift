@@ -57,7 +57,7 @@ final class Settings: NativeMod {
     }
 
     override func attach(_ shell: ShellHandle, _ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {
-        let screen = SettingsScreen(shell: shell, services: services)
+        let screen = SettingsScreen(shell: shell, mods: deckit.mods, services: services)
         self.screen = screen
         screen.start()
         offs = SettingsService.allCases.map { service in

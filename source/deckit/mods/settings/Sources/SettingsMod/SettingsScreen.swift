@@ -17,18 +17,22 @@ final class SettingsScreen {
     private static let textSize = 14.0
 
     private let shell: ShellHandle
+    private let mods: Mods
     private let services: SettingsServices
     private let board = SettingsBoard()
     private var themeOff: Off?
+    private var modsOff: Off?
 
     // MARK: - Initializer
-    init(shell: ShellHandle, services: SettingsServices) {
+    init(shell: ShellHandle, mods: Mods, services: SettingsServices) {
         self.shell = shell
+        self.mods = mods
         self.services = services
         board.keys = shell.keys
         board.onFonts = { [weak self] fonts in self?.set(fonts) }
         board.onKey = { [weak self] shortcut, keystroke in self?.set(shortcut, keystroke) }
         board.onReset = { [weak self] shortcut in self?.reset(shortcut) }
+        board.onRestart = { [weak self] mod in self?.restart(mod) }
         services.onChange = { [weak self] service in
             if service == .keys { self?.drawKeys() }
         }
@@ -39,6 +43,7 @@ final class SettingsScreen {
         themeOff = shell.theme.onChange { [weak self] _ in
             Task { @MainActor in self?.draw() }
         }
+        modsOff = try? mods.onChange { [weak self] in self?.drawMods() }
     }
 
     func show() async throws {
@@ -62,6 +67,26 @@ final class SettingsScreen {
             size: look.textSize ?? Self.textSize
         )
         drawKeys()
+        drawMods()
+    }
+
+    // The mods listed again.
+    private func drawMods() {
+        Task {
+            board.mods = ModRow.rows(try? await mods.list())
+        }
+    }
+
+    // `mod` restarted, a failure told in a toast.
+    private func restart(_ mod: ModRow) {
+        Task {
+            do {
+                _ = try await mods.relaunch(mod.id)
+            } catch {
+                board.toast = "Could not restart \(mod.name): \(error.localizedDescription)"
+            }
+            drawMods()
+        }
     }
 
     // The app's keys and the keymap's, read again.
