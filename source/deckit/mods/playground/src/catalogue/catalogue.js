@@ -17,7 +17,6 @@ const PARTS = Object.freeze(
                 'destructive',
                 'small',
                 'medium',
-                'large',
                 'icon',
                 'muted',
                 'disabled',
@@ -88,7 +87,7 @@ const PARTS = Object.freeze(
             group: 'input',
             line: 'A text field, a number stepper and a find bar.',
             calls: ['field', 'stepper', 'findBar'],
-            kinds: ['text', 'icon', 'small', 'large', 'stepper', 'find'],
+            kinds: ['text', 'icon', 'small', 'stepper', 'find'],
         },
         {
             id: 'menu',
@@ -120,7 +119,7 @@ const PARTS = Object.freeze(
             group: 'lists',
             line: 'A row of a list, the list of rows and tabs.',
             calls: ['row', 'list', 'tabs', 'rowAction'],
-            kinds: ['row', 'glyph', 'active', 'actions', 'small', 'large', 'tabs'],
+            kinds: ['row', 'glyph', 'active', 'actions', 'small', 'medium', 'tabs'],
         },
         {
             id: 'list',

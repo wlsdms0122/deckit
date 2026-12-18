@@ -27,23 +27,27 @@ const DEMOS = {
     button(ui, kind) {
         for (const variant of ['plain', 'primary', 'destructive'])
             kind(variant).append(elementOf(ui.button({ label: 'Save', variant, onClick: () => ui.toast(variant) })));
-        for (const size of ['small', 'medium', 'large'])
+        for (const size of ['small', 'medium'])
             kind(size).append(elementOf(ui.button({ label: size, size, onClick: () => {} })));
-        kind('icon').append(elementOf(ui.iconButton({ icon: 'gear', title: 'Settings', onClick: () => {} })));
-        kind('muted').append(
-            elementOf(ui.iconButton({ icon: 'trash', title: 'Remove', muted: true, onClick: () => {} }))
+        kind('icon').append(
+            elementOf(ui.iconButton({ icon: ui.icon('gear', { size: 16 }), title: 'Settings', onClick: () => {} }))
         );
-        const off = elementOf(ui.button({ label: 'Disabled', onClick: () => ui.toast('pressed') }));
-        off.disabled = true;
-        kind('disabled').append(off);
+        kind('muted').append(
+            elementOf(
+                ui.iconButton({ icon: ui.icon('trash', { size: 16 }), title: 'Remove', muted: true, onClick: () => {} })
+            )
+        );
+        const off = ui.button({ label: 'Disabled', onClick: () => ui.toast('pressed') });
+        off.setEnabled(false);
+        kind('disabled').append(off.element);
         let on = false;
-        const toggle = ui.toggle({ value: on, label: 'Wi-Fi', onChange: (value) => toggle.set?.((on = value)) });
+        const toggle = ui.toggle({ value: on, label: 'Wi-Fi', onChange: (value) => toggle.set((on = value)) });
         kind('toggle').append(elementOf(toggle));
         let chosen = 'day';
         const segmented = ui.segmented({
             items: ['day', 'week', 'month'].map((key) => ({ key, label: key })),
             value: chosen,
-            onChange: (key) => segmented.set?.((chosen = key)),
+            onChange: (key) => segmented.set((chosen = key)),
         });
         kind('segmented').append(elementOf(segmented));
         const tipped = elementOf(ui.button({ label: 'Hover me', onClick: () => {} }));
@@ -85,16 +89,19 @@ const DEMOS = {
         const folding = ui.section({
             label: 'Foldable',
             collapsed,
-            onToggle: (folded) => folding.setCollapsed?.((collapsed = folded)),
+            onToggle: (folded) => folding.setCollapsed((collapsed = folded)),
         });
         kind('foldable').append(body(folding));
-        const actions = [{ icon: 'plus', title: 'Add', run: () => ui.toast('Add') }];
-        kind('actions').append(body(ui.section({ label: 'With Actions', icon: 'list', actions })));
+        const actions = [{ icon: ui.icon('plus', { size: 16 }), title: 'Add', run: () => ui.toast('Add') }];
+        kind('actions').append(
+            body(ui.section({ label: 'With Actions', icon: ui.icon('list', { size: 16 }), actions }))
+        );
         const empty = ui.section({ label: 'Empty', empty: 'Nothing here yet' });
-        empty.setEmpty?.(true);
+        empty.setEmpty(true);
         kind('empty').append(elementOf(empty));
-        const path = ui.breadcrumb({ onGo: (index) => ui.toast(`Go to ${index}`) });
-        path.set?.(['Home', 'Projects', 'Deckit', 'source']);
+        const path = ui.breadcrumb({ onGo: (key) => ui.toast(`Go to ${key}`) });
+        const places = ['Home', 'Projects', 'Deckit', 'source'];
+        path.set(places.map((label, index) => ({ key: label, label, current: index === places.length - 1 })));
         kind('breadcrumb').append(elementOf(path));
     },
     notice(ui, kind) {
@@ -106,9 +113,11 @@ const DEMOS = {
         kind('action').append(elementOf(ui.notice({ kind: 'warning', text: 'It is offline.', action })));
     },
     'empty-state'(ui, kind) {
-        kind('empty').append(elementOf(ui.emptyState({ icon: 'search', title: 'No Results' })));
+        kind('empty').append(elementOf(ui.emptyState({ icon: ui.icon('search', { size: 24 }), title: 'No Results' })));
         const hint = 'Type another word, or fewer.';
-        kind('hint').append(elementOf(ui.emptyState({ icon: 'search', title: 'No Results', hint })));
+        kind('hint').append(
+            elementOf(ui.emptyState({ icon: ui.icon('search', { size: 24 }), title: 'No Results', hint }))
+        );
     },
     loading(ui, kind) {
         kind('spinner').append(elementOf(ui.spinner()));
@@ -119,9 +128,10 @@ const DEMOS = {
     },
     field(ui, kind) {
         kind('text').append(elementOf(ui.field({ label: 'Name', placeholder: 'A name' })));
-        kind('icon').append(elementOf(ui.field({ placeholder: 'Search', icon: 'search', clearable: true })));
+        kind('icon').append(
+            elementOf(ui.field({ placeholder: 'Search', icon: ui.icon('search', { size: 13 }), clearable: true }))
+        );
         kind('small').append(elementOf(ui.field({ placeholder: 'Small', size: 'small' })));
-        kind('large').append(elementOf(ui.field({ placeholder: 'Large', size: 'large' })));
         let value = 12;
         const stepper = ui.stepper({
             label: 'Size',
@@ -129,7 +139,7 @@ const DEMOS = {
             min: 8,
             max: 32,
             unit: 'px',
-            onChange: (next) => stepper.set?.((value = next)),
+            onChange: (next) => stepper.set((value = next)),
         });
         kind('stepper').append(elementOf(stepper));
         kind('find').append(elementOf(ui.findBar({ nav: true, onChange: () => {} })));
@@ -138,14 +148,14 @@ const DEMOS = {
         const items = [
             { label: 'Open', run: () => ui.toast('Open') },
             { label: 'Rename', run: () => ui.toast('Rename') },
-            { separator: true },
+            '-',
             { label: 'Remove', disabled: true, run: () => {} },
         ];
         const opener = press(ui, 'Show Menu', () => ui.menu({ items, anchor: opener }));
         kind('menu').append(opener);
         let value = 'b';
         const options = ['a', 'b', 'c'].map((key) => ({ value: key, label: `Option ${key.toUpperCase()}` }));
-        const select = ui.select({ options, value, label: 'Choice', onChange: (next) => select.set?.((value = next)) });
+        const select = ui.select({ options, value, label: 'Choice', onChange: (next) => select.set((value = next)) });
         kind('select').append(elementOf(select));
         const area = ui.element('div', { className: 'playground-tile', text: 'Context-click here' });
         ui.contextMenu(area, { rowAt: () => area, items: () => items });
@@ -162,9 +172,10 @@ const DEMOS = {
         kind('rename').append(label, words(ui, 'Double-click to rename; an empty name is refused.'));
     },
     'color-picker'(ui, kind) {
-        const swatch = ui.element('span', { className: 'playground-swatch', style: { background: tokenOf('accent') } });
+        let colour = tokenOf('accent');
+        const swatch = ui.element('span', { className: 'playground-swatch', style: { background: colour } });
         const open = press(ui, 'Pick a Colour', () =>
-            ui.colorPicker({ value: swatch.style.background, onPick: (hex) => (swatch.style.background = hex) })
+            ui.colorPicker({ value: colour, onPick: (hex) => (swatch.style.background = colour = hex) })
         );
         kind('modal').append(open, swatch);
     },
@@ -176,12 +187,31 @@ const DEMOS = {
         kind('active').append(active.element);
         const acting = rowOf(ui, 'Hover for actions');
         acting.element.append(
-            elementOf(ui.rowAction({ icon: 'trash', title: 'Remove', onClick: () => ui.toast('Remove') }))
+            elementOf(
+                ui.rowAction({
+                    icon: ui.icon('trash', { size: 14 }),
+                    title: 'Remove',
+                    onClick: () => ui.toast('Remove'),
+                })
+            )
         );
         kind('actions').append(acting.element);
-        for (const size of ['small', 'large']) kind(size).append(rowOf(ui, size, { size }).element);
-        const tabs = ui.tabs({ name: 'Tabs', key: (tab) => tab, create: (tab) => rowOf(ui, tab).element });
+        for (const size of ['small', 'medium']) kind(size).append(rowOf(ui, size, { size }).element);
+        const chosen = (tab) => {
+            for (const one of tabs.element.children) tabs.select(one, one === tab);
+        };
+        const tabs = ui.tabs({
+            name: 'Tabs',
+            key: (tab) => tab,
+            create: (tab) => {
+                const made = rowOf(ui, tab).element;
+                made.setAttribute('role', 'tab');
+                made.addEventListener('click', () => chosen(made));
+                return made;
+            },
+        });
         tabs.set(['One', 'Two', 'Three']);
+        chosen(tabs.elementOf('One'));
         kind('tabs').append(tabs.element);
     },
     list(ui, kind) {
@@ -223,7 +253,11 @@ const DEMOS = {
         box.append(folder.element);
         for (const name of ['main.js', 'README.md'])
             box.append(ui.treeRow({ depth: 1, name, glyph: ui.icon('filePlus', { size: 15 }) }).element);
-        kind('icon').append(glyph(ui, 'folder'), words(ui, ' '));
+        for (const open of [false, true]) {
+            const mark = ui.element('span');
+            mark.innerHTML = ui.folderIcon({ open, size: 16 });
+            kind('icon').append(mark);
+        }
     },
     scroll(ui, kind) {
         const list = ui.list({ maxRows: 4, key: (name) => name, create: (name) => rowOf(ui, name).element });
@@ -334,7 +368,8 @@ const DEMOS = {
         let order = FRUITS.slice(0, 5);
         const list = rowsOf(ui, order);
         ui.sortable(list, {
-            onReorder: (key, to) => {
+            onReorder: (key, toKey) => {
+                const to = order.indexOf(toKey);
                 order = order.filter((one) => one !== key);
                 order.splice(to, 0, key);
                 list.set(order);
@@ -348,7 +383,7 @@ const DEMOS = {
         area.append(list.element);
         let selection = new Set();
         ui.marquee(area, {
-            listAt: () => list,
+            listAt: () => ({ list }),
             selection: () => selection,
             onSelect: (keys) => {
                 selection = new Set(keys);
@@ -411,14 +446,19 @@ const DEMOS = {
     motion(ui, kind) {
         const tile = () => ui.element('div', { className: 'playground-tile', text: 'Moving' });
         const shown = tile();
+        let gone = null;
         kind('come').append(
-            press(ui, 'Come', () => ui.motion.come(shown)),
-            press(ui, 'Go', () => ui.motion.go(shown)),
+            press(ui, 'Come', () => {
+                gone?.cancel();
+                gone = null;
+                ui.motion.come(shown);
+            }),
+            press(ui, 'Go', () => (gone ??= ui.motion.go(shown))),
             shown
         );
         const swelling = tile();
         kind('swell').append(
-            press(ui, 'Swell', () => ui.motion.swell(swelling, 1, 1.1)),
+            press(ui, 'Swell', () => ui.motion.swell(swelling, { transform: 'scale(1)' }, { transform: 'scale(1.1)' })),
             swelling
         );
         const folded = ui.element('div', { className: 'playground-fold' });
@@ -473,16 +513,13 @@ const DEMOS = {
         kind('on colour').append(swatch(base, 'Aa'), swatch(tokenOf('alert'), 'Aa'));
     },
     fonts(ui, kind) {
-        const families = (list) => (Array.isArray(list) ? list : (list?.families ?? [])).slice(0, 12);
         for (const [name, list] of [
             ['text', ui.textFonts()],
             ['monospaced', ui.monospacedFonts()],
         ]) {
             const box = kind(name);
-            for (const family of families(list)) {
-                const text = typeof family === 'string' ? family : (family.name ?? family.family);
-                box.append(ui.element('div', { text, style: { fontFamily: `"${text}"` } }));
-            }
+            for (const { label, font } of list.slice(0, 12))
+                box.append(ui.element('div', { text: label, style: font ? { fontFamily: font } : {} }));
         }
     },
 };

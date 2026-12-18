@@ -51,8 +51,13 @@ class Playground {
         groups.setAttribute('role', 'listbox');
         groups.setAttribute('aria-label', 'Parts');
         let shownParts = PARTS;
-        const find = ui.field({ placeholder: 'Search parts', icon: 'search', clearable: true, onInput: filter });
-        sidebar.append(find.element ?? find, groups);
+        const find = ui.field({
+            placeholder: 'Search parts',
+            icon: ui.icon('search', { size: 13 }),
+            clearable: true,
+            onInput: filter,
+        });
+        sidebar.append(find.element, groups);
 
         const page = ui.element('div', { className: 'playground-page' });
         const body = ui.element('div', { className: 'playground-body' });
@@ -83,7 +88,8 @@ class Playground {
                     groups.append(row.element);
                 }
             }
-            if (!shownParts.length) groups.append(ui.emptyState({ icon: 'search', title: 'No Parts' }).element);
+            if (!shownParts.length)
+                groups.append(ui.emptyState({ icon: ui.icon('search', { size: 24 }), title: 'No Parts' }).element);
             else if (!shownParts.includes(picked)) show(shownParts[0]);
             mark();
         }
