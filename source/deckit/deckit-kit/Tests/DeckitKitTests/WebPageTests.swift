@@ -167,4 +167,98 @@ struct WebPageTests {
         #expect(closes == 1)
         #expect(page.isClosed)
     }
+
+    @Test("a refused certificate, a notification, a window opened and what a page captures reach that page")
+    func noticesHeard() {
+        let web = ShellWeb(nil)
+        let page = web.adopt(1, session: "files")
+        var certificates: [WebCertificate] = []
+        var notifications: [WebNotification] = []
+        page.onCertificateRefused = { certificate in certificates.append(certificate) }
+        page.onNotification = { notification in notifications.append(notification) }
+
+        web.heard(Channels.WebEngine.refused.name, .object([
+            "id": .number(1),
+            "certificate": .object([
+                "url": .string("https://bad.example/"),
+                "host": .string("bad.example"),
+                "error": .string("expired")
+            ])
+        ]))
+        web.heard(Channels.WebEngine.notified.name, .object([
+            "id": .number(1),
+            "notification": .number(8),
+            "title": .string("Done"),
+            "body": .string("Saved"),
+            "silent": .bool(true)
+        ]))
+        web.heard(Channels.WebEngine.changed.name, .object([
+            "id": .number(1),
+            "state": .object(["capture": .object(["camera": .bool(true), "screen": .bool(true)])])
+        ]))
+        web.heard(Channels.WebEngine.opening.name, .object([
+            "id": .number(1),
+            "page": .number(6),
+            "url": .string("https://example.com/new"),
+            "activates": .bool(true)
+        ]))
+
+        #expect(certificates == [WebCertificate(
+            url: "https://bad.example/",
+            host: "bad.example",
+            error: "expired",
+            fingerprint: "",
+            subject: "",
+            issuer: ""
+        )])
+        #expect(notifications == [WebNotification(id: 8, title: "Done", body: "Saved", isSilent: true)])
+        #expect(page.state.capture.capturesCamera)
+        #expect(page.state.capture.capturesScreen)
+        #expect(!page.state.capture.capturesMicrophone)
+        #expect(web.pages[6]?.session == "files")
+    }
+
+    @Test("a link out, a window opened and a download are answered by the page, and as the web side does unanswered")
+    func asksAnswered() async throws {
+        var told: [WebTold] = []
+        var opened: [String] = []
+        let record = { (channel: Channel, body: [JSONName: JSONValue]) in
+            told.append(WebTold(channel: channel.name, body: .object(body)))
+        }
+        let page = WebPage(
+            id: 2,
+            session: "web",
+            tell: record,
+            elsewhere: { url, activates in opened.append("\(url) \(activates)") }
+        )
+
+        await page.leaving(["url": .string("https://example.com/a")])
+        page.shouldLeave = { url in url.hasSuffix("/a") }
+        await page.leaving(["url": .string("https://example.com/a")])
+        await page.leaving(["url": .string("https://example.com/b")])
+        await page.saving(["ask": .number(4), "name": .string("a.zip")])
+        page.shouldDownload = { ask in ask.name != "b.zip" }
+        await page.saving(["ask": .number(5), "name": .string("b.zip")])
+        let refused = WebPage(id: 6, session: "web", tell: record)
+        await page.opening(refused, WebOpening(page: 6, url: "https://example.com/w", activates: false))
+        await page.opening(nil, WebOpening(page: nil, url: "about:blank", activates: true))
+        page.openWindow = { window, _ in window.id == 7 }
+        let taken = WebPage(id: 7, session: "web", tell: record)
+        await page.opening(taken, WebOpening(page: 7, url: "https://example.com/t", activates: true))
+        try page.click(WebNotification(id: 8, title: "Done", body: "", isSilent: false))
+
+        #expect(opened == ["https://example.com/a true", "https://example.com/a true", "https://example.com/w false"])
+        #expect(told.map(\.body) == [
+            .object(["id": .number(2), "ask": .number(4), "save": .bool(true)]),
+            .object(["id": .number(2), "ask": .number(5), "save": .bool(false)]),
+            .object(["id": .number(6)]),
+            .object(["id": .number(2), "notification": .number(8)])
+        ])
+        #expect(told.map(\.channel) == [
+            Channels.WebEngine.save.name,
+            Channels.WebEngine.save.name,
+            Channels.WebEngine.close.name,
+            Channels.WebEngine.clickNotification.name
+        ])
+    }
 }

@@ -10,7 +10,7 @@ import Deck
 import DeckitWire
 
 // What a web page shows now, as the shell tells it on `web-changed`: its address, title and icon, whether it loads,
-// where its history goes, its sound, and the load that failed, if one did.
+// where its history goes, its sound, what it captures, and the load that failed, if one did.
 public struct WebPageState: Equatable, Sendable {
     // MARK: - Property
     public static let blankPage = WebPageState()
@@ -24,6 +24,7 @@ public struct WebPageState: Equatable, Sendable {
     public var isBlank = true
     public var isAudible = false
     public var isMuted = false
+    public var capture = WebCapture()
     public var failure: WebLoadFailure?
 
     // MARK: - Initializer
@@ -46,6 +47,7 @@ public struct WebPageState: Equatable, Sendable {
         isBlank = members["blank"].map { blank in blank == .bool(true) } ?? true
         isAudible = flag("audible")
         isMuted = flag("muted")
+        capture = WebCapture(members["capture"])
         failure = WebLoadFailure(members["failure"])
     }
 

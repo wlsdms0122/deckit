@@ -15,7 +15,7 @@ import DeckitWire
 public final class ShellWeb {
     // MARK: - Property
     private weak var handle: DeckitHandle?
-    private var pages: [Int: WebPage] = [:]
+    private(set) var pages: [Int: WebPage] = [:]
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle?) {
@@ -23,7 +23,8 @@ public final class ShellWeb {
     }
 
     // MARK: - Lifecycle
-    // `web-changed`, `web-found`, `web-asking` and `web-closed`, each `{ id, ... }`, go to the page `id`.
+    // What the shell tells of a page, each `{ id, ... }`, goes to the page `id`; a window it opened is held as a
+    // page of the same session before that page hears of it.
     func heard(_ channel: String, _ body: JSONValue) {
         guard case let .object(members) = body, case let .number(number)? = members["id"],
             let page = pages[Int(number)]
@@ -37,6 +38,23 @@ public final class ShellWeb {
 
         case Channels.WebEngine.asking.name:
             page.asked(members)
+
+        case Channels.WebEngine.refused.name:
+            page.refused(members["certificate"])
+
+        case Channels.WebEngine.notified.name:
+            page.notified(members)
+
+        case Channels.WebEngine.leaving.name:
+            Task { await page.leaving(members) }
+
+        case Channels.WebEngine.opening.name:
+            guard let opening = WebOpening(members) else { return }
+            let opened = opening.page.map { id in adopt(id, session: page.session) }
+            Task { await page.opening(opened, opening) }
+
+        case Channels.WebEngine.saving.name:
+            Task { await page.saving(members) }
 
         case Channels.WebEngine.closed.name:
             pages[page.id] = nil
@@ -59,12 +77,22 @@ public final class ShellWeb {
 
     // The page `id` held, its calls told through the handle.
     func adopt(_ id: Int, session: String) -> WebPage {
-        let page = WebPage(id: id, session: session) { [weak self] channel, body in
-            guard let handle = self?.handle else {
-                throw DeckitError.call("ENDED", "the handle's lifecycle has ended")
+        let page = WebPage(
+            id: id,
+            session: session,
+            tell: { [weak self] channel, body in
+                guard let handle = self?.handle else {
+                    throw DeckitError.call("ENDED", "the handle's lifecycle has ended")
+                }
+                try handle.tell(channel, body)
+            },
+            elsewhere: { [weak self] url, activates in
+                guard let handle = self?.handle else {
+                    throw DeckitError.call("ENDED", "the handle's lifecycle has ended")
+                }
+                try await handle.openExternal(url, activates: activates)
             }
-            try handle.tell(channel, body)
-        }
+        )
         pages[id] = page
 
         return page

@@ -10,7 +10,8 @@ import Deck
 import DeckitWire
 
 // A web page the shell holds for the mod, under the id it answered: each call a tell on the shell's web channel,
-// each change it tells heard by the page's listeners, until it is closed.
+// each change it tells heard by the page's listeners, until it is closed. What it asks of the mod is answered as the
+// web side answers it where nothing answers: a link out and a download go ahead, a window opened goes elsewhere.
 @MainActor
 public final class WebPage {
     // MARK: - Property
@@ -22,13 +23,29 @@ public final class WebPage {
     public var onFound: ((WebFound) -> Void)?
     public var onAsk: ((WebSiteAsk) -> Void)?
     public var onClose: (() -> Void)?
+    public var onCertificateRefused: ((WebCertificate) -> Void)?
+    public var onNotification: ((WebNotification) -> Void)?
+    // Whether a file page's link to the web opens elsewhere; only false keeps it in.
+    public var shouldLeave: (@MainActor (String) async -> Bool)?
+    // Whether the page a window opened is taken as one of the mod's; one not taken closes, and its address opens
+    // elsewhere but for a blank one.
+    public var openWindow: (@MainActor (WebPage, WebOpening) async -> Bool)?
+    // Whether a download the page started is saved; only false refuses it.
+    public var shouldDownload: (@MainActor (WebDownloadAsk) async -> Bool)?
     private let tell: (Channel, [JSONName: JSONValue]) throws -> Void
+    private let elsewhere: @MainActor (String, Bool) async throws -> Void
 
     // MARK: - Initializer
-    init(id: Int, session: String, tell: @escaping (Channel, [JSONName: JSONValue]) throws -> Void) {
+    init(
+        id: Int,
+        session: String,
+        tell: @escaping (Channel, [JSONName: JSONValue]) throws -> Void,
+        elsewhere: @escaping @MainActor (String, Bool) async throws -> Void = { _, _ in }
+    ) {
         self.id = id
         self.session = session
         self.tell = tell
+        self.elsewhere = elsewhere
     }
 
     // MARK: - Lifecycle
@@ -45,6 +62,40 @@ public final class WebPage {
     func asked(_ members: [JSONName: JSONValue]) {
         guard let ask = WebSiteAsk(members) else { return }
         onAsk?(ask)
+    }
+
+    func refused(_ certificate: JSONValue?) {
+        guard let certificate = WebCertificate(certificate) else { return }
+        onCertificateRefused?(certificate)
+    }
+
+    func notified(_ members: [JSONName: JSONValue]) {
+        guard let notification = WebNotification(members) else { return }
+        onNotification?(notification)
+    }
+
+    // `{ url }`, the web a file page's link leads to.
+    func leaving(_ members: [JSONName: JSONValue]) async {
+        guard case let .string(url)? = members["url"] else { return }
+        if let shouldLeave, await shouldLeave(url) == false { return }
+        try? await elsewhere(url, true)
+    }
+
+    // `opened`, the page the shell made for `opening`, if it made one.
+    func opening(_ opened: WebPage?, _ opening: WebOpening) async {
+        if let opened {
+            if let openWindow, await openWindow(opened, opening) { return }
+            try? opened.close()
+        }
+        guard !opening.isBlank else { return }
+        try? await elsewhere(opening.url, opening.activates)
+    }
+
+    func saving(_ members: [JSONName: JSONValue]) async {
+        guard let ask = WebDownloadAsk(members) else { return }
+        var save = true
+        if let shouldDownload { save = await shouldDownload(ask) }
+        try? send(Channels.WebEngine.save, ["ask": .number(Double(ask.id)), "save": .bool(save)])
     }
 
     func closed() {
@@ -98,6 +149,11 @@ public final class WebPage {
     // The site's question `ask` answered.
     public func permit(_ ask: WebSiteAsk, allow: Bool) throws {
         try send(Channels.WebEngine.permit, ["ask": .number(Double(ask.id)), "allow": .bool(allow)])
+    }
+
+    // The page's notification `notification` pressed.
+    public func click(_ notification: WebNotification) throws {
+        try send(Channels.WebEngine.clickNotification, ["notification": .number(Double(notification.id))])
     }
 
     public func close() throws {
