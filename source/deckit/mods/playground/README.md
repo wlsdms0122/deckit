@@ -8,6 +8,14 @@ One window: on the left a search field over the parts, grouped by role (basics, 
 
 The search finds a part by its name, its group and its kinds, a part whose name holds the words first (`src/catalogue`).
 
+## The native side
+
+The same window over the native kit, `DeckitKit` (`Sources/PlaygroundMod`): the parts of `Part/` and `Present/`, the
+icons, the motion, the tone, glass and seat tokens, and the press, wheel, drag and drop modifiers, each shown at work
+in a small demo. The catalogue and its search are `PlaygroundCatalogue` and `PlaygroundBoard`, tested in
+`Tests/PlaygroundModTests`.
+
 ## Permissions
 
-None: every part draws in the mod's own window.
+None: every part draws in the mod's own window. The native side asks only `system.main-process`, to run as a native
+mod.

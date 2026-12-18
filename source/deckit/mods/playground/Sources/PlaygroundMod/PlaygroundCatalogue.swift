@@ -1,0 +1,270 @@
+//
+//  PlaygroundCatalogue.swift
+//  PlaygroundMod
+//
+//  Created by JSilver on 12/18/26.
+//
+
+// Every public part of DeckitKit the playground shows, in list order, and the search over them.
+enum PlaygroundCatalogue {
+    static let parts: [PlaygroundPart] = [
+        PlaygroundPart(
+            "button",
+            name: "Button",
+            line: "A labelled button, plain or primary, in two sizes.",
+            kitType: "DeckitButton",
+            group: .basics,
+            keywords: ["ButtonVariant", "ButtonSize", "press"]
+        ),
+        PlaygroundPart(
+            "icon-button",
+            name: "Icon button",
+            line: "A button that is a kit icon, named for reading.",
+            kitType: "DeckitIconButton",
+            group: .basics,
+            keywords: ["muted", "symbol"]
+        ),
+        PlaygroundPart(
+            "icon",
+            name: "Icon",
+            line: "The kit's icon names and the symbols they draw.",
+            kitType: "DeckitIcon",
+            group: .basics,
+            keywords: ["symbol", "glyph"]
+        ),
+        PlaygroundPart(
+            "app-icon",
+            name: "App icon",
+            line: "An app's picture from its icon, in each size an app list uses.",
+            kitType: "DeckitAppIcon",
+            group: .basics,
+            keywords: ["AppIconSize", "image"]
+        ),
+        PlaygroundPart(
+            "text",
+            name: "Text",
+            line: "Words in the kit's body type, read as text.",
+            kitType: "DeckitText",
+            group: .basics,
+            keywords: ["label", "words"]
+        ),
+        PlaygroundPart(
+            "spinner",
+            name: "Spinner",
+            line: "A turning mark while something is busy.",
+            kitType: "DeckitSpinner",
+            group: .basics,
+            keywords: ["loading", "busy"]
+        ),
+        PlaygroundPart(
+            "notice",
+            name: "Notice",
+            line: "A failure or a warning in place, with details and an action.",
+            kitType: "DeckitNotice",
+            group: .basics,
+            keywords: ["NoticeKind", "PartAction", "error", "alert"]
+        ),
+        PlaygroundPart(
+            "empty-state",
+            name: "Empty state",
+            line: "What a place with nothing in it says, with a hint and actions.",
+            kitType: "DeckitEmptyState",
+            group: .basics,
+            keywords: ["empty", "blank"]
+        ),
+        PlaygroundPart(
+            "title-bar",
+            name: "Title bar",
+            line: "A window's title with its leading and trailing controls.",
+            kitType: "DeckitTitleBar",
+            group: .basics,
+            keywords: ["header", "window"]
+        ),
+        PlaygroundPart(
+            "field",
+            name: "Field",
+            line: "A text field with a glyph, clearable, telling its text on Return.",
+            kitType: "DeckitField",
+            group: .input,
+            keywords: ["input", "textbox", "search"]
+        ),
+        PlaygroundPart(
+            "inline-edit",
+            name: "Inline edit",
+            line: "Words that turn into a field to rename them, refusing what the owner refuses.",
+            kitType: "DeckitInlineEdit",
+            group: .input,
+            keywords: ["rename", "edit"]
+        ),
+        PlaygroundPart(
+            "menu-button",
+            name: "Menu button",
+            line: "A button that opens a menu of items under it.",
+            kitType: "MenuButton",
+            group: .input,
+            keywords: ["MenuItem", "select", "dropdown"]
+        ),
+        PlaygroundPart(
+            "menu",
+            name: "Menu",
+            line: "A menu opened by the owner, below the view it is on.",
+            kitType: "View.deckitMenu",
+            group: .input,
+            keywords: ["MenuItem", "anchored", "checked"]
+        ),
+        PlaygroundPart(
+            "context-menu",
+            name: "Context menu",
+            line: "A menu on a secondary click, at the pointer or at a point.",
+            kitType: "View.deckitContextMenu",
+            group: .input,
+            keywords: ["MenuItem", "right click", "secondary"]
+        ),
+        PlaygroundPart(
+            "row",
+            name: "Row",
+            line: "A row of a list with its glyph, active or not, in two sizes.",
+            kitType: "DeckitRow",
+            group: .lists,
+            keywords: ["RowSize", "item"]
+        ),
+        PlaygroundPart(
+            "list",
+            name: "List",
+            line: "Rows by key, scrolling past a number of rows.",
+            kitType: "DeckitList",
+            group: .lists,
+            keywords: ["maxRows", "scroll"]
+        ),
+        PlaygroundPart(
+            "listbox",
+            name: "Listbox",
+            line: "Rows one of which is picked, stepped by the arrows, in columns.",
+            kitType: "DeckitListbox",
+            group: .lists,
+            keywords: ["pick", "grid", "columns", "keys"]
+        ),
+        PlaygroundPart(
+            "quick-pick",
+            name: "Quick pick",
+            line: "A field over a list it filters, with headings and options it does not pick.",
+            kitType: "DeckitQuickPick",
+            group: .overlays,
+            keywords: ["QuickPickKind", "QuickPickScope", "palette", "search"]
+        ),
+        PlaygroundPart(
+            "modal",
+            name: "Modal",
+            line: "A card on glass that fills its window and holds every press.",
+            kitType: "DeckitModal",
+            group: .overlays,
+            keywords: ["dialog", "card", "glass"]
+        ),
+        PlaygroundPart(
+            "toast",
+            name: "Toast",
+            line: "A short word on what happened, done or failed, with an action.",
+            kitType: "DeckitToast",
+            group: .overlays,
+            keywords: ["ToastKind", "status", "message"]
+        ),
+        PlaygroundPart(
+            "press",
+            name: "Press",
+            line: "A press on a view, let go over it, as the kit's controls take one.",
+            kitType: "View.press",
+            group: .dragAndDrop,
+            keywords: ["click", "tap", "modifier"]
+        ),
+        PlaygroundPart(
+            "wheel",
+            name: "Wheel",
+            line: "The wheel's scroll over a view, told as a distance.",
+            kitType: "View.wheel",
+            group: .dragAndDrop,
+            keywords: ["scroll", "modifier"]
+        ),
+        PlaygroundPart(
+            "drag-and-drop",
+            name: "Drag and drop",
+            line: "In a drag area, a source carries a kind and a payload; a target of that kind takes it.",
+            kitType: "View.dragArea, View.dragSource, View.dropTarget, View.dropMark",
+            group: .dragAndDrop,
+            keywords: ["DragCarried", "DropPlace", "drag", "drop", "modifier"]
+        ),
+        PlaygroundPart(
+            "drags-window",
+            name: "Drags window",
+            line: "A view a drag on moves its window, as a title bar does.",
+            kitType: "View.dragsWindow",
+            group: .dragAndDrop,
+            keywords: ["move", "window", "modifier"]
+        ),
+        PlaygroundPart(
+            "motion",
+            name: "Motion",
+            line: "How a view comes on screen and goes, by the enter and exit springs.",
+            kitType: "DeckitMotion",
+            group: .motion,
+            keywords: ["transition", "animation", "way", "reduced"]
+        ),
+        PlaygroundPart(
+            "springs",
+            name: "Springs",
+            line: "The kit's springs: enter, exit, move and press.",
+            kitType: "DeckitToken, TokenMotion",
+            group: .motion,
+            keywords: ["animation", "spring", "enter", "exit"]
+        ),
+        PlaygroundPart(
+            "tone",
+            name: "Tone",
+            line: "The look's colours, dark and light.",
+            kitType: "TokenLook, TokenColour",
+            group: .tokens,
+            keywords: ["colour", "color", "theme", "ShellLook"]
+        ),
+        PlaygroundPart(
+            "glass",
+            name: "Glass",
+            line: "The look's glass colour and how much of it lies over the material.",
+            kitType: "TokenLook",
+            group: .tokens,
+            keywords: ["material", "blur", "glassColour"]
+        ),
+        PlaygroundPart(
+            "seat-colours",
+            name: "Seat colours",
+            line: "The colour of each seat, in the look.",
+            kitType: "DeckitToken",
+            group: .tokens,
+            keywords: ["seats", "colour", "color"]
+        ),
+        PlaygroundPart(
+            "sizes",
+            name: "Sizes and type",
+            line: "The kit's radii, margins and its body type step.",
+            kitType: "DeckitToken, TokenTypeStep",
+            group: .tokens,
+            keywords: ["radius", "margin", "font", "type"]
+        )
+    ]
+
+    // The parts every word of `query` finds, all of them for a blank query.
+    static func search(_ query: String) -> [PlaygroundPart] {
+        parts.filter { $0.matches(query) }
+    }
+
+    // The groups holding any of `parts`, in group order, each with its parts in list order.
+    static func shelves(_ parts: [PlaygroundPart]) -> [PlaygroundShelf] {
+        PlaygroundGroup.allCases.compactMap { group in
+            let found = parts.filter { $0.group == group }
+            return found.isEmpty ? nil : PlaygroundShelf(group: group, parts: found)
+        }
+    }
+
+    // The part of `id`.
+    static func part(_ id: String) -> PlaygroundPart? {
+        parts.first { $0.id == id }
+    }
+}
