@@ -54,7 +54,7 @@ async function sitting(home, id, name) {
 
 // The mods Deckit.app ships that are apps, each opened as a person opens it at the start: every one but the
 // accessories, such as Deckit, the Switcher and Notifications.
-const SHIPPED = ['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', 'mods', 'note'];
+const SHIPPED = ['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', 'mods', 'note', 'playground'];
 // The test's own apps: the window probe, which the test ships with the app as a system mod and opens with the shipped
 // apps, the region parent, the window user, the web user and BROKEN. The region child and the rest are accessories, in
 // no list.

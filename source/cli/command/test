@@ -124,6 +124,7 @@ const main = async () => {
         'notifications.js',
         'activity.js',
         'all-mods.js',
+        'playground.js',
     ];
     for (const check of checks.filter((check) => !native && goesWith(check).some(runs)))
         execFileSync(process.execPath, ['--no-warnings', path.join(root, 'source', 'cli', 'test', check)], {
