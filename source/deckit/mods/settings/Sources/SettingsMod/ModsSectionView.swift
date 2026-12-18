@@ -35,6 +35,7 @@ struct ModsSectionView: View {
                     DeckitButton(ModInstall.chooseAgain) { board.onChoose() }
                 }
                 .padding(.horizontal, 4)
+                .read(role: "alert", name: "")
             }
             DeckitSection("Mods") {
                 ForEach(board.mods) { mod in

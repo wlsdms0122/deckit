@@ -2731,54 +2731,116 @@ async function walk({
         const notMod = path.join(home, '..', 'not-a-mod');
         fs.mkdirSync(notMod, { recursive: true });
         const settingsId = (await windowsNow()).find(({ mod }) => mod === 'settings')?.content;
-        const modsHead = await settings?.evaluate(`(() => {
+        // On the native host the Settings window's content rect on the desktop, and the name of the first line the
+        // settings reader reads that `pattern` matches, or null.
+        const settingsContent = async () => (await windowsNow()).find(({ mod }) => mod === 'settings')?.rect;
+        const settingsSaid = async (pattern) =>
+            (await settingsLines()).find((line) => pattern.test(line.name))?.name ?? null;
+        // The Mods section's head, from the content's top left: on the native host its "Install Mod…" button or else
+        // its first row, as the settings reader reads them.
+        const nativeModsHead = async () => {
+            const lines = await settingsSection('Mods');
+            const rect = settingsRect(
+                lines.find((line) => line.role === 'button' && line.name === 'Install Mod…') ??
+                    lines.find((line) => line.role === 'group')
+            );
+            const content = await settingsContent();
+            return rect && content && { x: rect.x - content.x + 20, y: rect.y - content.y + 10 };
+        };
+        const modsHead = settings
+            ? await settings.evaluate(`(() => {
             const head = document.querySelector('.settings-mods .settings-section-head');
             head.scrollIntoView();
             const box = head.getBoundingClientRect();
             return { x: box.left + 20, y: box.top + 10 };
-        })()`);
-        // Files dropped at the Mods section's head, where it is read.
+        })()`)
+            : await nativeModsHead();
+        // Files dropped at the Mods section's head, where it is read. On the native host the driver holds them over the
+        // head first, as the web page's drop does before it lets go.
         const dropOnMods = (files) => (modsHead ? drop(settingsId, files) : Promise.resolve(null));
         const dropped = { files: [fs.realpathSync(notMod)], ...modsHead };
-        const dropping = dropOnMods(dropped);
+        if (!settings && modsHead) await drag(settingsId, modsHead);
+        const dropping = settings ? dropOnMods(dropped) : null;
         const covered = await until(
-            () => settings?.evaluate(`getComputedStyle(document.querySelector('.settings-drop')).opacity === '1'`),
+            () =>
+                settings
+                    ? settings.evaluate(`getComputedStyle(document.querySelector('.settings-drop')).opacity === '1'`)
+                    : settingsSaid(/^Drop to install mods$/),
             1000
         );
-        check('files dragged over the Mods section show where they install', covered, '');
-        await dropping;
-        const toastText = `document.querySelector('.deckit-toast')?.textContent || ''`;
-        const refusedDrop = await until(
-            async () => /^not-a-mod is not a mod folder: /.test(await settingsOverlay?.evaluate(toastText)),
-            4000
+        // On the native host what the settings reader reads as text, for a check that fails.
+        const textsRead = async () =>
+            settings ? [] : (await settingsLines()).filter((line) => line.role === 'text').map(({ name }) => name);
+        check(
+            'files dragged over the Mods section show where they install',
+            covered,
+            JSON.stringify({ modsHead, texts: (await textsRead()).slice(0, 8) })
         );
+        await (dropping ?? dropOnMods(dropped));
+        const toastText = `document.querySelector('.deckit-toast')?.textContent || ''`;
+        const toastNow = async () =>
+            settings ? settingsOverlay?.evaluate(toastText) : ((await settingsSaid(/ is not a mod folder: /)) ?? '');
+        const refusedDrop = await until(async () => /^not-a-mod is not a mod folder: /.test(await toastNow()), 4000);
         check(
             'a folder dropped on the Mods section is installed as a dry run, as a picked one is, and one install refuses is told',
             refusedDrop,
-            await settingsOverlay?.evaluate(toastText)
+            settings ? await toastNow() : JSON.stringify((await textsRead()).slice(0, 8))
         );
         // A second refusal stacks on the first, at the bottom right of the page, clear of its title bar.
+        if (!settings && modsHead) await drag(settingsId, modsHead);
         await dropOnMods(dropped);
         const stackOf = `(() => {
             const toasts = [...document.querySelectorAll('.deckit-toast')];
             const stack = document.querySelector('.deckit-toasts')?.getBoundingClientRect();
             return stack && { count: toasts.length, right: innerWidth - stack.right, bottom: innerHeight - stack.bottom, top: stack.top };
         })()`;
-        const stacked = await until(async () => (await settingsOverlay?.evaluate(stackOf))?.count === 2, 4000);
-        const stackSeen = await settingsOverlay?.evaluate(stackOf);
-        const titleBottom = await settings?.evaluate(
-            `document.querySelector('.deckit-title-bar').getBoundingClientRect().bottom`
-        );
+        // On the native host the stack is the toasts the settings reader reads as alerts, their rects in the content's.
+        const nativeStack = async () => {
+            const rects = (await settingsLines()).filter((line) => line.role === 'alert').map(settingsRect);
+            const content = await settingsContent();
+            if (!content || !rects.length || rects.includes(null)) return null;
+            return {
+                count: rects.length,
+                right: Math.round(content.x + content.width - Math.max(...rects.map((one) => one.x + one.width))),
+                bottom: Math.round(content.y + content.height - Math.max(...rects.map((one) => one.y + one.height))),
+                top: Math.round(Math.min(...rects.map((one) => one.y)) - content.y),
+            };
+        };
+        const toastStackNow = () => (settings ? settingsOverlay?.evaluate(stackOf) : nativeStack());
+        const stacked = await until(async () => (await toastStackNow())?.count === 2, 4000);
+        const stackSeen = await toastStackNow();
+        const nativeBar = async () => {
+            const bar = settingsRect(
+                (await settingsLines()).find((line) => line.role === 'toolbar' && line.name === 'Settings')
+            );
+            const content = await settingsContent();
+            return bar && content ? bar.y + bar.height - content.y : null;
+        };
+        const titleBottom = settings
+            ? await settings.evaluate(`document.querySelector('.deckit-title-bar').getBoundingClientRect().bottom`)
+            : await nativeBar();
+        // A seat reads whole points: a native edge may be a point off.
+        const atEdge = (value) => Math.abs(value - 12) <= (settings ? 0 : 1);
         check(
             'toasts stack at the bottom right of the page, clear of its title bar',
-            stacked && stackSeen.right === 12 && stackSeen.bottom === 12 && stackSeen.top >= titleBottom,
+            stacked && atEdge(stackSeen.right) && atEdge(stackSeen.bottom) && stackSeen.top >= titleBottom,
             JSON.stringify({ stackSeen, titleBottom })
         );
-        // A failure stays until it is closed: closed here, so its overlay is off the page for what follows.
+        // A failure stays until it is closed: closed here, so its overlay is off the page for what follows. On the
+        // native host each toast's Close is pressed by the local seat.
         await settingsOverlay?.evaluate(
             `document.querySelectorAll('.deckit-toast button[title="Close"]').forEach((close) => close.click())`
         );
-        await until(async () => !(await settingsOverlay?.evaluate(`!!document.querySelector('.deckit-toast')`)), 3000);
+        const toastsLeft = async () =>
+            settings
+                ? settingsOverlay?.evaluate(`document.querySelectorAll('.deckit-toast').length`)
+                : (await settingsLines()).filter((line) => line.role === 'alert').length;
+        for (let left = await toastsLeft(); !settings && left > 0; left = await toastsLeft()) {
+            const close = (await settingsLines()).find((line) => line.role === 'button' && line.name === 'Close');
+            if (!(await settingsPress(close))) break;
+            if (!(await until(async () => (await toastsLeft()) < left, 2000))) break;
+        }
+        await until(async () => !(await toastsLeft()), 3000);
         // A folder whose package file names a mod not installed is dry run through deckit/packages: the Mods section
         // says so in place, naming each mod missing with the version it needs, with a way to pick again, and no sheet.
         const needsAbsent = path.join(home, '..', 'needs-absent');
@@ -2790,6 +2852,7 @@ async function walk({
         fs.writeFileSync(path.join(needsAbsent, 'main.js'), 'module.exports = class { start() {} };\n');
         fs.writeFileSync(path.join(needsAbsent, 'package.toml'), '[dependencies]\nabsent-mod = "1.2"\n');
         const droppedNeeds = { files: [fs.realpathSync(needsAbsent)], ...modsHead };
+        if (!settings && modsHead) await drag(settingsId, modsHead);
         await dropOnMods(droppedNeeds);
         const unmetOf = `(() => {
             const notice = document.querySelector('.settings-mods .deckit-notice');
@@ -2799,8 +2862,23 @@ async function walk({
                 buttons: [...notice.querySelectorAll('button')].map((one) => one.textContent),
             };
         })()`;
-        const unmetShown = await until(() => settings?.evaluate(unmetOf), 4000);
-        const sheetShown = await settingsOverlay?.evaluate(`!!document.querySelector('.deckit-modal')`);
+        // On the native host the notice is the alert the settings reader reads over the list: its text and buttons.
+        const nativeUnmet = async () => {
+            const lines = await settingsLines();
+            const at = lines.findIndex((line) => line.role === 'text' && line.name.startsWith('Could not install '));
+            if (at < 0) return null;
+            const after = lines.slice(at + 1);
+            const end = after.findIndex((line) => line.role !== 'button');
+            return {
+                text: lines[at].name,
+                role: lines[at - 1]?.role,
+                buttons: after.slice(0, end < 0 ? after.length : end).map((line) => line.name),
+            };
+        };
+        const unmetShown = await until(() => (settings ? settings.evaluate(unmetOf) : nativeUnmet()), 4000);
+        const sheetShown = settings
+            ? await settingsOverlay?.evaluate(`!!document.querySelector('.deckit-modal')`)
+            : (await settingsLines()).some((line) => line.role === 'dialog');
         check(
             'a folder whose dependency is not installed is said over the list, naming it and its version, with no sheet',
             unmetShown?.text ===
@@ -2808,7 +2886,7 @@ async function walk({
                 unmetShown.role === 'alert' &&
                 JSON.stringify(unmetShown.buttons) === '["Choose Another Folder…"]' &&
                 !sheetShown,
-            JSON.stringify({ unmetShown, sheetShown })
+            JSON.stringify({ unmetShown, sheetShown, texts: unmetShown ? undefined : (await textsRead()).slice(0, 8) })
         );
         await settingsSeat.leaves();
         const browserPage = await page('deckit://browser.mod');
