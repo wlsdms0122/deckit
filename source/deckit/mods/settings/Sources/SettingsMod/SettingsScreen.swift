@@ -48,6 +48,8 @@ final class SettingsScreen {
         board.onModButton = { [weak self] mod, button in self?.run(button, of: mod) }
         board.onChooseScheme = { [weak self] scheme, value in self?.choose(scheme, value) }
         board.onPin = { [weak self] interface, id in self?.pin(interface, id) }
+        board.onRelaunch = { [weak self] run in self?.ask(run) { id in try await mods.relaunch(id) } }
+        board.onQuit = { [weak self] run in self?.ask(run) { id in try await mods.quit(id) } }
         buttons.onChange = { [weak self] in self?.drawModSettings() }
         services.onChange = { [weak self] service in
             if service == .keys { self?.drawKeys() }
@@ -191,6 +193,21 @@ final class SettingsScreen {
             board.mods = ModRow.rows(list, runs: runs, interfaces: interfaces, schemes: schemes?.member("schemes"))
             board.schemes = SchemeCard.cards(schemes)
             board.interfaces = InterfaceCard.cards(interfaces)
+            board.runs = ActivityRun.runs(list, runs: runs, interfaces: interfaces, refusals: board.runRefusals)
+            board.backgrounds = ActivityBackground.backgrounds(list)
+        }
+    }
+
+    // `asking` asked of `run`'s mod, the sections drawn again after; a refusal told on its row in the Activity section.
+    private func ask(_ run: ActivityRun, _ asking: @escaping (String) async throws -> Value) {
+        board.runRefusals[run.id] = nil
+        Task {
+            do {
+                _ = try await asking(run.id)
+            } catch {
+                board.runRefusals[run.id] = error.localizedDescription
+            }
+            drawMods()
         }
     }
 

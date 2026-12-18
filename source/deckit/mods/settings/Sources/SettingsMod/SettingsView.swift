@@ -49,11 +49,8 @@ struct SettingsView: View {
             SchemesSectionView(board: board)
         case .interfaces:
             InterfacesSectionView(board: board)
-        default:
-            DeckitSection(section.title) {
-                DeckitText("This section is not drawn in this window yet.")
-                    .opacity(0.6)
-            }
+        case .activity:
+            ActivitySectionView(board: board)
         }
     }
 }

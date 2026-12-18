@@ -2068,11 +2068,21 @@ async function walk({
         await settings?.evaluate(`${activity}.scrollIntoView({ block: 'start' })`);
         await sleep(200);
         await settings?.shot('settings-activity');
-        const activityText = (await settings?.evaluate(`${activity}.innerText`)) || '';
+        // On the native host the two cards are read by a seat, a line each of their text.
+        const activityCards = settings
+            ? {}
+            : await settingsCards('Activity', 'General', (cards) =>
+                  (cards['In the background'] ?? []).some(({ name }) => /^Takes the notifications/.test(name))
+              );
+        const activityLines = (lines) => (lines ?? []).map(({ name }) => name).join('\n');
+        const activityText =
+            (await settings?.evaluate(`${activity}.innerText`)) ||
+            `Running\n${activityLines(activityCards.Running)}\n` +
+                `In the background\n${activityLines(activityCards['In the background'])}`;
         // Running: each mod that runs, a background one said so; then each background mod with its reason. A run
         // that is running says no state of its own under the Running card.
         const [running, background] = activityText.split(/\nIn the background\n/);
-        const runRows = running.split(/\nRunning\n/)[1] || '';
+        const runRows = `\n${running}`.split(/\nRunning\n/)[1] || '';
         check(
             'Activity lists the running mods, the background ones said so, and the background mods with why',
             /Switcher\s+In the background/.test(runRows) &&

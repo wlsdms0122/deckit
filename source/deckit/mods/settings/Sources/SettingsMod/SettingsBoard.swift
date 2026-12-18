@@ -33,6 +33,11 @@ final class SettingsBoard: ObservableObject {
     @Published var schemeRefusals: [String: String] = [:]
     @Published var interfaces: [InterfaceCard] = []
     @Published var interfaceRefusals: [String: String] = [:]
+    // The mods running now and those that ask to run in the background, with why deckit refused what was last asked
+    // of a running one, by its id.
+    @Published var runs: [ActivityRun] = []
+    @Published var backgrounds: [ActivityBackground] = []
+    var runRefusals: [String: String] = [:]
     // What the mods picked last that could not install need, over the list; empty where none does.
     @Published var unmet = ""
     // What is asked before the mods picked install, and the mods it installs.
@@ -69,4 +74,7 @@ final class SettingsBoard: ObservableObject {
     // Heard as the person pins an interface's owner: the interface and the provider's id, `InterfaceCard.automatic`
     // where the pin is cleared.
     var onPin: (String, String) -> Void = { _, _ in }
+    // Heard as the person restarts or quits a mod from its row in the Activity section.
+    var onRelaunch: (ActivityRun) -> Void = { _ in }
+    var onQuit: (ActivityRun) -> Void = { _ in }
 }
