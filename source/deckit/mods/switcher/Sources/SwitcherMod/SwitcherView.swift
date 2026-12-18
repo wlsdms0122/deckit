@@ -31,6 +31,7 @@ struct SwitcherView: View {
                 commandKey: { board.isNumbered = $0 },
                 height: { board.onHeight($0) },
                 tallest: SwitcherScreen.tallest,
+                scope: board.scope,
                 drags: true,
                 onKey: { board.takeNumber(Self.number($0)) },
                 onEnter: { item, _ in board.enter(item) },

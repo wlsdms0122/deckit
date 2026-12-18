@@ -17,6 +17,8 @@ final class SwitcherScreen {
     // MARK: - Property
     static let width = 560.0
     static let tallest = 420.0
+    // What the field shows inside a list an action opened, the chip before it naming the list.
+    static let insidePlaceholder = "Search…"
 
     private let shell: ShellHandle
     private let deckit: DeckitHandle
@@ -71,6 +73,8 @@ final class SwitcherScreen {
         isOpening = true
         defer { isOpening = false }
         inside = nil
+        board.placeholder = SwitcherBoard.placeholder
+        board.scope = nil
         openings += 1
         board.marks = SwitcherMarks()
         board.text = ""
@@ -187,7 +191,7 @@ final class SwitcherScreen {
         guard SwitcherList.pickable(item, running: board.marks.running) else { return }
         guard let action = item.action else { return open(item) }
         if action.opens {
-            return enter(action)
+            return enter(item)
         }
         // The list stays: the run's row shows it running, then done or failed, with what it said under the list.
         let opening = openings
@@ -227,12 +231,13 @@ final class SwitcherScreen {
         }
     }
 
-    // Shows what the mod of `action` answers inside it, from nothing typed.
-    private func enter(_ action: SwitcherAction) {
-        inside = action
+    // Shows what the mod of the action of `item` answers inside it, from nothing typed, under the chip naming it.
+    private func enter(_ item: SwitcherItem) {
+        inside = item.action
         searched = []
         searchedQuery = nil
-        board.placeholder = "Search \(action.label)"
+        board.placeholder = Self.insidePlaceholder
+        board.scope = item.scope(modIcon: board.icons[item.action?.mod ?? ""] ?? "")
         if board.text.isEmpty {
             search("")
         } else {
@@ -245,6 +250,7 @@ final class SwitcherScreen {
         guard inside != nil else { return putAway() }
         inside = nil
         board.placeholder = SwitcherBoard.placeholder
+        board.scope = nil
         if board.text.isEmpty {
             search("")
         } else {

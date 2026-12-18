@@ -37,6 +37,15 @@ struct SwitcherItem: Equatable {
         )
     }
 
+    // The chip over the list this action opened: its label after its own icon, or, on the Now strip, its mod's app
+    // icon `modIcon`.
+    func scope(modIcon: String) -> QuickPickScope {
+        if let icon = action?.icon, !icon.isEmpty {
+            return QuickPickScope(label, icon: icon, isAppIcon: !DeckitIcon.draws(icon))
+        }
+        return QuickPickScope(label, icon: place == .now && !modIcon.isEmpty ? modIcon : nil)
+    }
+
     static func app(_ app: ShellApp) -> SwitcherItem {
         SwitcherItem(
             id: "app:\(app.id)",

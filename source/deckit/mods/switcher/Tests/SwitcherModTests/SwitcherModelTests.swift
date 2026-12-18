@@ -349,6 +349,25 @@ struct SwitcherModelTests {
         #expect(items.first?.place == .inside)
     }
 
+    @Test("the chip over a list an action opened names it after its icon, a Now row's after its mod's app icon")
+    func scopeChip() throws {
+        let plain = try #require(
+            SwitcherAction.given(.object(["label": .string("Pick"), "opens": .bool(true)]), of: "m")
+        )
+        let glyphed = try #require(
+            SwitcherAction.given(
+                .object(["label": .string("Find"), "icon": .string("search"), "opens": .bool(true)]),
+                of: "m"
+            )
+        )
+        let now = SwitcherItem.action(plain, at: 0, place: .now)
+        #expect(SwitcherItem.action(plain, at: 0).scope(modIcon: "app") == QuickPickScope("Pick"))
+        #expect(now.scope(modIcon: "app") == QuickPickScope("Pick", icon: "app"))
+        #expect(now.scope(modIcon: "") == QuickPickScope("Pick"))
+        let found = SwitcherItem.action(glyphed, at: 0, place: .now).scope(modIcon: "app")
+        #expect(found == QuickPickScope("Find", icon: "search", isAppIcon: false))
+    }
+
     @Test("a run's row shows it running, then done or failed, with what it said under the list until typing")
     @MainActor
     func runMarks() async throws {

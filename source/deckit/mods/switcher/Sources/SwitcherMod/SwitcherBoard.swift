@@ -23,6 +23,8 @@ final class SwitcherBoard: ObservableObject {
     }
     @Published var active: String?
     @Published var placeholder = SwitcherBoard.placeholder
+    // The chip naming the list an action opened, nil where none is.
+    @Published var scope: QuickPickScope?
     // Each app's icon by its id, which a Now row of its mod leads with.
     @Published var icons: [String: String] = [:]
     // Each run's status on its row and what the last said under the list.

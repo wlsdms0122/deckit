@@ -181,8 +181,13 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
 
     private func chip(_ scope: QuickPickScope, _ token: TokenLook) -> some View {
         HStack(spacing: 4) {
-            if let icon = scope.icon {
+            if let icon = scope.icon, scope.isAppIcon {
                 DeckitAppIcon(icon, size: .small)
+            } else if let icon = scope.icon {
+                Image(systemName: DeckitIcon.symbols[icon] ?? icon)
+                    .font(.system(size: 12))
+                    .foregroundStyle(token.muted.color)
+                    .frame(width: AppIconSize.small.points, height: AppIconSize.small.points)
             }
             Text(scope.label)
                 .font(DeckitToken.body.font)
