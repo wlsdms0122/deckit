@@ -16,6 +16,7 @@ final class SwitcherOwner: NativeMod {
 
     private let given = SwitcherGiven()
     private var commands: Value?
+    private var notifications: Value?
     private var screen: SwitcherScreen?
     private var press: SwitcherPress?
 
@@ -29,6 +30,10 @@ final class SwitcherOwner: NativeMod {
         _ = deckit.dependencies.onConnect("deckit/commands") { [weak self] connected in
             self?.commands = connected
             return { [weak self] in self?.commands = nil }
+        }
+        _ = deckit.dependencies.onConnect("deckit/notifications") { [weak self] connected in
+            self?.notifications = connected
+            return { [weak self] in self?.notifications = nil }
         }
         deckit.exports.register(connect: { [weak self] _ in
             .object([
@@ -46,7 +51,13 @@ final class SwitcherOwner: NativeMod {
     }
 
     override func attach(_ shell: ShellHandle, _ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {
-        let screen = SwitcherScreen(shell: shell, deckit: deckit, given: given) { [weak self] in self?.commands }
+        let screen = SwitcherScreen(
+            shell: shell,
+            deckit: deckit,
+            given: given,
+            commands: { [weak self] in self?.commands },
+            notifications: { [weak self] in self?.notifications }
+        )
         self.screen = screen
         press = SwitcherPress(shell: shell) { [weak screen] in screen?.isOpen ?? false }
     }

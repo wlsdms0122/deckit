@@ -361,4 +361,40 @@ struct SwitcherModelTests {
         board.text = "probe"
         #expect(asked == ["pro", "probe"])
     }
+
+    @Test("with nothing typed, the listed actions used most come under Recent after Now, the action glyph leading")
+    func recentBlock() {
+        let actions = ["One", "Two", "Three"].compactMap { label in
+            SwitcherAction.given(.object(["label": .string(label), "value": .string(label)]), of: "c")
+        }
+        let used = [
+            SwitcherUses.key(of: actions[2]): 8.0,
+            SwitcherUses.key(of: actions[0]): 2.0
+        ]
+        let items = SwitcherList.items(apps: [], recent: [], actions: actions, used: used, query: "")
+        #expect(items.map(\.label) == ["Recent", "Three", "One", "c", "One", "Two", "Three"])
+        #expect(items[1].place == .recent)
+        #expect(SwitcherList.numbered(items).count == 5)
+        let found = SwitcherList.items(apps: [], recent: [], actions: actions, used: used, query: "three")
+        #expect(found.map(\.label) == ["Three"])
+        let none = SwitcherList.items(apps: [], recent: [], actions: actions, query: "")
+        #expect(!none.contains { $0.label == "Recent" })
+    }
+
+    @Test("a use is kept by what the action runs, counted up, and outweighs an older one used as often")
+    func usesKept() throws {
+        let given: Value = .object(["label": .string("Go"), "value": .object(["b": .number(1), "a": .string("x")])])
+        let action = try #require(SwitcherAction.given(given, of: "c"))
+        let same = try #require(SwitcherAction.given(given, of: "c"))
+        #expect(SwitcherUses.key(of: action) == SwitcherUses.key(of: same))
+        #expect(SwitcherUses.key(of: action) == #"["c",{"a":"x","b":1.0}]"#)
+        let now = 1_000_000.0
+        let once = SwitcherUses.read(SwitcherUses.adding(action, to: [:], now: now))
+        let twice = SwitcherUses.read(SwitcherUses.adding(action, to: once, now: now))
+        let kept = try #require(twice[SwitcherUses.key(of: action)])
+        #expect(kept == SwitcherUse(count: 2, at: now))
+        let older = SwitcherUse(count: 2, at: now - 48 * 3600)
+        #expect(kept.frecency(now: now) > older.frecency(now: now))
+        #expect(SwitcherUses.read(.string("no")).isEmpty)
+    }
 }

@@ -7,7 +7,8 @@
 
 import DeckitKit
 
-// The Switcher's list for a query. With none: the Now actions, then the apps, those last in front first, then each
+// The Switcher's list for a query. With none: the Now actions, then the listed actions used most (`used`, by
+// `SwitcherUses.key`), then the apps, those last in front first, then each
 // mod's actions under its name, grouped. With one: the actions mods answered for it (`searched`), then the apps and
 // actions it matches, best first, then the answered fallbacks, with no headings. Inside a list an action opened, only
 // what its mod answered there.
@@ -16,6 +17,8 @@ enum SwitcherList {
     static let searchLimit = 60
     // The most rows a number picks.
     static let numberedLimit = 9
+    // The most rows the Recent block lists.
+    static let recentLimit = 8
 
     static func items(
         apps: [ShellApp],
@@ -23,6 +26,7 @@ enum SwitcherList {
         actions: [SwitcherAction],
         searched: [SwitcherAction] = [],
         now: [SwitcherAction] = [],
+        used: [String: Double] = [:],
         inside: SwitcherAction? = nil,
         query: String
     ) -> [SwitcherItem] {
@@ -40,6 +44,12 @@ enum SwitcherList {
         }
         var listed = now.isEmpty ? [] : [SwitcherItem.heading("Now")]
         listed += now.enumerated().map { SwitcherItem.action($1, at: $0, place: .now) }
+        let usedMost = actions.enumerated()
+            .filter { (used[SwitcherUses.key(of: $0.element)] ?? 0) > 0 }
+            .sorted { used[SwitcherUses.key(of: $0.element)] ?? 0 > used[SwitcherUses.key(of: $1.element)] ?? 0 }
+            .prefix(recentLimit)
+        listed += usedMost.isEmpty ? [] : [SwitcherItem.heading("Recent")]
+        listed += usedMost.map { SwitcherItem.action($0.element, at: $0.offset, place: .recent) }
         listed += ordered.isEmpty ? [] : [SwitcherItem.heading("Apps")] + ordered.map(SwitcherItem.app)
         var sections: [String] = []
         for item in actionItems where !sections.contains(item.action?.mod ?? "") {

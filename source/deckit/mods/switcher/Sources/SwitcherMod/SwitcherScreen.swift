@@ -22,6 +22,7 @@ final class SwitcherScreen {
     private let deckit: DeckitHandle
     private let given: SwitcherGiven
     private let commands: () -> Value?
+    private let notifications: () -> Value?
     private let board = SwitcherBoard()
     private var window: WindowHandle?
     private var isOpening = false
@@ -29,6 +30,7 @@ final class SwitcherScreen {
     private var recent: [String] = []
     private var actions: [SwitcherAction] = []
     private var now: [SwitcherAction] = []
+    private var uses: [String: SwitcherUse] = [:]
     private var inside: SwitcherAction?
     // How many times the list opened, which tells a run whether the list it was picked in is still open.
     private var openings = 0
@@ -41,11 +43,18 @@ final class SwitcherScreen {
     }
 
     // MARK: - Initializer
-    init(shell: ShellHandle, deckit: DeckitHandle, given: SwitcherGiven, commands: @escaping () -> Value?) {
+    init(
+        shell: ShellHandle,
+        deckit: DeckitHandle,
+        given: SwitcherGiven,
+        commands: @escaping () -> Value?,
+        notifications: @escaping () -> Value?
+    ) {
         self.shell = shell
         self.deckit = deckit
         self.given = given
         self.commands = commands
+        self.notifications = notifications
         board.onQuery = { [weak self] query in self?.search(query) }
         board.onPick = { [weak self] item in self?.pick(item) }
         board.onQuit = { [weak self] item in self?.quit(item) }
@@ -113,6 +122,7 @@ final class SwitcherScreen {
         recent = (try? await shell.mods.recent()) ?? []
         actions = await given.actions() + declared()
         now = await given.now()
+        uses = SwitcherUses.read(try? await deckit.storage.records.get(SwitcherUses.record))
         relist()
     }
 
@@ -146,8 +156,10 @@ final class SwitcherScreen {
             apps: apps,
             recent: recent,
             actions: actions,
-            searched: searchedQuery == board.text ? searched : [],
+            // Inside a list an action opened, its last answer stays until it answers what is typed.
+            searched: searchedQuery == board.text || inside != nil ? searched : [],
             now: now,
+            used: SwitcherUses.weights(uses, now: Date().timeIntervalSince1970),
             inside: inside,
             query: board.text
         )
@@ -170,6 +182,9 @@ final class SwitcherScreen {
         // The list stays: the run's row shows it running, then done or failed, with what it said under the list.
         let opening = openings
         board.marks.mark(action, .running)
+        if actions.contains(action) {
+            remember(action)
+        }
         Task {
             var said: SwitcherSaid?
             do {
@@ -181,7 +196,7 @@ final class SwitcherScreen {
             }
             guard window != nil, openings == opening else {
                 if let said, said.isAlert {
-                    Self.say("\(item.label) did not run: \(said.text)")
+                    await notify(item, said.text)
                 }
                 return
             }
@@ -227,12 +242,37 @@ final class SwitcherScreen {
         }
     }
 
+    // Counts a run of a listed action for the Recent block.
+    private func remember(_ action: SwitcherAction) {
+        let kept = SwitcherUses.adding(action, to: uses, now: Date().timeIntervalSince1970)
+        uses = SwitcherUses.read(kept)
+        Task {
+            do {
+                try await deckit.storage.records.set(SwitcherUses.record, kept)
+            } catch {
+                Self.say("the use of \(action.label) was not kept: \(error)")
+            }
+        }
+    }
+
     private func run(_ action: SwitcherAction) async throws -> Value {
         guard !action.command.isEmpty else { return try await given.run(action) }
         guard case let .function(run)? = commands()?.member("run") else {
             throw DeckitError("no mod runs commands now")
         }
         return try await run.call([.string(action.mod), .string(action.command), action.args])
+    }
+
+    // Posted to deckit/notifications, with nothing to bring forward; while no owner is connected it is only logged.
+    private func notify(_ item: SwitcherItem, _ why: String) async {
+        do {
+            guard case let .function(post)? = notifications()?.member("post") else {
+                throw DeckitError("no mod shows notifications")
+            }
+            _ = try await post.call([.object(["title": .string(item.label), "body": .string(why)])])
+        } catch {
+            Self.say("\(item.label) did not run: \(why) (\(error))")
+        }
     }
 
     private func quit(_ item: SwitcherItem) {

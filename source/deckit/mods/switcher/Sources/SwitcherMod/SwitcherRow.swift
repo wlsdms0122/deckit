@@ -137,7 +137,7 @@ struct SwitcherRow: View {
             .foregroundStyle(tint ?? look.token.muted.color)
         } else if let action, item.place == .now {
             DeckitAppIcon(modIcon, size: .lead, alt: action.mod)
-        } else if let action, item.place == .listed, action.isRunnable {
+        } else if let action, item.place == .listed || item.place == .recent, action.isRunnable {
             Image(systemName: DeckitIcon.symbols[Self.actionGlyph] ?? Self.actionGlyph)
                 .font(.system(size: 14))
                 .foregroundStyle(.tertiary)
