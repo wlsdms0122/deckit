@@ -335,6 +335,22 @@ enum PlaygroundCatalogue {
             kitType: "DeckitWebView, ShellWeb, WebPage",
             group: .web,
             keywords: ["page", "browser", "site", "html"]
+        ),
+        PlaygroundPart(
+            "split-view",
+            name: "Split view",
+            line: "A sidebar beside the content, folded by its toggle and sized by its divider.",
+            kitType: "DeckitSplitView",
+            group: .browser,
+            keywords: ["sidebar", "divider", "fold"]
+        ),
+        PlaygroundPart(
+            "tree",
+            name: "Tree",
+            line: "Items and the groups they are in, the arrows stepping, unfolding and folding.",
+            kitType: "DeckitTree, TreeNode",
+            group: .browser,
+            keywords: ["outline", "group", "tabs", "disclosure"]
         )
     ]
 

@@ -16,6 +16,7 @@ enum PlaygroundGroup: String, CaseIterable, Sendable {
     case motion
     case tokens
     case web
+    case browser
 
     // MARK: - Property
     var title: String {
@@ -29,6 +30,7 @@ enum PlaygroundGroup: String, CaseIterable, Sendable {
         case .motion: "Motion"
         case .tokens: "Tokens"
         case .web: "Web"
+        case .browser: "Browser"
         }
     }
 }

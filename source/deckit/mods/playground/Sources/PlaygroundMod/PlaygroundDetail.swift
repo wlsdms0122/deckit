@@ -47,6 +47,7 @@ struct PlaygroundDetail: View {
         case .motion: PlaygroundMotionDemo(id: part.id)
         case .tokens: PlaygroundTokensDemo(id: part.id)
         case .web: PlaygroundWebDemo(id: part.id, page: page)
+        case .browser: PlaygroundBrowserDemo(id: part.id)
         }
     }
 }

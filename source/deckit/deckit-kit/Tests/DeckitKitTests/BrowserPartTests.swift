@@ -1,0 +1,126 @@
+//
+//  BrowserPartTests.swift
+//  DeckitKitTests
+//
+//  Created by JSilver on 12/19/26.
+//
+
+import AppKit
+import SwiftUI
+import Testing
+import Deck
+@testable import DeckitKit
+
+// The parts the Browser lays, each read by a seat as its web part reads, and the steps their keys take.
+@Suite("Browser part")
+@MainActor
+struct BrowserPartTests {
+    // MARK: - Property
+    private static let tabs = [
+        TreeNode(
+            "news",
+            label: "News",
+            children: [TreeNode("today", label: "Today"), TreeNode("world", label: "World")]
+        ),
+        TreeNode("mail", label: "Mail")
+    ]
+
+    // MARK: - Public
+    @Test("a split view with a tree reads as the page's: sidebar, toggle, separator, tree and its items, main")
+    func splitTreeReads() throws {
+        let root = DeckitSplitView(width: .constant(240), isCollapsed: .constant(false), name: "Tabs") {
+            DeckitTree(
+                Self.tabs,
+                selection: .constant("today"),
+                expanded: .constant(["news"]),
+                name: "Tabs"
+            ) { node, _ in
+                Text(node.label)
+            }
+        } content: {
+            Text("Page")
+        }
+        .frame(width: 700, height: 400)
+        let read = try Self.lines(root).map { line in
+            [Self.member(line, "role"), Self.member(line, "name"), Self.member(line, "states")]
+        }
+        let none: JSONValue = .array([])
+        let states = { (words: [String]) in JSONValue.array(words.map(JSONValue.string)) }
+        #expect(read == [
+            [.string("complementary"), .string("Tabs"), none],
+            [.string("tree"), .string("Tabs"), none],
+            [.string("treeitem"), .string("News"), states(["expanded"])],
+            [.string("treeitem"), .string("Today"), states(["selected"])],
+            [.string("treeitem"), .string("World"), none],
+            [.string("treeitem"), .string("Mail"), none],
+            [.string("separator"), .string("Tabs"), none],
+            [.string("main"), nil, none],
+            [.string("button"), .string("Hide Tabs"), states(["expanded"])]
+        ])
+    }
+
+    @Test("a tree shows a group's items only while it is unfolded, each a step in")
+    func treeLines() {
+        let folded = DeckitTree<EmptyView>.lines(Self.tabs, expanded: [])
+        #expect(folded.map(\.node.id) == ["news", "mail"])
+        let open = DeckitTree<EmptyView>.lines(Self.tabs, expanded: ["news"])
+        #expect(open.map(\.node.id) == ["news", "today", "world", "mail"])
+        #expect(open.map(\.depth) == [0, 1, 1, 0])
+        #expect(open[1].parent == "news")
+    }
+
+    @Test("a tree's arrows step among the rows, unfold and step in, fold and step out")
+    func treeSteps() {
+        let step = { (key: KeyEquivalent, lead: String?, expanded: Set<String>) in
+            let lines = DeckitTree<EmptyView>.lines(Self.tabs, expanded: expanded)
+            return DeckitTree<EmptyView>.step(key, lead: lead, lines: lines, expanded: expanded)
+        }
+        #expect(step(.downArrow, nil, []) == TreeStep(selection: "news", expanded: []))
+        #expect(step(.downArrow, "news", []) == TreeStep(selection: "mail", expanded: []))
+        #expect(step(.downArrow, "mail", []) == TreeStep(selection: "mail", expanded: []))
+        #expect(step(.rightArrow, "news", []) == TreeStep(selection: "news", expanded: ["news"]))
+        #expect(step(.rightArrow, "news", ["news"]) == TreeStep(selection: "today", expanded: ["news"]))
+        #expect(step(.leftArrow, "world", ["news"]) == TreeStep(selection: "news", expanded: ["news"]))
+        #expect(step(.leftArrow, "news", ["news"]) == TreeStep(selection: "news", expanded: []))
+        #expect(step(.end, "news", ["news"]) == TreeStep(selection: "mail", expanded: ["news"]))
+        #expect(step(.upArrow, "mail", ["news"]) == TreeStep(selection: "world", expanded: ["news"]))
+    }
+
+    @Test("a split view's sidebar keeps within its bounds and leaves the content its room")
+    func splitWidths() {
+        #expect(DeckitSplitView<EmptyView, EmptyView>.drawn(100, total: 1200) == 240)
+        #expect(DeckitSplitView<EmptyView, EmptyView>.drawn(300, total: 1200) == 300)
+        #expect(DeckitSplitView<EmptyView, EmptyView>.drawn(900, total: 1200) == 720)
+        #expect(DeckitSplitView<EmptyView, EmptyView>.drawn(500, total: 800) == 432)
+        #expect(DeckitSplitView<EmptyView, EmptyView>.drawn(500, total: 400) == 240)
+    }
+
+    // MARK: - Private
+    private static func lines(_ root: some View) throws -> [JSONValue] {
+        let reading = SurfaceReading(size: { CGSize(width: 700, height: 600) }) { _, _ in }
+        let framed = root
+            .frame(width: 700, alignment: .topLeading)
+            .coordinateSpace(.named(SurfaceReading.space))
+            .onPreferenceChange(ReadParts.self) { parts in
+                MainActor.assumeIsolated { reading.update(parts) }
+            }
+        let window = NSWindow(
+            contentRect: CGRect(x: -20000, y: -20000, width: 700, height: 600),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: framed)
+        window.contentView?.layoutSubtreeIfNeeded()
+        defer { window.close() }
+        let outline = try #require(reading.answer("outline({})"))
+        guard case let .array(lines)? = member(outline, "lines") else { return [] }
+        return lines
+    }
+
+    private static func member(_ value: JSONValue?, _ name: JSONName) -> JSONValue? {
+        guard case let .object(members)? = value else { return nil }
+        return members[name]
+    }
+}
