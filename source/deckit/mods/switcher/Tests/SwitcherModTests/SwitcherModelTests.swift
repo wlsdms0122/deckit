@@ -207,6 +207,36 @@ struct SwitcherModelTests {
         #expect(picked == ["Alpha", "A1", "A6"])
     }
 
+    @Test("while the rows wait for their answer, Return and a number are held and run on the answer, by its rows")
+    @MainActor
+    func heldForAnswer() {
+        let board = SwitcherBoard()
+        var picked: [String] = []
+        var held: [SwitcherHeld] = []
+        board.onPick = { picked.append($0.label) }
+        board.onHold = { held.append($0) }
+        let rows = { (labels: [String]) in
+            labels.compactMap { SwitcherAction.given(.object(["label": .string($0), "value": .string($0)]), of: "m") }
+        }
+        board.items = SwitcherList.items(apps: [], recent: [], actions: rows(["Old"]), query: "")
+        board.active = board.items.first(where: \.isActionable)?.id
+        board.isProvisional = true
+
+        #expect(board.takeNumber(2), "a number is taken while held")
+        board.enter(board.items.first(where: \.isActionable))
+        #expect(picked.isEmpty, "nothing runs before the answer")
+        #expect(held.map(\.number) == [2, nil])
+        #expect(held.map(\.aimed) == [nil, nil], "the pick was not moved")
+
+        board.items = SwitcherList.items(apps: [], recent: [], actions: rows(["New", "Next"]), query: "")
+        board.active = board.items.first(where: \.isActionable)?.id
+        board.isProvisional = false
+        board.release(held[0])
+        board.release(held[1])
+        board.release(SwitcherHeld(query: "", number: nil, aimed: "gone"))
+        #expect(picked == ["Next", "New"], "a number by place, Return the answer's pick, an aimed row gone none")
+    }
+
     @Test("with no query the Now actions come first under their heading, a round at a time across mods")
     @MainActor
     func nowFirst() async {

@@ -35,7 +35,9 @@ final class SwitcherScreen {
     // How many times the list opened, which tells a run whether the list it was picked in is still open.
     private var openings = 0
     private var searched: [SwitcherAction] = []
-    private var searchedQuery = ""
+    // The query `searched` answers, nil while none answered inside the list an action opened.
+    private var searchedQuery: String?
+    private var held: SwitcherHeld?
     private var unheard: Off?
 
     var isOpen: Bool {
@@ -58,6 +60,7 @@ final class SwitcherScreen {
         board.onQuery = { [weak self] query in self?.search(query) }
         board.onPick = { [weak self] item in self?.pick(item) }
         board.onQuit = { [weak self] item in self?.quit(item) }
+        board.onHold = { [weak self] held in self?.held = held }
         board.onHeight = { [weak self] height in self?.resize(height) }
         board.onClose = { [weak self] in self?.close() }
     }
@@ -113,6 +116,7 @@ final class SwitcherScreen {
 
     // MARK: - Private
     private func end() {
+        held = nil
         unheard?()
         unheard = nil
     }
@@ -133,6 +137,7 @@ final class SwitcherScreen {
 
     private func search(_ query: String) {
         board.marks.forgetSettled()
+        held = nil
         relist()
         board.active = SwitcherList.picked(board.items, query: query)
         let within = inside
@@ -146,6 +151,10 @@ final class SwitcherScreen {
             relist()
             if unmoved {
                 board.active = SwitcherList.picked(board.items, query: query)
+            }
+            if let held, held.query == query {
+                self.held = nil
+                board.release(held)
             }
         }
     }
@@ -163,6 +172,7 @@ final class SwitcherScreen {
             inside: inside,
             query: board.text
         )
+        board.isProvisional = inside != nil && searchedQuery != board.text
         if !board.items.contains(where: { $0.id == board.active && $0.isActionable }) {
             board.active = board.items.first(where: \.isActionable)?.id
         }
@@ -221,7 +231,7 @@ final class SwitcherScreen {
     private func enter(_ action: SwitcherAction) {
         inside = action
         searched = []
-        searchedQuery = ""
+        searchedQuery = nil
         board.placeholder = "Search \(action.label)"
         if board.text.isEmpty {
             search("")

@@ -33,6 +33,7 @@ struct SwitcherView: View {
                 tallest: SwitcherScreen.tallest,
                 drags: true,
                 onKey: { board.takeNumber(Self.number($0)) },
+                onEnter: { item, _ in board.enter(item) },
                 onClose: { board.onClose() }
             ) { item, _ in
                 SwitcherRow(

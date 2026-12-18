@@ -30,21 +30,52 @@ final class SwitcherBoard: ObservableObject {
     // Whether Command is held, the rows showing the numbers ⌘ takes them by.
     @Published var isNumbered = false
 
+    // Whether the rows shown wait for the answer to what is typed, Return and a number held until it comes.
+    var isProvisional = false
+
     var onQuery: (String) -> Void = { _ in }
     var onPick: (SwitcherItem) -> Void = { _ in }
     var onQuit: (SwitcherItem) -> Void = { _ in }
     var onHeight: (Double) -> Void = { _ in }
     var onClose: () -> Void = {}
+    var onHold: (SwitcherHeld) -> Void = { _ in }
 
     // MARK: - Public
-    // Picks the row ⌘ with `number` names, the first nine rows that are not headings counted from 1. Whether one was.
+    // Picks the row ⌘ with `number` names, the first nine rows that are not headings counted from 1, or holds it while
+    // the rows wait for their answer. Whether one was.
     func takeNumber(_ number: Int?) -> Bool {
+        guard let number, (1...SwitcherList.numberedLimit).contains(number) else { return false }
+        if isProvisional {
+            onHold(SwitcherHeld(query: text, number: number, aimed: nil))
+            return true
+        }
         let numbered = SwitcherList.numbered(items)
-        guard let number, numbered.indices.contains(number - 1),
+        guard numbered.indices.contains(number - 1),
               let item = items.first(where: { $0.id == numbered[number - 1] }) else {
             return false
         }
         onPick(item)
         return true
+    }
+
+    // Return on `item`, the active row: picked, or held while the rows wait for their answer, with the row aimed at
+    // where the person moved the pick.
+    func enter(_ item: SwitcherItem?) {
+        if isProvisional {
+            let aimed = active == SwitcherList.picked(items, query: text) ? nil : active
+            return onHold(SwitcherHeld(query: text, number: nil, aimed: aimed))
+        }
+        if let item { onPick(item) }
+    }
+
+    // The answer `held` waited for came: the row it names is picked, none where the row aimed at is not in it.
+    func release(_ held: SwitcherHeld) {
+        if let number = held.number {
+            _ = takeNumber(number)
+            return
+        }
+        let id = held.aimed ?? active
+        guard let item = items.first(where: { $0.id == id && $0.isActionable }) else { return }
+        onPick(item)
     }
 }
