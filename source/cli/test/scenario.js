@@ -689,7 +689,8 @@ async function walk({
             .filter(Boolean)
             .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
     };
-    // Every group read so far by its name, with the names of the options read in it.
+    // Every group of the list read so far by its name, with the names of the options read in it: a group holding no
+    // option is a demo's on the right.
     const playgroundSeen = new Map();
     const playgroundGroups = async () => {
         const groups = [];
@@ -700,7 +701,7 @@ async function walk({
                 groups.at(-1).options.push({ name: line.name, selected, ref: line.ref });
             }
         }
-        for (const { name, options } of groups) {
+        for (const { name, options } of groups.filter((group) => group.options.length)) {
             const seen = playgroundSeen.get(name) ?? new Set();
             for (const option of options) seen.add(option.name);
             playgroundSeen.set(name, seen);
