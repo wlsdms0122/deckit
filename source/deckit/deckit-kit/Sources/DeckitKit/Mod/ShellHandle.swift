@@ -10,7 +10,7 @@ import Deck
 import DeckitWire
 
 // `shell`, what a native mod's attach is handed where the app stacks the shell over deckit: its windows, seats and
-// theme, its apps and its spaces, and whether the app is in front.
+// theme, its apps and its spaces, its own keys, fonts and files, and whether the app is in front.
 @MainActor
 public final class ShellHandle {
     // MARK: - Property
@@ -20,6 +20,9 @@ public final class ShellHandle {
     public let theme: ShellTheme
     public let mods: ShellApps
     public let spaces: ShellSpaces
+    public let keys: ShellKeys
+    public let fonts: ShellFonts
+    public let files: ShellFiles
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?) {
@@ -30,12 +33,16 @@ public final class ShellHandle {
         seats = ShellSeats(handle)
         mods = ShellApps(handle)
         spaces = ShellSpaces(handle)
+        keys = ShellKeys(handle)
+        fonts = ShellFonts(handle)
+        files = ShellFiles(handle)
     }
 
     // MARK: - Lifecycle
     func heard(_ channel: String, _ body: JSONValue) {
         windows.heard(channel, body)
         theme.heard(channel, body)
+        keys.heard(channel, body)
     }
 
     func asked(_ channel: String, _ body: JSONValue) -> JSONValue? {
@@ -50,6 +57,7 @@ public final class ShellHandle {
         mods.end()
         spaces.end()
         theme.end()
+        keys.end()
     }
 
     // MARK: - Public
