@@ -363,11 +363,12 @@ function seat({
 
 // Each line of what a seat reads, `{ role, name, states, ref }`: its role, the name in quotes after it ('' where it
 // has none), what follows, and the ref it ends with where it has one. A line with no ref is a text the seat cannot
-// press, so a one-word name in quotes is its name and never taken for a ref.
+// press, so a one-word name in quotes is its name and never taken for a ref. A ref is numbers joined by dots or a
+// window's part (`w3.bar`), so a window's size that ends its line stays in what follows.
 const lines = (read) =>
     read
         .split('\n')
-        .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?)(?: ([\w.]+))?$/))
+        .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?)(?: (w\d+\.[\w.]+|\d+(?:\.\d+)*))?$/))
         .filter(Boolean)
         .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
 
