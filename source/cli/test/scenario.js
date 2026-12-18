@@ -2081,13 +2081,22 @@ async function walk({
                 /Notifications\s+Takes the notifications mods send/.test(background || ''),
             activityText.slice(0, 600)
         );
+        // On the native host the card of switcher/actions is read by a seat: its menu is a combobox whose value is
+        // the owner.
         await settingsSection('Interfaces');
         const interfaces = `[...document.querySelectorAll('.settings-section')].find((section) => section.querySelector('.settings-section-title').textContent === 'Interfaces')`;
         await settings?.evaluate(`${interfaces}.scrollIntoView({ block: 'start' })`);
         await sleep(200);
         await settings?.shot('settings-interfaces');
-        const actions = await settings?.evaluate(`[...${interfaces}.querySelectorAll('.settings-card')]
-            .find((card) => card.querySelector('.settings-interface-name').textContent === 'switcher/actions')?.innerText`);
+        const actionsCard = settings
+            ? []
+            : ((await settingsCards('Interfaces', 'Keyboard', (cards) => !!cards['switcher/actions']))[
+                  'switcher/actions'
+              ] ?? []);
+        const actions = settings
+            ? await settings.evaluate(`[...${interfaces}.querySelectorAll('.settings-card')]
+            .find((card) => card.querySelector('.settings-interface-name').textContent === 'switcher/actions')?.innerText`)
+            : actionsCard.map(({ role, name, states }) => `${role} ${name}${states}`.trim()).join(' | ');
         check(
             'settings lists an interface with its owner, the first to provide it',
             /Automatic: Switcher/.test(actions || ''),

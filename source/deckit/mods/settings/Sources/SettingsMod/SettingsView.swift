@@ -47,6 +47,8 @@ struct SettingsView: View {
             ModSettingsSectionView(board: board)
         case .urlSchemes:
             SchemesSectionView(board: board)
+        case .interfaces:
+            InterfacesSectionView(board: board)
         default:
             DeckitSection(section.title) {
                 DeckitText("This section is not drawn in this window yet.")

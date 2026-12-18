@@ -47,6 +47,7 @@ final class SettingsScreen {
         board.onModSetting = { [weak self] mod, key, value in self?.set(mod, key, value) }
         board.onModButton = { [weak self] mod, button in self?.run(button, of: mod) }
         board.onChooseScheme = { [weak self] scheme, value in self?.choose(scheme, value) }
+        board.onPin = { [weak self] interface, id in self?.pin(interface, id) }
         buttons.onChange = { [weak self] in self?.drawModSettings() }
         services.onChange = { [weak self] service in
             if service == .keys { self?.drawKeys() }
@@ -189,6 +190,7 @@ final class SettingsScreen {
             let schemes = try? await urls("list", [])
             board.mods = ModRow.rows(list, runs: runs, interfaces: interfaces, schemes: schemes?.member("schemes"))
             board.schemes = SchemeCard.cards(schemes)
+            board.interfaces = InterfaceCard.cards(interfaces)
         }
     }
 
@@ -200,6 +202,20 @@ final class SettingsScreen {
                 _ = try await urls("choose", [.string(scheme), SchemeCard.choice(value)])
             } catch {
                 board.schemeRefusals[scheme] = error.localizedDescription
+            }
+            drawMods()
+        }
+    }
+
+    // `id` pinned as the owner of `interface`, `InterfaceCard.automatic` clearing the pin, the cards drawn again after;
+    // a refusal told on its card.
+    private func pin(_ interface: String, _ id: String) {
+        board.interfaceRefusals[interface] = nil
+        Task {
+            do {
+                _ = try await mods.pin(interface, id == InterfaceCard.automatic ? nil : id)
+            } catch {
+                board.interfaceRefusals[interface] = error.localizedDescription
             }
             drawMods()
         }
