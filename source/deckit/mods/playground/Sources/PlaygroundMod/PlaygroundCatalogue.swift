@@ -375,6 +375,14 @@ enum PlaygroundCatalogue {
             kitType: "deckitPopover",
             group: .browser,
             keywords: ["dialog", "card", "downloads", "anchor"]
+        ),
+        PlaygroundPart(
+            "color-picker",
+            name: "Colour picker",
+            line: "An area and a hue strip to pick a colour by a press and its drag, and a field of its hex.",
+            kitType: "DeckitColorPicker, PickedColour",
+            group: .browser,
+            keywords: ["color", "hue", "hex", "swatch"]
         )
     ]
 

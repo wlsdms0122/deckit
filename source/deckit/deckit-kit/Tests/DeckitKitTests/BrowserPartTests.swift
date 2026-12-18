@@ -183,6 +183,31 @@ struct BrowserPartTests {
         #expect(try !named(Self.lines(popover(false))).contains(dialog))
     }
 
+    @Test("a colour picker reads as the page's: its area and hue strip as sliders with their values, its hex field")
+    func colorPickerReads() throws {
+        let colour = try #require(PickedColour(hex: "#4b8bf4"))
+        let root = DeckitColorPicker(colour: .constant(colour))
+        let read = try Self.lines(root).map { line in
+            [Self.member(line, "role"), Self.member(line, "name"), Self.member(line, "states")]
+        }
+        let value = { (text: String) in JSONValue.array([.string("value \"\(text)\"")]) }
+        #expect(read.contains([.string("slider"), .string("Saturation and brightness"), value("#4b8bf4")]))
+        #expect(read.contains([.string("slider"), .string("Hue"), value("217")]))
+        #expect(read.contains { $0.first == .string("textbox") && $0.dropFirst().first == .string("Hex") })
+    }
+
+    @Test("a picked colour's hex comes back as it was typed, short or long, and nothing else is a colour")
+    func pickedColourHex() {
+        #expect(PickedColour(hex: "#4b8bf4")?.hex == "#4b8bf4")
+        #expect(PickedColour(hex: "FFF")?.hex == "#ffffff")
+        #expect(PickedColour(hex: " #0f0 ")?.hex == "#00ff00")
+        #expect(PickedColour(hex: "#000000")?.hex == "#000000")
+        #expect(PickedColour(hue: 0, saturation: 1, value: 1).hex == "#ff0000")
+        #expect(PickedColour(hue: 240, saturation: 1, value: 1).hex == "#0000ff")
+        #expect(PickedColour(hex: "#12345") == nil)
+        #expect(PickedColour(hex: "#ggg") == nil)
+    }
+
     // MARK: - Private
     private static func lines(_ root: some View) throws -> [JSONValue] {
         let reading = SurfaceReading(size: { CGSize(width: 700, height: 600) }) { _, _ in }

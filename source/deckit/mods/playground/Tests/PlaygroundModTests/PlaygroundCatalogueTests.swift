@@ -37,7 +37,8 @@ struct PlaygroundCatalogueTests {
             "dragsWindow", "DeckitMotion", "TokenMotion", "TokenLook", "TokenColour", "TokenTypeStep", "DeckitToggle",
             "DeckitSelect", "PartChoice", "DeckitSegmented", "DeckitStepper", "DeckitKeyRecorder", "DeckitChip",
             "DeckitSection", "DeckitSelectableText", "DeckitContents", "ContentsSection", "filesDrop",
-            "DeckitWebView", "DeckitSplitView", "DeckitTree", "DeckitCombobox", "DeckitFindBar", "deckitPopover"
+            "DeckitWebView", "DeckitSplitView", "DeckitTree", "DeckitCombobox", "DeckitFindBar", "deckitPopover",
+            "DeckitColorPicker"
         ]
         #expect(kit.filter { !types.contains($0) } == [])
     }
@@ -63,7 +64,7 @@ struct PlaygroundCatalogueTests {
     @Test("the shelves keep group order and drop the groups with nothing found")
     func shelvesFollowGroups() {
         let shelves = PlaygroundCatalogue.shelves(PlaygroundCatalogue.search("colour"))
-        #expect(shelves.map(\.group) == [.tokens])
+        #expect(shelves.map(\.group) == [.tokens, .browser])
         #expect(shelves.first?.parts.map(\.id) == ["tone", "glass", "seat-colours"])
     }
 

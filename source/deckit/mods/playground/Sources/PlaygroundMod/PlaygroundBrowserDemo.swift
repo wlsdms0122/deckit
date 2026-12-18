@@ -9,7 +9,7 @@ import SwiftUI
 import DeckitKit
 
 // The parts the Browser lays, live: a split view with its tabs in a tree, an address field with its
-// candidates, a find bar and a popover.
+// candidates, a find bar, a popover and a colour picker.
 struct PlaygroundBrowserDemo: View {
     // MARK: - Property
     private static let tabs = [
@@ -41,6 +41,7 @@ struct PlaygroundBrowserDemo: View {
     @State private var shown = 0
     @State private var isPopoverOpen = false
     @State private var told = ""
+    @State private var colour = PickedColour(hex: "#4b8bf4") ?? PickedColour(hue: 0, saturation: 0, value: 0)
     @Environment(\.shellLook) private var look
 
     var body: some View {
@@ -51,6 +52,7 @@ struct PlaygroundBrowserDemo: View {
             case "combobox": combobox
             case "find-bar": findBar
             case "popover": popover
+            case "color-picker": colorPicker
             default: EmptyView()
             }
             if !told.isEmpty {
@@ -137,6 +139,15 @@ struct PlaygroundBrowserDemo: View {
                     }
                     .frame(width: 220, alignment: .leading)
                 }
+        }
+    }
+
+    private var colorPicker: some View {
+        PlaygroundBox("Drag in the area or the strip, or type a hex") {
+            DeckitColorPicker(colour: $colour)
+                .frame(maxWidth: 280)
+            Text("Picked \(colour.hex)")
+                .foregroundStyle(look.token.muted.color)
         }
     }
 
