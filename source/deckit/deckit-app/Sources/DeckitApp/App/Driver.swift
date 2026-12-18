@@ -52,7 +52,10 @@ import DeckitWeb
 // - `strip`: `{ text, height }`, the strip over the desktop, the bar the desktop is told, holding the window's controls
 //   alone, so its text is empty;
 // - `load { page, url }`: the page loading the address, the load under way stopped first;
-// - `drop { page, files, x, y }`: the files at their paths dropped on the page at the point from its top left;
+// - `drop { page, files, x, y }`: the files at their paths dropped on the page at the point from its top left, a
+//   native window's surface view by its surface name given them as the shell gives it files dropped from outside;
+// - `drag { page, x, y }`: files held over a native window's surface view by its surface name at the point from its
+//   top left, as the shell tells it a drag from outside, or with no point gone from it;
 // - `keyWindow`: the id `laid` gives the app's key window, or where the app is not active the window of the overlay
 //   the desktop gives the keyboard, or null;
 // - `menuRoles`: the main menu's items by their actions, as Electron's role names, lower case;
@@ -194,6 +197,10 @@ final class Driver {
 
         case "drop":
             try await drop(call)
+            return .null
+
+        case "drag":
+            try drag(call)
             return .null
 
         case "keyWindow":
@@ -580,10 +587,20 @@ final class Driver {
 
     private func drop(_ call: [JSONName: JSONValue]) async throws {
         guard case let .array(files)? = call["files"] else { throw Failure("a drop is { page, files, x, y }") }
-        try await view(of: call["page"]).sendDrop(
-            files.compactMap { Self.text($0) }.map { URL(fileURLWithPath: $0) },
-            at: CGPoint(x: Self.number(call["x"]) ?? 0, y: Self.number(call["y"]) ?? 0)
-        )
+        let paths = files.compactMap { Self.text($0) }
+        let point = CGPoint(x: Self.number(call["x"]) ?? 0, y: Self.number(call["y"]) ?? 0)
+        if let name = Self.text(call["page"]), let surface = surfaceViews()[name] {
+            return surface.drop(paths, at: point)
+        }
+        try await view(of: call["page"]).sendDrop(paths.map { URL(fileURLWithPath: $0) }, at: point)
+    }
+
+    private func drag(_ call: [JSONName: JSONValue]) throws {
+        guard let name = Self.text(call["page"]), let surface = surfaceViews()[name] else {
+            throw Failure("no native window's surface \(call["page"] ?? .null)")
+        }
+        let point = Self.number(call["x"]).map { x in CGPoint(x: x, y: Self.number(call["y"]) ?? 0) }
+        surface.drag(at: point)
     }
 
     private func menuRoles() -> [JSONValue] {

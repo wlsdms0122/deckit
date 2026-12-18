@@ -123,6 +123,27 @@ struct SurfaceViewTests {
         #expect(surface.dropOrder > 0 && other.dropOrder > surface.dropOrder)
     }
 
+    @Test("files held and dropped twice at one point of a surface view are told as two drags and two drops")
+    func dragAgainAfterDrop() async throws {
+        // Given
+        let surface = SurfaceView(id: 7, carrier: nil) { _, _ in }
+        var heard: [JSONValue] = []
+        surface.onInput = { told, _ in
+            heard.append(told)
+            return true
+        }
+        let point = CGPoint(x: 20, y: 10)
+        // When
+        for _ in 0..<2 {
+            surface.drag(at: point)
+            surface.drop(["/Users/one/folder"], at: point)
+        }
+        for _ in 0..<20 where heard.count < 4 { await Task.yield() }
+        // Then
+        #expect(heard.compactMap { $0["type"] } == ["dragOver", "drop", "dragOver", "drop"].map(JSONValue.string))
+        #expect(heard[3]["x"] == .number(20) && heard[3]["y"] == .number(10))
+    }
+
     @Test("a press its content answers on a drag region moves the window by the drag from it, until let go")
     func dragsWindow() throws {
         // Given

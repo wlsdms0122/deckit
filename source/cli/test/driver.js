@@ -380,6 +380,7 @@ function connect({ port, shots }) {
             ),
         load: async (page, url) => valueOf(await call('load', { page: idOf(page), url })),
         drop: async (page, { files, x, y }) => valueOf(await call('drop', { page: idOf(page), files, x, y })),
+        drag: async (page, at) => valueOf(await call('drag', { page: idOf(page), ...at })),
         keyWindow: async () => valued(await call('keyWindow', {})),
         downloaded,
         menuRoles: async () => valued(await call('menuRoles', {})),

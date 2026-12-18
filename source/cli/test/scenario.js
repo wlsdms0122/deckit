@@ -474,6 +474,7 @@ async function walk({
     laid: laidTrees,
     load,
     drop,
+    drag,
     keyWindow,
     modRuns,
     downloaded,
