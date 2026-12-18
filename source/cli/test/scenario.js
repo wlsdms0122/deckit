@@ -882,6 +882,14 @@ async function walk({
             );
             const items = await switcher.evaluate(`document.body.innerText`);
             check('switcher lists mods', /Notes/.test(items || ''), String(items).slice(0, 200));
+            // The row of apps over the list: its first five apps, each a mod's cell, and the cell that turns it.
+            const appsRow = await switcher.evaluate(`[...document.querySelectorAll('.switcher-apps-row .switcher-cell')]
+                .map((cell) => cell.dataset.modId ?? cell.textContent.trim())`);
+            check(
+                "the switcher's apps row lays five apps and the cell that turns it, More",
+                appsRow?.length === 6 && appsRow.indexOf('More') === 5 && new Set(appsRow).size === 6,
+                JSON.stringify(appsRow)
+            );
             // An app's cell in the row over the list shows its app icon; an action that gives no icon, under its
             // mod's heading, leads with the Switcher's own action glyph.
             const leads = await switcher.evaluate(`(() => {
@@ -1108,14 +1116,50 @@ async function walk({
             const names = (list?.rows ?? []).map(({ name }) => name);
             // The web's list reads a mod's heading; a seat reads the mods as the apps row lays them, five and "More".
             check('switcher lists mods', names.indexOf('More') === 5, names.join(', ').slice(0, 200));
+            // The seat reads the row's cells as the list's first options, each by its name: five apps, then "More".
+            const appsRow = names.slice(0, 6);
+            check(
+                "the switcher's apps row lays five apps and the cell that turns it, More",
+                appsRow.indexOf('More') === 5 && appsRow.every(Boolean) && new Set(appsRow).size === 6,
+                JSON.stringify(appsRow)
+            );
             // A seat reads only the rows laid in the window: the action is found as a person finds it, by its name.
             const treeNow = async () =>
                 (await read()) ? (await seated()).as('read', 'window', (await read()).id) : '';
-            const cellLead = /^\s*img "[^"]+ icon"/m.test(await treeNow());
+            // A cell's icon is decorative, unread as the web's is: it is seen in the picture of the Switcher's window,
+            // the square of its first cell's icon, laid at the cell's top, drawn and not blank.
+            const cellDrawn = async () => {
+                const now = await read();
+                const ref = (await treeNow())
+                    .split('\n')
+                    .find((each) => each.trim().startsWith('option '))
+                    ?.trim()
+                    .split(' ')
+                    .at(-1);
+                const picture = now && ref && (await surfacePicture(`deckit-window-${now.id.slice(1)}`));
+                if (typeof picture !== 'string') return { error: picture?.error ?? 'no picture', ref };
+                const [, left, top, wide] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(
+                    (await (await seated()).as('read', 'node', ref)).split('\n')[0]
+                ) ?? ['', 0, 0, 0];
+                const { width, height, pixels } = readPng(Buffer.from(picture, 'base64'));
+                const scale = width / now.rect.width;
+                const at = (x, y) => [...pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
+                const cell = { x: (+left - now.rect.x) * scale, y: (+top - now.rect.y) * scale, width: +wide * scale };
+                const ground = at(Math.round(cell.x + 2 * scale), Math.round(cell.y + 4 * scale));
+                const side = Math.round(34 * scale);
+                const from = { x: Math.round(cell.x + cell.width / 2 - side / 2), y: Math.round(cell.y + 21 * scale) };
+                let inked = 0;
+                for (let y = from.y; y < Math.min(from.y + side, height); y++)
+                    for (let x = from.x; x < Math.min(from.x + side, width); x++)
+                        if (at(x, y).some((byte, index) => Math.abs(byte - ground[index]) > 32)) inked++;
+                return { inked: Math.round((100 * inked) / (side * side)), cell, ground };
+            };
+            const drawnCell = list ? await cellDrawn() : null;
+            const cellLead = drawnCell?.inked >= 30;
             if (list) await local.typed('open folder');
             const folder = async () => (await read())?.rows.some(({ name }) => /Open Folder/.test(name));
             const bareLead = !!list && !!(await until(folder, 3000)) && /^\s*img "Action"/m.test(await treeNow());
-            const leads = { bare: bareLead, cell: cellLead };
+            const leads = { bare: bareLead, cell: cellLead, drawn: drawnCell };
             if (list) {
                 await local.switcherAway();
                 await opened();
