@@ -18,8 +18,16 @@ struct SwitcherItem: Equatable {
     let action: SwitcherAction?
 
     // MARK: - Public
-    static func heading(_ label: String) -> SwitcherItem {
-        SwitcherItem(id: "heading:\(label)", kind: .heading, label: label, hint: "", app: nil, action: nil)
+    // A heading; `id` tells apart two of one label, as a group named as a mod is.
+    static func heading(_ label: String, id: String? = nil) -> SwitcherItem {
+        SwitcherItem(
+            id: "heading:\(id ?? label)",
+            kind: .heading,
+            label: label,
+            hint: "",
+            app: nil,
+            action: nil
+        )
     }
 
     static func app(_ app: ShellApp) -> SwitcherItem {

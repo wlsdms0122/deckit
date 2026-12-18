@@ -15,6 +15,9 @@ struct SwitcherAction: Equatable {
     let label: String
     let hint: String
     let keywords: [String]
+    // The group it is listed under in its mod's section, none where empty.
+    let group: String
+    let tone: SwitcherTone
     let value: Value
     let command: String
     let args: Value
@@ -50,6 +53,8 @@ struct SwitcherAction: Equatable {
             label: label,
             hint: action.member("hint")?.string ?? "",
             keywords: keywords,
+            group: action.member("group")?.string ?? "",
+            tone: action.member("tone")?.string.flatMap(SwitcherTone.init(rawValue:)) ?? .info,
             value: command.isEmpty ? action.member("value") ?? .null : .null,
             command: command,
             args: args,

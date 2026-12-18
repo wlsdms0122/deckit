@@ -8,8 +8,8 @@
 import DeckitKit
 
 // The Switcher's list for a query. With none: the apps, those last in front first, then each mod's actions under
-// its name. With one: the actions mods answered for it (`searched`), then the apps and actions it matches, best
-// first, then the answered fallbacks, with no headings.
+// its name, grouped. With one: the actions mods answered for it (`searched`), then the apps and actions it matches,
+// best first, then the answered fallbacks, with no headings.
 enum SwitcherList {
     // The most rows a query lists.
     static let searchLimit = 60
@@ -38,7 +38,7 @@ enum SwitcherList {
         for mod in sections {
             let name = apps.first { $0.id == mod }?.name ?? mod
             listed.append(.heading(name))
-            listed += actionItems.filter { $0.action?.mod == mod }
+            listed += grouped(actionItems.filter { $0.action?.mod == mod }, of: mod)
         }
         return listed
     }
@@ -60,6 +60,20 @@ enum SwitcherList {
                 return leftRank < rightRank
             }
             .map(\.element)
+    }
+
+    // A mod's actions: those with no group first, then each group under its heading, in the order each first comes.
+    private static func grouped(_ items: [SwitcherItem], of mod: String) -> [SwitcherItem] {
+        var groups: [String] = []
+        for item in items where !groups.contains(item.action?.group ?? "") {
+            groups.append(item.action?.group ?? "")
+        }
+        var listed = items.filter { $0.action?.group.isEmpty != false }
+        for group in groups where !group.isEmpty {
+            listed.append(.heading(group, id: "\(mod):\(group)"))
+            listed += items.filter { $0.action?.group == group }
+        }
+        return listed
     }
 
     private static func search(_ items: [SwitcherItem], _ query: String) -> [SwitcherItem] {

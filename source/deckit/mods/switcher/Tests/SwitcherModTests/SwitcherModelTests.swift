@@ -164,6 +164,30 @@ struct SwitcherModelTests {
         #expect(declared?.value == .null)
     }
 
+    @Test("a mod's actions with no group come first, then each group under its heading, as each first comes")
+    func groups() {
+        let given = [("One", ""), ("Two", "Later"), ("Three", ""), ("Four", "Soon"), ("Five", "Later")]
+        let actions = given.compactMap { label, group in
+            SwitcherAction.given(.object(["label": .string(label), "group": .string(group)]), of: "c")
+        }
+        let items = SwitcherList.items(apps: [], recent: [], actions: actions, query: "")
+        #expect(items.map(\.label) == ["c", "One", "Three", "Later", "Two", "Five", "Soon", "Four"])
+        #expect(items.filter { $0.kind == .heading }.map(\.id) == ["heading:c", "heading:c:Later", "heading:c:Soon"])
+        let found = SwitcherList.items(apps: [], recent: [], actions: actions, query: "five")
+        #expect(found.map(\.label) == ["Five"])
+    }
+
+    @Test("an action's tone is one of the scale's, info where it names none or another")
+    func tones() {
+        let tone = { (given: Value?) in
+            SwitcherAction.given(.object(["label": .string("Go"), "tone": given ?? .null]), of: "m")?.tone
+        }
+        #expect(tone(.string("alert")) == .alert)
+        #expect(tone(.string("warn")) == .warn)
+        #expect(tone(.string("loud")) == .info)
+        #expect(tone(nil) == .info)
+    }
+
     @Test("a query is asked once for each text set, the same text set again asking nothing")
     @MainActor
     func queryAskedOnce() {
