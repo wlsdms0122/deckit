@@ -7,7 +7,7 @@
 
 import DeckitKit
 
-// A row of the Switcher's list: a heading, an app, or an action a mod gives, listed at `place`.
+// A row of the Switcher's list: a heading, an app, an action a mod gives, listed at `place`, or the row of apps.
 struct SwitcherItem: Equatable {
     // MARK: - Property
     let id: String
@@ -35,6 +35,11 @@ struct SwitcherItem: Equatable {
             action: nil,
             place: .listed
         )
+    }
+
+    // The row of apps over the list, whose cells are its own to pick.
+    static var apps: SwitcherItem {
+        SwitcherItem(id: "@apps", kind: .apps, label: "Apps", hint: "", app: nil, action: nil, place: .listed)
     }
 
     // The chip over the list this action opened: its label after its own icon, or, on the Now strip, its mod's app

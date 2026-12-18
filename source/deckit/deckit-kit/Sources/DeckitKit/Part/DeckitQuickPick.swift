@@ -153,18 +153,19 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
                 .font(DeckitToken.body.font)
                 .foregroundStyle(token.text.color)
                 .focused($isFocused)
-                .onKeyPress(phases: .down) { press in
-                    guard let onKey, !Self.isComposing else { return .ignored }
-                    return onKey(press) ? .handled : .ignored
+                // One handler for `onKey` and the arrows, so `onKey` hears an arrow before the list steps on it.
+                .onKeyPress(phases: [.down, .repeat]) { press in
+                    if press.phase == .down, let onKey, !Self.isComposing, onKey(press) {
+                        return .handled
+                    }
+                    guard press.key == .upArrow || press.key == .downArrow else { return .ignored }
+                    return step(press.key == .upArrow ? -1 : 1)
                 }
                 // Return as a key press, whose action is the one drawn last, over the items listed now.
                 .onKeyPress(keys: [.return, Self.keypadEnter]) { _ in
                     guard !Self.isComposing else { return .ignored }
                     enter()
                     return .handled
-                }
-                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                    step(press.key == .upArrow ? -1 : 1)
                 }
                 .onKeyPress(.escape) {
                     guard let onClose else { return .ignored }

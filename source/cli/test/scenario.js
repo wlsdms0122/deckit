@@ -848,7 +848,7 @@ async function walk({
         const chordOpens = async () => {
             await desktopKey(' ', 'Space', ALT);
             const read = await until(async () =>
-                (await local.switcherRead())?.rows.some(({ name }) => /Notes/.test(name))
+                (await local.switcherRead())?.rows.some(({ name }) => name === 'More')
             );
             await local.switcherAway();
             return !!read;
@@ -1093,7 +1093,8 @@ async function walk({
             const keyed = async () => / \[[^\]]*\bkey local\b/.test((await desktopLine((await read())?.id)) || '');
             const opened = async () => {
                 await desktopKey(' ', 'Space', ALT);
-                return until(async () => (await read())?.rows.some(({ name }) => /Notes/.test(name)) && read(), 5000);
+                // The row of apps over the list is laid: its first apps and the cell that turns it, "More".
+                return until(async () => (await read())?.rows.some(({ name }) => name === 'More') && read(), 5000);
             };
             const list = await opened();
             check(
@@ -1105,7 +1106,8 @@ async function walk({
                 )
             );
             const names = (list?.rows ?? []).map(({ name }) => name);
-            check('switcher lists mods', names.includes('Notes'), names.join(', ').slice(0, 200));
+            // The web's list reads a mod's heading; a seat reads the mods as the apps row lays them, five and "More".
+            check('switcher lists mods', names.indexOf('More') === 5, names.join(', ').slice(0, 200));
             // A seat reads only the rows laid in the window: the action is found as a person finds it, by its name.
             const treeNow = async () =>
                 (await read()) ? (await seated()).as('read', 'window', (await read()).id) : '';
@@ -3156,7 +3158,7 @@ async function walk({
             await desktopKey(' ', 'Space', ALT);
             // Keys go on only to the list open, or they reach the app that has the keyboard.
             const opened = await until(async () =>
-                (await local.switcherRead())?.rows.some(({ name }) => /Notes/.test(name))
+                (await local.switcherRead())?.rows.some(({ name }) => name === 'More')
             );
             if (opened) await local.typed('probe open user');
             const named = async () =>

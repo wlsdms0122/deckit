@@ -68,6 +68,8 @@ final class SwitcherScreen {
         board.onQuery = { [weak self] query in self?.search(query) }
         board.onPick = { [weak self] item in self?.pick(item) }
         board.onQuit = { [weak self] item in self?.quit(item) }
+        board.onOpen = { [weak self] app in self?.open(SwitcherItem.app(app)) }
+        board.onTurn = { [weak self] in self?.relist() }
         board.onHold = { [weak self] held in self?.held = held }
         board.onHeight = { [weak self] height in self?.resize(height) }
         board.onClose = { [weak self] in self?.close() }
@@ -85,6 +87,7 @@ final class SwitcherScreen {
         board.marks = SwitcherMarks()
         board.text = ""
         board.active = nil
+        board.cells = SwitcherCells()
         await read()
         let room = DeckitToken.floatRoom
         let options = WindowOptions(
@@ -163,7 +166,8 @@ final class SwitcherScreen {
         board.marks.forgetSettled()
         held = nil
         relist()
-        board.active = SwitcherList.picked(board.items, query: query)
+        board.cells.pickFirst(query: query)
+        board.active = board.cells.at == nil ? SwitcherList.picked(board.items) : nil
         let within = inside
         Task {
             let answered = await given.searched(query, within: within)
@@ -171,10 +175,10 @@ final class SwitcherScreen {
             searched = answered
             searchedQuery = query
             // What a mod answers moves the pick only where the person has not moved it.
-            let unmoved = board.active == SwitcherList.picked(board.items, query: query)
+            let unmoved = board.cells.at == nil && board.active == SwitcherList.picked(board.items)
             relist()
             if unmoved {
-                board.active = SwitcherList.picked(board.items, query: query)
+                board.active = SwitcherList.picked(board.items)
             }
             if let held, held.query == query {
                 self.held = nil
@@ -185,9 +189,10 @@ final class SwitcherScreen {
 
     private func relist() {
         board.icons = icons
-        board.items = SwitcherList.items(
+        board.apps = SwitcherList.order(apps, by: recent)
+        board.cells.lay(board.apps, query: board.text, isInside: inside != nil)
+        let listed = SwitcherList.items(
             apps: apps,
-            recent: recent,
             actions: actions,
             // Inside a list an action opened, its last answer stays until it answers what is typed.
             searched: searchedQuery == board.text || inside != nil ? searched : [],
@@ -196,8 +201,10 @@ final class SwitcherScreen {
             inside: inside,
             query: board.text
         )
+        let row = board.cells.cells.isEmpty ? [] : [SwitcherItem.apps]
+        board.items = row + (board.cells.isGrid ? [] : listed)
         board.isProvisional = inside != nil && searchedQuery != board.text
-        if !board.items.contains(where: { $0.id == board.active && $0.isActionable }) {
+        if board.cells.at == nil, !board.items.contains(where: { $0.id == board.active && $0.isActionable }) {
             board.active = board.items.first(where: \.isActionable)?.id
         }
     }

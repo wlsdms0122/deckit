@@ -79,25 +79,53 @@ struct SwitcherModelTests {
         #expect(SwitcherRowView.width(9) == SwitcherRowView.width(1) + one * 8)
     }
 
-    @Test("with no query the apps come those last in front first, then each mod's actions under its name")
+    @Test("with no query each mod's actions come under its name, the apps in the row over the list")
     func listed() {
         let action = SwitcherAction.given(.object(["label": .string("New Event")]), of: "c")
-        let items = SwitcherList.items(
-            apps: Self.apps,
-            recent: ["c", "a"],
-            actions: [action].compactMap { $0 },
-            query: ""
-        )
-        #expect(items.map(\.label) == ["Apps", "Calendar", "Alpha", "Beta", "Calendar", "New Event"])
-        #expect(items.map(\.kind) == [.heading, .app, .app, .app, .heading, .action])
+        let items = SwitcherList.items(apps: Self.apps, actions: [action].compactMap { $0 }, query: "")
+        #expect(items.map(\.label) == ["Calendar", "New Event"])
+        #expect(items.map(\.kind) == [.heading, .action])
+        #expect(SwitcherList.order(Self.apps, by: ["c", "a"]).map(\.id) == ["c", "a", "b"])
     }
 
-    @Test("a query lists what it matches, by name or keyword, best first and with no headings")
+    @Test("the row shows five apps and the cell that turns it, which turns it to every app and back")
+    func row() {
+        let every = (1...7).map {
+            ShellApp(id: "\($0)", name: "App \($0)", icon: "", keywords: [], open: false, attention: false)
+        }
+        var cells = SwitcherCells()
+        cells.lay(every, query: "", isInside: false)
+        #expect(cells.cells.map(\.key) == ["1", "2", "3", "4", "5", SwitcherCell.turnKey])
+        #expect(cells.at == nil)
+        let acrossList = cells.across(1)
+        let up = cells.move(-1, isAtTop: true, listHasRow: true)
+        let acrossRow = cells.across(1)
+        #expect(!acrossList && up && acrossRow)
+        #expect(cells.picked?.key == "2")
+        let down = cells.move(1, isAtTop: false, listHasRow: true)
+        #expect(down && cells.at == nil)
+        cells.turn(every)
+        #expect(cells.isGrid && cells.cells.count == every.count + 1)
+        #expect(cells.picked?.isTurn == true)
+        cells.turn(every)
+        #expect(!cells.isGrid && cells.cells.count == SwitcherCells.columns)
+        cells.lay(every, query: "", isInside: true)
+        #expect(cells.cells.isEmpty)
+    }
+
+    @Test("typed, the apps that match come first in the row, ranked, the first picked; with none, the list's first")
     func searched() {
-        let items = SwitcherList.items(apps: Self.apps, recent: [], actions: [], query: "date")
-        #expect(items.map(\.label) == ["Calendar"])
-        let named = SwitcherList.items(apps: Self.apps, recent: [], actions: [], query: "alp")
-        #expect(named.first?.label == "Alpha")
+        var cells = SwitcherCells()
+        cells.lay(Self.apps, query: "date", isInside: false)
+        cells.pickFirst(query: "date")
+        #expect(cells.cells.map(\.key) == ["c"])
+        #expect(cells.at == 0)
+        cells.lay(Self.apps, query: "alp", isInside: false)
+        #expect(cells.picked?.key == "a")
+        cells.lay(Self.apps, query: "zzz", isInside: false)
+        cells.pickFirst(query: "zzz")
+        #expect(cells.cells.isEmpty && cells.at == nil)
+        #expect(SwitcherList.items(apps: Self.apps, actions: [], query: "date").isEmpty)
     }
 
     @Test("what a mod answers for a query comes above what it matches, and its fallbacks below")
@@ -109,47 +137,89 @@ struct SwitcherModelTests {
         )
         let items = SwitcherList.items(
             apps: Self.apps,
-            recent: [],
             actions: [],
             searched: [fallback, found].compactMap { $0 },
             query: "date"
         )
-        #expect(items.map(\.label) == ["Probe", "Calendar", "Ask"])
+        #expect(items.map(\.label) == ["Probe", "Ask"])
+        #expect(SwitcherList.picked(items) == items.first?.id)
         #expect(Set(items.map(\.id)).count == items.count)
     }
 
-    @Test("typed, the first app matched is picked over an answer above it; with no app matched, the first row")
-    func pickedFirst() {
-        let found = SwitcherAction.given(.object(["label": .string("Probe"), "value": .string("probe")]), of: "m")
-        let answered = SwitcherList.items(
-            apps: Self.apps,
-            recent: [],
-            actions: [],
-            searched: [found].compactMap { $0 },
-            query: "date"
-        )
-        let calendar = answered.first { $0.label == "Calendar" }?.id
-        #expect(SwitcherList.picked(answered, query: "date") == calendar)
-        let none = SwitcherList.items(
-            apps: Self.apps,
-            recent: [],
-            actions: [],
-            searched: [found].compactMap { $0 },
-            query: "zzz"
-        )
-        #expect(SwitcherList.picked(none, query: "zzz") == none.first?.id)
-        #expect(none.first?.label == "Probe")
-    }
-
-    @Test("an app named as typed ranks over one that has it as a keyword, picked before it")
+    @Test("an app named as typed ranks over one that has it as a keyword in the row")
     func nameOverKeyword() {
         let apps = [
             ShellApp(id: "s", name: "Settings", icon: "", keywords: ["mods"], open: true, attention: false),
             ShellApp(id: "m", name: "Mods", icon: "", keywords: [], open: true, attention: false)
         ]
-        let items = SwitcherList.items(apps: apps, recent: ["s", "m"], actions: [], query: "mods")
-        #expect(items.map(\.label) == ["Mods", "Settings"])
-        #expect(SwitcherList.picked(items, query: "mods") == items.first?.id)
+        var cells = SwitcherCells()
+        cells.lay(apps, query: "mods", isInside: false)
+        #expect(cells.cells.map(\.key) == ["m", "s"])
+    }
+
+    @Test("Up from the list's first row picks a cell, Return on it opens its app, Escape turns the grid back")
+    @MainActor
+    func boardCells() {
+        let board = SwitcherBoard()
+        var opened: [String] = []
+        board.onOpen = { opened.append($0.id) }
+        let actions = [SwitcherAction.given(.object(["label": .string("Set"), "value": .number(1)]), of: "m")]
+        board.items = [.apps] + SwitcherList.items(apps: [], actions: actions.compactMap { $0 }, query: "")
+        board.active = SwitcherList.picked(board.items)
+        let every = (1...7).map {
+            ShellApp(id: "\($0)", name: "App \($0)", icon: "", keywords: [], open: true, attention: false)
+        }
+        board.apps = every
+        board.cells.lay(every, query: "", isInside: false)
+        #expect(board.move(-1))
+        #expect(board.active == nil)
+        #expect(board.across(1))
+        board.enter(nil)
+        #expect(opened == ["2"])
+        board.choose(SwitcherCell.turnKey)
+        #expect(board.cells.isGrid)
+        #expect(board.back())
+        #expect(!board.cells.isGrid)
+        #expect(!board.back())
+        board.point(nil)
+        #expect(!board.move(1))
+    }
+
+    @Test("a typed cell keeps the letters of its app's name matched; Backspace in an empty field turns the grid back")
+    @MainActor
+    func cellLetters() {
+        var cells = SwitcherCells()
+        cells.lay(Self.apps, query: "cal", isInside: false)
+        #expect(cells.cells.map(\.key) == ["c"])
+        #expect(cells.cells.first?.lit == [0, 1, 2])
+        let board = SwitcherBoard()
+        board.apps = Self.apps
+        board.cells.lay(Self.apps, query: "", isInside: false)
+        #expect(!board.erase())
+        board.cells.turn(Self.apps)
+        board.text = "x"
+        #expect(!board.erase())
+        board.text = ""
+        #expect(board.erase())
+        #expect(!board.cells.isGrid)
+    }
+
+    @Test("an open app's cell picked has a Quit menu, which quits its app; a closed app's has none")
+    @MainActor
+    func cellQuit() {
+        let board = SwitcherBoard()
+        var quit: [String] = []
+        board.onQuit = { quit.append($0.app?.id ?? "") }
+        board.cells.lay(Self.apps, query: "", isInside: false)
+        #expect(!board.quitMenu())
+        board.point("b")
+        #expect(!board.quitMenu())
+        board.point("a")
+        #expect(board.quitMenu())
+        #expect(board.quitting == "a")
+        board.quit("a")
+        #expect(board.quitting == nil)
+        #expect(quit == ["a"])
     }
 
     @Test("an action with no label is none; a declared one keeps its command and args")
@@ -170,10 +240,10 @@ struct SwitcherModelTests {
         let actions = given.compactMap { label, group in
             SwitcherAction.given(.object(["label": .string(label), "group": .string(group)]), of: "c")
         }
-        let items = SwitcherList.items(apps: [], recent: [], actions: actions, query: "")
+        let items = SwitcherList.items(apps: [], actions: actions, query: "")
         #expect(items.map(\.label) == ["c", "One", "Three", "Later", "Two", "Five", "Soon", "Four"])
         #expect(items.filter { $0.kind == .heading }.map(\.id) == ["heading:c", "heading:c:Later", "heading:c:Soon"])
-        let found = SwitcherList.items(apps: [], recent: [], actions: actions, query: "five")
+        let found = SwitcherList.items(apps: [], actions: actions, query: "five")
         #expect(found.map(\.label) == ["Five"])
     }
 
@@ -197,14 +267,14 @@ struct SwitcherModelTests {
         let actions = (1...10).compactMap {
             SwitcherAction.given(.object(["label": .string("A\($0)"), "value": .number(Double($0))]), of: "m")
         }
-        board.items = SwitcherList.items(apps: Self.apps, recent: [], actions: actions, query: "")
+        board.items = SwitcherList.items(apps: Self.apps, actions: actions, query: "")
         #expect(SwitcherList.numbered(board.items).count == 9)
         #expect(board.takeNumber(1))
         #expect(board.takeNumber(4))
         #expect(board.takeNumber(9))
         #expect(!board.takeNumber(10))
         #expect(!board.takeNumber(nil))
-        #expect(picked == ["Alpha", "A1", "A6"])
+        #expect(picked == ["A1", "A4", "A9"])
     }
 
     @Test("while the rows wait for their answer, Return and a number are held and run on the answer, by its rows")
@@ -218,7 +288,7 @@ struct SwitcherModelTests {
         let rows = { (labels: [String]) in
             labels.compactMap { SwitcherAction.given(.object(["label": .string($0), "value": .string($0)]), of: "m") }
         }
-        board.items = SwitcherList.items(apps: [], recent: [], actions: rows(["Old"]), query: "")
+        board.items = SwitcherList.items(apps: [], actions: rows(["Old"]), query: "")
         board.active = board.items.first(where: \.isActionable)?.id
         board.isProvisional = true
 
@@ -228,7 +298,7 @@ struct SwitcherModelTests {
         #expect(held.map(\.number) == [2, nil])
         #expect(held.map(\.aimed) == [nil, nil], "the pick was not moved")
 
-        board.items = SwitcherList.items(apps: [], recent: [], actions: rows(["New", "Next"]), query: "")
+        board.items = SwitcherList.items(apps: [], actions: rows(["New", "Next"]), query: "")
         board.active = board.items.first(where: \.isActionable)?.id
         board.isProvisional = false
         board.release(held[0])
@@ -254,11 +324,11 @@ struct SwitcherModelTests {
         await landing.settle(within: .seconds(5))
         let actions = landing.actions
         #expect(actions.map(\.label) == ["M1", "N1", "M2"])
-        let items = SwitcherList.items(apps: Self.apps, recent: [], actions: [], now: actions, query: "")
-        #expect(items.prefix(5).map(\.label) == ["Now", "M1", "N1", "M2", "Apps"])
+        let items = SwitcherList.items(apps: Self.apps, actions: [], now: actions, query: "")
+        #expect(items.prefix(4).map(\.label) == ["Now", "M1", "N1", "M2"])
         #expect(items[1].place == .now)
-        #expect(SwitcherList.picked(items, query: "") == items[1].id)
-        #expect(SwitcherList.items(apps: [], recent: [], actions: [], now: actions, query: "m").isEmpty)
+        #expect(SwitcherList.picked(items) == items[1].id)
+        #expect(SwitcherList.items(apps: [], actions: [], now: actions, query: "m").isEmpty)
     }
 
     @Test("a mod's list is what it lists under it, its Now actions apart")
@@ -332,11 +402,11 @@ struct SwitcherModelTests {
         #expect(readOnly?.isRunnable == false)
         let declared = SwitcherAction.declared(.object(["label": .string("Go"), "opens": .bool(true)]), of: "m")
         #expect(declared?.opens == false)
-        let items = SwitcherList.items(apps: [], recent: [], actions: [readOnly, opening].compactMap { $0 }, query: "")
+        let items = SwitcherList.items(apps: [], actions: [readOnly, opening].compactMap { $0 }, query: "")
         let rows = items.filter { $0.kind == .action }
         #expect(!SwitcherList.pickable(rows[0], running: []))
         #expect(SwitcherList.pickable(rows[1], running: []))
-        #expect(SwitcherList.picked(items, query: "") == rows[1].id)
+        #expect(SwitcherList.picked(items) == rows[1].id)
         #expect(SwitcherList.numbered(items) == [rows[1].id])
     }
 
@@ -367,7 +437,6 @@ struct SwitcherModelTests {
         #expect(answered.map(\.label) == ["M inner"])
         let items = SwitcherList.items(
             apps: Self.apps,
-            recent: [],
             actions: [go],
             searched: answered,
             inside: opened,
@@ -448,13 +517,13 @@ struct SwitcherModelTests {
             SwitcherUses.key(of: actions[2]): 8.0,
             SwitcherUses.key(of: actions[0]): 2.0
         ]
-        let items = SwitcherList.items(apps: [], recent: [], actions: actions, used: used, query: "")
+        let items = SwitcherList.items(apps: [], actions: actions, used: used, query: "")
         #expect(items.map(\.label) == ["Recent", "Three", "One", "c", "One", "Two", "Three"])
         #expect(items[1].place == .recent)
         #expect(SwitcherList.numbered(items).count == 5)
-        let found = SwitcherList.items(apps: [], recent: [], actions: actions, used: used, query: "three")
+        let found = SwitcherList.items(apps: [], actions: actions, used: used, query: "three")
         #expect(found.map(\.label) == ["Three"])
-        let none = SwitcherList.items(apps: [], recent: [], actions: actions, query: "")
+        let none = SwitcherList.items(apps: [], actions: actions, query: "")
         #expect(!none.contains { $0.label == "Recent" })
     }
 

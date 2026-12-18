@@ -7,11 +7,11 @@
 
 import DeckitKit
 
-// The Switcher's list for a query. With none: the Now actions, then the listed actions used most (`used`, by
-// `SwitcherUses.key`), then the apps, those last in front first, then each
-// mod's actions under its name, grouped. With one: the actions mods answered for it (`searched`), then the apps and
-// actions it matches, best first, then the answered fallbacks, with no headings. Inside a list an action opened, only
-// what its mod answered there.
+// The Switcher's list for a query; the apps are the row over it (`SwitcherCells`), `apps` naming each mod's heading.
+// With none: the Now actions, then the listed actions used most (`used`, by `SwitcherUses.key`), then each mod's
+// actions under its name, grouped. With one: the actions mods answered for it (`searched`), then the actions it
+// matches, best first, then the answered fallbacks, with no headings. Inside a list an action opened, only what its
+// mod answered there.
 enum SwitcherList {
     // The most rows a query lists.
     static let searchLimit = 60
@@ -22,7 +22,6 @@ enum SwitcherList {
 
     static func items(
         apps: [ShellApp],
-        recent: [String],
         actions: [SwitcherAction],
         searched: [SwitcherAction] = [],
         now: [SwitcherAction] = [],
@@ -33,14 +32,13 @@ enum SwitcherList {
         guard inside == nil else {
             return searched.enumerated().map { SwitcherItem.action($1, at: $0, place: .inside) }
         }
-        let ordered = order(apps, by: recent)
         let actionItems = actions.enumerated().map { SwitcherItem.action($1, at: $0) }
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard trimmed.isEmpty else {
             let answered = searched.enumerated().map { SwitcherItem.action($1, at: actions.count + $0) }
             let above = answered.filter { $0.action?.isFallback == false }
             let below = answered.filter { $0.action?.isFallback == true }
-            return above + search(ordered.map(SwitcherItem.app) + actionItems, trimmed) + below
+            return above + search(actionItems, trimmed) + below
         }
         var listed = now.isEmpty ? [] : [SwitcherItem.heading("Now")]
         listed += now.enumerated().map { SwitcherItem.action($1, at: $0, place: .now) }
@@ -50,7 +48,6 @@ enum SwitcherList {
             .prefix(recentLimit)
         listed += usedMost.isEmpty ? [] : [SwitcherItem.heading("Recent")]
         listed += usedMost.map { SwitcherItem.action($0.element, at: $0.offset, place: .recent) }
-        listed += ordered.isEmpty ? [] : [SwitcherItem.heading("Apps")] + ordered.map(SwitcherItem.app)
         var sections: [String] = []
         for item in actionItems where !sections.contains(item.action?.mod ?? "") {
             sections.append(item.action?.mod ?? "")
@@ -73,15 +70,13 @@ enum SwitcherList {
         item.isActionable && !running.contains { $0 == item.action }
     }
 
-    // The row picked in `items` as listed for `query`: with one typed, the first app it matches, or the first row
-    // where it matches none; with none, the first row. Only a row whose pick does something.
-    static func picked(_ items: [SwitcherItem], query: String) -> String? {
-        let rows = items.filter(\.isActionable)
-        let typed = !query.trimmingCharacters(in: .whitespaces).isEmpty
-        return (typed ? rows.first { $0.app != nil } : nil)?.id ?? rows.first?.id
+    // The row picked in `items`: the first whose pick does something.
+    static func picked(_ items: [SwitcherItem]) -> String? {
+        items.first(where: \.isActionable)?.id
     }
 
-    private static func order(_ apps: [ShellApp], by recent: [String]) -> [ShellApp] {
+    // The apps as the row shows them: those last in front first, by `recent`, then the rest in their order.
+    static func order(_ apps: [ShellApp], by recent: [String]) -> [ShellApp] {
         let ranked = Dictionary(recent.enumerated().map { ($1, $0) }) { first, _ in first }
         return apps.enumerated()
             .sorted { left, right in
