@@ -1713,7 +1713,8 @@ async function walk({
         const settings = await windowOf('settings');
         // Settings as a person meets it, read by a seat and pressed by the local seat on both hosts: its sidebar a
         // `navigation` holding a listbox, an option for each section; a section a `group` named for it.
-        const settingsSeat = await sitting(home, 'settings-reader', 'Settings Reader');
+        // The reader leaves once the Settings checks are done, and sits again for the restarts from Settings.
+        let settingsSeat = await sitting(home, 'settings-reader', 'Settings Reader');
         const settingsLines = async () => {
             const id = (await windowsNow()).find(({ mod }) => mod === 'settings')?.id;
             if (id === undefined) return [];
@@ -1746,24 +1747,26 @@ async function walk({
         };
         // On the native host the button whose name starts `button` in the row of the mod `name` in the Mods section,
         // pressed by the local seat; false where it is not read.
-        // A seat reads the rows in view alone, so the section is scrolled by the settings reader's wheel, over the
-        // window's content, until the row's button is read.
+        // A row pressed a moment before is given a moment to read its new button. A seat reads the rows in view alone,
+        // so the section is then scrolled by the settings reader's wheel, over the window's content, down and then up,
+        // until the row's button is read.
         // What the last press read at its first two turns: where the wheel went, the rows read before and after.
         let settingsTurns = [];
         const settingsGroups = (lines) => lines.filter((line) => line.role === 'group').map(({ name }) => name);
         const settingsRowPress = async (name, button) => {
             let lines = await settingsSection('Mods');
             settingsTurns = [];
+            const buttonOf = (read) =>
+                settingsRow(read, name).find((line) => line.role === 'button' && line.name.startsWith(button));
+            await until(async () => !!buttonOf((lines = await settingsLines())), 1500);
             for (let turn = 0; turn < 24; turn += 1) {
-                const pressed = settingsRow(lines, name).find(
-                    (line) => line.role === 'button' && line.name.startsWith(button)
-                );
+                const pressed = buttonOf(lines);
                 if (pressed) return settingsPress(pressed);
                 const window = lines.find((line) => line.role === 'window')?.states ?? '';
                 const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
                 if (x === undefined) return false;
                 const point = `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
-                const said = settingsSeat.as('scroll', point, '0,240');
+                const said = settingsSeat.as('scroll', point, turn < 12 ? '0,240' : '0,-240');
                 await sleep(200);
                 const before = settingsGroups(lines);
                 lines = await settingsLines();
@@ -2396,13 +2399,14 @@ async function walk({
         // its folder under Location is read.
         const nativeUsage = async () => {
             const names = settingsRow(await settingsLines(), 'Editor').map(({ name }) => name);
-            return names[names.indexOf('Location') + 2] || '';
+            return names.includes('Location') ? names[names.indexOf('Location') + 2] || '' : '';
         };
         if (!settings) {
             await settingsRowPress('Editor', 'Hide details');
             await settingsRowPress('Editor', 'Show details');
         }
         const usage = await until(() => (settings ? settings.evaluate(usageLine) : nativeUsage()), 3000);
+        const usageTurns = settingsTurns;
         await settings?.evaluate(`${editorRow}.querySelector('.settings-mod-row').click()`);
         if (!settings) await settingsRowPress('Editor', 'Hide details');
         const counted = (count, noun) => (count ? `${count} ${noun}${count === 1 ? '' : 's'}` : '');
@@ -2440,7 +2444,7 @@ async function walk({
         check(
             "a mod's row tells what it has where deck keeps it",
             usage === (told.length ? told : ['Nothing stored']).join(' · '),
-            `${usage} (the disk holds ${JSON.stringify(told)})`
+            `${usage} (the disk holds ${JSON.stringify(told)})${settings ? '' : ` turns ${JSON.stringify(usageTurns)}`}`
         );
 
         // A folder dropped on the Mods section is asked about as a picked one is: one install refuses is told. While it
@@ -4385,6 +4389,12 @@ async function walk({
             await mark(screen, 'disconnected')
         );
         const providerOrigin = await (await page('deckit://broker-provider.mod'))?.evaluate(started);
+        // On the native host Settings is brought front as a person brings it, so the local seat's press lands in it.
+        if (!settings) {
+            settingsSeat = await sitting(home, 'settings-reader', 'Settings Reader');
+            await show('settings');
+        }
+        const providerLines = (await settingsLines()).length;
         if (settings)
             await settings.evaluate(`${rowOf('Broker Provider')}.querySelector('[title^="Restart this mod"]').click()`);
         const providerPressed = settings ? null : await settingsRowPress('Broker Provider', 'Restart this mod');
@@ -4404,6 +4414,8 @@ async function walk({
                 providerOrigin: providerOrigin ?? null,
                 now: (await (await page('deckit://broker-provider.mod'))?.evaluate(started)) ?? null,
                 pressed: providerPressed,
+                mods: (await windowsNow()).map(({ mod }) => mod),
+                lines: providerLines,
                 row: providerRow,
                 turns: settingsTurns,
             }).slice(0, 1200)
@@ -4453,7 +4465,13 @@ async function walk({
         notYet = settings ? '' : 'the Mods section is not native yet';
         if (settings)
             await settings.evaluate(`${rowOf('Native Version')}.querySelector('[title^="Restart this mod"]').click()`);
-        else await settingsRowPress('Native Version', 'Restart this mod');
+        else {
+            await show('settings');
+            await settingsRowPress('Native Version', 'Restart this mod');
+            await settingsSeat.leaves();
+            // The probe, whose page launches what follows, brought front again as a person goes back to it.
+            await show('window-probe');
+        }
         const nativeAfter = await until(async () => ((await versionOf()) === '2 2' ? '2 2' : false), 8000);
         check(
             'a mod with a main process module, its next revision installed and restarted from Settings, runs its new code',
