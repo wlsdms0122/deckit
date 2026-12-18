@@ -36,11 +36,8 @@ struct ModsView: View {
                     .padding(.bottom, 16)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if let toast = board.toast {
-                DeckitToast(toast, kind: .failure) { board.toast = nil }
-                    .padding(16)
-            }
+        .overlay {
+            DeckitToasts(stack: $board.toasts)
         }
     }
 

@@ -8,7 +8,7 @@
 import SwiftUI
 import DeckitKit
 
-// What Settings' window draws: the section scrolled to, each section's state, and a toast.
+// What Settings' window draws: the section scrolled to, each section's state, and its toasts.
 @MainActor
 final class SettingsBoard: ObservableObject {
     // MARK: - Property
@@ -20,7 +20,7 @@ final class SettingsBoard: ObservableObject {
     @Published var opened: Set<String> = []
     // What each opened mod has where deck keeps it, by its id, read as its row opens.
     @Published var usages: [String: ModUsage] = [:]
-    @Published var toast: String?
+    @Published var toasts = ToastStack()
     // Each mod's settings, and what is said over them where none is or they could not be read.
     @Published var modSettings: [ModSettingsGroup] = []
     @Published var modSettingsMessage = ""
@@ -77,4 +77,10 @@ final class SettingsBoard: ObservableObject {
     // Heard as the person restarts or quits a mod from its row in the Activity section.
     var onRelaunch: (ActivityRun) -> Void = { _ in }
     var onQuit: (ActivityRun) -> Void = { _ in }
+
+    // MARK: - Public
+    // `failure` told as the newest toast.
+    func fail(_ failure: String) {
+        toasts.tell(failure, kind: .failure)
+    }
 }

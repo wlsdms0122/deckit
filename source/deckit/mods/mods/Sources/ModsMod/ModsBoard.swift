@@ -8,7 +8,7 @@
 import Observation
 import DeckitKit
 
-// What Mods' window shows: the mods as the shell last listed them, the query, why they could not be listed, the toast
+// What Mods' window shows: the mods as the shell last listed them, the query, why they could not be listed, the toasts
 // of a mod that did not open, and what a press does.
 @MainActor
 @Observable
@@ -17,7 +17,7 @@ final class ModsBoard {
     var listed: [ShellApp] = []
     var query = ""
     var failure: String?
-    var toast: String?
+    var toasts = ToastStack()
     @ObservationIgnored var onOpen: ((String) -> Void)?
     @ObservationIgnored var onRetry: (() -> Void)?
 
@@ -27,6 +27,11 @@ final class ModsBoard {
     // MARK: - Public
     func open(_ id: String) {
         onOpen?(id)
+    }
+
+    // `failure` told as the newest toast.
+    func fail(_ failure: String) {
+        toasts.tell(failure, kind: .failure)
     }
 
     func retry() {

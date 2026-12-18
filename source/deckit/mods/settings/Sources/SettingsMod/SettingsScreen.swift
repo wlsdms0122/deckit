@@ -244,7 +244,7 @@ final class SettingsScreen {
             do {
                 _ = try await mods.relaunch(mod.id)
             } catch {
-                board.toast = "Could not restart \(mod.name): \(error.localizedDescription)"
+                board.fail("Could not restart \(mod.name): \(error.localizedDescription)")
             }
             drawMods()
         }
@@ -261,7 +261,7 @@ final class SettingsScreen {
                 )
                 plan(folders)
             } catch {
-                board.toast = "Could not choose folders: \(error.localizedDescription)"
+                board.fail("Could not choose folders: \(error.localizedDescription)")
             }
         }
     }
@@ -277,7 +277,7 @@ final class SettingsScreen {
             let names = Dictionary(board.mods.map { mod in (mod.id, mod.name) }) { first, _ in first }
             board.unmet = install.unmetText { id in names[id] ?? id }
             guard !install.installing.isEmpty else {
-                if !install.refused.isEmpty { board.toast = install.refusedText() }
+                if !install.refused.isEmpty { board.fail(install.refusedText()) }
                 return
             }
             guard let question = install.question else { return self.install(install) }
@@ -298,7 +298,7 @@ final class SettingsScreen {
                 }
             }
             let told = ([install.refusedText()] + failed).filter { text in !text.isEmpty }
-            if !told.isEmpty { board.toast = told.joined(separator: " ") }
+            if !told.isEmpty { board.fail(told.joined(separator: " ")) }
             drawMods()
         }
     }
@@ -310,7 +310,7 @@ final class SettingsScreen {
                 let usage = ModUsage(try await mods.usage(mod.id))
                 board.removal = ModRemoval(id: mod.id, name: mod.name, usage: usage)
             } catch {
-                board.toast = "Could not tell what \(mod.name) stores: \(error.localizedDescription)"
+                board.fail("Could not tell what \(mod.name) stores: \(error.localizedDescription)")
             }
         }
     }
@@ -320,9 +320,9 @@ final class SettingsScreen {
         Task {
             do {
                 let answer = try await mods.remove(removal.id, erase: erase)
-                board.toast = ModRemoval.removed(removal.name, erased: answer.member("erased") == .bool(true))
+                board.fail(ModRemoval.removed(removal.name, erased: answer.member("erased") == .bool(true)))
             } catch {
-                board.toast = "Could not remove \(removal.name): \(error.localizedDescription)"
+                board.fail("Could not remove \(removal.name): \(error.localizedDescription)")
             }
             drawMods()
         }
@@ -375,7 +375,7 @@ final class SettingsScreen {
             do {
                 try await changing()
             } catch {
-                board.toast = "Could not change \(shortcut.title): \(error.localizedDescription)"
+                board.fail("Could not change \(shortcut.title): \(error.localizedDescription)")
             }
             drawKeys()
         }
@@ -421,7 +421,7 @@ final class SettingsScreen {
                 )
             } catch {
                 draw()
-                board.toast = "Could not change the fonts: \(error.localizedDescription)"
+                board.fail("Could not change the fonts: \(error.localizedDescription)")
             }
         }
     }
