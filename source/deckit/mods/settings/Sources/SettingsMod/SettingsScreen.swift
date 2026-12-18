@@ -15,19 +15,23 @@ final class SettingsScreen {
     // MARK: - Property
     // The size text is in where none was chosen.
     private static let textSize = 14.0
+    // How long a card gone to by `show-settings-of` stays marked, as the web's.
+    private static let markLength = Duration.milliseconds(1200)
 
     private let shell: ShellHandle
     private let mods: Mods
     private let services: SettingsServices
+    private let buttons: SettingsButtons
     private let board = SettingsBoard()
     private var themeOff: Off?
     private var modsOff: Off?
 
     // MARK: - Initializer
-    init(shell: ShellHandle, mods: Mods, services: SettingsServices) {
+    init(shell: ShellHandle, mods: Mods, services: SettingsServices, buttons: SettingsButtons) {
         self.shell = shell
         self.mods = mods
         self.services = services
+        self.buttons = buttons
         board.keys = shell.keys
         board.onFonts = { [weak self] fonts in self?.set(fonts) }
         board.onKey = { [weak self] shortcut, keystroke in self?.set(shortcut, keystroke) }
@@ -41,6 +45,8 @@ final class SettingsScreen {
         board.onAskRemove = { [weak self] mod in self?.askRemove(mod) }
         board.onRemove = { [weak self] removal, erase in self?.remove(removal, erase: erase) }
         board.onModSetting = { [weak self] mod, key, value in self?.set(mod, key, value) }
+        board.onModButton = { [weak self] mod, button in self?.run(button, of: mod) }
+        buttons.onChange = { [weak self] in self?.drawModSettings() }
         services.onChange = { [weak self] service in
             if service == .keys { self?.drawKeys() }
             if service == .urls { self?.drawMods() }
@@ -66,6 +72,22 @@ final class SettingsScreen {
         draw()
     }
 
+    // The window opened on the card of the mod `mod` in the Mod Settings section, marked for a moment; it fails where
+    // the mod has no settings.
+    func showSettingsOf(_ mod: String) async throws {
+        await readModSettings()
+        guard board.modSettings.contains(where: { group in group.id == mod }) else {
+            throw SettingsError(message: "\(mod) has no settings")
+        }
+        try await show()
+        board.current = SettingsSection.modSettings.rawValue
+        board.markedMod = mod
+        Task {
+            try? await Task.sleep(for: Self.markLength)
+            if board.markedMod == mod { board.markedMod = nil }
+        }
+    }
+
     // MARK: - Private
     // The faces installed are read again, so a face installed since is offered.
     private func draw() {
@@ -81,31 +103,79 @@ final class SettingsScreen {
         drawModSettings()
     }
 
-    // Each mod's settings as `deckit/configuration` lists them, read again.
     private func drawModSettings() {
-        let families = board.general.families
+        Task { await readModSettings() }
+    }
+
+    // Each mod's settings as `deckit/configuration` lists them and the buttons each mod set, read again.
+    private func readModSettings() async {
+        let fonts = (try? shell.fonts.installed()) ?? InstalledFonts(families: [], monospaced: [])
         let textSize = board.general.size
-        Task {
-            do {
-                let listed = try await configuration("list", [])
-                board.modSettings = ModSettingsGroup.groups(listed, families: families, textSize: textSize)
-                board.modSettingsMessage = board.modSettings.isEmpty ? "No mod has settings." : ""
-            } catch {
-                board.modSettings = []
-                board.modSettingsMessage = "Could not read the mod settings: \(error.localizedDescription)"
-            }
+        do {
+            let listed = try await configuration("list", [])
+            let groups = ModSettingsGroup.groups(listed, fonts: fonts, textSize: textSize)
+            let names = Dictionary(
+                board.mods.map { row in (row.id, row.name) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            board.modSettings = ModSettingsGroup.groups(
+                groups,
+                buttons: await listButtons(),
+                nameOf: { mod in names[mod] ?? mod }
+            )
+            board.modSettingsMessage = board.modSettings.isEmpty ? "No mod has settings." : ""
+        } catch {
+            board.modSettings = []
+            board.modSettingsMessage = "Could not read the mod settings: \(error.localizedDescription)"
         }
     }
 
-    // The setting `key` of the mod `mod` set to `value`, the settings read again after; a refusal told in a toast.
+    // The buttons each mod set, by its id, as its `list()` answers them; a mod whose list fails has none.
+    private func listButtons() async -> [String: [ModSetting]] {
+        var listed: [String: [ModSetting]] = [:]
+        for (mod, source) in buttons.byMod {
+            guard case let .function(list)? = source.member("list"),
+                  case let .array(given)? = try? await list.call([])
+            else {
+                listed[mod] = []
+                continue
+            }
+            listed[mod] = given.enumerated().compactMap { index, button in ModSetting(button: button, at: index) }
+        }
+        return listed
+    }
+
+    // The setting `key` of the mod `mod` set to `value`, the settings read again after; a refusal said under its row
+    // until the next change.
     private func set(_ mod: String, _ key: String, _ value: Value) {
+        let answer = ModSettingAnswer.key(mod, key)
+        board.modSettingAnswers[answer] = nil
         Task {
             do {
                 _ = try await configuration("setOf", [.string(mod), .string(key), value])
             } catch {
-                board.toast = "Not changed: \(error.localizedDescription)"
+                board.modSettingAnswers[answer] = ModSettingAnswer.refused(error.localizedDescription)
             }
             drawModSettings()
+        }
+    }
+
+    // `button` of the mod `mod` run by the mod's `run`, what it answers said under its row.
+    private func run(_ button: ModSetting, of mod: String) {
+        let answer = ModSettingAnswer.key(mod, button.id)
+        board.modSettingAnswers[answer] = nil
+        Task {
+            do {
+                guard case let .function(run)? = buttons.byMod[mod]?.member("run") else {
+                    let name = board.mods.first { row in row.id == mod }?.name ?? mod
+                    throw SettingsError(message: "\(name) is not running")
+                }
+                let said = try await run.call([button.value]).string ?? ""
+                board.modSettingAnswers[answer] = said.isEmpty ? nil : ModSettingAnswer(text: said, isFailed: false)
+            } catch {
+                let text = "Did not work: \(error.localizedDescription)"
+                board.modSettingAnswers[answer] = ModSettingAnswer(text: text, isFailed: true)
+            }
         }
     }
 

@@ -24,6 +24,10 @@ final class SettingsBoard: ObservableObject {
     // Each mod's settings, and what is said over them where none is or they could not be read.
     @Published var modSettings: [ModSettingsGroup] = []
     @Published var modSettingsMessage = ""
+    // What each setting's row says under it, by `ModSettingAnswer.key`, until its next change.
+    @Published var modSettingAnswers: [String: ModSettingAnswer] = [:]
+    // The mod whose card is marked for a moment, as `show-settings-of` goes to it.
+    @Published var markedMod: String?
     // What the mods picked last that could not install need, over the list; empty where none does.
     @Published var unmet = ""
     // What is asked before the mods picked install, and the mods it installs.
@@ -53,4 +57,6 @@ final class SettingsBoard: ObservableObject {
     var onRemove: (ModRemoval, Bool) -> Void = { _, _ in }
     // Heard as the person sets a mod's setting: the mod's id, the setting's key and its value, none where unset.
     var onModSetting: (String, String, Value) -> Void = { _, _, _ in }
+    // Heard as the person presses a button a mod set: the mod's id and the button.
+    var onModButton: (String, ModSetting) -> Void = { _, _ in }
 }

@@ -15,4 +15,6 @@ enum ModSettingKind: Equatable {
     case select
     case stepper
     case field
+    // A button a mod set, which runs its value.
+    case button
 }

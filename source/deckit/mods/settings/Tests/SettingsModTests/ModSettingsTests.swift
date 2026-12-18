@@ -11,7 +11,7 @@ import DeckitKit
 
 struct ModSettingsTests {
     // MARK: - Property
-    private let families = ["Menlo", "Monaco"]
+    private let fonts = InstalledFonts(families: ["Helvetica", "Menlo", "Monaco"], monospaced: ["Menlo", "Monaco"])
 
     // MARK: - Public
     @Test
@@ -41,7 +41,7 @@ struct ModSettingsTests {
         ])
         #expect(setting(entry, .string("Courier")).value == .string("Menlo"))
         #expect(setting(entry, .string("Monaco")).value == .string("Monaco"))
-        #expect(setting(entry, .null).options.map(\.label) == families)
+        #expect(setting(entry, .null).options.map(\.label) == ["Default", "Menlo", "Monaco"])
     }
 
     @Test
@@ -78,15 +78,42 @@ struct ModSettingsTests {
                 ])
             ])
         ])
-        let groups = ModSettingsGroup.groups(listed, families: families, textSize: 15)
+        let groups = ModSettingsGroup.groups(listed, fonts: fonts, textSize: 15)
         #expect(groups.map(\.name) == ["Editor"])
         #expect(groups.first?.settings.first?.value == .bool(true))
-        #expect(ModSettingsGroup.groups(nil, families: families, textSize: 15).isEmpty)
+        #expect(ModSettingsGroup.groups(nil, fonts: fonts, textSize: 15).isEmpty)
+    }
+
+    @Test
+    func placesEachButtonAfterTheSettingItNames() {
+        let wrap = setting(.object(["key": .string("wrap"), "type": .string("boolean")]), .bool(true))
+        let given = [
+            Value.object(["button": .string("Reset"), "value": .string("reset")]),
+            .object(["button": .string("Check"), "value": .string("check"), "after": .string("wrap")]),
+            .object(["button": .string(""), "value": .string("none")]),
+            .object(["button": .string("Nothing")])
+        ]
+        let buttons = given.enumerated().compactMap { index, button in ModSetting(button: button, at: index) }
+        let groups = ModSettingsGroup.groups(
+            [ModSettingsGroup(id: "editor", name: "Editor", settings: [wrap])],
+            buttons: ["editor": buttons, "notes": [buttons[0]]],
+            nameOf: { mod in mod == "notes" ? "Notes" : mod }
+        )
+        #expect(groups.map(\.name) == ["Editor", "Notes"])
+        #expect(groups.first?.settings.map(\.label) == ["wrap", "Check", "Reset"])
+        #expect(groups.first?.settings.last?.kind == .button)
+        #expect(groups.first?.settings.last?.value == .string("reset"))
+    }
+
+    @Test
+    func saysARefusalAsTheWebDoes() {
+        #expect(ModSettingAnswer.refused("Too big.").text == "Not changed: Too big.")
+        #expect(ModSettingAnswer.refused("Too big").isFailed)
     }
 
     // MARK: - Private
     private func setting(_ entry: Value, _ value: Value) -> ModSetting {
-        ModSetting(entry: entry, value: value, families: families, textSize: 15)
+        ModSetting(entry: entry, value: value, fonts: fonts, textSize: 15)
     }
 
     private func oneOf(_ values: [String]) -> Value {

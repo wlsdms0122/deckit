@@ -57,7 +57,7 @@ final class Settings: NativeMod {
     }
 
     override func attach(_ shell: ShellHandle, _ deckit: DeckitHandle, _ frameworks: Frameworks) async throws {
-        let screen = SettingsScreen(shell: shell, mods: deckit.mods, services: services)
+        let screen = SettingsScreen(shell: shell, mods: deckit.mods, services: services, buttons: buttons)
         self.screen = screen
         screen.start()
         offs = SettingsService.allCases.map { service in
@@ -85,10 +85,9 @@ final class Settings: NativeMod {
         buttons.set(given, of: mod)
     }
 
-    // The mods with settings are drawn by the Mod Settings section; none is drawn in this window yet.
     private func run(_ command: String, mod: String) async throws {
         guard command == Self.command else { throw SettingsError(message: "Settings has no command \(command)") }
-        guard screen != nil else { throw SettingsError(message: "Settings has no window to open") }
-        throw SettingsError(message: "\(mod) has no settings")
+        guard let screen else { throw SettingsError(message: "Settings has no window to open") }
+        try await screen.showSettingsOf(mod)
     }
 }

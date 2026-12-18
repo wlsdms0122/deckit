@@ -8,13 +8,26 @@
 import SwiftUI
 import DeckitKit
 
-// The Mod Settings section, as the web's: a card per mod that declares a setting, a row per setting with its control
-// by its kind; a number left unset shows Default, and one set is set back by Default.
+// The Mod Settings section, as the web's: a card per mod that declares a setting or sets buttons, a row per setting
+// with its control by its kind and per button; a number left unset shows Default, and one set is set back by Default.
+// What a row's change or button answers is said under it. The card `show-settings-of` goes to is scrolled to and
+// marked for a moment, read as selected.
 struct ModSettingsSectionView: View {
     // MARK: - Property
     @ObservedObject var board: SettingsBoard
+    @Environment(\.shellLook) private var look
 
     var body: some View {
+        ScrollViewReader { proxy in
+            cards
+                .onChange(of: board.markedMod) { _, marked in
+                    guard let marked else { return }
+                    withAnimation { proxy.scrollTo(marked, anchor: .top) }
+                }
+        }
+    }
+
+    private var cards: some View {
         VStack(alignment: .leading, spacing: 6) {
             DeckitText(
                 "Choices each mod offers. A mod declares them; what you choose is kept for it, so an update keeps it."
@@ -27,13 +40,24 @@ struct ModSettingsSectionView: View {
                     .padding(.horizontal, 8)
             }
             ForEach(board.modSettings) { group in
+                let isMarked = board.markedMod == group.id
                 DeckitSection(group.name) {
                     ForEach(group.settings) { setting in
-                        SettingRowView(label: setting.label, hint: setting.hint) {
-                            control(setting, of: group)
+                        VStack(alignment: .leading, spacing: 0) {
+                            SettingRowView(label: setting.kind == .button ? "" : setting.label, hint: setting.hint) {
+                                control(setting, of: group)
+                            }
+                            if let answer = board.modSettingAnswers[ModSettingAnswer.key(group.id, setting.id)] {
+                                DeckitText(answer.text)
+                                    .foregroundStyle((answer.isFailed ? look.token.alertInk : look.token.muted).color)
+                                    .padding(.bottom, 6)
+                            }
                         }
                     }
                 }
+                .background(isMarked ? look.token.selected.color : .clear)
+                .accessibilityAddTraits(isMarked ? .isSelected : [])
+                .id(group.id)
             }
         }
     }
@@ -76,6 +100,8 @@ struct ModSettingsSectionView: View {
                 glyph: { EmptyView() }
             )
             .frame(width: 220)
+        case .button:
+            DeckitButton(setting.label) { board.onModButton(group.id, setting) }
         }
     }
 

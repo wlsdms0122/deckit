@@ -8,12 +8,15 @@
 import DeckitKit
 
 // A mod's setting as its row draws it, from its entry as declared and the value it reads as now, as the web's Mod
-// Settings: its options are its `oneOf`, or for a string the faces its `choices` names; a number with no default may
-// be left unset, stepping from the theme's number its `inherits` names.
+// Settings: its options are its `oneOf`, or for a string Default and the faces its `choices` names; a number with no
+// default may be left unset, stepping from the theme's number its `inherits` names. A button a mod sets by
+// `settings/buttons` is one too, whose value is what the mod's `run` is given.
 struct ModSetting: Identifiable, Equatable {
     // MARK: - Property
     // The kit's lists an entry's `choices` can name.
     private static let lists: Set<String> = ["textFonts", "monospacedFonts"]
+    // The option of a listed face that leaves the face to the theme.
+    private static let defaultFace = ModSettingOption(value: .string("default"), label: "Default")
     // The most characters a setting's choices may have, all labels together, to be drawn side by side.
     private static let segmentedLength = 24
 
@@ -33,16 +36,20 @@ struct ModSetting: Identifiable, Equatable {
     let unit: String
     // The number a number left unset steps from.
     let inherited: Double
+    // The key of the setting a button follows; empty for a setting.
+    let after: String
 
     // MARK: - Initializer
-    // The setting of `entry` read as `value`; `families` are the faces installed, `textSize` the theme's.
-    init(entry: Value, value: Value, families: [String], textSize: Double) {
+    // The setting of `entry` read as `value`; `fonts` are the faces installed, `textSize` the theme's.
+    init(entry: Value, value: Value, fonts: InstalledFonts, textSize: Double) {
         let type = entry.member("type")?.string ?? ""
         let key = entry.member("key")?.string ?? ""
         let choices = entry.member("choices")?.string ?? ""
         let isListed = type == "string" && Self.lists.contains(choices)
         let options = isListed
-            ? families.map { family in ModSettingOption(value: .string(family), label: family) }
+            ? [Self.defaultFace] + (choices == "monospacedFonts" ? fonts.monospaced : fonts.families).map { family in
+                ModSettingOption(value: .string(family), label: family)
+            }
             : Self.options(entry.member("oneOf"))
         let length = options.reduce(0) { length, option in length + option.label.count }
         id = key
@@ -55,6 +62,7 @@ struct ModSetting: Identifiable, Equatable {
         step = entry.member("step")?.number ?? 1
         unit = entry.member("unit")?.string ?? ""
         inherited = entry.member("inherits")?.string == "textSize" ? textSize : minimum ?? 0
+        after = ""
         kind = switch true {
         case type == "boolean": .toggle
         case !isListed && !options.isEmpty && options.count <= 4 && length <= Self.segmentedLength: .segmented
@@ -70,6 +78,25 @@ struct ModSetting: Identifiable, Equatable {
         case .field: value.string.map(Value.string) ?? .string("")
         default: value
         }
+    }
+
+    // The `index`th button `given` of a mod, `{ button, hint, after, value }`; none with no label or no value to run.
+    init?(button given: Value, at index: Int) {
+        guard let button = given.member("button")?.string, !button.isEmpty else { return nil }
+        guard let runs = given.member("value"), runs != .null else { return nil }
+        id = "action\u{0}\(index)"
+        label = button
+        hint = given.member("hint")?.string ?? ""
+        kind = .button
+        options = []
+        value = runs
+        defaultValue = nil
+        minimum = nil
+        maximum = nil
+        step = 1
+        unit = ""
+        inherited = 0
+        after = given.member("after")?.string ?? ""
     }
 
     // MARK: - Public
