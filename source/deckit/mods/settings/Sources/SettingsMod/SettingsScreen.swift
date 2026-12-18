@@ -36,6 +36,7 @@ final class SettingsScreen {
         board.onOpen = { [weak self] mod in self?.readUsage(of: mod) }
         services.onChange = { [weak self] service in
             if service == .keys { self?.drawKeys() }
+            if service == .urls { self?.drawMods() }
         }
     }
 
@@ -76,7 +77,12 @@ final class SettingsScreen {
         Task {
             let list = try? await mods.list()
             let runs = try? await mods.runs()
-            board.mods = ModRow.rows(list, runs: runs, interfaces: try? await mods.interfaces())
+            board.mods = ModRow.rows(
+                list,
+                runs: runs,
+                interfaces: try? await mods.interfaces(),
+                schemes: (try? await urls("list", []))?.member("schemes")
+            )
         }
     }
 
@@ -143,6 +149,14 @@ final class SettingsScreen {
             }
             drawKeys()
         }
+    }
+
+    // The function `name` of `deckit/urls` called with `args`; it fails where it is not connected.
+    private func urls(_ name: String, _ args: [Value]) async throws -> Value {
+        guard case let .function(function)? = services.exports(of: .urls)?.member(name) else {
+            throw SettingsError(message: "The URLs mod is not running")
+        }
+        return try await function.call(args)
     }
 
     // The keymap's function `name` called with `args`; it fails where the keymap is not running.

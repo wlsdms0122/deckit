@@ -71,7 +71,11 @@ struct ModsSectionView: View {
                     .foregroundStyle(.red)
             }
             if isOpen {
-                ModDetailsView(details: mod.details, usage: board.usages[mod.id])
+                ModDetailsView(
+                    details: mod.details,
+                    keys: board.keyboard.shortcuts.filter { shortcut in shortcut.mod?.id == mod.id },
+                    usage: board.usages[mod.id]
+                )
             }
         }
         .padding(.horizontal, 8)

@@ -9,7 +9,8 @@ import Foundation
 import DeckitKit
 
 // What a mod's row shows opened, as the web's details: what it adds, the interfaces it uses, in which mod's window its
-// view is shown, the permissions it asks for and where its files are.
+// view is shown, the permissions it asks for, the schemes it opens, where its files are and why a main process module
+// of it did not start.
 struct ModDetails: Equatable {
     // MARK: - Property
     // The counted entries of what a manifest contributes, each by its interface, its word for one and for many.
@@ -25,23 +26,32 @@ struct ModDetails: Equatable {
     // In which mod's window its view is shown, for a child that names a parent; empty for any other.
     let view: String
     let permissions: [ModPermission]
+    let openings: [ModOpening]
     // Its folder, the home folder said as `~`; empty where it has none.
     let location: String
+    // That a main process module of it did not start; empty where none failed. A main process module starts when the
+    // mod asks for it, so none running is no fault.
+    let failure: String
 
     // MARK: - Initializer
     // The details of `manifest`, a `deckit.mods.list()` entry's `mod`, in `folder`, `summary` its live run's, `uses`
-    // the interfaces it uses.
+    // the interfaces it uses, `openings` the schemes it opens, `mainProcessFailure` why its main process module did not
+    // start, nil where none failed.
     init(
         manifest: Value?,
         folder: String?,
         summary: Value? = nil,
         uses: [ModUse] = [],
+        openings: [ModOpening] = [],
+        mainProcessFailure: String? = nil,
         home: String = NSHomeDirectory()
     ) {
         contributes = Self.contributions(manifest, summary: summary)
         self.uses = uses
         view = Self.viewText(manifest?.member("fields")?.member("view")?.member("parent")?.string, uses: uses)
         permissions = ModPermission.permissions(manifest?.member("permissions"))
+        self.openings = openings
+        failure = mainProcessFailure == nil ? "" : "A main process module did not start"
         location = folder.map { folder in Self.tildified(folder, home: home) } ?? ""
     }
 
