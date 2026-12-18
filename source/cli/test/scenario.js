@@ -689,6 +689,8 @@ async function walk({
             .filter(Boolean)
             .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
     };
+    // Every group read so far by its name, with the names of the options read in it.
+    const playgroundSeen = new Map();
     const playgroundGroups = async () => {
         const groups = [];
         for (const line of await playgroundLines()) {
@@ -697,6 +699,11 @@ async function walk({
                 const selected = /\[[^\]]*\bselected\b/.test(line.states);
                 groups.at(-1).options.push({ name: line.name, selected, ref: line.ref });
             }
+        }
+        for (const { name, options } of groups) {
+            const seen = playgroundSeen.get(name) ?? new Set();
+            for (const option of options) seen.add(option.name);
+            playgroundSeen.set(name, seen);
         }
         return groups;
     };
@@ -716,6 +723,11 @@ async function walk({
     const playgroundSearch = async (text) => {
         if (await playgroundPress('button', 'Clear')) await sleep(200);
         await playgroundPress('textbox');
+        await until(
+            async () =>
+                (await playgroundLines()).some((line) => line.role === 'textbox' && /\bfocused\b/.test(line.states)),
+            2000
+        );
         if (host === 'swift') await local.typed(text);
         else await (await windowOf('playground'))?.type(text);
     };
@@ -728,15 +740,10 @@ async function walk({
     };
     const playgroundAll =
         (await until(async () => (await playgroundGroups()).length && playgroundGroups(), 5000)) || [];
-    check(
-        'the UI Playground opens from its app, its list reading each group of parts, each holding its parts',
-        playgroundAll.length > 1 && playgroundAll.every(({ name, options }) => name && options.length),
-        JSON.stringify(playgroundAll.map(({ name, options }) => `${name} ${options.length}`))
-    );
-    // Every part its catalogue holds, as a seat reads only the rows on the screen: the web catalogue's on Electron, the
-    // native one's on the native host.
+    // Every part its catalogue holds with its group, as a seat reads only the rows on the screen: the web catalogue's
+    // on Electron, the native one's on the native host.
     const playgroundFolder = path.join(__dirname, '..', '..', 'deckit', 'mods', 'playground');
-    const allParts =
+    const catalogue =
         host === 'swift'
             ? [
                   ...fs
@@ -744,9 +751,10 @@ async function walk({
                           path.join(playgroundFolder, 'Sources/PlaygroundMod/PlaygroundCatalogue.swift'),
                           'utf8'
                       )
-                      .matchAll(/^\s*name: "([^"]+)",$/gm),
-              ].map(([, name]) => name)
-            : require(path.join(playgroundFolder, 'src/catalogue/catalogue.js')).PARTS.map(({ name }) => name);
+                      .matchAll(/^\s*name: "([^"]+)",$[\s\S]*?^\s*group: \.(\w+),?$/gm),
+              ].map(([, name, group]) => ({ name, group }))
+            : require(path.join(playgroundFolder, 'src/catalogue/catalogue.js')).PARTS;
+    const allParts = catalogue.map(({ name }) => name);
     const listedFirst = playgroundAll.flatMap(({ options }) => options).length;
     const sought = playgroundAll.at(-1)?.options.at(-1)?.name ?? '';
     await playgroundSearch(sought);
@@ -774,9 +782,25 @@ async function walk({
         await playgroundSearch(name);
         await until(async () => (await playgroundOptions()).some((option) => option.name === name), 3000);
         const shown = await playgroundPick(name);
-        const failed = (await playgroundLines()).find((line) => /could not be drawn/.test(line.name));
-        if (!shown || failed) partsFailing.push(`${name}: ${failed ? failed.name : 'no heading'}`);
+        const read = await playgroundLines();
+        const failed = read.find((line) => /could not be drawn/.test(line.name));
+        const search = read.find((line) => line.role === 'textbox');
+        const heading = read.find((line) => line.role === 'heading')?.name;
+        const missed = `no heading (search${search?.states}, heading "${heading}")`;
+        if (!shown || failed) partsFailing.push(`${name}: ${failed ? failed.name : missed}`);
     }
+    // The list read on the screen at its opening, and over the walk, as each search brings its part's group on the
+    // screen: every group of the catalogue, each holding its parts.
+    const groupsRead = [...playgroundSeen].map(([name, options]) => `${name} ${options.size}`);
+    const partsRead = [...playgroundSeen.values()].flatMap((options) => [...options]);
+    check(
+        'the UI Playground opens from its app, its list reading each group of parts, each holding its parts',
+        playgroundAll.length > 0 &&
+            playgroundAll.every(({ name, options }) => name && options.length) &&
+            playgroundSeen.size === new Set(catalogue.map(({ group }) => group)).size &&
+            allParts.every((name) => partsRead.includes(name)),
+        JSON.stringify({ first: playgroundAll.map(({ name, options }) => `${name} ${options.length}`), groupsRead })
+    );
     check(
         'every part of the UI Playground, picked in turn, shows with no failure notice',
         allParts.length > 20 && partsFailing.length === 0,
