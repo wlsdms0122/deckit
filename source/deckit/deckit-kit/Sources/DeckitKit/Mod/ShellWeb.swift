@@ -1,0 +1,89 @@
+//
+//  ShellWeb.swift
+//  DeckitKit
+//
+//  Created by JSilver on 12/19/26.
+//
+
+import Foundation
+import Deck
+import DeckitWire
+
+// `shell.web`, the mod's web pages: each opened by `web-window` in one of its sessions and held under the id the
+// shell answers, its changes heard on the shell's web channels until it closes or the lifecycle ends.
+@MainActor
+public final class ShellWeb {
+    // MARK: - Property
+    private weak var handle: DeckitHandle?
+    private var pages: [Int: WebPage] = [:]
+
+    // MARK: - Initializer
+    init(_ handle: DeckitHandle?) {
+        self.handle = handle
+    }
+
+    // MARK: - Lifecycle
+    // `web-changed`, `web-found`, `web-asking` and `web-closed`, each `{ id, ... }`, go to the page `id`.
+    func heard(_ channel: String, _ body: JSONValue) {
+        guard case let .object(members) = body, case let .number(number)? = members["id"],
+            let page = pages[Int(number)]
+        else { return }
+        switch channel {
+        case Channels.WebEngine.changed.name:
+            page.changed(members["state"])
+
+        case Channels.WebEngine.found.name:
+            page.found(members)
+
+        case Channels.WebEngine.asking.name:
+            page.asked(members)
+
+        case Channels.WebEngine.closed.name:
+            pages[page.id] = nil
+            page.closed()
+
+        default:
+            break
+        }
+    }
+
+    // What it opened, closed as the lifecycle ends.
+    func end() {
+        let open = pages.values
+        pages = [:]
+        for page in open {
+            try? page.close()
+            page.closed()
+        }
+    }
+
+    // The page `id` held, its calls told through the handle.
+    func adopt(_ id: Int, session: String) -> WebPage {
+        let page = WebPage(id: id, session: session) { [weak self] channel, body in
+            guard let handle = self?.handle else {
+                throw DeckitError.call("ENDED", "the handle's lifecycle has ended")
+            }
+            try handle.tell(channel, body)
+        }
+        pages[id] = page
+
+        return page
+    }
+
+    // MARK: - Public
+    // A page of the mod's session `session` at `url`, or blank for an empty one, titled `title` where it is shown.
+    public func page(session: WebSession, url: String = "", title: String = "") async throws -> WebPage {
+        guard let handle else { throw DeckitError.call("ENDED", "the handle's lifecycle has ended") }
+        let answer = try await handle.ask(
+            Channels.WebEngine.window,
+            ["name": .string(session.name), "url": .string(url), "title": .string(title)]
+        )
+        guard case let .number(id) = answer else {
+            throw DeckitError.call("UNAVAILABLE", "web.page: the shell answered no page")
+        }
+
+        return adopt(Int(id), session: session.name)
+    }
+
+    // MARK: - Private
+}

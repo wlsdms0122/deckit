@@ -23,6 +23,7 @@ public final class ShellHandle {
     public let keys: ShellKeys
     public let fonts: ShellFonts
     public let files: ShellFiles
+    public let web: ShellWeb
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?) {
@@ -36,6 +37,7 @@ public final class ShellHandle {
         keys = ShellKeys(handle)
         fonts = ShellFonts(handle)
         files = ShellFiles(handle)
+        web = ShellWeb(handle)
     }
 
     // MARK: - Lifecycle
@@ -43,6 +45,7 @@ public final class ShellHandle {
         windows.heard(channel, body)
         theme.heard(channel, body)
         keys.heard(channel, body)
+        web.heard(channel, body)
     }
 
     func asked(_ channel: String, _ body: JSONValue) -> JSONValue? {
@@ -58,6 +61,7 @@ public final class ShellHandle {
         spaces.end()
         theme.end()
         keys.end()
+        web.end()
     }
 
     // MARK: - Public
