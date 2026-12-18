@@ -16,13 +16,15 @@ import DeckitWeb
 // `sized` its size in points and its scale; closed with the window, what the holder keeps for it is dropped. The
 // machine's pointer, wheel and keyboard on it, and what a seat puts into it, go to `onInput` in its points with the
 // seat, which answers whether the content took it; a key down it did not take goes to `onUnhandled`. It is read as a
-// page is, by what `onRead` answers a reader's call with.
+// page is, by what `onRead` answers a reader's call with. The files dropped on it from outside the app are kept as
+// `droppedFiles`, as a web page's are, and go to `onInput` as a `drop` with their paths where they were dropped.
 @MainActor
 public final class SurfaceView: OverlaySurface, ReadPage {
     // MARK: - Property
     public var view: NSView { layerView }
     public var inputRegion: [CGRect]?
     public private(set) var isClosed = false
+    public private(set) var droppedFiles: [String] = []
     public var onInput: ((JSONValue, String) async -> Bool)?
     public var onUnhandled: ((NSEvent) -> Void)?
     public var onRead: ((String) async -> JSONValue?)?
@@ -63,6 +65,7 @@ public final class SurfaceView: OverlaySurface, ReadPage {
             sized(size, scale)
         }
         layerView.onInput = { [weak self] event in self?.take(event, seat: Desktop.local) }
+        layerView.onDrop = { [weak self] files, point in self?.drop(files.map(\.path), at: point) }
         carrier?.watch(id) { [weak self] in self?.show() }
         show()
     }
@@ -70,6 +73,18 @@ public final class SurfaceView: OverlaySurface, ReadPage {
     // MARK: - Public
     public func picture() async -> CGImage? {
         carrier?.picture(of: id, size: layerView.bounds.size, scale: layerView.window?.backingScaleFactor ?? 2)
+    }
+
+    // The files at `paths` dropped at `point` from outside the app, kept and told the content.
+    public func drop(_ paths: [String], at point: CGPoint) {
+        droppedFiles = paths
+        let told: JSONValue = .object([
+            "type": .string("drop"),
+            "x": .number(Double(point.x)),
+            "y": .number(Double(point.y)),
+            "files": .array(paths.map(JSONValue.string))
+        ])
+        send(told, seat: Desktop.local, key: nil)
     }
 
     // `put`, put by `seat`, as the machine's would be: each key down made is handed to `putting` first.

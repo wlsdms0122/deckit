@@ -7,6 +7,7 @@
 
 import AppKit
 import IOSurface
+import Deck
 import DeckitWeb
 import Testing
 @testable import DeckitShell
@@ -74,6 +75,28 @@ struct SurfaceViewTests {
 
         // Then
         #expect(numbers == [0, 1, 2, 2])
+    }
+
+    @Test("files dropped on a surface view are kept as its dropped files and told its content as a drop")
+    func dropTellsContent() async throws {
+        // Given
+        let surface = SurfaceView(id: 4, carrier: nil) { _, _ in }
+        var heard: [JSONValue] = []
+        surface.onInput = { told, _ in
+            heard.append(told)
+            return true
+        }
+        // When
+        surface.drop(["/Users/one/a.txt", "/Users/one/b.png"], at: CGPoint(x: 12, y: 30))
+        for _ in 0..<20 where heard.isEmpty { await Task.yield() }
+        // Then
+        #expect(surface.view.registeredDraggedTypes.contains(.fileURL))
+        #expect(surface.droppedFiles == ["/Users/one/a.txt", "/Users/one/b.png"])
+        let told = try #require(heard.first)
+        #expect(told["type"] == .string("drop"))
+        #expect(told["x"] == .number(12))
+        #expect(told["y"] == .number(30))
+        #expect(told["files"] == .array([.string("/Users/one/a.txt"), .string("/Users/one/b.png")]))
     }
 
     @Test("a press its content answers on a drag region moves the window by the drag from it, until let go")
