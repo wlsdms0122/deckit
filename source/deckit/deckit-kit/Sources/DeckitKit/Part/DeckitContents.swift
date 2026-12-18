@@ -9,10 +9,10 @@ import SwiftUI
 
 // A split view with a table of contents, as the web's settings sidebar draws one: a `navigation` named `name` holding
 // a `listbox` of an `option` for each section, beside a scroller of each section's view. An option pressed, or Up,
-// Down, Home and End in the list, scrolls its section to the top. An option takes its press as it goes down, in a key
-// window or not, and gives the list the focus: a button in the focusable list loses its press to the focus in a key
-// window. The section scrolled to the top, or the last one at the very bottom, marks its option `selected` and sets
-// `current`.
+// Down, Home and End in the list, scrolls its section to the top at once: an animated scroll does not move in a
+// window on no screen. An option takes its press as it goes down, in a key window or not, and gives the list the
+// focus: a button in the focusable list loses its press to the focus in a key window. The section scrolled to the
+// top, or the last one at the very bottom, marks its option `selected` and sets `current`.
 public struct DeckitContents<Detail: View>: View {
     // MARK: - Property
     @Binding private var current: String
@@ -149,9 +149,7 @@ public struct DeckitContents<Detail: View>: View {
         current = section.id
         if let top = tops[section.id], abs(top) < 1 { return }
         gliding = section.id
-        withAnimation(DeckitToken.move.animation) {
-            proxy.scrollTo(section.id, anchor: .top)
-        }
+        proxy.scrollTo(section.id, anchor: .top)
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1_500))
             guard gliding == section.id else { return }

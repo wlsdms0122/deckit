@@ -186,6 +186,37 @@ struct FormPressTests {
         #expect(current == "about")
     }
 
+    @Test("an option pressed in a window on no screen scrolls its section to the top at once")
+    func contentsScrolls() throws {
+        var current = "general"
+        let sections = ["General", "Keyboard", "Mods", "About"].map { title in
+            ContentsSection(id: title.lowercased(), title: title, glyph: "gear")
+        }
+        let surface = Self.hosted(
+            DeckitContents(
+                sections: sections,
+                current: Binding(get: { current }, set: { current = $0 }),
+                sidebarWidth: 100
+            ) { section in
+                Color.clear
+                    .frame(height: 150)
+                    .read(role: "group", name: section.title)
+            }
+            .frame(height: 160)
+        )
+        let groups = { Self.lines(surface).filter { Self.member($0, "role") == .string("group") } }
+        #expect(groups().map { Self.member($0, "name") }.contains(.string("General")))
+
+        try Self.press("option", "Mods", in: surface)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.8))
+        surface.hosting.layoutSubtreeIfNeeded()
+
+        #expect(current == "mods")
+        let names = groups().map { Self.member($0, "name") }
+        #expect(names.first == .string("Mods"))
+        #expect(!names.contains(.string("General")))
+    }
+
     @Test("the list's arrows move by one within its items, Home and End to its ends")
     func contentsKeysMove() {
         typealias Contents = DeckitContents<EmptyView>
