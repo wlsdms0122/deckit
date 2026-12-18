@@ -2900,8 +2900,16 @@ async function walk({
             if (at < 0) return null;
             const after = lines.slice(at + 1);
             const end = after.findIndex((line) => line.role !== 'button');
+            // A text a seat cuts with `…` is read whole from its alert's node.
+            const alert = lines[at - 1];
+            const whole =
+                lines[at].name.endsWith('…') && alert?.ref
+                    ? seatLines(settingsSeat.as('read', 'node', alert.ref)).find(
+                          (line) => line.role === 'text' && line.name.startsWith('Could not install ')
+                      )?.name
+                    : undefined;
             return {
-                text: lines[at].name,
+                text: whole ?? lines[at].name,
                 role: lines[at - 1]?.role,
                 buttons: after.slice(0, end < 0 ? after.length : end).map((line) => line.name),
             };
