@@ -1871,17 +1871,64 @@ async function walk({
         // On the native host a row opened by its button shows its details: what it contributes, and where its files are.
         if (!settings) {
             const opened = await settingsRowPress('Editor', 'Show details');
-            const editorRow = async () => {
-                return settingsRow(await settingsLines(), 'Editor').map(({ name }) => name);
-            };
+            const rowNames = async (name) => (await settingsRowWhole(name)).map(({ name: lineName }) => lineName);
             const shows = (names) => ['Contributes', 'Location'].every((word) => names.includes(word));
-            await until(async () => shows(await editorRow()), 3000);
-            const names = await editorRow();
+            const names =
+                (await until(async () => {
+                    const read = await rowNames('Editor');
+                    return shows(read) && read;
+                }, 3000)) || (await rowNames('Editor'));
             const contributes = names[names.indexOf('Contributes') + 1] ?? '';
             check(
                 "a mod's row opened shows what it contributes and where its files are",
                 opened && shows(names) && /\d+ commands?/.test(contributes),
                 names.join(' | ').slice(0, 200)
+            );
+            // The lines of the part titled `title` of an opened row's `names`, up to the next part's title.
+            const titles = ['Contributes', 'Interfaces', 'View', 'Permissions', 'Opens', 'Keys', 'Location'];
+            const partOf = (read, title) => {
+                const at = read.indexOf(title);
+                const rest = at < 0 ? [] : read.slice(at + 1);
+                const end = rest.findIndex((line) => titles.includes(line));
+                return rest.slice(0, end < 0 ? rest.length : end);
+            };
+            const interfaces = partOf(names, 'Interfaces');
+            check(
+                "a mod's row opened shows each interface it uses, at its major, with its owner",
+                ['deckit/configuration v1 · Configuration', 'deckit/urls v1 · ', 'switcher/actions v1 · '].every(
+                    (start) => interfaces.some((line) => line.startsWith(start))
+                ),
+                interfaces.join(' | ').slice(0, 200)
+            );
+            const opens = partOf(names, 'Opens');
+            check(
+                "a mod's row opened shows each scheme it opens and where it stands in its turn",
+                opens.some((line) => /^File · (offered \w+|opens outside the app)$/.test(line)),
+                opens.join(' | ').slice(0, 200)
+            );
+            // Another mod's row, opened and read whole, then closed again.
+            const otherRow = async (name) => {
+                const pressed = await settingsRowPress(name, 'Show details');
+                const read =
+                    (await until(async () => {
+                        const found = await rowNames(name);
+                        return found.includes('Location') && found;
+                    }, 3000)) || (await rowNames(name));
+                await settingsRowPress(name, 'Hide details');
+                return pressed ? read : [];
+            };
+            const child = await otherRow('Region Child');
+            check(
+                "a child's row opened shows in which mod's window its view is",
+                partOf(child, 'View').includes('Shown in Region Parent'),
+                child.join(' | ').slice(0, 200)
+            );
+            const keyed = await otherRow('Keys User');
+            const keys = partOf(keyed, 'Keys');
+            check(
+                "a mod's row opened shows its shortcuts, each key before the command it runs",
+                keys.indexOf('Mark') > 0 && !['', 'None'].includes(keys[keys.indexOf('Mark') - 1]),
+                keyed.join(' | ').slice(0, 200)
             );
         }
         notYet = '';
