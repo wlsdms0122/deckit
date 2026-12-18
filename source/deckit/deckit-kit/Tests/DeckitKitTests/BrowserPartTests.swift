@@ -162,6 +162,27 @@ struct BrowserPartTests {
         #expect(DeckitFindBar.count(text: "kit", active: 2, matches: 3) == "2/3")
     }
 
+    @Test("a popover reads as the page's dialog under its anchor while it is open, and is gone while it is not")
+    func popoverReads() throws {
+        let popover = { (isOpen: Bool) in
+            VStack(alignment: .leading) {
+                DeckitButton("Downloads") {}
+                    .deckitPopover(isPresented: .constant(isOpen), name: "Downloads") {
+                        Text("Nothing downloaded")
+                    }
+                Spacer()
+            }
+            .frame(height: 300)
+            .modifier(PresentationLayer(open: OpenPresentations()))
+        }
+        let named = { (lines: [JSONValue]) in
+            lines.map { [Self.member($0, "role"), Self.member($0, "name")] }
+        }
+        let dialog: [JSONValue?] = [.string("dialog"), .string("Downloads")]
+        #expect(try named(Self.lines(popover(true))).contains(dialog))
+        #expect(try !named(Self.lines(popover(false))).contains(dialog))
+    }
+
     // MARK: - Private
     private static func lines(_ root: some View) throws -> [JSONValue] {
         let reading = SurfaceReading(size: { CGSize(width: 700, height: 600) }) { _, _ in }

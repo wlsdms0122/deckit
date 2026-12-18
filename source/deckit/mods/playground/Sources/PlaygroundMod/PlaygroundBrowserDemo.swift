@@ -9,7 +9,7 @@ import SwiftUI
 import DeckitKit
 
 // The parts the Browser lays, live: a split view with its tabs in a tree, an address field with its
-// candidates and a find bar.
+// candidates, a find bar and a popover.
 struct PlaygroundBrowserDemo: View {
     // MARK: - Property
     private static let tabs = [
@@ -39,6 +39,7 @@ struct PlaygroundBrowserDemo: View {
     @State private var sought = ""
     @State private var matchesCase = false
     @State private var shown = 0
+    @State private var isPopoverOpen = false
     @State private var told = ""
     @Environment(\.shellLook) private var look
 
@@ -49,6 +50,7 @@ struct PlaygroundBrowserDemo: View {
             case "tree": tree
             case "combobox": combobox
             case "find-bar": findBar
+            case "popover": popover
             default: EmptyView()
             }
             if !told.isEmpty {
@@ -121,6 +123,20 @@ struct PlaygroundBrowserDemo: View {
             .frame(maxWidth: 420)
             Text(Self.words.joined(separator: " "))
                 .foregroundStyle(look.token.muted.color)
+        }
+    }
+
+    private var popover: some View {
+        PlaygroundBox("A card of downloads under its button") {
+            DeckitButton("Downloads") { isPopoverOpen.toggle() }
+                .deckitPopover(isPresented: $isPopoverOpen, name: "Downloads") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        DeckitText("Downloads")
+                        Text("Nothing downloaded yet")
+                            .foregroundStyle(look.token.muted.color)
+                    }
+                    .frame(width: 220, alignment: .leading)
+                }
         }
     }
 

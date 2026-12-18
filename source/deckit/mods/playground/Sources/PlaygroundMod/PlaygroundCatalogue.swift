@@ -367,6 +367,14 @@ enum PlaygroundCatalogue {
             kitType: "DeckitFindBar",
             group: .browser,
             keywords: ["search", "match", "count", "find in page"]
+        ),
+        PlaygroundPart(
+            "popover",
+            name: "Popover",
+            line: "A card under its anchor, put away by a press outside it or Escape.",
+            kitType: "deckitPopover",
+            group: .browser,
+            keywords: ["dialog", "card", "downloads", "anchor"]
         )
     ]
 
