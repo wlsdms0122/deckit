@@ -2791,9 +2791,13 @@ async function walk({
                     : settingsSaid(/^Drop to install mods$/),
             1000
         );
-        // On the native host what the settings reader reads as text, for a check that fails.
-        const textsRead = async () =>
-            settings ? [] : (await settingsLines()).filter((line) => line.role === 'text').map(({ name }) => name);
+        // On the native host how many texts the settings reader reads, then those of drops and refusals, for a check
+        // that fails.
+        const textsRead = async () => {
+            if (settings) return [];
+            const texts = (await settingsLines()).filter((line) => line.role === 'text').map(({ name }) => name);
+            return [texts.length, ...texts.filter((name) => /drop|mod folder|could not/i.test(name))];
+        };
         check(
             'files dragged over the Mods section show where they install',
             covered,
@@ -2858,8 +2862,12 @@ async function walk({
             settings
                 ? settingsOverlay?.evaluate(`document.querySelectorAll('.deckit-toast').length`)
                 : (await settingsLines()).filter((line) => line.role === 'alert').length;
+        // A toast's own Close, after its alert: the window's title bar has one too.
         for (let left = await toastsLeft(); !settings && left > 0; left = await toastsLeft()) {
-            const close = (await settingsLines()).find((line) => line.role === 'button' && line.name === 'Close');
+            const lines = await settingsLines();
+            const close = lines
+                .slice(lines.findIndex((line) => line.role === 'alert') + 1)
+                .find((line) => line.role === 'button' && line.name === 'Close');
             if (!(await settingsPress(close))) break;
             if (!(await until(async () => (await toastsLeft()) < left, 2000))) break;
         }
