@@ -18,6 +18,7 @@ public final class ShellKeys {
     private weak var handle: DeckitHandle?
     private var recorders: [Int: (Keystroke) -> Void] = [:] // the id a recording is asked under -> its listener
     private var lastRecording = 0
+    private var ended: (() -> Void)? // told as the next recording ends the one now
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle?) {
@@ -36,6 +37,7 @@ public final class ShellKeys {
     // What it records, let go as the lifecycle ends.
     func end() {
         recorders = [:]
+        ended = nil
     }
 
     // MARK: - Public
@@ -61,14 +63,18 @@ public final class ShellKeys {
     }
 
     // `listener` hears each key pressed in the mod's windows, taken from them, until the `Off` it gives is called, the
-    // next recording starts or the lifecycle ends.
-    public func record(_ listener: @escaping (Keystroke) -> Void) throws -> Off {
+    // next recording starts or the lifecycle ends; `ended` is told as the next recording ends it.
+    public func record(_ listener: @escaping (Keystroke) -> Void, ended: (() -> Void)? = nil) throws -> Off {
         lastRecording += 1
         let id = lastRecording
+        let replaced = recorders.isEmpty ? nil : self.ended
         recorders = [id: listener]
+        self.ended = ended
+        replaced?()
         try handle?.tell(Channels.ShellKey.record, ["id": .number(Double(id))])
         return Off { [weak self] in
             guard self?.recorders.removeValue(forKey: id) != nil else { return }
+            self?.ended = nil
             try? self?.handle?.tell(Channels.ShellKey.stopRecording, ["id": .number(Double(id))])
         }
     }

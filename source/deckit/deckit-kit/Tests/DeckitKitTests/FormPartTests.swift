@@ -28,7 +28,7 @@ struct FormPartTests {
             DeckitKeyRecorder(
                 "Open Switcher",
                 keystroke: Keystroke(code: "KeyK", meta: true, shift: true),
-                record: { _ in Off {} },
+                record: { _, _ in Off {} },
                 recorded: { _ in }
             )
             DeckitChip("Beta") {}

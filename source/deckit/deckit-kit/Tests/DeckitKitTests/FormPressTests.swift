@@ -1,0 +1,206 @@
+//
+//  FormPressTests.swift
+//  DeckitKitTests
+//
+//  Created by JSilver on 12/18/26.
+//
+
+import AppKit
+import SwiftUI
+import Testing
+import Deck
+import DeckitWire
+@testable import DeckitKit
+
+// The form parts pressed and keyed as a seat presses and keys them, in a window ordered in away from every screen and
+// never made key: each part pressed where the seat reads it.
+@Suite("Form press")
+@MainActor
+struct FormPressTests {
+    // MARK: - Public
+    @Test("a select opened reads its choices as ui.select's do, a listbox of options, the chosen one selected")
+    func selectOpensListbox() throws {
+        let choices = [PartChoice("small", label: "Small"), PartChoice("large", label: "Large")]
+        let surface = Self.hosted(DeckitSelect(selection: .constant("large"), label: "Size", choices: choices))
+        defer { surface.window.close() }
+
+        try Self.press("combobox", "Size", in: surface)
+
+        let read = Self.lines(surface).map { [Self.member($0, "role"), Self.member($0, "name")] }
+        #expect(read.contains([.string("listbox"), .string("Size")]))
+        #expect(read.contains([.string("option"), .string("Small")]))
+        #expect(!read.contains { $0.first == .string("menuitem") || $0.first == .string("menu") })
+        let selected = Self.lines(surface).filter { Self.member($0, "states") == .array([.string("selected")]) }
+        #expect(selected.map { Self.member($0, "name") } == [.string("Large")])
+    }
+
+    @Test("a toggle pressed flips and tells its change; a disabled one does not")
+    func togglePressed() throws {
+        var told: [Bool] = []
+        var isOn = false
+        let binding = Binding(get: { isOn }) { turned in
+            isOn = turned
+            told.append(turned)
+        }
+        let surface = Self.hosted(
+            VStack(alignment: .leading) {
+                DeckitToggle(isOn: binding, label: "Sync")
+                DeckitToggle(isOn: binding, label: "Locked", isEnabled: false)
+            }
+        )
+        defer { surface.window.close() }
+
+        try Self.press("switch", "Sync", in: surface)
+        try Self.press("switch", "Sync", in: surface)
+        try Self.press("switch", "Locked", in: surface)
+
+        #expect(told == [true, false])
+    }
+
+    @Test("a segment pressed is chosen and read checked")
+    func segmentPressed() throws {
+        var width = "small"
+        let choices = [PartChoice("small", label: "Small"), PartChoice("large", label: "Large")]
+        let surface = Self.hosted(
+            DeckitSegmented(
+                selection: Binding(get: { width }, set: { width = $0 }),
+                label: "Width",
+                choices: choices
+            )
+        )
+        defer { surface.window.close() }
+
+        try Self.press("radio", "Large", in: surface)
+
+        #expect(width == "large")
+    }
+
+    @Test("a stepper's buttons step within its range")
+    func stepperSteps() throws {
+        var size = 23.0
+        let surface = Self.hosted(
+            DeckitStepper(value: Binding(get: { size }, set: { size = $0 }), label: "Text size", range: 9...24)
+        )
+        defer { surface.window.close() }
+        let field = try Self.place("spinbutton", "Text size", in: surface)
+
+        Self.press(at: CGPoint(x: field.maxX + 8, y: field.midY), in: surface)
+        Self.press(at: CGPoint(x: field.maxX + 8, y: field.midY), in: surface)
+        #expect(size == 24)
+
+        Self.press(at: CGPoint(x: field.minX - 8, y: field.midY), in: surface)
+        #expect(size == 23)
+    }
+
+    @Test("a key cell records a chord, Escape stops it untold, Delete clears, the next recording ends it")
+    func keyCellRecords() throws {
+        let keys = ShellKeys(nil)
+        var told: [Keystroke?] = []
+        let surface = Self.hosted(
+            VStack(alignment: .leading) {
+                DeckitKeyRecorder("Open", keystroke: nil, keys: keys) { told.append($0) }
+                DeckitKeyRecorder("Close", keystroke: nil, keys: keys) { told.append($0) }
+            }
+        )
+        defer { surface.window.close() }
+        let heard = { (id: Int, code: String, meta: Bool) in
+            keys.heard(
+                Channels.ShellKey.recorded.name,
+                .object([
+                    "id": .number(Double(id)),
+                    "keystroke": .object(["code": .string(code), "meta": .bool(meta)])
+                ])
+            )
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+
+        try Self.press("button", "Open", in: surface)
+        heard(1, "MetaLeft", true)
+        #expect(try Self.states("button", "Open", in: surface).contains(.string("pressed")))
+        heard(1, "KeyK", true)
+        try Self.press("button", "Open", in: surface)
+        heard(2, "Escape", false)
+        try Self.press("button", "Open", in: surface)
+        heard(3, "Backspace", false)
+        try Self.press("button", "Open", in: surface)
+        try Self.press("button", "Close", in: surface)
+
+        #expect(told == [Keystroke(code: "KeyK", meta: true), nil])
+        #expect(try Self.states("button", "Open", in: surface).contains(.string("not pressed")))
+        #expect(try Self.states("button", "Close", in: surface).contains(.string("pressed")))
+    }
+
+    // MARK: - Private
+    private static func hosted(_ root: some View) -> HostedSurface {
+        let surface = HostedSurface(
+            root
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(20)
+                .modifier(PresentationLayer(open: OpenPresentations()))
+        )
+        surface.window.setContentSize(CGSize(width: 280, height: 200))
+        surface.window.orderFrontRegardless()
+        surface.hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        return surface
+    }
+
+    // The part read as `role` named `name` pressed at its middle.
+    private static func press(_ role: String, _ name: String, in surface: HostedSurface) throws {
+        let rect = try place(role, name, in: surface)
+        press(at: CGPoint(x: rect.midX, y: rect.midY), in: surface)
+    }
+
+    // Where the part read as `role` named `name` lies, in the surface's points from its top left.
+    private static func place(_ role: String, _ name: String, in surface: HostedSurface) throws -> CGRect {
+        guard case let .number(number)? = member(try line(role, name, in: surface), "number") else { return .zero }
+        let answer = surface.reading.answer("place(\"\(surface.reading.key)\", \(Int(number)))")
+        guard case let .object(rect)? = member(answer, "rect"),
+              case let .number(x)? = rect["x"], case let .number(y)? = rect["y"],
+              case let .number(width)? = rect["width"], case let .number(height)? = rect["height"]
+        else { return .zero }
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    private static func states(_ role: String, _ name: String, in surface: HostedSurface) throws -> [JSONValue] {
+        guard case let .array(states)? = member(try line(role, name, in: surface), "states") else { return [] }
+        return states
+    }
+
+    private static func line(_ role: String, _ name: String, in surface: HostedSurface) throws -> JSONValue {
+        try #require(
+            lines(surface).first { member($0, "role") == .string(role) && member($0, "name") == .string(name) }
+        )
+    }
+
+    private static func press(at point: CGPoint, in surface: HostedSurface) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(
+                with: type,
+                location: CGPoint(x: point.x, y: surface.hosting.bounds.height - point.y),
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: surface.window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: type == .leftMouseDown ? 1 : 0
+            ) else { continue }
+            surface.window.sendEvent(event)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        surface.hosting.layoutSubtreeIfNeeded()
+    }
+
+    private static func lines(_ surface: HostedSurface) -> [JSONValue] {
+        guard case let .object(outline)? = surface.reading.answer("outline({})"),
+              case let .array(lines)? = outline["lines"]
+        else { return [] }
+        return lines
+    }
+
+    private static func member(_ value: JSONValue?, _ name: JSONName) -> JSONValue? {
+        guard case let .object(members)? = value else { return nil }
+        return members[name]
+    }
+}

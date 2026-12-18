@@ -7,9 +7,9 @@
 
 import SwiftUI
 
-// A select, as `ui.select` draws one: a button showing the chosen choice's label that opens a menu of `choices` under
+// A select, as `ui.select` draws one: a button showing the chosen choice's label that opens a list of `choices` under
 // it, the chosen one checked; a pick sets `selection`. It is read as a `combobox` named by `label`, `expanded` or
-// `not expanded`, with the chosen label as its value.
+// `not expanded`, with the chosen label as its value; open, its list reads as a `listbox` of `option`s.
 public struct DeckitSelect<Choice: Hashable>: View {
     // MARK: - Property
     @Environment(\.shellLook) private var look
@@ -50,7 +50,7 @@ public struct DeckitSelect<Choice: Hashable>: View {
                 Presentation(
                     id: id,
                     anchor: anchor,
-                    content: AnyView(MenuList(name: label, items: items) { item in
+                    content: AnyView(MenuList(name: label, items: items, isListbox: true) { item in
                         isOpen = false
                         item.run()
                     }),

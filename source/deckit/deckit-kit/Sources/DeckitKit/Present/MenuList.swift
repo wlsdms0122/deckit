@@ -9,11 +9,13 @@ import SwiftUI
 
 // The rows of an open menu named `name`, each 28 points tall, as wide as its widest label. Where a row is checked, each
 // row keeps room for the check before its label, and the checked one reads `checked`. A row is chosen as the primary
-// button goes down on it, a seat's press and a first press into a window that is not key among them.
+// button goes down on it, a seat's press and a first press into a window that is not key among them. As a select's
+// popup (`isListbox`) it is read as `ui.select`'s is, a `listbox` of `option`s with the checked one `selected`.
 struct MenuList: View {
     // MARK: - Property
     let name: String
     let items: [MenuItem]
+    var isListbox = false
     let choose: (MenuItem) -> Void
 
     private var isMarked: Bool {
@@ -41,7 +43,11 @@ struct MenuList: View {
                         choose(item)
                     }
                 )
-                .read(role: "menuitem", name: item.label, states: item.isChecked ? ["checked"] : [])
+                .read(
+                    role: isListbox ? "option" : "menuitem",
+                    name: item.label,
+                    states: item.isChecked ? [isListbox ? "selected" : "checked"] : []
+                )
             }
         }
         .frame(minWidth: 120)
@@ -52,6 +58,6 @@ struct MenuList: View {
                 .fill(.background)
                 .shadow(radius: 4)
         )
-        .read(role: "menu", name: name)
+        .read(role: isListbox ? "listbox" : "menu", name: name)
     }
 }

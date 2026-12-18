@@ -29,7 +29,7 @@ public struct DeckitStepper: View {
                 .font(DeckitToken.body.font)
                 .foregroundStyle(token.text.color)
                 .frame(width: 48)
-                .onSubmit { commit(Self.number(text, unit: unit) ?? value) }
+                .onSubmit { commit(typed) }
                 .read(role: "spinbutton", name: label, value: shown)
             stepButton("plus", title: "Increase") { commit(value + step) }
         }
@@ -65,6 +65,10 @@ public struct DeckitStepper: View {
     // MARK: - Private
     private var shown: String {
         Self.words(value) + unit
+    }
+
+    private var typed: Double {
+        Self.number(text, unit: unit) ?? value
     }
 
     private func commit(_ number: Double) {
