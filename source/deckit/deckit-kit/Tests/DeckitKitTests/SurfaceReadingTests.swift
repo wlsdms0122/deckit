@@ -226,6 +226,21 @@ struct SurfaceReadingTests {
         #expect(lines.map { Self.member($0, "states") == nil } == [false, true, false, true, true])
     }
 
+    @Test("a part its content laid as the read came is read, numbered in reading order")
+    func readsWhatWasLaidAsItCame() throws {
+        let board = NamesBoard(["Alpha"])
+        let surface = HostedSurface(NamesRow(board: board))
+        let window = surface.window
+        let reading = surface.reading
+        surface.hosting.layoutSubtreeIfNeeded()
+        defer { window.close() }
+        board.names = ["Beta", "Alpha"]
+        let outline = try #require(reading.answer("outline({})"))
+        let lines = try #require(Self.items(Self.member(outline, "lines")))
+        #expect(lines.map { Self.member($0, "name") } == ["Bar", "Beta", "Alpha"].map(JSONValue.string))
+        #expect(lines.map { Self.member($0, "number") } == [1, 2, 3].map(JSONValue.number))
+    }
+
     @Test("a pressed row holds the focus and reads focused, and Return presses it again")
     func readsPressedRowFocus() throws {
         var presses = 0

@@ -64,8 +64,10 @@ final class SurfaceReading {
         sealed(key, count)
     }
 
-    // What the reader answers `call`, the text of one of its calls; nil for a call it has not.
+    // What the reader answers `call`, the text of one of its calls; nil for a call it has not. What the content
+    // changed before the call is laid first, so the call reads it.
     func answer(_ call: String) -> JSONValue? {
+        view?.layoutSubtreeIfNeeded()
         settle()
         guard let open = call.firstIndex(of: "("), call.hasSuffix(")") else { return nil }
         let inner = call[call.index(after: open) ..< call.index(before: call.endIndex)]
