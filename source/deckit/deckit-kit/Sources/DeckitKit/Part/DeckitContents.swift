@@ -9,8 +9,10 @@ import SwiftUI
 
 // A split view with a table of contents, as the web's settings sidebar draws one: a `navigation` named `name` holding
 // a `listbox` of an `option` for each section, beside a scroller of each section's view. An option pressed, or Up,
-// Down, Home and End in the list, scrolls its section to the top; the section scrolled to the top, or the last one at
-// the very bottom, marks its option `selected` and sets `current`.
+// Down, Home and End in the list, scrolls its section to the top. An option takes its press as it goes down, in a key
+// window or not, and gives the list the focus: a button in the focusable list loses its press to the focus in a key
+// window. The section scrolled to the top, or the last one at the very bottom, marks its option `selected` and sets
+// `current`.
 public struct DeckitContents<Detail: View>: View {
     // MARK: - Property
     @Binding private var current: String
@@ -18,6 +20,7 @@ public struct DeckitContents<Detail: View>: View {
     @State private var end: CGFloat = 0
     @State private var height: CGFloat = 0
     @State private var gliding: String?
+    @FocusState private var isFocused: Bool
     private let sections: [ContentsSection]
     private let name: String
     private let sidebarWidth: CGFloat
@@ -106,17 +109,19 @@ public struct DeckitContents<Detail: View>: View {
         VStack(alignment: .leading, spacing: 1) {
             ForEach(sections) { section in
                 let isCurrent = section.id == current
-                Button {
-                    go(section, proxy)
-                } label: {
-                    DeckitRow(section.title, active: isCurrent) {
-                        Image(systemName: DeckitIcon.symbols[section.glyph] ?? "circle")
-                            .frame(width: 16)
-                    }
-                    .contentShape(Rectangle())
+                DeckitRow(section.title, active: isCurrent) {
+                    Image(systemName: DeckitIcon.symbols[section.glyph] ?? "circle")
+                        .frame(width: 16)
                 }
-                .buttonStyle(.plain)
+                .contentShape(Rectangle())
                 .read(role: "option", name: section.title, states: isCurrent ? ["selected"] : [])
+                .overlay {
+                    PressTracker { phase, _ in
+                        guard phase == .down else { return }
+                        isFocused = true
+                        go(section, proxy)
+                    }
+                }
             }
         }
         .read(role: "listbox", name: "")
@@ -124,6 +129,7 @@ public struct DeckitContents<Detail: View>: View {
         .padding(.top, 10)
         .padding(.horizontal, 8)
         .focusable()
+        .focused($isFocused)
         .focusEffectDisabled()
         .onKeyPress(keys: [.upArrow, .downArrow, .home, .end]) { press in
             let index = sections.firstIndex { $0.id == current } ?? 0

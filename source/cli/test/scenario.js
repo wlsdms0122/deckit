@@ -1750,7 +1750,7 @@ async function walk({
             await local.pressAt({ x: +x + Math.round(width / 2), y: +y + Math.round(height / 2) });
             return true;
         };
-        // The section `name` gone to by its option in the sidebar, and the lines read then, once its group is read.
+        // The section `name` gone to by its option in the sidebar, and the lines read then, once its option is selected.
         // The web page lays every section on one scrolled page and its checks scroll to what they read, so there it is
         // not pressed: a press scrolls the page from under the checks that follow.
         const notDrawn = 'This section is not drawn in this window yet.';
@@ -1759,7 +1759,10 @@ async function walk({
             const option = (await settingsLines()).find((line) => line.role === 'option' && line.name === name);
             await settingsPress(option);
             await until(
-                async () => (await settingsLines()).some((line) => line.role === 'group' && line.name === name),
+                async () =>
+                    (await settingsLines()).some(
+                        (line) => line.role === 'option' && line.name === name && /\bselected\b/.test(line.states)
+                    ),
                 3000
             );
             const lines = await settingsLines();

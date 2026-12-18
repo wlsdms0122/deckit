@@ -149,7 +149,7 @@ struct FormPressTests {
         #expect(try Self.states("button", "Close", in: surface).contains(.string("pressed")))
     }
 
-    @Test("a table of contents reads as a listbox of sections; an option pressed scrolls to its section and marks it")
+    @Test("a table of contents reads as a listbox of sections; an option pressed goes to its section, takes the keys")
     func contentsGoes() throws {
         var current = "general"
         let sections = ["General", "Keyboard", "Mods", "About"].map { title in
@@ -180,6 +180,10 @@ struct FormPressTests {
         #expect(current == "mods")
         #expect(try Self.states("option", "Mods", in: surface).contains(.string("selected")))
         #expect(try !Self.states("option", "General", in: surface).contains(.string("selected")))
+        Self.key(125, "\u{F701}", in: surface)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+
+        #expect(current == "about")
     }
 
     @Test("the list's arrows move by one within its items, Home and End to its ends")
