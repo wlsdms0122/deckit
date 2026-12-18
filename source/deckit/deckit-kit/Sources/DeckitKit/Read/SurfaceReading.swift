@@ -307,8 +307,10 @@ final class SurfaceReading {
         return parts.first { $0.number == Int(number) }
     }
 
+    // Whether `part` is in its window and in what the scrollers holding it show.
     private func shown(_ part: ReadPart) -> Bool {
-        part.frame.intersects(CGRect(origin: .zero, size: size()))
+        let window = CGRect(origin: .zero, size: size())
+        return part.frame.intersects(part.clip.map { $0.intersection(window) } ?? window)
     }
 
     // The lines of the parts held in the part numbered `holder`, or of every part where it is nil, at depths from

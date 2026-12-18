@@ -17,6 +17,7 @@ struct ReadModifier: ViewModifier {
     @StateObject private var number: ReadNumber
     @Environment(\.readParent) private var parent
     @Environment(\.readFocused) private var focused
+    @Environment(\.readClip) private var clip
 
     // MARK: - Initializer
     init(role: String, name: String, states: [String]) {
@@ -43,7 +44,8 @@ struct ReadModifier: ViewModifier {
                                 states: states,
                                 frame: proxy.frame(in: .named(SurfaceReading.space)),
                                 parent: parent,
-                                focused: focused
+                                focused: focused,
+                                clip: clip
                             )
                         ]
                     )
