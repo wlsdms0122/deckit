@@ -272,7 +272,7 @@ final class SettingsScreen {
         guard !folders.isEmpty else { return }
         Task {
             let install = ModInstall(await ModInstall.plans(folders) { folder in
-                try await mods.install(folder, dryRun: true)
+                try await packages("install", [.string(folder), .object(["dryRun": .bool(true)])])
             })
             let names = Dictionary(board.mods.map { mod in (mod.id, mod.name) }) { first, _ in first }
             board.unmet = install.unmetText { id in names[id] ?? id }
@@ -292,7 +292,7 @@ final class SettingsScreen {
             var failed: [String] = []
             for plan in install.installing {
                 do {
-                    _ = try await mods.install(plan.folder)
+                    _ = try await packages("install", [.string(plan.folder)])
                 } catch {
                     failed.append("Could not install \(plan.name): \(error.localizedDescription)")
                 }
@@ -393,6 +393,15 @@ final class SettingsScreen {
     private func configuration(_ name: String, _ args: [Value]) async throws -> Value {
         guard case let .function(function)? = services.exports(of: .configuration)?.member(name) else {
             throw SettingsError(message: "The Configuration mod is not running")
+        }
+        return try await function.call(args)
+    }
+
+    // The function `name` of `deckit/packages` called with `args`, as the web's installs go; it fails where it is not
+    // connected.
+    private func packages(_ name: String, _ args: [Value]) async throws -> Value {
+        guard case let .function(function)? = services.exports(of: .packages)?.member(name) else {
+            throw SettingsError(message: "\(SettingsService.packages.interface) is not connected")
         }
         return try await function.call(args)
     }
