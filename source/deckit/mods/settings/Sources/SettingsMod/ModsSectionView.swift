@@ -44,9 +44,11 @@ struct ModsSectionView: View {
             }
         }
         .overlay {
+            // Over the whole section, its words at its head, where a drag comes in and a long list leaves them shown.
             if isTargeted {
                 DeckitText("Drop to install mods")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.top, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(.regularMaterial)
             }
         }
