@@ -145,12 +145,23 @@ struct PlaygroundFormDemo: View {
     private var filesDrop: some View {
         PlaygroundBox("Drop files from outside the app") {
             if let files {
-                Text(dropped.isEmpty ? "Drop to show their paths" : dropped.joined(separator: "\n"))
-                    .foregroundStyle(isTargeted ? look.token.text.color : look.token.muted.color)
-                    .frame(maxWidth: .infinity, minHeight: 60)
-                    .background(RoundedRectangle(cornerRadius: 6).strokeBorder(look.token.muted.color))
-                    .filesDrop(files, targeted: { isTargeted = $0 }, dropped: { dropped = $0 })
-                    .read(role: "group", name: "Drop target")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(dropped.isEmpty ? "Drop to show their paths" : "\(dropped.count) dropped")
+                        .foregroundStyle(isTargeted ? look.token.text.color : look.token.muted.color)
+                    ForEach(dropped, id: \.self) { path in
+                        Text(path)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(isTargeted ? look.token.text.color : look.token.muted.color)
+                )
+                .filesDrop(files, targeted: { isTargeted = $0 }, dropped: { dropped = $0 })
+                .read(role: "group", name: "Drop target")
             } else {
                 Text("No shell to ask the dropped files of")
                     .foregroundStyle(look.token.muted.color)
