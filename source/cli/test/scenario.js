@@ -1733,7 +1733,7 @@ async function walk({
             return settingsSeat
                 .as('read', 'window', `w${id}`)
                 .split('\n')
-                .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?) (\S+)$/))
+                .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?)(?: ([\w.]+))?$/))
                 .filter(Boolean)
                 .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
         };
@@ -1757,11 +1757,25 @@ async function walk({
         };
         // On the native host the button whose name starts `button` in the row of the mod `name` in the Mods section,
         // pressed by the local seat; false where it is not read.
+        // A seat reads the rows in view alone, so the section is scrolled by the settings reader's wheel, over the
+        // window's content, until the row's button is read.
         const settingsRowPress = async (name, button) => {
-            const lines = await settingsSection('Mods');
-            const at = lines.findIndex((line) => line.role === 'group' && line.name === name);
-            const pressed = at < 0 ? null : lines.slice(at + 1).find((line) => line.role === 'button');
-            return pressed?.name.startsWith(button) ? settingsPress(pressed) : false;
+            let lines = await settingsSection('Mods');
+            for (let turn = 0; turn < 24; turn += 1) {
+                const at = lines.findIndex((line) => line.role === 'group' && line.name === name);
+                const row = at < 0 ? [] : lines.slice(at + 1);
+                const end = row.findIndex((line) => line.role === 'group');
+                const pressed = row.slice(0, end < 0 ? row.length : end).find((line) => line.role === 'button');
+                if (pressed) return pressed.name.startsWith(button) ? settingsPress(pressed) : false;
+                const window = lines.find((line) => line.role === 'window')?.states ?? '';
+                const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
+                if (x === undefined) return false;
+                const point = `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
+                settingsSeat.as('scroll', point, '0,240');
+                await sleep(200);
+                lines = await settingsLines();
+            }
+            return false;
         };
         // The section `name` gone to by its option in the sidebar, and the lines read then, once its option is selected.
         // The web page lays every section on one scrolled page and its checks scroll to what they read, so there it is
@@ -1791,8 +1805,8 @@ async function walk({
             ),
             sectionNames.join()
         );
-        // On the native host a section's option pressed selects it and scrolls its heading up; the Keyboard section
-        // lists the app's keys, each a key cell read as a button of its title with its chord for a value.
+        // On the native host a section's option pressed selects it and scrolls its heading up, into view where a seat
+        // read none before; the Keyboard section lists the app's keys, each a key cell read as a button of its title with its chord for a value.
         if (!settings) {
             const heading = (lines) => lines.find((line) => line.role === 'group' && line.name === 'Keyboard');
             const before = settingsRect(heading(await settingsLines()));
@@ -1803,7 +1817,7 @@ async function walk({
             );
             check(
                 "a section's option pressed selects it and scrolls its heading up",
-                picked && !!before && !!after && after.y < before.y,
+                picked && !!after && (!before || after.y < before.y),
                 JSON.stringify({ picked, before, after })
             );
             const closing = keyboardLines.find((line) => line.role === 'button' && /value "⌘W"/.test(line.states));
