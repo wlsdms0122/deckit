@@ -1,0 +1,29 @@
+//
+//  FilesDropModifier.swift
+//  DeckitKit
+//
+//  Created by JSilver on 12/18/26.
+//
+
+import SwiftUI
+import UniformTypeIdentifiers
+
+// Takes files dropped on the view from outside the app and hands their paths to `drop`, telling `targeted` while
+// files are held over it.
+struct FilesDropModifier: ViewModifier {
+    // MARK: - Property
+    let drop: FilesDrop
+    let targeted: (Bool) -> Void
+    @State private var isTargeted = false
+
+    // MARK: - Public
+    func body(content: Content) -> some View {
+        content
+            .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
+                drop.take(providers)
+            }
+            .onChange(of: isTargeted) { _, now in
+                targeted(now)
+            }
+    }
+}

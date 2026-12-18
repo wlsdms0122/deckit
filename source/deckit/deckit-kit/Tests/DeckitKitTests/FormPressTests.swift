@@ -130,6 +130,48 @@ struct FormPressTests {
         #expect(try Self.states("button", "Close", in: surface).contains(.string("pressed")))
     }
 
+    @Test("a table of contents reads as a tree of sections; an item pressed scrolls to its section and marks it")
+    func contentsGoes() throws {
+        var current = "general"
+        let sections = ["General", "Keyboard", "Mods", "About"].map { title in
+            ContentsSection(id: title.lowercased(), title: title, glyph: "gear")
+        }
+        let surface = Self.hosted(
+            DeckitContents(
+                sections: sections,
+                current: Binding(get: { current }, set: { current = $0 }),
+                sidebarWidth: 100
+            ) { section in
+                Text(section.title)
+                    .frame(height: 150, alignment: .top)
+            }
+            .frame(height: 160)
+        )
+
+        let read = Self.lines(surface).map { [Self.member($0, "role"), Self.member($0, "name")] }
+        #expect(read.contains([.string("tree"), .string("Sections")]))
+        #expect(read.filter { $0.first == .string("treeitem") }.count == 4)
+        #expect(try Self.states("treeitem", "General", in: surface).contains(.string("selected")))
+        try Self.press("treeitem", "Mods", in: surface)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        surface.hosting.layoutSubtreeIfNeeded()
+
+        #expect(current == "mods")
+        #expect(try Self.states("treeitem", "Mods", in: surface).contains(.string("selected")))
+        #expect(try !Self.states("treeitem", "General", in: surface).contains(.string("selected")))
+    }
+
+    @Test("the tree's arrows move by one within its items, Home and End to its ends")
+    func contentsKeysMove() {
+        typealias Contents = DeckitContents<EmptyView>
+        #expect(Contents.moved(.downArrow, from: 0, count: 4) == 1)
+        #expect(Contents.moved(.downArrow, from: 3, count: 4) == 3)
+        #expect(Contents.moved(.upArrow, from: 0, count: 4) == 0)
+        #expect(Contents.moved(.end, from: 1, count: 4) == 3)
+        #expect(Contents.moved(.home, from: 2, count: 4) == 0)
+        #expect(Contents.moved(.space, from: 2, count: 4) == nil)
+    }
+
     // MARK: - Private
     private static func hosted(_ root: some View) -> HostedSurface {
         let surface = HostedSurface(
