@@ -2309,7 +2309,9 @@ async function walk({
                 await until(async () => !(await settingsOverlay?.evaluate(menus)), 2000);
                 return rows;
             }
-            const combobox = (await settingsLines()).find((line) => line.role === 'combobox' && line.name === 'Font');
+            // Mod Settings, read last, holds a font select of its own named the same: the General one is read there.
+            const generalLines = await settingsSection('General');
+            const combobox = generalLines.find((line) => line.role === 'combobox' && line.name === 'Font');
             if (!combobox) return null;
             settingsSeat.as('press', combobox.ref);
             const fontList = async () => {
