@@ -18,9 +18,13 @@ import SwiftUI
 // key down first, but while text is composed, and takes it by answering true. With `onEnter`, Return tells it the
 // active item, if any, and the text rather than picking. `onActive` hears the item made active, its index and whether
 // the pointer made it, hovering it, or the arrows. Escape tells `onClose`. With `drags`, a press anywhere but on the
-// list or the field's text drags the window it is in.
+// list or the field's text drags the window it is in. `message` is said under the list, in the alert's ink where
+// `isAlert`, as `set`'s `message` and `alert` say it on the web.
 public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
     // MARK: - Property
+    // The room around what is said under the list, as `.deckit-quick-pick-message` pads it.
+    static var messagePadding: CGSize { CGSize(width: 12, height: 10) }
+
     @Environment(\.shellLook) private var look
     @Binding private var text: String
     @Binding private var active: Key?
@@ -28,9 +32,12 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
     @State private var watch = CommandKeyWatch()
     @State private var rowsHeight: Double = 0
     @State private var barHeight: Double = 0
+    @State private var messageHeight: Double = 0
     private let items: [Item]
     private let key: KeyPath<Item, Key>
     private let placeholder: String
+    private let message: String
+    private let isAlert: Bool
     private let kind: (Item) -> QuickPickKind
     private let label: (Item) -> String
     private let pick: (Item) -> Void
@@ -57,8 +64,14 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
                 rows
                     .onGeometryChange(for: Double.self) { $0.size.height } action: { rowsHeight = $0 }
             }
-            .frame(maxHeight: max(tallest - barHeight - 1, 0))
+            .frame(maxHeight: max(tallest - barHeight - 1 - messageHeight, 0))
             .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 0) {
+                if !message.isEmpty {
+                    said(token)
+                }
+            }
+            .onGeometryChange(for: Double.self) { $0.size.height } action: { messageHeight = $0 }
         }
         .onAppear {
             isFocused = true
@@ -68,7 +81,7 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
         .onChange(of: isFocused) { _, focused in
             if !focused { watch.stop(commandKey) }
         }
-        .onChange(of: barHeight + 1 + rowsHeight, initial: true) { _, whole in
+        .onChange(of: barHeight + 1 + rowsHeight + messageHeight, initial: true) { _, whole in
             height?(min(tallest, whole.rounded(.up)))
         }
     }
@@ -80,6 +93,8 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
         text: Binding<String>,
         active: Binding<Key?>,
         placeholder: String = "",
+        message: String = "",
+        isAlert: Bool = false,
         kind: @escaping (Item) -> QuickPickKind = { _ in .option },
         label: @escaping (Item) -> String,
         pick: @escaping (Item) -> Void,
@@ -99,6 +114,8 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
         _text = text
         _active = active
         self.placeholder = placeholder
+        self.message = message
+        self.isAlert = isAlert
         self.kind = kind
         self.label = label
         self.pick = pick
@@ -174,6 +191,15 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(token.hover.color, in: RoundedRectangle(cornerRadius: DeckitToken.controlRadius))
+    }
+
+    private func said(_ token: TokenLook) -> some View {
+        Text(message)
+            .foregroundStyle((isAlert ? token.alertInk : token.muted).color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, Self.messagePadding.height)
+            .padding(.horizontal, Self.messagePadding.width)
+            .read(role: isAlert ? "alert" : "text", name: message)
     }
 
     private var rows: some View {
