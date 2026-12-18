@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { until, sleep, ALT, CTRL, META, SHIFT } = require('./devtools.js');
-const { seat } = require('./seat.js');
+const { seat, lines: seatLines } = require('./seat.js');
 const INPUT = require('./input.js');
 const READ = require('./read.js');
 const KIT = require('./kit.js');
@@ -321,10 +321,7 @@ function statusBar({ pages, desktopLaid, home, host, pressAt }) {
             .as('read', 'desktop')
             .split('\n')
             .find((line) => /^panel w\d+ .* status-bar(?: \S+)? at /.test(line));
-        const parts = (panel ? reader.as('read', 'window', panel.split(' ')[1]).split('\n') : [])
-            .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?) (\S+)$/))
-            .filter(Boolean)
-            .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
+        const parts = panel ? seatLines(reader.as('read', 'window', panel.split(' ')[1])) : [];
         return {
             bar: rectIn(panel),
             name: parts.find(({ role }) => role === 'toolbar')?.name ?? null,
@@ -692,12 +689,7 @@ async function walk({
     const playgroundLines = async () => {
         const id = (await windowsNow()).find(({ mod }) => mod === 'playground')?.id;
         if (id === undefined) return [];
-        return playgroundSeat
-            .as('read', 'window', `w${id}`)
-            .split('\n')
-            .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?) (\S+)$/))
-            .filter(Boolean)
-            .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
+        return seatLines(playgroundSeat.as('read', 'window', `w${id}`));
     };
     // Every group of the list read so far by its name, with the names of the options read in it: a group holding no
     // option is a demo's on the right.
@@ -833,15 +825,10 @@ async function walk({
         'region-child': 'Region Child',
         [PROBE]: 'Window Probe',
     };
-    // Each line of the Mods window's reading, `{ role, name, ref }`.
+    // Each line of the Mods window's reading, `{ role, name, states, ref }`.
     const modsLines = async () => {
         const id = (await windowsNow()).find(({ mod }) => mod === 'mods')?.id;
-        return modsSeat
-            .as('read', 'window', `w${id}`)
-            .split('\n')
-            .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?.*? (\S+)$/))
-            .filter(Boolean)
-            .map(([, role, name, ref]) => ({ role, name, ref }));
+        return seatLines(modsSeat.as('read', 'window', `w${id}`));
     };
     const modsRef = async (role, name) =>
         (await modsLines()).find((line) => line.role === role && line.name === name)?.ref;
@@ -1730,12 +1717,7 @@ async function walk({
         const settingsLines = async () => {
             const id = (await windowsNow()).find(({ mod }) => mod === 'settings')?.id;
             if (id === undefined) return [];
-            return settingsSeat
-                .as('read', 'window', `w${id}`)
-                .split('\n')
-                .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?)(?: ([\w.]+))?$/))
-                .filter(Boolean)
-                .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
+            return seatLines(settingsSeat.as('read', 'window', `w${id}`));
         };
         // The web page's text where it has one: a seat reads a row's version there with no name of its own.
         const settingsText = async () =>
@@ -4969,13 +4951,7 @@ async function walk({
                 return line ? { id: line.split(' ')[1], rect: rectOf(line), line } : null;
             };
             // The lines of a window's reading, `{ role, name, states, ref }` each.
-            const elementsOf = (id) =>
-                reader
-                    .as('read', 'window', id)
-                    .split('\n')
-                    .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?) (\S+)$/))
-                    .filter(Boolean)
-                    .map(([, role, name, states, ref]) => ({ role, name: name ?? '', states, ref }));
+            const elementsOf = (id) => seatLines(reader.as('read', 'window', id));
             const viewSeen = () => {
                 const lines = desktopRead();
                 const view = panelOf(lines, 'notifications');

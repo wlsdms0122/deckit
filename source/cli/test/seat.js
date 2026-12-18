@@ -361,4 +361,14 @@ function seat({
     };
 }
 
-module.exports = { seat, drawn };
+// Each line of what a seat reads, `{ role, name, states, ref }`: its role, the name in quotes after it ('' where it
+// has none), what follows, and the ref it ends with where it has one. A line with no ref is a text the seat cannot
+// press, so a one-word name in quotes is its name and never taken for a ref.
+const lines = (read) =>
+    read
+        .split('\n')
+        .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?)(?: ([\w.]+))?$/))
+        .filter(Boolean)
+        .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
+
+module.exports = { seat, drawn, lines };
