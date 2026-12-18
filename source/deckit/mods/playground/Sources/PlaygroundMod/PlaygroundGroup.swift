@@ -9,6 +9,7 @@
 enum PlaygroundGroup: String, CaseIterable, Sendable {
     case basics
     case input
+    case form
     case lists
     case overlays
     case dragAndDrop
@@ -20,6 +21,7 @@ enum PlaygroundGroup: String, CaseIterable, Sendable {
         switch self {
         case .basics: "Basics"
         case .input: "Input"
+        case .form: "Form"
         case .lists: "Lists"
         case .overlays: "Overlays"
         case .dragAndDrop: "Drag and drop"

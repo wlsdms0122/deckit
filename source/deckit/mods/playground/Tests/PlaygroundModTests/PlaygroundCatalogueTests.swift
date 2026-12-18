@@ -34,7 +34,9 @@ struct PlaygroundCatalogueTests {
             "DeckitNotice", "DeckitEmptyState", "DeckitTitleBar", "DeckitField", "DeckitInlineEdit", "MenuButton",
             "deckitMenu", "deckitContextMenu", "DeckitRow", "DeckitList", "DeckitListbox", "DeckitQuickPick",
             "DeckitModal", "DeckitToast", "press", "wheel", "dragArea", "dragSource", "dropTarget", "dropMark",
-            "dragsWindow", "DeckitMotion", "TokenMotion", "TokenLook", "TokenColour", "TokenTypeStep"
+            "dragsWindow", "DeckitMotion", "TokenMotion", "TokenLook", "TokenColour", "TokenTypeStep", "DeckitToggle",
+            "DeckitSelect", "PartChoice", "DeckitSegmented", "DeckitStepper", "DeckitKeyRecorder", "DeckitChip",
+            "DeckitSection", "DeckitSelectableText"
         ]
         #expect(kit.filter { !types.contains($0) } == [])
     }

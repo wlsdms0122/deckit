@@ -12,11 +12,12 @@ import DeckitKit
 final class PlaygroundScreen {
     // MARK: - Property
     private let shell: ShellHandle
-    private let board = PlaygroundBoard()
+    private let board: PlaygroundBoard
 
     // MARK: - Initializer
     init(shell: ShellHandle) {
         self.shell = shell
+        board = PlaygroundBoard(keys: shell.keys)
     }
 
     // MARK: - Public

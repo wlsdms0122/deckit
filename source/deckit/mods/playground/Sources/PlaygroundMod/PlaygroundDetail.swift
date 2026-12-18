@@ -12,6 +12,7 @@ import DeckitKit
 struct PlaygroundDetail: View {
     // MARK: - Property
     let part: PlaygroundPart
+    let keys: ShellKeys?
     @Environment(\.shellLook) private var look
 
     var body: some View {
@@ -37,6 +38,7 @@ struct PlaygroundDetail: View {
         switch part.group {
         case .basics: PlaygroundBasicsDemo(id: part.id)
         case .input: PlaygroundInputDemo(id: part.id)
+        case .form: PlaygroundFormDemo(id: part.id, keys: keys)
         case .lists: PlaygroundListsDemo(id: part.id)
         case .overlays: PlaygroundOverlaysDemo(id: part.id)
         case .dragAndDrop: PlaygroundDragDemo(id: part.id)

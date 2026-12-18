@@ -97,6 +97,70 @@ enum PlaygroundCatalogue {
             keywords: ["rename", "edit"]
         ),
         PlaygroundPart(
+            "toggle",
+            name: "Toggle",
+            line: "A switch, checked or not, and one that is disabled.",
+            kitType: "DeckitToggle",
+            group: .form,
+            keywords: ["switch", "checkbox", "on"]
+        ),
+        PlaygroundPart(
+            "select",
+            name: "Select",
+            line: "A button that opens its choices and shows the chosen one.",
+            kitType: "DeckitSelect, PartChoice",
+            group: .form,
+            keywords: ["combobox", "popup", "choice"]
+        ),
+        PlaygroundPart(
+            "segmented",
+            name: "Segmented",
+            line: "A few choices side by side, the chosen one on a thumb.",
+            kitType: "DeckitSegmented",
+            group: .form,
+            keywords: ["radiogroup", "radio", "tabs"]
+        ),
+        PlaygroundPart(
+            "stepper",
+            name: "Stepper",
+            line: "A number with a step down and up, kept in a range, with a unit.",
+            kitType: "DeckitStepper",
+            group: .form,
+            keywords: ["spinbutton", "number"]
+        ),
+        PlaygroundPart(
+            "key-recorder",
+            name: "Key recorder",
+            line: "A key cell that records the next key pressed through the shell.",
+            kitType: "DeckitKeyRecorder",
+            group: .form,
+            keywords: ["shortcut", "keystroke", "ShellKeys"]
+        ),
+        PlaygroundPart(
+            "chip",
+            name: "Chip",
+            line: "Words on a capsule, removable or not.",
+            kitType: "DeckitChip",
+            group: .form,
+            keywords: ["tag", "badge", "token"]
+        ),
+        PlaygroundPart(
+            "section",
+            name: "Section",
+            line: "A titled card that holds a section's rows.",
+            kitType: "DeckitSection",
+            group: .form,
+            keywords: ["well", "card", "group"]
+        ),
+        PlaygroundPart(
+            "selectable-text",
+            name: "Selectable text",
+            line: "Words a person can select and copy.",
+            kitType: "DeckitSelectableText",
+            group: .form,
+            keywords: ["copy", "selection"]
+        ),
+        PlaygroundPart(
             "menu-button",
             name: "Menu button",
             line: "A button that opens a menu of items under it.",

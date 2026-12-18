@@ -88,7 +88,7 @@ struct PlaygroundView: View {
     private var detail: some View {
         if let part = board.part {
             ScrollView(.vertical) {
-                PlaygroundDetail(part: part)
+                PlaygroundDetail(part: part, keys: board.keys)
                     .id(part.id)
                     .padding(20)
             }
