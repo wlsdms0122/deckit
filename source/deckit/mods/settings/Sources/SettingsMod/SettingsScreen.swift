@@ -40,9 +40,11 @@ final class SettingsScreen {
         board.onInstall = { [weak self] install in self?.install(install) }
         board.onAskRemove = { [weak self] mod in self?.askRemove(mod) }
         board.onRemove = { [weak self] removal, erase in self?.remove(removal, erase: erase) }
+        board.onModSetting = { [weak self] mod, key, value in self?.set(mod, key, value) }
         services.onChange = { [weak self] service in
             if service == .keys { self?.drawKeys() }
             if service == .urls { self?.drawMods() }
+            if service == .configuration { self?.drawModSettings() }
         }
     }
 
@@ -76,6 +78,35 @@ final class SettingsScreen {
         )
         drawKeys()
         drawMods()
+        drawModSettings()
+    }
+
+    // Each mod's settings as `deckit/configuration` lists them, read again.
+    private func drawModSettings() {
+        let families = board.general.families
+        let textSize = board.general.size
+        Task {
+            do {
+                let listed = try await configuration("list", [])
+                board.modSettings = ModSettingsGroup.groups(listed, families: families, textSize: textSize)
+                board.modSettingsMessage = board.modSettings.isEmpty ? "No mod has settings." : ""
+            } catch {
+                board.modSettings = []
+                board.modSettingsMessage = "Could not read the mod settings: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    // The setting `key` of the mod `mod` set to `value`, the settings read again after; a refusal told in a toast.
+    private func set(_ mod: String, _ key: String, _ value: Value) {
+        Task {
+            do {
+                _ = try await configuration("setOf", [.string(mod), .string(key), value])
+            } catch {
+                board.toast = "Not changed: \(error.localizedDescription)"
+            }
+            drawModSettings()
+        }
     }
 
     // The mods listed again.
@@ -239,6 +270,14 @@ final class SettingsScreen {
     private func urls(_ name: String, _ args: [Value]) async throws -> Value {
         guard case let .function(function)? = services.exports(of: .urls)?.member(name) else {
             throw SettingsError(message: "The URLs mod is not running")
+        }
+        return try await function.call(args)
+    }
+
+    // The function `name` of `deckit/configuration` called with `args`; it fails where it is not connected.
+    private func configuration(_ name: String, _ args: [Value]) async throws -> Value {
+        guard case let .function(function)? = services.exports(of: .configuration)?.member(name) else {
+            throw SettingsError(message: "The Configuration mod is not running")
         }
         return try await function.call(args)
     }

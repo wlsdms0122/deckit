@@ -21,6 +21,9 @@ final class SettingsBoard: ObservableObject {
     // What each opened mod has where deck keeps it, by its id, read as its row opens.
     @Published var usages: [String: ModUsage] = [:]
     @Published var toast: String?
+    // Each mod's settings, and what is said over them where none is or they could not be read.
+    @Published var modSettings: [ModSettingsGroup] = []
+    @Published var modSettingsMessage = ""
     // What the mods picked last that could not install need, over the list; empty where none does.
     @Published var unmet = ""
     // What is asked before the mods picked install, and the mods it installs.
@@ -48,4 +51,6 @@ final class SettingsBoard: ObservableObject {
     // Heard as the person asks to remove a mod, and as they agree, `true` where what it stored goes too.
     var onAskRemove: (ModRow) -> Void = { _ in }
     var onRemove: (ModRemoval, Bool) -> Void = { _, _ in }
+    // Heard as the person sets a mod's setting: the mod's id, the setting's key and its value, none where unset.
+    var onModSetting: (String, String, Value) -> Void = { _, _, _ in }
 }
