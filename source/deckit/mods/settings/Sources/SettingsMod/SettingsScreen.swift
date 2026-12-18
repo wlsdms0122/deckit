@@ -14,7 +14,7 @@ import DeckitKit
 final class SettingsScreen {
     // MARK: - Property
     // The size text is in where none was chosen.
-    private static let textSize = 13.0
+    private static let textSize = 14.0
 
     private let shell: ShellHandle
     private let board = SettingsBoard()

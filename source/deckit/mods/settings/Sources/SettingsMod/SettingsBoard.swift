@@ -13,7 +13,7 @@ import DeckitKit
 final class SettingsBoard: ObservableObject {
     // MARK: - Property
     @Published var current = SettingsSection.mods.rawValue
-    @Published var general = GeneralFonts(families: [], text: nil, size: 13)
+    @Published var general = GeneralFonts(families: [], text: nil, size: 14)
     @Published var toast: String?
     // Heard as the person sets the fonts in the General section.
     var onFonts: (TextFonts) -> Void = { _ in }
