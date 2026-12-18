@@ -16,6 +16,8 @@ final class SettingsBoard: ObservableObject {
     @Published var general = GeneralFonts(families: [], text: nil, size: 14)
     @Published var keyboard = KeyboardKeys(shortcuts: [])
     @Published var mods: [ModRow] = []
+    // The ids of the mods whose rows are open.
+    @Published var opened: Set<String> = []
     @Published var toast: String?
     // The app's keys, a key cell records through.
     var keys: ShellKeys?

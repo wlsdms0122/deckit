@@ -7,8 +7,8 @@
 
 import DeckitKit
 
-// A mod's row in the Mods section, as the web's: its name, its version, what a mod not running is doing, and what is
-// wrong with it.
+// A mod's row in the Mods section, as the web's: its name, its version, what a mod not running is doing, what is wrong
+// with it, and what it shows opened.
 struct ModRow: Identifiable, Equatable {
     // MARK: - Property
     // The version shown where a mod declares none.
@@ -25,6 +25,8 @@ struct ModRow: Identifiable, Equatable {
     let failure: String
     // It has a run to restart.
     let isRunning: Bool
+    // What its row shows opened.
+    let details: ModDetails
 
     // MARK: - Public
     // The rows of what `deckit.mods.list()` answers, in its order, each with its run of `runs` as
@@ -64,7 +66,12 @@ struct ModRow: Identifiable, Equatable {
             version: manifest?.member("version")?.string ?? noVersion,
             note: note,
             failure: failure,
-            isRunning: !state.isEmpty
+            isRunning: !state.isEmpty,
+            details: ModDetails(
+                manifest: manifest,
+                folder: entry.member("folder")?.string,
+                summary: isLive ? summary : nil
+            )
         )
     }
 }

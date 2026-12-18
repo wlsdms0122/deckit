@@ -1765,8 +1765,10 @@ async function walk({
                 const at = lines.findIndex((line) => line.role === 'group' && line.name === name);
                 const row = at < 0 ? [] : lines.slice(at + 1);
                 const end = row.findIndex((line) => line.role === 'group');
-                const pressed = row.slice(0, end < 0 ? row.length : end).find((line) => line.role === 'button');
-                if (pressed) return pressed.name.startsWith(button) ? settingsPress(pressed) : false;
+                const pressed = row
+                    .slice(0, end < 0 ? row.length : end)
+                    .find((line) => line.role === 'button' && line.name.startsWith(button));
+                if (pressed) return settingsPress(pressed);
                 const window = lines.find((line) => line.role === 'window')?.states ?? '';
                 const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
                 if (x === undefined) return false;
@@ -1837,6 +1839,26 @@ async function walk({
         await until(async () => versions.test(await settingsText()), 4000);
         const text = await settingsText();
         check('settings lists the mods with versions', versions.test(text), text.slice(0, 200));
+        // On the native host a row opened by its button shows its details: what it contributes, and where its files are.
+        if (!settings) {
+            const opened = await settingsRowPress('Editor', 'Show details');
+            const editorRow = async () => {
+                const lines = await settingsLines();
+                const at = lines.findIndex((line) => line.role === 'group' && line.name === 'Editor');
+                const row = at < 0 ? [] : lines.slice(at + 1);
+                const end = row.findIndex((line) => line.role === 'group');
+                return row.slice(0, end < 0 ? row.length : end).map(({ name }) => name);
+            };
+            const shows = (names) => ['Contributes', 'Location'].every((word) => names.includes(word));
+            await until(async () => shows(await editorRow()), 3000);
+            const names = await editorRow();
+            const contributes = names[names.indexOf('Contributes') + 1] ?? '';
+            check(
+                "a mod's row opened shows what it contributes and where its files are",
+                opened && shows(names) && /\d+ commands?/.test(contributes),
+                names.join(' | ').slice(0, 200)
+            );
+        }
         notYet = '';
         // URLs leaves out an entry beside a mod's "*", which takes every address: the mod is in each scheme's list by
         // its "*" alone, as Settings' URL Schemes lists them.

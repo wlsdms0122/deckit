@@ -9,8 +9,8 @@ import SwiftUI
 import DeckitKit
 
 // The Mods section, as the web's list: what it is for, then each mod a line of its name, what it is doing where it
-// does not run, its version and a button to restart it where it runs, what is wrong with it under; a row reads as a
-// group of the mod's name.
+// does not run, its version, a button to restart it where it runs and one to open it, what is wrong with it under, and
+// its details where it is open; a row reads as a group of the mod's name.
 struct ModsSectionView: View {
     // MARK: - Property
     static let description = "Install a mod from its folder, picked or dropped here, or remove one you no longer "
@@ -33,7 +33,8 @@ struct ModsSectionView: View {
 
     // MARK: - Private
     private func line(_ mod: ModRow) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let isOpen = board.opened.contains(mod.id)
+        return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 DeckitText(mod.name)
                     .lineLimit(1)
@@ -54,11 +55,22 @@ struct ModsSectionView: View {
                 }
                 .opacity(mod.isRunning ? 1 : 0)
                 .disabled(!mod.isRunning)
+                DeckitIconButton(
+                    symbol: isOpen ? "chevron.down" : "chevron.right",
+                    title: isOpen ? "Hide details" : "Show details",
+                    size: .small,
+                    muted: true
+                ) {
+                    board.opened.formSymmetricDifference([mod.id])
+                }
             }
             .frame(minHeight: 30)
             if !mod.failure.isEmpty {
                 DeckitText(mod.failure)
                     .foregroundStyle(.red)
+            }
+            if isOpen {
+                ModDetailsView(details: mod.details)
             }
         }
         .padding(.horizontal, 8)
