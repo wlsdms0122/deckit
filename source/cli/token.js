@@ -19,7 +19,23 @@ process.on('warning', (warning) => {
 const OUT = path.join(LIBRARY.DECKIT, 'deckit-shell', 'Sources', 'DeckitShell', 'Token', 'Token.swift');
 const KIT_OUT = path.join(LIBRARY.DECKIT, 'deckit-kit', 'Sources', 'DeckitKit', 'Token', 'DeckitToken.swift');
 // The colours of a look a SwiftUI part reads, by the token's names.
-const KIT_COLOURS = Object.freeze(['text', 'muted', 'hover', 'selected', 'selectedFocused', 'focus', 'background', 'elevated']);
+const KIT_COLOURS = Object.freeze([
+    'text',
+    'muted',
+    'hover',
+    'selected',
+    'selectedFocused',
+    'focus',
+    'background',
+    'elevated',
+    'fill',
+    'ok',
+    'warn',
+    'alert',
+    'okInk',
+    'warnInk',
+    'alertInk',
+]);
 // The longest line of the file.
 const WIDTH = 120;
 const TOKEN = path.join(LIBRARY.DECKIT, 'deckit-sdk', 'shell', 'ui', 'token', 'index.js');

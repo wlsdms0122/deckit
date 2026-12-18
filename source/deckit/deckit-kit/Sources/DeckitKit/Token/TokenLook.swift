@@ -9,7 +9,9 @@ import Foundation
 
 // The token's colours in one look, dark or light: text, secondary text, the washes under the pointer and of a chosen
 // row (in the accent's tint in the list with the keys), the focus ring, the background, a floating card's `elevated`
-// and the strength `glass` it lays that at over the material under it, and the seats' colours by name.
+// and the strength `glass` it lays that at over the material under it, the `fill` a control rests on, the tones'
+// fills (`ok`, `warn`, `alert`) and their inks, the colour each is written in over the background, and the seats'
+// colours by name.
 public struct TokenLook: Equatable, Sendable {
     // MARK: - Property
     public let text: TokenColour
@@ -20,6 +22,13 @@ public struct TokenLook: Equatable, Sendable {
     public let focus: TokenColour
     public let background: TokenColour
     public let elevated: TokenColour
+    public let fill: TokenColour
+    public let ok: TokenColour
+    public let warn: TokenColour
+    public let alert: TokenColour
+    public let okInk: TokenColour
+    public let warnInk: TokenColour
+    public let alertInk: TokenColour
     public let glass: Double
     public let seats: [String: TokenColour]
 
@@ -38,6 +47,13 @@ public struct TokenLook: Equatable, Sendable {
         focus: TokenColour,
         background: TokenColour,
         elevated: TokenColour,
+        fill: TokenColour,
+        ok: TokenColour,
+        warn: TokenColour,
+        alert: TokenColour,
+        okInk: TokenColour,
+        warnInk: TokenColour,
+        alertInk: TokenColour,
         glass: Double,
         seats: [String: TokenColour]
     ) {
@@ -49,6 +65,13 @@ public struct TokenLook: Equatable, Sendable {
         self.focus = focus
         self.background = background
         self.elevated = elevated
+        self.fill = fill
+        self.ok = ok
+        self.warn = warn
+        self.alert = alert
+        self.okInk = okInk
+        self.warnInk = warnInk
+        self.alertInk = alertInk
         self.glass = glass
         self.seats = seats
     }

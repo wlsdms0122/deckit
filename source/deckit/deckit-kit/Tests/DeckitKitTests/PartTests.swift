@@ -41,6 +41,19 @@ struct PartTests {
         #expect(DeckitToken.dark.glass == 0.6)
     }
 
+    @Test("the tones' fills and inks are the JS token's in each look")
+    func toneColours() {
+        for look in [DeckitToken.light, DeckitToken.dark] {
+            #expect(look.ok == Self.colour(0x2e, 0xb6, 0x7d))
+            #expect(look.warn == Self.colour(0xec, 0xb2, 0x2e))
+            #expect(look.alert == Self.colour(0xe0, 0x1e, 0x5a))
+        }
+        #expect(DeckitToken.light.warnInk == Self.colour(0x8a, 0x61, 0x00))
+        #expect(DeckitToken.light.alertInk == Self.colour(0xc4, 0x17, 0x4d))
+        #expect(DeckitToken.dark.warnInk == Self.colour(0xec, 0xb2, 0x2e))
+        #expect(DeckitToken.dark.alertInk == Self.colour(0xff, 0x5c, 0x86))
+    }
+
     @Test("a look the shell tells reaches the environment of a view a window shows")
     func toldLook() async throws {
         let theme = ShellTheme(nil)
