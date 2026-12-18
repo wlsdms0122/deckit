@@ -28,6 +28,9 @@ final class SettingsBoard: ObservableObject {
     @Published var modSettingAnswers: [String: ModSettingAnswer] = [:]
     // The mod whose card is marked for a moment, as `show-settings-of` goes to it.
     @Published var markedMod: String?
+    // Each scheme's card, with why the last choice made on one was refused, by its scheme.
+    @Published var schemes: [SchemeCard] = []
+    @Published var schemeRefusals: [String: String] = [:]
     // What the mods picked last that could not install need, over the list; empty where none does.
     @Published var unmet = ""
     // What is asked before the mods picked install, and the mods it installs.
@@ -59,4 +62,6 @@ final class SettingsBoard: ObservableObject {
     var onModSetting: (String, String, Value) -> Void = { _, _, _ in }
     // Heard as the person presses a button a mod set: the mod's id and the button.
     var onModButton: (String, ModSetting) -> Void = { _, _ in }
+    // Heard as the person chooses what opens a scheme: the scheme and the value of its card's menu.
+    var onChooseScheme: (String, String) -> Void = { _, _ in }
 }

@@ -46,6 +46,7 @@ final class SettingsScreen {
         board.onRemove = { [weak self] removal, erase in self?.remove(removal, erase: erase) }
         board.onModSetting = { [weak self] mod, key, value in self?.set(mod, key, value) }
         board.onModButton = { [weak self] mod, button in self?.run(button, of: mod) }
+        board.onChooseScheme = { [weak self] scheme, value in self?.choose(scheme, value) }
         buttons.onChange = { [weak self] in self?.drawModSettings() }
         services.onChange = { [weak self] service in
             if service == .keys { self?.drawKeys() }
@@ -184,12 +185,23 @@ final class SettingsScreen {
         Task {
             let list = try? await mods.list()
             let runs = try? await mods.runs()
-            board.mods = ModRow.rows(
-                list,
-                runs: runs,
-                interfaces: try? await mods.interfaces(),
-                schemes: (try? await urls("list", []))?.member("schemes")
-            )
+            let interfaces = try? await mods.interfaces()
+            let schemes = try? await urls("list", [])
+            board.mods = ModRow.rows(list, runs: runs, interfaces: interfaces, schemes: schemes?.member("schemes"))
+            board.schemes = SchemeCard.cards(schemes)
+        }
+    }
+
+    // What opens `scheme` chosen by its card's menu `value`, the cards drawn again after; a refusal told on its card.
+    private func choose(_ scheme: String, _ value: String) {
+        board.schemeRefusals[scheme] = nil
+        Task {
+            do {
+                _ = try await urls("choose", [.string(scheme), SchemeCard.choice(value)])
+            } catch {
+                board.schemeRefusals[scheme] = error.localizedDescription
+            }
+            drawMods()
         }
     }
 

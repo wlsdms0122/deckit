@@ -1827,6 +1827,39 @@ async function walk({
             if (turns) await sleep(200);
             return row;
         };
+        // On the native host the cards of the section `name`, each card's lines by its title, read by a seat. A seat
+        // reads the lines in view alone, so the section is scrolled down by the settings reader's wheel until `enough`
+        // takes the cards, the section after it, `next`, is read, or a turn reads nothing new; a card read again whole
+        // takes the place of its part read before. The section is then scrolled back as far.
+        const settingsCards = async (name, next, enough = () => false) => {
+            let lines = await settingsSection(name);
+            const cards = {};
+            const window = lines.find((line) => line.role === 'window')?.states ?? '';
+            const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
+            const point = x === undefined ? '' : `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
+            const at = lines.findIndex((line) => line.role === 'group' && line.name === name);
+            let read = lines.slice(at + 1);
+            let turns = 0;
+            for (;;) {
+                const end = read.findIndex((line) => line.role === 'group' && line.name === next);
+                const shown = end < 0 ? read : read.slice(0, end);
+                for (const title of settingsGroups(shown)) {
+                    const card = settingsRow(shown, title);
+                    if (card.length >= (cards[title]?.length ?? 0)) cards[title] = card;
+                }
+                if (end >= 0 || enough(cards) || !point || turns >= 24) break;
+                const before = JSON.stringify(lines);
+                await settingsWheel(point, '0,240');
+                turns += 1;
+                await sleep(200);
+                lines = await settingsLines();
+                if (JSON.stringify(lines) === before) break;
+                read = lines;
+            }
+            for (let turn = 0; turn < turns; turn += 1) await settingsWheel(point, '0,-240');
+            if (turns) await sleep(200);
+            return cards;
+        };
         // The section `name` gone to by its option in the sidebar, and the lines read then, once its option is selected.
         // The web page lays every section on one scrolled page and its checks scroll to what they read, so there it is
         // not pressed: a press scrolls the page from under the checks that follow.
@@ -1962,18 +1995,26 @@ async function walk({
         notYet = '';
         // URLs leaves out an entry beside a mod's "*", which takes every address: the mod is in each scheme's list by
         // its "*" alone, as Settings' URL Schemes lists them.
+        // On the native host each scheme's card is read by a seat: a mod's row is its position, its name, then its
+        // patterns.
         await settingsSection('URL Schemes');
         const starred = `[...document.querySelectorAll('.settings-handler')]
             .filter((row) => row.querySelector('.settings-handler-name')?.textContent === '${BROKEN}')
             .map((row) => row.querySelector('.settings-scheme-patterns')?.textContent)`;
+        const starredOf = (cards) =>
+            Object.values(cards).flatMap((card) =>
+                card.flatMap((line, index) => (line.name === BROKEN ? [card[index + 1]?.name ?? null] : []))
+            );
+        const starredNow = async () =>
+            settings ? await settings.evaluate(starred) : starredOf(await settingsCards('URL Schemes', 'Interfaces'));
         const listedBy = await until(async () => {
-            const found = (await settings?.evaluate(starred)) || [];
+            const found = (await starredNow()) || [];
             return found.length > 1 && found;
         }, 3000);
         check(
             'a mod\'s addresses are judged by the URLs mod, which leaves out an entry beside its "*"',
             Array.isArray(listedBy) && listedBy.every((patterns) => patterns === 'every address'),
-            JSON.stringify(listedBy || (await settings?.evaluate(starred)))
+            JSON.stringify(listedBy || (await starredNow()))
         );
         await settingsSection('Mods');
         const selectable = await settings?.evaluate(`({

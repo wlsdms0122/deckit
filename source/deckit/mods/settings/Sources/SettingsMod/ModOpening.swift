@@ -33,11 +33,12 @@ struct ModOpening: Identifiable, Equatable {
         }
     }
 
-    // MARK: - Private
-    private static func schemeName(_ scheme: String) -> String {
+    // A scheme as its card is titled.
+    static func schemeName(_ scheme: String) -> String {
         scheme == "*" ? "Every other scheme" : "\(scheme):"
     }
 
+    // MARK: - Private
     private static func ordinal(_ index: Int) -> String {
         index < 3 ? ["1st", "2nd", "3rd"][index] : "\(index + 1)th"
     }
