@@ -17,15 +17,25 @@ struct PlaygroundFormDemo: View {
         PartChoice("medium", label: "Medium"),
         PartChoice("large", label: "Large")
     ]
+    private static let sections = [
+        ContentsSection(id: "general", title: "General", glyph: "gear"),
+        ContentsSection(id: "keyboard", title: "Keyboard", glyph: "keyboard"),
+        ContentsSection(id: "mods", title: "Mods", glyph: "puzzle"),
+        ContentsSection(id: "about", title: "About", glyph: "info")
+    ]
 
     let id: String
     let keys: ShellKeys?
+    let files: ShellFiles?
     @State private var isShown = true
     @State private var size = "medium"
     @State private var width = "small"
     @State private var textSize = 13.0
     @State private var keystroke: Keystroke? = Keystroke(code: "KeyK", meta: true)
     @State private var chips = ["Beta", "Native"]
+    @State private var contentsSection = "general"
+    @State private var isTargeted = false
+    @State private var dropped: [String] = []
     @Environment(\.shellLook) private var look
 
     var body: some View {
@@ -39,6 +49,8 @@ struct PlaygroundFormDemo: View {
             case "chip": chip
             case "section": section
             case "selectable-text": selectableText
+            case "contents": contents
+            case "files-drop": filesDrop
             default: EmptyView()
             }
         }
@@ -116,6 +128,33 @@ struct PlaygroundFormDemo: View {
     private var selectableText: some View {
         PlaygroundBox("Select and copy") {
             DeckitSelectableText("Deckit 1.0 (build 42)")
+        }
+    }
+
+    private var contents: some View {
+        DeckitContents(sections: PlaygroundFormDemo.sections, current: $contentsSection) { section in
+            DeckitSection(section.title) {
+                Text("The \(section.title) settings.")
+                    .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+            }
+        }
+        .frame(height: 260)
+    }
+
+    @ViewBuilder
+    private var filesDrop: some View {
+        PlaygroundBox("Drop files from outside the app") {
+            if let files {
+                Text(dropped.isEmpty ? "Drop to show their paths" : dropped.joined(separator: "\n"))
+                    .foregroundStyle(isTargeted ? look.token.text.color : look.token.muted.color)
+                    .frame(maxWidth: .infinity, minHeight: 60)
+                    .background(RoundedRectangle(cornerRadius: 6).strokeBorder(look.token.muted.color))
+                    .filesDrop(files, targeted: { isTargeted = $0 }, dropped: { dropped = $0 })
+                    .read(role: "group", name: "Drop target")
+            } else {
+                Text("No shell to ask the dropped files of")
+                    .foregroundStyle(look.token.muted.color)
+            }
         }
     }
 }

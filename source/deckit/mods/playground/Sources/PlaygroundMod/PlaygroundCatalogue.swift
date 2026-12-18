@@ -161,6 +161,22 @@ enum PlaygroundCatalogue {
             keywords: ["copy", "selection"]
         ),
         PlaygroundPart(
+            "contents",
+            name: "Contents",
+            line: "A split view whose table of contents scrolls to each section and marks the one in view.",
+            kitType: "DeckitContents, ContentsSection",
+            group: .form,
+            keywords: ["split", "sidebar", "tree", "table of contents"]
+        ),
+        PlaygroundPart(
+            "files-drop",
+            name: "Files drop",
+            line: "A view that takes files dropped on the window from outside the app.",
+            kitType: "filesDrop",
+            group: .form,
+            keywords: ["drop", "files", "ShellFiles"]
+        ),
+        PlaygroundPart(
             "menu-button",
             name: "Menu button",
             line: "A button that opens a menu of items under it.",

@@ -36,7 +36,7 @@ struct PlaygroundCatalogueTests {
             "DeckitModal", "DeckitToast", "press", "wheel", "dragArea", "dragSource", "dropTarget", "dropMark",
             "dragsWindow", "DeckitMotion", "TokenMotion", "TokenLook", "TokenColour", "TokenTypeStep", "DeckitToggle",
             "DeckitSelect", "PartChoice", "DeckitSegmented", "DeckitStepper", "DeckitKeyRecorder", "DeckitChip",
-            "DeckitSection", "DeckitSelectableText"
+            "DeckitSection", "DeckitSelectableText", "DeckitContents", "ContentsSection", "filesDrop"
         ]
         #expect(kit.filter { !types.contains($0) } == [])
     }

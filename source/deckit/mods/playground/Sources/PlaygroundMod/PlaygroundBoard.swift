@@ -18,6 +18,8 @@ final class PlaygroundBoard {
     var picked: String? = PlaygroundCatalogue.parts.first?.id
     // The shell's keys the key cell records through, none where no shell is attached.
     let keys: ShellKeys?
+    // The shell's files the drop target asks its dropped paths of, none where no shell is attached.
+    let files: ShellFiles?
 
     var shelves: [PlaygroundShelf] {
         PlaygroundCatalogue.shelves(PlaygroundCatalogue.search(query))
@@ -28,8 +30,9 @@ final class PlaygroundBoard {
     }
 
     // MARK: - Initializer
-    init(keys: ShellKeys? = nil) {
+    init(keys: ShellKeys? = nil, files: ShellFiles? = nil) {
         self.keys = keys
+        self.files = files
     }
 
     // MARK: - Public

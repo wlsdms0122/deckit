@@ -17,7 +17,7 @@ final class PlaygroundScreen {
     // MARK: - Initializer
     init(shell: ShellHandle) {
         self.shell = shell
-        board = PlaygroundBoard(keys: shell.keys)
+        board = PlaygroundBoard(keys: shell.keys, files: shell.files)
     }
 
     // MARK: - Public
