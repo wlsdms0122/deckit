@@ -266,6 +266,7 @@ public final class Attach {
         try region.bind(channels)
         try seats.bind(channels)
         try spaces.bind(channels)
+        drop.droppedOf = { [weak windows] page, name in windows?.droppedFiles(of: page, surface: name) }
         try drop.bind(channels)
         try keys.bind(channels)
         try channels.answer(Channels.ShellKey.active) { [screen] _, _ in .bool(screen.inFront) }

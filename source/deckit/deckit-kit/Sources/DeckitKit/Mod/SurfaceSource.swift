@@ -42,6 +42,7 @@ final class SurfaceSource {
     private let wheel = SurfaceWheel()
     private let modifiers = SurfaceModifiers()
     private let dragRegions = SurfaceDragRegions()
+    private let filesDrops = SurfaceFilesDrops()
     private var ticker: SurfaceTicker?
     private var changed = true
 
@@ -82,6 +83,9 @@ final class SurfaceSource {
                 .onPreferenceChange(DragRegions.self) { [dragRegions] rects in
                     MainActor.assumeIsolated { dragRegions.rects = rects }
                 }
+                .onPreferenceChange(FilesDropTargets.self) { [filesDrops] targets in
+                    MainActor.assumeIsolated { filesDrops.targets = targets }
+                }
             let hosting = SurfaceHostingView(rootView: AnyView(read))
             reading.view = hosting
             view = hosting
@@ -113,8 +117,9 @@ final class SurfaceSource {
     // a let go is posted into the app's queue, so a control's tracking loop hears what follows; a key goes to the
     // window at once, but Escape closes the last presentation open, if any; a turn of the wheel, `deltaX` and `deltaY`
     // down and to the right, goes to the part that takes it there, else scrolls the scroll view laid last there; a
-    // change of the modifier keys, `modifiers` those held after it, goes to the parts that hear them. Whether a key
-    // down was taken.
+    // change of the modifier keys, `modifiers` those held after it, goes to the parts that hear them; a drag of files
+    // the shell carries, over a point or gone, and its `files` dropped at a point, go to the files drop target there.
+    // Whether a key down or a drop was taken.
     func input(_ event: [JSONName: JSONValue]) -> Bool {
         changed = true
         var flags = NSEvent.ModifierFlags()
@@ -150,6 +155,21 @@ final class SurfaceSource {
                 Self.scroll(scroll, by: delta)
             }
             return false
+
+        case "dragOver":
+            filesDrops.drag(at: CGPoint(x: Self.number(event["x"]) ?? 0, y: Self.number(event["y"]) ?? 0))
+            return false
+
+        case "dragExit":
+            filesDrops.drag(at: nil)
+            return false
+
+        case "drop":
+            guard case let .array(values)? = event["files"] else { return false }
+            return filesDrops.drop(
+                values.compactMap(Self.text),
+                at: CGPoint(x: Self.number(event["x"]) ?? 0, y: Self.number(event["y"]) ?? 0)
+            )
 
         case "text":
             guard let client = window.firstResponder as? NSTextInputClient else { return false }

@@ -32,6 +32,11 @@ final class FilesDrop {
         return true
     }
 
+    // The paths of files a drag the shell carries dropped on the view, handed on.
+    func hand(_ paths: [String]) {
+        if !paths.isEmpty { dropped(paths) }
+    }
+
     // The paths the shell answers, or where it answers none, the paths of the file URLs `providers` carry.
     func resolve(_ providers: [NSItemProvider]) async -> [String] {
         if let answered = try? await paths(), !answered.isEmpty { return answered }

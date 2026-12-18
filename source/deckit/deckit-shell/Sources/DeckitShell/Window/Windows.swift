@@ -209,6 +209,15 @@ public final class Windows {
         return key?.surface ?? page
     }
 
+    // The paths dropped last on the surface of `page`'s window `name`, or where `name` is nil, on any surface of its
+    // windows; nil for a page with no window of such a surface.
+    func droppedFiles(of page: any Page, surface name: String?) -> [String]? {
+        let own = windows.values.filter { $0.page === page && (name == nil || $0.name == name) }
+        let surfaces = own.compactMap { $0.surface as? SurfaceView }
+        guard let last = surfaces.max(by: { $0.dropOrder < $1.dropOrder }) else { return nil }
+        return last.droppedFiles
+    }
+
     // MARK: - Private
     // A normal window, `width` by `height`, or `size`, no smaller than its minimum, under the title bar its options
     // give it, key unless `activates` is false; a panel window with no anchor, as big, in the bar, or a view at the

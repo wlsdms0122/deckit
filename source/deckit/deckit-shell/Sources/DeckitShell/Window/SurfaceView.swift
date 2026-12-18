@@ -16,8 +16,10 @@ import DeckitWeb
 // `sized` its size in points and its scale; closed with the window, what the holder keeps for it is dropped. The
 // machine's pointer, wheel and keyboard on it, and what a seat puts into it, go to `onInput` in its points with the
 // seat, which answers whether the content took it; a key down it did not take goes to `onUnhandled`. It is read as a
-// page is, by what `onRead` answers a reader's call with. The files dropped on it from outside the app are kept as
-// `droppedFiles`, as a web page's are, and go to `onInput` as a `drop` with their paths where they were dropped.
+// page is, by what `onRead` answers a reader's call with. A drag of files from outside the app goes to `onInput` as a
+// `dragOver` at each point it moves to over it and a `dragExit` as it leaves; the files dropped on it are kept as
+// `droppedFiles`, as a web page's are, numbered `dropOrder` among the drops on every surface view, and go to `onInput`
+// as a `drop` with their paths where they were dropped.
 @MainActor
 public final class SurfaceView: OverlaySurface, ReadPage {
     // MARK: - Property
@@ -25,6 +27,7 @@ public final class SurfaceView: OverlaySurface, ReadPage {
     public var inputRegion: [CGRect]?
     public private(set) var isClosed = false
     public private(set) var droppedFiles: [String] = []
+    public private(set) var dropOrder = 0
     public var onInput: ((JSONValue, String) async -> Bool)?
     public var onUnhandled: ((NSEvent) -> Void)?
     public var onRead: ((String) async -> JSONValue?)?
@@ -42,6 +45,8 @@ public final class SurfaceView: OverlaySurface, ReadPage {
     private var toldScale: CGFloat?
     private var press: SurfacePress?
     private var dragging = false // whether the press drags its window
+    private var dragOver: CGPoint? // where a drag of files is over it
+    private static var drops = 0
     private static let modifiers: [String: NSEvent.ModifierFlags] = [
         "alt": .option, "control": .control, "meta": .command, "shift": .shift
     ]
@@ -65,6 +70,7 @@ public final class SurfaceView: OverlaySurface, ReadPage {
             sized(size, scale)
         }
         layerView.onInput = { [weak self] event in self?.take(event, seat: Desktop.local) }
+        layerView.onDrag = { [weak self] point in self?.drag(at: point) }
         layerView.onDrop = { [weak self] files, point in self?.drop(files.map(\.path), at: point) }
         carrier?.watch(id) { [weak self] in self?.show() }
         show()
@@ -77,6 +83,9 @@ public final class SurfaceView: OverlaySurface, ReadPage {
 
     // The files at `paths` dropped at `point` from outside the app, kept and told the content.
     public func drop(_ paths: [String], at point: CGPoint) {
+        dragOver = nil
+        Self.drops += 1
+        dropOrder = Self.drops
         droppedFiles = paths
         let told: JSONValue = .object([
             "type": .string("drop"),
@@ -84,6 +93,19 @@ public final class SurfaceView: OverlaySurface, ReadPage {
             "y": .number(Double(point.y)),
             "files": .array(paths.map(JSONValue.string))
         ])
+        send(told, seat: Desktop.local, key: nil)
+    }
+
+    // A drag of files from outside the app at `point`, or gone from the surface where `point` is nil, told the content
+    // each time it moves.
+    public func drag(at point: CGPoint?) {
+        guard point != dragOver else { return }
+        dragOver = point
+        let told: JSONValue = if let point {
+            .object(["type": .string("dragOver"), "x": .number(Double(point.x)), "y": .number(Double(point.y))])
+        } else {
+            .object(["type": .string("dragExit")])
+        }
         send(told, seat: Desktop.local, key: nil)
     }
 

@@ -99,6 +99,30 @@ struct SurfaceViewTests {
         #expect(told["files"] == .array([.string("/Users/one/a.txt"), .string("/Users/one/b.png")]))
     }
 
+    @Test("a drag of files over a surface view tells its content each point it moves to, then that it left")
+    func dragTellsContent() async throws {
+        // Given
+        let surface = SurfaceView(id: 5, carrier: nil) { _, _ in }
+        let other = SurfaceView(id: 6, carrier: nil) { _, _ in }
+        var heard: [JSONValue] = []
+        surface.onInput = { told, _ in
+            heard.append(told)
+            return true
+        }
+        // When
+        surface.drag(at: CGPoint(x: 10, y: 20))
+        surface.drag(at: CGPoint(x: 10, y: 20))
+        surface.drag(at: CGPoint(x: 11, y: 20))
+        surface.drag(at: nil)
+        surface.drop(["/Users/one/a.txt"], at: CGPoint(x: 11, y: 20))
+        other.drop(["/Users/one/b.txt"], at: .zero)
+        for _ in 0..<20 where heard.count < 4 { await Task.yield() }
+        // Then
+        #expect(heard.compactMap { $0["type"] } == ["dragOver", "dragOver", "dragExit", "drop"].map(JSONValue.string))
+        #expect(heard[1]["x"] == .number(11) && heard[1]["y"] == .number(20))
+        #expect(surface.dropOrder > 0 && other.dropOrder > surface.dropOrder)
+    }
+
     @Test("a press its content answers on a drag region moves the window by the drag from it, until let go")
     func dragsWindow() throws {
         // Given
