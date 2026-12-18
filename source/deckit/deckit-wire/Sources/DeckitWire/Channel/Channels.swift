@@ -980,6 +980,14 @@ public enum Channels {
             sync: false,
             guard: .anyPage
         )
+        public static let pressed = Channel(
+            name: "deckit-shell:web-pressed",
+            to: .page,
+            fields: [],
+            reply: false,
+            sync: false,
+            guard: nil
+        )
         public static let refused = Channel(
             name: "deckit-shell:web-certificate-refused",
             to: .page,
@@ -1642,6 +1650,7 @@ public enum Channels {
         WebEngine.opening,
         WebEngine.permit,
         WebEngine.place,
+        WebEngine.pressed,
         WebEngine.refused,
         WebEngine.removeDownload,
         WebEngine.revoke,

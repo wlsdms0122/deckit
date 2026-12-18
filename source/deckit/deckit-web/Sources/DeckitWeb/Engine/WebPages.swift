@@ -36,6 +36,7 @@ public final class WebPages {
         Web.close,
         Web.changed,
         Web.closed,
+        Web.pressed,
         Web.leaving,
         Web.opening,
         Web.notified,
@@ -932,14 +933,21 @@ extension WebPages: PageEnvironment {
     // The web page `tab` laid in a page, hidden until it is placed.
     private func lay(_ tab: WebTab) {
         tab.view.isHidden = true
-        tab.pressed = { [weak self] tab in
-            Self.told(tab, "press")
-            self?.pressed?(tab)
-        }
+        tab.pressed = { [weak self] tab in self?.press(tab) }
         tab.focused = { [weak self] tab in
             Self.told(tab, "focus")
             self?.hold(tab)
         }
+    }
+
+    // A press on the web page `tab`, told to the page it is laid in: a mod's web page as `press`, any other on
+    // `pressed`.
+    private func press(_ tab: WebTab) {
+        if let page = tab.embedder, !(page is ModPage) {
+            passage.tell(page, on: Web.pressed, .object(["id": .number(Double(tab.id))]))
+        }
+        Self.told(tab, "press")
+        pressed?(tab)
     }
 
     // The web page `tab` holds the focus of the document its element is in: as that document's view takes the

@@ -53,6 +53,22 @@ struct PresentationOverlayTests {
         #expect(abs(region.minY - (10 + 20 + 4 - 6)) < 0.5)
     }
 
+    @Test("a press on a page puts away every presentation shown, the last first, and none where none is")
+    func pageCloses() {
+        let open = OpenPresentations()
+        var closed: [String] = []
+        for name in ["menu", "popover"] {
+            let close = { closed.append(name) }
+            open.show(PlacedPresentation(id: UUID(), bounds: .zero, content: AnyView(EmptyView()), close: close))
+        }
+
+        let first = open.closeAll()
+        let again = open.closeAll()
+
+        #expect(first && !again)
+        #expect(closed == ["popover", "menu"])
+    }
+
     @Test("a content with nothing open places nothing")
     func nothingPlaced() {
         let overlay = PresentationOverlay()

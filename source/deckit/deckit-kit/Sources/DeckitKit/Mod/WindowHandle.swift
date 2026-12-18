@@ -135,6 +135,11 @@ public final class WindowHandle {
         return source.reading?.answer(call)
     }
 
+    // A page laid in its content was pressed: what the content presents is put away.
+    func pagePressed() {
+        source?.pressedOutside()
+    }
+
     // The app told where its overlay is laid, from its content's top left.
     func framed(_ frame: [JSONName: JSONValue]) {
         guard case let .number(x)? = frame["x"], case let .number(y)? = frame["y"] else { return }

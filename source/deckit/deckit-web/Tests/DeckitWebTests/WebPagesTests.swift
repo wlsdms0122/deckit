@@ -146,7 +146,12 @@ struct WebPagesTests {
                 "width": .number(200),
                 "height": .number(100)
             ])
-            return ["id": .number(Double(id)), "window": .number(Double(window)), "frame": frame, "visible": .bool(visible)]
+            return [
+                "id": .number(Double(id)),
+                "window": .number(Double(window)),
+                "frame": frame,
+                "visible": .bool(visible)
+            ]
         }
         let view = try #require(web.view(of: id))
         let hidden = view.isHidden
@@ -165,6 +170,22 @@ struct WebPagesTests {
         #expect(zoom == 1.25, "another page's zoom is not heard")
         #expect(view.isHidden, "a window of no content of the page's hides it")
         #expect(web.isLaid(view))
+    }
+
+    @Test("a press on a page laid in a page that is no mod's web page is told to that page alone")
+    func pressTold() async throws {
+        // Given
+        let (web, files, plain) = try make()
+        let shown = await files.ask(Channels.WebEngine.show.name, ["name": .string("main"), "url": .string("")])
+        let id = try #require(shown.members?["value"]?.number)
+        let view = try #require(web.view(of: id) as? TabView)
+
+        // When
+        view.pressed()
+
+        // Then
+        #expect(files.heard(on: Channels.WebEngine.pressed).map { told in told["id"] } == [.number(Double(id))])
+        #expect(plain.told.isEmpty)
     }
 
     @Test("a site asks the mod showing it, once per question, and has only what it is let have")

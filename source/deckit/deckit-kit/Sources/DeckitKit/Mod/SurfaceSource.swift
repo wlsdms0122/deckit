@@ -208,6 +208,11 @@ final class SurfaceSource {
         )
     }
 
+    // A press fell outside its content, on a page laid in it: what it presents is put away.
+    func pressedOutside() {
+        _ = presentations.closeAll()
+    }
+
     func end() {
         ticker?.stop()
         ticker = nil

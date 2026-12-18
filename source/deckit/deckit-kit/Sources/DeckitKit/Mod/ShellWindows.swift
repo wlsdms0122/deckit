@@ -136,6 +136,11 @@ public final class ShellWindows {
         return window
     }
 
+    // A page laid in the window `id` was pressed: what its content presents is put away.
+    func pagePressed(_ id: Int) {
+        open[id]?.pagePressed()
+    }
+
     // MARK: - Private
     // The window whose content or overlay is surface `surface`.
     private func window(of surface: Int) -> WindowHandle? {

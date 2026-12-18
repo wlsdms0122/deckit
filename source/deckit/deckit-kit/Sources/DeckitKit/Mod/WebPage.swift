@@ -19,6 +19,8 @@ public final class WebPage {
     public let session: String
     public private(set) var state = WebPageState.blankPage
     public private(set) var isClosed = false
+    // The mod's window it was last laid in.
+    public private(set) var window: Int?
     public var onChange: ((WebPageState) -> Void)?
     public var onFound: ((WebFound) -> Void)?
     public var onAsk: ((WebSiteAsk) -> Void)?
@@ -163,6 +165,7 @@ public final class WebPage {
     // The page laid at `frame`, in points from the top left of the content of the mod's window `window`, shown
     // where `visible`.
     public func place(window: Int, frame: CGRect, visible: Bool) throws {
+        self.window = window
         let rect: JSONValue = .object([
             "x": .number(Double(frame.minX)),
             "y": .number(Double(frame.minY)),

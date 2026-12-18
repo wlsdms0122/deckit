@@ -153,6 +153,8 @@ export const opening = CHANNEL.mainToPage('deckit-shell:web-opening');
 export const asking = CHANNEL.mainToPage('deckit-shell:web-asking');
 export const notified = CHANNEL.mainToPage('deckit-shell:web-notified');
 export const closed = CHANNEL.mainToPage('deckit-shell:web-closed');
+// A press on a page laid in a native mod's view (`id`), told so the mod puts away what floats over it.
+export const pressed = CHANNEL.mainToPage('deckit-shell:web-pressed');
 // A download a web page started, to be saved or not (`url`, `name`, `mimeType`, `expected`); answered with save.
 export const saving = CHANNEL.mainToPage('deckit-shell:web-saving');
 // One of the mod's downloads, as it changes.

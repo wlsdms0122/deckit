@@ -29,4 +29,11 @@ final class OpenPresentations {
         last.close()
         return true
     }
+
+    // Closes every one shown, the last first; whether one was.
+    func closeAll() -> Bool {
+        guard !shown.isEmpty else { return false }
+        while let last = shown.popLast() { last.close() }
+        return true
+    }
 }

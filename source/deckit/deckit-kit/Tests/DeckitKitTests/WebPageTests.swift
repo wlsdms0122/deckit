@@ -154,6 +154,22 @@ struct WebPageTests {
         #expect(throws: DeckitError.self) { try second.reload() }
     }
 
+    @Test("a press on a page laid in a window is told as that window's, and one laid nowhere tells nothing")
+    func pressedInWindow() {
+        let web = ShellWeb(nil)
+        let laid = web.adopt(1, session: "web")
+        _ = web.adopt(2, session: "web")
+        var pressed: [Int] = []
+        web.onPressed = { window in pressed.append(window) }
+
+        try? laid.place(window: 7, frame: CGRect(x: 0, y: 0, width: 10, height: 10), visible: true)
+        web.heard(Channels.WebEngine.pressed.name, .object(["id": .number(1)]))
+        web.heard(Channels.WebEngine.pressed.name, .object(["id": .number(2)]))
+
+        #expect(laid.window == 7)
+        #expect(pressed == [7])
+    }
+
     @Test("the pages open close as the lifecycle ends, and a page with no handle refuses its calls")
     func endCloses() throws {
         let web = ShellWeb(nil)

@@ -38,6 +38,7 @@ public final class ShellHandle {
         fonts = ShellFonts(handle)
         files = ShellFiles(handle)
         web = ShellWeb(handle)
+        web.onPressed = { [windows] window in windows.pagePressed(window) }
     }
 
     // MARK: - Lifecycle

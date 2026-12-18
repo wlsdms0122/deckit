@@ -18,6 +18,8 @@ public final class ShellWeb {
     private(set) var pages: [Int: WebPage] = [:]
     // What the shell told of pages whose ids are not answered yet, by id, handed on as each is held.
     private var early: [Int: [WebNotice]] = [:]
+    // A page laid in the mod's window, by the window's id, was pressed.
+    var onPressed: ((Int) -> Void)?
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle?) {
@@ -59,6 +61,9 @@ public final class ShellWeb {
 
         case Channels.WebEngine.saving.name:
             Task { await page.saving(members) }
+
+        case Channels.WebEngine.pressed.name:
+            if let window = page.window { onPressed?(window) }
 
         case Channels.WebEngine.closed.name:
             pages[page.id] = nil
