@@ -1106,8 +1106,18 @@ async function walk({
             );
             const names = (list?.rows ?? []).map(({ name }) => name);
             check('switcher lists mods', names.includes('Notes'), names.join(', ').slice(0, 200));
-            const tree = list ? await (await seated()).as('read', 'window', list.id) : '';
-            const leads = { bare: /^\s*img "Action"/m.test(tree), cell: /^\s*img "[^"]+ icon"/m.test(tree) };
+            // A seat reads only the rows laid in the window: the action is found as a person finds it, by its name.
+            const treeNow = async () =>
+                (await read()) ? (await seated()).as('read', 'window', (await read()).id) : '';
+            const cellLead = /^\s*img "[^"]+ icon"/m.test(await treeNow());
+            if (list) await local.typed('open folder');
+            const folder = async () => (await read())?.rows.some(({ name }) => /Open Folder/.test(name));
+            const bareLead = !!list && !!(await until(folder, 3000)) && /^\s*img "Action"/m.test(await treeNow());
+            const leads = { bare: bareLead, cell: cellLead };
+            if (list) {
+                await local.switcherAway();
+                await opened();
+            }
             check(
                 "an action with no icon leads with the Switcher's action glyph, an app's cell with its app icon",
                 leads.bare && leads.cell,
@@ -2894,6 +2904,8 @@ async function walk({
             host === 'swift'
                 ? ((await local.switcherRead())?.rows.map(({ name }) => name).join('\n') ?? '')
                 : (await again?.evaluate('document.body.innerText')) || '';
+        // A seat reads only the rows laid in the list: the row is found as a person finds it, by its name.
+        if (host === 'swift' && (await until(local.switcherRead, 3000))) await local.typed('open folder');
         const listed = await until(async () => /Open Folder/.test(await switcherText()), 5000);
         check('a refused navigation leaves the page its keys', listed, '');
         if (host === 'swift') await local.switcherAway();
