@@ -72,6 +72,7 @@ struct SurfaceReadingTests {
         let field = ReadPart(number: 2, role: "textbox", name: "Text", states: [], frame: right, parent: nil)
         reading.update([button, field])
         reading.frame()
+        _ = reading.answer("outline({})")
         reading.update([button, field])
         reading.frame()
         let pressed = ReadPart(number: 1, role: "button", name: "Pressed", states: [], frame: left, parent: nil)
@@ -91,6 +92,29 @@ struct SurfaceReadingTests {
         #expect(Self.member(entries[1], "number") == .number(2))
         #expect(Self.member(reading.answer("changes(\(key), 3)"), "error") == .string("STALE"))
         #expect(Self.member(reading.answer("node(\(key), 2, {})"), "error") == .string("GONE"))
+    }
+
+    @Test("a part a frame settled takes its number in reading order as a call first reads it")
+    func numbersAsACallReads() throws {
+        let reading = SurfaceReading(size: { CGSize(width: 300, height: 100) }) { _, _ in }
+        let left = CGRect(x: 0, y: 0, width: 8, height: 8)
+        let right = CGRect(x: 9, y: 0, width: 8, height: 8)
+        let alpha = ReadPart(number: 1, role: "button", name: "Alpha", states: [], frame: right, parent: nil)
+        let beta = ReadPart(number: 2, role: "button", name: "Beta", states: [], frame: left, parent: nil)
+        let gamma = ReadPart(number: 3, role: "button", name: "Gamma", states: [], frame: left, parent: nil)
+        reading.update([alpha])
+        reading.frame()
+        reading.update([beta, alpha])
+        reading.frame()
+        let first = try #require(Self.items(Self.member(reading.answer("outline({})"), "lines")))
+        reading.update([gamma, beta, alpha])
+        reading.frame()
+        let then = try #require(Self.items(Self.member(reading.answer("outline({})"), "lines")))
+
+        #expect(first.map { Self.member($0, "name") } == ["Beta", "Alpha"].map(JSONValue.string))
+        #expect(first.map { Self.member($0, "number") } == [1, 2].map(JSONValue.number))
+        #expect(then.map { Self.member($0, "name") } == ["Gamma", "Beta", "Alpha"].map(JSONValue.string))
+        #expect(then.map { Self.member($0, "number") } == [3, 1, 2].map(JSONValue.number))
     }
 
     @Test("a toolbar's two buttons read under it, and a field with the focus as focused with what it selects")

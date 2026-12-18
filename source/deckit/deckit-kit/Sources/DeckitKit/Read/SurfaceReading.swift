@@ -11,8 +11,8 @@ import Deck
 // The reading of a surface's content, its marked parts, answered as a page's reader answers: `outline`, `node`,
 // `changes` and `place`, by a call's text. `key` names this reading and `count` rises each time its parts or the part
 // with the focus of `view`'s window change, told to `sealed` at most once a frame. A part's number is its ref's, the
-// next of this reading in reading order as it is first read; a part gone answers `GONE`. A part held in a part reads
-// under it, a depth deeper, and one that holds items tells how many and how many of them are in view.
+// next of this reading in reading order as a call first reads it; a part gone answers `GONE`. A part held in a part
+// reads under it, a depth deeper, and one that holds items tells how many and how many of them are in view.
 @MainActor
 final class SurfaceReading {
     // MARK: - Property
@@ -42,6 +42,7 @@ final class SurfaceReading {
     private var born: [Int: Int] = [:] // the count each part was first read at
     private var numbers: [Int: Int] = [:] // a part's number as its view keeps it -> its number in this reading
     private var last = 0
+    private var read = 0 // the last number a call read; one above it is not read yet
 
     // MARK: - Initializer
     // `size`: the surface's size in points.
@@ -69,6 +70,7 @@ final class SurfaceReading {
     func answer(_ call: String) -> JSONValue? {
         view?.layoutSubtreeIfNeeded()
         settle()
+        given()
         guard let open = call.firstIndex(of: "("), call.hasSuffix(")") else { return nil }
         let inner = call[call.index(after: open) ..< call.index(before: call.endIndex)]
         guard case let .array(arguments)? = try? JSONValue(data: Data("[\(inner)]".utf8)) else { return nil }
@@ -95,6 +97,14 @@ final class SurfaceReading {
     }
 
     // MARK: - Private
+    // The counts by part number, each number as `renumbered` gives it; one it gives none is left out.
+    private static func renumbered(_ counts: [Int: Int], by renumbered: (Int) -> Int?) -> [Int: Int] {
+        Dictionary(
+            counts.compactMap { number, at in renumbered(number).map { ($0, at) } },
+            uniquingKeysWith: max
+        )
+    }
+
     private static func byNumber(_ parts: [ReadPart]) -> [Int: ReadPart] {
         Dictionary(parts.map { ($0.number, $0) }, uniquingKeysWith: { first, _ in first })
     }
@@ -162,8 +172,39 @@ final class SurfaceReading {
         parts = now
     }
 
-    // The parts with their numbers in this reading: a part read first takes the next, in reading order. A text part
-    // keeps its own.
+    // The numbers given since a call last read, given anew in reading order as a call reads them; a part gone before
+    // then has none.
+    private func given() {
+        guard last > read else { return }
+        var anew: [Int: Int] = [:]
+        for part in Self.ordered(parts) where part.number > read && anew[part.number] == nil {
+            anew[part.number] = read + anew.count + 1
+        }
+        let read = self.read
+        let renumbered = { (number: Int) -> Int? in number > read ? anew[number] : number }
+        numbers = numbers.compactMapValues(renumbered)
+        parts = parts.map { part in
+            var mine = part
+            mine.number = renumbered(part.number) ?? part.number
+            mine.parent = part.parent.flatMap(renumbered)
+            return mine
+        }
+        changed = Self.renumbered(changed, by: renumbered)
+        born = Self.renumbered(born, by: renumbered)
+        focus = focus.map { focus in
+            ReadFocus(
+                number: renumbered(focus.number) ?? focus.number,
+                selection: focus.selection,
+                caret: focus.caret,
+                selected: focus.selected
+            )
+        }
+        last = read + anew.count
+        self.read = last
+    }
+
+    // The parts with their numbers in this reading: a part settled first takes the next, in reading order, until a
+    // call reads it. A text part keeps its own.
     private func numbered(_ marked: [ReadPart]) -> [ReadPart] {
         for part in Self.ordered(marked) where part.number > 0 && numbers[part.number] == nil {
             last += 1
