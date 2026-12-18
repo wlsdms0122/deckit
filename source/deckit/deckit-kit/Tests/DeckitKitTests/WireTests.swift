@@ -67,4 +67,10 @@ struct WireTests {
         #expect(throws: DeckitError.self) { try Value.array([.number(.infinity)]).described { _ in 0 } }
         #expect(Value.array([.function(Function { _ in .null })]).problem == "a function is not a value")
     }
+
+    @Test("a refusal is described in its own words")
+    func refusalDescribed() {
+        let refusal: any Error = DeckitError(stage: "call", kind: "MANIFEST", "no manifest.toml in /picked/photos")
+        #expect(refusal.localizedDescription == "no manifest.toml in /picked/photos")
+    }
 }
