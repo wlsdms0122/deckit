@@ -1742,12 +1742,17 @@ async function walk({
             settings
                 ? (await settings.evaluate('document.body.innerText')) || ''
                 : (await settingsLines()).map(({ name }) => name).join('\n');
-        // `line` pressed at the middle of its rect by the local seat; false where it is not read.
-        const settingsPress = async (line) => {
+        // `line`'s rect as a seat reads it; null where it is not read.
+        const settingsRect = (line) => {
             const read = line ? settingsSeat.as('read', 'node', line.ref).split('\n')[0] : '';
             const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(read) ?? [];
-            if (x === undefined) return false;
-            await local.pressAt({ x: +x + Math.round(width / 2), y: +y + Math.round(height / 2) });
+            return x === undefined ? null : { x: +x, y: +y, width: +width, height: +height };
+        };
+        // `line` pressed at the middle of its rect by the local seat; false where it is not read.
+        const settingsPress = async (line) => {
+            const rect = settingsRect(line);
+            if (!rect) return false;
+            await local.pressAt({ x: rect.x + Math.round(rect.width / 2), y: rect.y + Math.round(rect.height / 2) });
             return true;
         };
         // The section `name` gone to by its option in the sidebar, and the lines read then, once its option is selected.
@@ -1778,6 +1783,32 @@ async function walk({
             ),
             sectionNames.join()
         );
+        // On the native host a section's option pressed selects it and scrolls its heading up; the Keyboard section
+        // lists the app's keys, each a key cell read as a button of its title with its chord for a value.
+        if (!settings) {
+            const heading = (lines) => lines.find((line) => line.role === 'group' && line.name === 'Keyboard');
+            const before = settingsRect(heading(await settingsLines()));
+            const keyboardLines = await settingsSection('Keyboard');
+            const after = settingsRect(heading(keyboardLines));
+            const picked = keyboardLines.some(
+                (line) => line.role === 'option' && line.name === 'Keyboard' && /\bselected\b/.test(line.states)
+            );
+            check(
+                "a section's option pressed selects it and scrolls its heading up",
+                picked && !!before && !!after && after.y < before.y,
+                JSON.stringify({ picked, before, after })
+            );
+            const closing = keyboardLines.find((line) => line.role === 'button' && /value "⌘W"/.test(line.states));
+            check(
+                "the Keyboard section lists the app's keys with their chords",
+                closing?.name === 'Close Window',
+                keyboardLines
+                    .filter((line) => line.role === 'button')
+                    .map(({ name, states }) => `${name}${states}`)
+                    .join(', ')
+                    .slice(0, 200)
+            );
+        }
         // The rows come after the section, once the list of mods is read.
         const versions = /Editor[\s\S]*1\.0\.0/;
         await settingsSection('Mods');
