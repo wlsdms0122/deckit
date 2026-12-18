@@ -27,26 +27,42 @@ struct ModRow: Identifiable, Equatable {
     let isRunning: Bool
 
     // MARK: - Public
-    // The rows of what `deckit.mods.list()` answers, in its order; an entry with no id is left out.
-    static func rows(_ list: Value?) -> [ModRow] {
+    // The rows of what `deckit.mods.list()` answers, in its order, each with its run of `runs` as
+    // `deckit.mods.runs()` answers them; an entry with no id is left out.
+    static func rows(_ list: Value?, runs: Value? = nil) -> [ModRow] {
         guard case let .array(mods)? = list else { return [] }
-        return mods.compactMap(row)
+        var runOf: [String: Value] = [:]
+        if case let .array(each)? = runs {
+            for run in each {
+                guard let id = run.member("id")?.string else { continue }
+                runOf[id] = run
+            }
+        }
+        return mods.compactMap { entry in
+            entry.member("id")?.string.flatMap { id in row(entry, id: id, run: runOf[id]) }
+        }
     }
 
     // MARK: - Private
-    private static func row(_ mod: Value) -> ModRow? {
-        guard let id = mod.member("id")?.string else { return nil }
-        let failed = mod.member("failed") == .bool(true)
-        let notLoaded = mod.member("notLoaded")?.string ?? ""
-        let state = mod.member("state")?.string ?? ""
-        let failure = [failed ? notLoaded : "", mod.member("problem")?.string ?? ""]
-            .filter { !$0.isEmpty }
-            .joined(separator: "\n")
+    // The row of the list's `entry`: its manifest under `mod`, what is wrong where it is refused or its run is not
+    // running, else the problem of the running one.
+    private static func row(_ entry: Value, id: String, run: Value?) -> ModRow {
+        let manifest = entry.member("mod")
+        let state = run?.member("state")?.string ?? ""
+        let summary = run?.member("summary")
+        let isLive = state == "running" || (summary != nil && summary != .null)
+        let failure = isLive
+            ? run?.member("problem")?.string ?? ""
+            : entry.member("refusal")?.member("message")?.string
+                ?? run?.member("problem")?.string
+                ?? run?.member("refusal")?.member("message")?.string
+                ?? ""
+        let note = isLive || !failure.isEmpty ? "" : stateWords[state.isEmpty ? "notRunning" : state] ?? ""
         return ModRow(
             id: id,
-            name: mod.member("name")?.string ?? id,
-            version: mod.member("version")?.string ?? noVersion,
-            note: failed ? "" : notLoaded.isEmpty ? stateWords[state] ?? "" : notLoaded,
+            name: manifest?.member("name")?.string ?? id,
+            version: manifest?.member("version")?.string ?? noVersion,
+            note: note,
             failure: failure,
             isRunning: !state.isEmpty
         )

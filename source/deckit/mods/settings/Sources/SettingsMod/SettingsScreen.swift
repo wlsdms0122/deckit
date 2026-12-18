@@ -73,7 +73,8 @@ final class SettingsScreen {
     // The mods listed again.
     private func drawMods() {
         Task {
-            board.mods = ModRow.rows(try? await mods.list())
+            let list = try? await mods.list()
+            board.mods = ModRow.rows(list, runs: try? await mods.runs())
         }
     }
 
