@@ -18,8 +18,10 @@ final class SurfaceReading {
     // MARK: - Property
     // The name of the coordinate space a surface's content is measured in, from its top left.
     static let space = "deckit-surface"
-    // The role of words a part holds, read with no ref and no state, as a page's reader reads an element's text.
+    // The role of words a part holds, read with no ref and no state, as a page's reader reads an element's text, but
+    // `selectable` where a person can select them, the one state a text part tells.
     static let text = "text"
+    static let selectable = "selectable"
     // The roles of a field whose node answers what is selected in it.
     private static let fields: Set<String> = ["textbox", "searchbox", "combobox", "spinbutton"]
     // The roles of a part counted as an item of the part that holds it.
@@ -287,6 +289,8 @@ final class SurfaceReading {
         if part.role != Self.text {
             line["states"] = .array(states.map(JSONValue.string))
             line["number"] = .number(Double(part.number))
+        } else if !part.states.isEmpty {
+            line["states"] = .array(states.map(JSONValue.string))
         }
         if part.name.count > text { line["length"] = .number(Double(part.name.count)) }
         let items = parts.filter { $0.parent == part.number && Self.items.contains($0.role) }

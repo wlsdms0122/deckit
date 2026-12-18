@@ -2040,11 +2040,34 @@ async function walk({
             Array.isArray(listedBy) && listedBy.every((patterns) => patterns === 'every address'),
             JSON.stringify(listedBy || (await starredNow()))
         );
-        await settingsSection('Mods');
-        const selectable = await settings?.evaluate(`({
+        // On the native host the settings reader tells text a person can select as `selectable`, as the kit draws a
+        // mod's failure and what else it makes selectable. A seat reads the rows in view alone, so the Mods section is
+        // scrolled down by its wheel until such text is read, then back as far.
+        const nativeSelectable = async () => {
+            let lines = await settingsSection('Mods');
+            const found = (read) => read.find((line) => line.role === 'text' && /\bselectable\b/.test(line.states));
+            const window = lines.find((line) => line.role === 'window')?.states ?? '';
+            const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
+            const point = x === undefined ? '' : `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
+            let turns = 0;
+            while (point && !found(lines) && turns < 24) {
+                await settingsWheel(point, '0,240');
+                turns += 1;
+                await sleep(200);
+                lines = await settingsLines();
+            }
+            const line = found(lines);
+            for (; point && turns > 0; turns -= 1) await settingsWheel(point, '0,-240');
+            return line;
+        };
+        if (settings) await settingsSection('Mods');
+        const selectableLine = settings ? null : await nativeSelectable();
+        const selectable = settings
+            ? await settings.evaluate(`({
             unprefixed: CSS.supports('user-select', 'text'),
             failure: getComputedStyle(document.querySelector('.settings-mod-failure')).webkitUserSelect,
-        })`);
+        })`)
+            : { failure: selectableLine ? 'text' : null, text: selectableLine?.name };
         check(
             "text made selectable can be selected, such as a mod's failure",
             selectable?.failure === 'text',

@@ -7,14 +7,16 @@
 
 import SwiftUI
 
-// Words a person can select and copy, as `ui.selectable` makes them, in the kit's body type. They are read as text.
+// Words a person can select and copy, as `ui.selectable` makes them, in the kit's body type. They are read as text
+// a person can select.
 public struct DeckitSelectableText: View {
     // MARK: - Property
     private let words: String
 
     public var body: some View {
-        DeckitText(words)
+        Text(words)
             .textSelection(.enabled)
+            .read(role: SurfaceReading.text, name: words, states: [SurfaceReading.selectable])
     }
 
     // MARK: - Initializer

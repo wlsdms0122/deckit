@@ -56,7 +56,7 @@ struct FormPartTests {
             [.string("button"), .string("Remove Beta"), none],
             [.string("group"), .string("General"), none],
             [.string("text"), .string("General"), nil],
-            [.string("text"), .string("Version 1.0"), nil]
+            [.string("text"), .string("Version 1.0"), states(["selectable"])]
         ])
     }
 

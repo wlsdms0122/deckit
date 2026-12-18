@@ -250,6 +250,27 @@ struct SurfaceReadingTests {
         #expect(lines.map { Self.member($0, "states") == nil } == [false, true, false, true, true])
     }
 
+    @Test("selectable text reads as text a person can select, and other text with no state")
+    func readsSelectableText() throws {
+        let surface = HostedSurface(
+            VStack(spacing: 0) {
+                DeckitText("Plain")
+                DeckitSelectableText("It failed to start.")
+            }
+        )
+        let window = surface.window
+        let hosting = surface.hosting
+        let reading = surface.reading
+        hosting.layoutSubtreeIfNeeded()
+        defer { window.close() }
+        let outline = try #require(reading.answer("outline({})"))
+        let lines = try #require(Self.items(Self.member(outline, "lines")))
+        #expect(lines.map { Self.member($0, "name") } == ["Plain", "It failed to start."].map(JSONValue.string))
+        #expect(lines.map { Self.member($0, "role") } == ["text", "text"].map(JSONValue.string))
+        #expect(lines.map { Self.member($0, "states") } == [nil, .array([.string("selectable")])])
+        #expect(lines.allSatisfy { Self.member($0, "number") == nil })
+    }
+
     @Test("a part its content laid as the read came is read, numbered in reading order")
     func readsWhatWasLaidAsItCame() throws {
         let board = NamesBoard(["Alpha"])
