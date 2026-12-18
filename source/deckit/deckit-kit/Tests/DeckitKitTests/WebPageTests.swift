@@ -168,6 +168,24 @@ struct WebPageTests {
         #expect(page.isClosed)
     }
 
+    @Test("what the shell tells of a page before its id is answered is handed on as it is held")
+    func earlyNoticesKept() {
+        let web = ShellWeb(nil)
+        web.heard(Channels.WebEngine.changed.name, .object([
+            "id": .number(3),
+            "state": .object(["title": .string("Early"), "url": .string("https://example.com/")])
+        ]))
+        #expect(web.pages[3] == nil)
+
+        let page = web.adopt(3, session: "files")
+        #expect(page.state.title == "Early")
+        #expect(page.state.url == "https://example.com/")
+
+        web.heard(Channels.WebEngine.closed.name, .object(["id": .number(3)]))
+        #expect(page.isClosed)
+        #expect(web.adopt(4, session: "files").state.title == "")
+    }
+
     @Test("a refused certificate, a notification, a window opened and what a page captures reach that page")
     func noticesHeard() {
         let web = ShellWeb(nil)

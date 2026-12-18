@@ -16,6 +16,8 @@ public final class ShellWeb {
     // MARK: - Property
     private weak var handle: DeckitHandle?
     private(set) var pages: [Int: WebPage] = [:]
+    // What the shell told of pages whose ids are not answered yet, by id, handed on as each is held.
+    private var early: [Int: [WebNotice]] = [:]
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle?) {
@@ -23,12 +25,14 @@ public final class ShellWeb {
     }
 
     // MARK: - Lifecycle
-    // What the shell tells of a page, each `{ id, ... }`, goes to the page `id`; a window it opened is held as a
-    // page of the same session before that page hears of it.
+    // What the shell tells of a page, each `{ id, ... }`, goes to the page `id`, kept until it is held where its id is
+    // not answered yet; a window it opened is held as a page of the same session before that page hears of it.
     func heard(_ channel: String, _ body: JSONValue) {
-        guard case let .object(members) = body, case let .number(number)? = members["id"],
-            let page = pages[Int(number)]
-        else { return }
+        guard case let .object(members) = body, case let .number(number)? = members["id"] else { return }
+        guard let page = pages[Int(number)] else {
+            early[Int(number), default: []].append(WebNotice(channel: channel, body: body))
+            return
+        }
         switch channel {
         case Channels.WebEngine.changed.name:
             page.changed(members["state"])
@@ -69,13 +73,14 @@ public final class ShellWeb {
     func end() {
         let open = pages.values
         pages = [:]
+        early = [:]
         for page in open {
             try? page.close()
             page.closed()
         }
     }
 
-    // The page `id` held, its calls told through the handle.
+    // The page `id` held, its calls told through the handle, then told what the shell told of it before.
     func adopt(_ id: Int, session: String) -> WebPage {
         let page = WebPage(
             id: id,
@@ -94,6 +99,9 @@ public final class ShellWeb {
             }
         )
         pages[id] = page
+        for notice in early.removeValue(forKey: id) ?? [] {
+            heard(notice.channel, notice.body)
+        }
 
         return page
     }
