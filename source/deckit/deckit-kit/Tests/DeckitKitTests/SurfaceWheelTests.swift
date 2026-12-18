@@ -50,6 +50,36 @@ struct SurfaceWheelTests {
         #expect(probe.top == -50, "the content is 50 up once turned down by 50")
     }
 
+    @Test("a turn down over a part that scrolls sideways alone scrolls the scroll view holding it")
+    func passesOnFromSideways() throws {
+        // Given
+        let probe = WheelProbe()
+        let source = try Self.source(AnyView(NestedScrollBoard(probe: probe)))
+        defer { source.end() }
+
+        // When
+        _ = source.input(Self.turn(at: CGPoint(x: 100, y: 20), dx: 0, dy: 30))
+        Self.wait(0.3, ticking: source)
+
+        // Then
+        #expect(probe.top == -30, "the content is 30 up once turned down by 30 over the sideways scroller")
+    }
+
+    @Test("a turn down over words a person can select scrolls the scroll view holding them")
+    func passesOnFromWords() throws {
+        // Given
+        let probe = WheelProbe()
+        let source = try Self.source(AnyView(NestedScrollBoard(probe: probe)))
+        defer { source.end() }
+
+        // When
+        _ = source.input(Self.turn(at: CGPoint(x: 100, y: 60), dx: 0, dy: 30))
+        Self.wait(0.3, ticking: source)
+
+        // Then
+        #expect(probe.top == -30, "the content is 30 up once turned down by 30 over the words")
+    }
+
     // MARK: - Private
     // A surface 200 by 100 drawing `root`, laid out.
     private static func source(_ root: AnyView) throws -> SurfaceSource {

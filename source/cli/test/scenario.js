@@ -1750,7 +1750,8 @@ async function walk({
         // A row pressed a moment before is given a moment to read its new button. A seat reads the rows in view alone,
         // so the section is then scrolled by the settings reader's wheel, over the window's content, down and then up,
         // until the row's button is read.
-        // What the last press read at its first two turns: where the wheel went, the rows read before and after.
+        // What the last press read at its first two turns: where the wheel went, the Settings window's id, the rows
+        // read before and after.
         let settingsTurns = [];
         const settingsGroups = (lines) => lines.filter((line) => line.role === 'group').map(({ name }) => name);
         const settingsRowPress = async (name, button) => {
@@ -1770,7 +1771,10 @@ async function walk({
                 await sleep(200);
                 const before = settingsGroups(lines);
                 lines = await settingsLines();
-                if (turn < 2) settingsTurns.push({ point, said, before, after: settingsGroups(lines) });
+                if (turn < 2) {
+                    const settingsId = (await windowsNow()).find(({ mod }) => mod === 'settings')?.id;
+                    settingsTurns.push({ point, said, settingsId, before, after: settingsGroups(lines) });
+                }
             }
             return false;
         };

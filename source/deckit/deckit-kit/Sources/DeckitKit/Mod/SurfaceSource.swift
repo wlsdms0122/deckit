@@ -116,7 +116,7 @@ final class SurfaceSource {
     // An event of the pointer or keyboard the app put, in the surface's points from its top left: a press, a move or
     // a let go is posted into the app's queue, so a control's tracking loop hears what follows; a key goes to the
     // window at once, but Escape closes the last presentation open, if any; a turn of the wheel, `deltaX` and `deltaY`
-    // down and to the right, goes to the part that takes it there, else scrolls the scroll view laid last there; a
+    // down and to the right, goes to the part that takes it there, else scrolls the scroll view there it moves; a
     // change of the modifier keys, `modifiers` those held after it, goes to the parts that hear them; a drag of files
     // the shell carries, over a point or gone, and its `files` dropped at a point, go to the files drop target there.
     // Whether a key down or a drop was taken.
@@ -151,7 +151,7 @@ final class SurfaceSource {
         case "scroll":
             let point = CGPoint(x: Self.number(event["x"]) ?? 0, y: Self.number(event["y"]) ?? 0)
             let delta = CGVector(dx: Self.number(event["deltaX"]) ?? 0, dy: Self.number(event["deltaY"]) ?? 0)
-            if !wheel.turn(at: point, by: delta), let scroll = scrollView(at: point) {
+            if !wheel.turn(at: point, by: delta), let scroll = scrollView(at: point, by: delta) {
                 Self.scroll(scroll, by: delta)
             }
             return false
@@ -238,14 +238,17 @@ final class SurfaceSource {
     }
 
     // MARK: - Private
-    // The scroll view laid last of those over `point`, from the surface's top left.
-    private func scrollView(at point: CGPoint) -> NSScrollView? {
+    // The scroll view laid last of those shown over `point`, from the surface's top left, that `delta` moves: one
+    // that cannot move that way, as a scroller sideways alone for a turn down or one at its end, passes the turn on
+    // to the one holding it, as the web's wheel does.
+    private func scrollView(at point: CGPoint, by delta: CGVector) -> NSScrollView? {
         let inView = view.isFlipped ? point : CGPoint(x: point.x, y: view.bounds.height - point.y)
         var found: NSScrollView?
         var next = [view]
         while let one = next.popLast() {
-            if let scroll = one as? NSScrollView, !scroll.isHidden,
-                scroll.convert(scroll.bounds, to: view).contains(inView) {
+            if let scroll = one as? NSScrollView, !scroll.isHiddenOrHasHiddenAncestor,
+                scroll.convert(scroll.visibleRect, to: view).contains(inView),
+                Self.origin(of: scroll, by: delta) != scroll.contentView.bounds.origin {
                 found = scroll
             }
             next += one.subviews.reversed()
@@ -255,19 +258,25 @@ final class SurfaceSource {
 
     // `scroll` scrolled by `delta` points, down and to the right, held between its content's ends.
     private static func scroll(_ scroll: NSScrollView, by delta: CGVector) {
-        guard let document = scroll.documentView else { return }
+        guard let to = origin(of: scroll, by: delta) else { return }
+        scroll.contentView.scroll(to: to)
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    // Where `scroll`'s clip view starts once scrolled by `delta`, held between its content's ends; nil where it has
+    // no content.
+    private static func origin(of scroll: NSScrollView, by delta: CGVector) -> CGPoint? {
+        guard let document = scroll.documentView else { return nil }
         let clip = scroll.contentView
         let most = CGPoint(
             x: max(0, document.frame.width - clip.bounds.width),
             y: max(0, document.frame.height - clip.bounds.height)
         )
         let down = document.isFlipped ? delta.dy : -delta.dy
-        let to = CGPoint(
+        return CGPoint(
             x: min(max(0, clip.bounds.minX + delta.dx), most.x),
             y: min(max(0, clip.bounds.minY + down), most.y)
         )
-        clip.scroll(to: to)
-        scroll.reflectScrolledClipView(clip)
     }
 
     private static func number(_ value: JSONValue?) -> Double? {
