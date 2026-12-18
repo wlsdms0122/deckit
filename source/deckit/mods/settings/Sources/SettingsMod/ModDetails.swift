@@ -8,8 +8,8 @@
 import Foundation
 import DeckitKit
 
-// What a mod's row shows opened, as the web's details: what it adds, the permissions it asks for and where its files
-// are.
+// What a mod's row shows opened, as the web's details: what it adds, the interfaces it uses, in which mod's window its
+// view is shown, the permissions it asks for and where its files are.
 struct ModDetails: Equatable {
     // MARK: - Property
     // The counted entries of what a manifest contributes, each by its interface, its word for one and for many.
@@ -21,14 +21,26 @@ struct ModDetails: Equatable {
 
     // What its manifest declares and, while it runs, the styles it lays on pages, as the web's Contributes says them.
     let contributes: [String]
+    let uses: [ModUse]
+    // In which mod's window its view is shown, for a child that names a parent; empty for any other.
+    let view: String
     let permissions: [ModPermission]
     // Its folder, the home folder said as `~`; empty where it has none.
     let location: String
 
     // MARK: - Initializer
-    // The details of `manifest`, a `deckit.mods.list()` entry's `mod`, in `folder`, `summary` its live run's.
-    init(manifest: Value?, folder: String?, summary: Value? = nil, home: String = NSHomeDirectory()) {
+    // The details of `manifest`, a `deckit.mods.list()` entry's `mod`, in `folder`, `summary` its live run's, `uses`
+    // the interfaces it uses.
+    init(
+        manifest: Value?,
+        folder: String?,
+        summary: Value? = nil,
+        uses: [ModUse] = [],
+        home: String = NSHomeDirectory()
+    ) {
         contributes = Self.contributions(manifest, summary: summary)
+        self.uses = uses
+        view = Self.viewText(manifest?.member("fields")?.member("view")?.member("parent")?.string, uses: uses)
         permissions = ModPermission.permissions(manifest?.member("permissions"))
         location = folder.map { folder in Self.tildified(folder, home: home) } ?? ""
     }
@@ -59,6 +71,13 @@ struct ModDetails: Equatable {
             labels.append("styles \(target == "*" ? "every page" : target)")
         }
         return labels
+    }
+
+    // A child's view is shown in a region of the window of the owner of the interface it names as parent.
+    private static func viewText(_ parent: String?, uses: [ModUse]) -> String {
+        guard let parent else { return "" }
+        let name = uses.first { use in use.interface == parent }?.name ?? ""
+        return name.isEmpty ? "Shown in the owner of \(parent)" : "Shown in \(name)"
     }
 
     private static func items(_ value: Value?) -> [Value] {

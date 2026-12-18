@@ -9,7 +9,8 @@ import SwiftUI
 import DeckitKit
 
 // A mod's row opened, as the web's details: a part for each it has, its title over it, what the mod contributes, the
-// permissions it asks for, each with why, where its files are and what it has where deck keeps it.
+// interfaces it uses, a chip each, in which mod's window its view is shown, the permissions it asks for, each with
+// why, where its files are and what it has where deck keeps it.
 struct ModDetailsView: View {
     // MARK: - Property
     let details: ModDetails
@@ -21,6 +22,22 @@ struct ModDetailsView: View {
             if !details.contributes.isEmpty {
                 part("Contributes") {
                     DeckitText(Self.sentence(details.contributes.joined(separator: ", ")))
+                }
+            }
+            if !details.uses.isEmpty {
+                part("Interfaces") {
+                    HStack(spacing: 6) {
+                        ForEach(details.uses) { use in
+                            DeckitChip(use.text)
+                                .opacity(use.isQuiet ? 0.6 : 1)
+                                .help(use.why)
+                        }
+                    }
+                }
+            }
+            if !details.view.isEmpty {
+                part("View") {
+                    DeckitText(details.view)
                 }
             }
             if !details.permissions.isEmpty {

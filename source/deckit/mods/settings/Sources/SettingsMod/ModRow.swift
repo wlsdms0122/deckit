@@ -30,8 +30,9 @@ struct ModRow: Identifiable, Equatable {
 
     // MARK: - Public
     // The rows of what `deckit.mods.list()` answers, in its order, each with its run of `runs` as
-    // `deckit.mods.runs()` answers them; an entry with no id is left out.
-    static func rows(_ list: Value?, runs: Value? = nil) -> [ModRow] {
+    // `deckit.mods.runs()` answers them and the interfaces it uses of `interfaces` as `deckit.mods.interfaces()`
+    // answers them; an entry with no id is left out.
+    static func rows(_ list: Value?, runs: Value? = nil, interfaces: Value? = nil) -> [ModRow] {
         guard case let .array(mods)? = list else { return [] }
         var runOf: [String: Value] = [:]
         if case let .array(each)? = runs {
@@ -41,14 +42,14 @@ struct ModRow: Identifiable, Equatable {
             }
         }
         return mods.compactMap { entry in
-            entry.member("id")?.string.flatMap { id in row(entry, id: id, run: runOf[id]) }
+            entry.member("id")?.string.flatMap { id in row(entry, id: id, run: runOf[id], interfaces: interfaces) }
         }
     }
 
     // MARK: - Private
     // The row of the list's `entry`: its manifest under `mod`, what is wrong where it is refused or its run is not
     // running, else the problem of the running one.
-    private static func row(_ entry: Value, id: String, run: Value?) -> ModRow {
+    private static func row(_ entry: Value, id: String, run: Value?, interfaces: Value?) -> ModRow {
         let manifest = entry.member("mod")
         let state = run?.member("state")?.string ?? ""
         let summary = run?.member("summary")
@@ -70,7 +71,8 @@ struct ModRow: Identifiable, Equatable {
             details: ModDetails(
                 manifest: manifest,
                 folder: entry.member("folder")?.string,
-                summary: isLive ? summary : nil
+                summary: isLive ? summary : nil,
+                uses: ModUse.uses(of: id, in: interfaces)
             )
         )
     }
