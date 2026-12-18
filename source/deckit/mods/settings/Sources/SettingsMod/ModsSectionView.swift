@@ -62,6 +62,7 @@ struct ModsSectionView: View {
                     muted: true
                 ) {
                     board.opened.formSymmetricDifference([mod.id])
+                    if board.opened.contains(mod.id) { board.onOpen(mod) }
                 }
             }
             .frame(minHeight: 30)
@@ -70,7 +71,7 @@ struct ModsSectionView: View {
                     .foregroundStyle(.red)
             }
             if isOpen {
-                ModDetailsView(details: mod.details)
+                ModDetailsView(details: mod.details, usage: board.usages[mod.id])
             }
         }
         .padding(.horizontal, 8)

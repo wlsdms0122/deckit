@@ -18,6 +18,8 @@ final class SettingsBoard: ObservableObject {
     @Published var mods: [ModRow] = []
     // The ids of the mods whose rows are open.
     @Published var opened: Set<String> = []
+    // What each opened mod has where deck keeps it, by its id, read as its row opens.
+    @Published var usages: [String: ModUsage] = [:]
     @Published var toast: String?
     // The app's keys, a key cell records through.
     var keys: ShellKeys?
@@ -28,4 +30,6 @@ final class SettingsBoard: ObservableObject {
     var onReset: (KeyboardShortcut) -> Void = { _ in }
     // Heard as the person restarts a mod from its row.
     var onRestart: (ModRow) -> Void = { _ in }
+    // Heard as the person opens a mod's row.
+    var onOpen: (ModRow) -> Void = { _ in }
 }

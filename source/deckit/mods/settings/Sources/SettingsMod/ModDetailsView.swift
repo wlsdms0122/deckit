@@ -9,10 +9,12 @@ import SwiftUI
 import DeckitKit
 
 // A mod's row opened, as the web's details: a part for each it has, its title over it, what the mod contributes, the
-// permissions it asks for, each with why, and where its files are.
+// permissions it asks for, each with why, where its files are and what it has where deck keeps it.
 struct ModDetailsView: View {
     // MARK: - Property
     let details: ModDetails
+    // What the mod has where deck keeps it; nil until it is read.
+    let usage: ModUsage?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -28,9 +30,13 @@ struct ModDetailsView: View {
                     }
                 }
             }
-            if !details.location.isEmpty {
-                part("Location") {
+            part("Location") {
+                if !details.location.isEmpty {
                     DeckitSelectableText(details.location)
+                }
+                if let usage {
+                    DeckitText(usage.text)
+                        .opacity(0.6)
                 }
             }
         }

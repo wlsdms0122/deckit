@@ -33,6 +33,7 @@ final class SettingsScreen {
         board.onKey = { [weak self] shortcut, keystroke in self?.set(shortcut, keystroke) }
         board.onReset = { [weak self] shortcut in self?.reset(shortcut) }
         board.onRestart = { [weak self] mod in self?.restart(mod) }
+        board.onOpen = { [weak self] mod in self?.readUsage(of: mod) }
         services.onChange = { [weak self] service in
             if service == .keys { self?.drawKeys() }
         }
@@ -87,6 +88,15 @@ final class SettingsScreen {
                 board.toast = "Could not restart \(mod.name): \(error.localizedDescription)"
             }
             drawMods()
+        }
+    }
+
+    // What `mod` has where deck keeps it, read again as its row opens: it walks the mod's folders, and most rows are
+    // never opened.
+    private func readUsage(of mod: ModRow) {
+        Task {
+            guard let usage = try? await mods.usage(mod.id) else { return }
+            board.usages[mod.id] = ModUsage(usage)
         }
     }
 

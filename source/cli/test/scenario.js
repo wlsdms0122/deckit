@@ -2392,8 +2392,19 @@ async function walk({
         const editorRow = `[...document.querySelectorAll('.settings-mod')].find((row) => row.querySelector('.settings-mod-name')?.textContent === 'Editor')`;
         await settings?.evaluate(`${editorRow}.querySelector('.settings-mod-row').click()`);
         const usageLine = `${editorRow}.querySelector('.settings-details-location > :last-child')?.textContent || ''`;
-        const usage = await until(() => settings?.evaluate(usageLine), 3000);
+        // On the native host the row is opened again by its button, so its usage is read then, and the line after
+        // its folder under Location is read.
+        const nativeUsage = async () => {
+            const names = settingsRow(await settingsLines(), 'Editor').map(({ name }) => name);
+            return names[names.indexOf('Location') + 2] || '';
+        };
+        if (!settings) {
+            await settingsRowPress('Editor', 'Hide details');
+            await settingsRowPress('Editor', 'Show details');
+        }
+        const usage = await until(() => (settings ? settings.evaluate(usageLine) : nativeUsage()), 3000);
         await settings?.evaluate(`${editorRow}.querySelector('.settings-mod-row').click()`);
+        if (!settings) await settingsRowPress('Editor', 'Hide details');
         const counted = (count, noun) => (count ? `${count} ${noun}${count === 1 ? '' : 's'}` : '');
         // What a layer keeps of the mod in its own state: the web engine its sessions and downloads, the shell the
         // frames of its windows.
