@@ -8,7 +8,8 @@
 import DeckitKit
 
 // The actions each connected mod set through `switcher/actions`, kept until it disconnects: a list, or an object
-// whose `now()` answers one, and whose `run(value)` runs the value of one picked.
+// whose `now()` answers one, whose `search(query, null)` answers those for what is typed, and whose `run(value)`
+// runs the value of one picked.
 @MainActor
 final class SwitcherGiven {
     // MARK: - Property
@@ -38,6 +39,17 @@ final class SwitcherGiven {
                 listed = (try? await now.call([])) ?? .null
             }
             guard case let .array(each) = listed else { continue }
+            actions += each.compactMap { SwitcherAction.given($0, of: mod) }
+        }
+        return actions
+    }
+
+    func searched(_ query: String) async -> [SwitcherAction] {
+        var actions: [SwitcherAction] = []
+        for mod in given.keys.sorted() {
+            guard case let .function(search)? = given[mod]?.member("search"),
+                case let .array(each)? = try? await search.call([.string(query), .null])
+            else { continue }
             actions += each.compactMap { SwitcherAction.given($0, of: mod) }
         }
         return actions

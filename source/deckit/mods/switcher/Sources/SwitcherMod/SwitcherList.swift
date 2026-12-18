@@ -8,7 +8,8 @@
 import DeckitKit
 
 // The Switcher's list for a query. With none: the apps, those last in front first, then each mod's actions under
-// its name. With one: the apps and actions it matches, best first, with no headings.
+// its name. With one: the actions mods answered for it (`searched`), then the apps and actions it matches, best
+// first, then the answered fallbacks, with no headings.
 enum SwitcherList {
     // The most rows a query lists.
     static let searchLimit = 60
@@ -17,13 +18,17 @@ enum SwitcherList {
         apps: [ShellApp],
         recent: [String],
         actions: [SwitcherAction],
+        searched: [SwitcherAction] = [],
         query: String
     ) -> [SwitcherItem] {
         let ordered = order(apps, by: recent)
         let actionItems = actions.enumerated().map { SwitcherItem.action($1, at: $0) }
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard trimmed.isEmpty else {
-            return search(ordered.map(SwitcherItem.app) + actionItems, trimmed)
+            let answered = searched.enumerated().map { SwitcherItem.action($1, at: actions.count + $0) }
+            let above = answered.filter { $0.action?.isFallback == false }
+            let below = answered.filter { $0.action?.isFallback == true }
+            return above + search(ordered.map(SwitcherItem.app) + actionItems, trimmed) + below
         }
         var listed = ordered.isEmpty ? [] : [SwitcherItem.heading("Apps")] + ordered.map(SwitcherItem.app)
         var sections: [String] = []
@@ -36,6 +41,14 @@ enum SwitcherList {
             listed += actionItems.filter { $0.action?.mod == mod }
         }
         return listed
+    }
+
+    // The row picked in `items` as listed for `query`: with one typed, the first app it matches, or the first row
+    // where it matches none; with none, the first row.
+    static func picked(_ items: [SwitcherItem], query: String) -> String? {
+        let rows = items.filter { $0.kind != .heading }
+        let typed = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        return (typed ? rows.first { $0.app != nil } : nil)?.id ?? rows.first?.id
     }
 
     private static func order(_ apps: [ShellApp], by recent: [String]) -> [ShellApp] {
@@ -51,7 +64,9 @@ enum SwitcherList {
 
     private static func search(_ items: [SwitcherItem], _ query: String) -> [SwitcherItem] {
         let found = items.compactMap { item -> SwitcherFound? in
-            let fields = [MatchField(item.label, isName: true)] + keywords(of: item).map { MatchField($0) }
+            // Its keywords never beat a match found in its name.
+            let keywords = MatchField(keywords(of: item).joined(separator: " "), weight: 0.8, cap: .inside)
+            let fields = [MatchField(item.label, isName: true), keywords]
             return Match.find(in: fields, query).map { SwitcherFound(item: item, match: $0) }
         }
         let sorted = found.enumerated().sorted { left, right in

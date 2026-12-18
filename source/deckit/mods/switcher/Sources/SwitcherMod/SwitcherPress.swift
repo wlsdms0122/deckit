@@ -28,6 +28,7 @@ final class SwitcherPress {
         self.isBusy = isBusy
         board.onChoose = { [weak self] index in self?.go(self?.model.choose(index)) }
         board.onPoint = { [weak self] index in self?.point(index) }
+        board.onCancel = { [weak self] in self?.go(self?.model.cancel()) }
     }
 
     // MARK: - Public
@@ -87,13 +88,11 @@ final class SwitcherPress {
     }
 
     private func showRow() async {
-        let cell = 72.0
-        let room = DeckitToken.floatRoom
         let options = WindowOptions(
             name: "apps",
             level: "overlay",
-            width: Double(board.apps.count) * cell + 16 + room * 2,
-            height: DeckitModal<EmptyView>.windowHeight(card: cell + 16),
+            width: SwitcherRowView.width(board.apps.count) + DeckitToken.floatRoom * 2,
+            height: DeckitModal<EmptyView>.windowHeight(card: SwitcherRowView.cell + SwitcherRowView.inset * 2),
             content: .view(AnyView(SwitcherRowView(board: board)))
         )
         guard let opened = try? await shell.windows.open(options) else { return }

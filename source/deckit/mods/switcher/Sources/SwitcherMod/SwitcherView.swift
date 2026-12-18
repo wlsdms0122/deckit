@@ -33,8 +33,5 @@ struct SwitcherView: View {
                 SwitcherRow(item: item, onQuit: { board.onQuit(item) })
             }
         }
-        .onChange(of: board.text) { _, text in
-            board.onQuery(text)
-        }
     }
 }

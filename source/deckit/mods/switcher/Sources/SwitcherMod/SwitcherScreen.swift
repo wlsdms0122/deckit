@@ -27,6 +27,8 @@ final class SwitcherScreen {
     private var apps: [ShellApp] = []
     private var recent: [String] = []
     private var actions: [SwitcherAction] = []
+    private var searched: [SwitcherAction] = []
+    private var searchedQuery = ""
     private var unheard: Off?
 
     var isOpen: Bool {
@@ -39,7 +41,7 @@ final class SwitcherScreen {
         self.deckit = deckit
         self.given = given
         self.commands = commands
-        board.onQuery = { [weak self] _ in self?.relist() }
+        board.onQuery = { [weak self] query in self?.search(query) }
         board.onPick = { [weak self] item in self?.pick(item) }
         board.onQuit = { [weak self] item in self?.quit(item) }
         board.onHeight = { [weak self] height in self?.resize(height) }
@@ -110,8 +112,31 @@ final class SwitcherScreen {
         return handed.compactMap { SwitcherAction.declared($0.entry, of: $0.credential.mod) }
     }
 
+    private func search(_ query: String) {
+        relist()
+        board.active = SwitcherList.picked(board.items, query: query)
+        Task {
+            let answered = await given.searched(query)
+            guard board.text == query else { return }
+            searched = answered
+            searchedQuery = query
+            // What a mod answers moves the pick only where the person has not moved it.
+            let unmoved = board.active == SwitcherList.picked(board.items, query: query)
+            relist()
+            if unmoved {
+                board.active = SwitcherList.picked(board.items, query: query)
+            }
+        }
+    }
+
     private func relist() {
-        board.items = SwitcherList.items(apps: apps, recent: recent, actions: actions, query: board.text)
+        board.items = SwitcherList.items(
+            apps: apps,
+            recent: recent,
+            actions: actions,
+            searched: searchedQuery == board.text ? searched : [],
+            query: board.text
+        )
         if !board.items.contains(where: { $0.id == board.active && $0.kind != .heading }) {
             board.active = board.items.first { $0.kind != .heading }?.id
         }

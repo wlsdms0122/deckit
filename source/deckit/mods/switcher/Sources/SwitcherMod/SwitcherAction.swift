@@ -18,6 +18,8 @@ struct SwitcherAction: Equatable {
     let value: Value
     let command: String
     let args: Value
+    // A `search` answer listed below the ranked list.
+    let isFallback: Bool
 
     // MARK: - Public
     // An action a mod set, none where it has no label.
@@ -50,7 +52,8 @@ struct SwitcherAction: Equatable {
             keywords: keywords,
             value: command.isEmpty ? action.member("value") ?? .null : .null,
             command: command,
-            args: args
+            args: args,
+            isFallback: action.member("fallback") == .bool(true)
         )
     }
 }

@@ -17,4 +17,5 @@ final class SwitcherRowBoard: ObservableObject {
 
     var onChoose: (Int) -> Void = { _ in }
     var onPoint: (Int) -> Void = { _ in }
+    var onCancel: () -> Void = {}
 }

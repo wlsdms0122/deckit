@@ -61,6 +61,24 @@ struct SwitcherModelTests {
         #expect(apps.release() == nil)
     }
 
+    @Test("Escape on the row shown gives the switch up: none opens, and the release after it ends none")
+    func escapeOnRow() {
+        let apps = SwitcherApps()
+        _ = apps.begin(["a", "b", "c"], back: false)
+        #expect(apps.held())
+        #expect(apps.cancel() == SwitcherSwitchEnd(open: nil, wasShown: true))
+        #expect(apps.release() == nil)
+    }
+
+    @Test("the row is as wide as its apps, nine at most, with the same room on its left as on its right")
+    func rowWidth() {
+        let one = SwitcherRowView.cell + SwitcherRowView.spacing
+        #expect(SwitcherRowView.width(1) == SwitcherRowView.cell + SwitcherRowView.inset * 2)
+        #expect(SwitcherRowView.width(3) == SwitcherRowView.width(1) + one * 2)
+        #expect(SwitcherRowView.width(12) == SwitcherRowView.width(9))
+        #expect(SwitcherRowView.width(9) == SwitcherRowView.width(1) + one * 8)
+    }
+
     @Test("with no query the apps come those last in front first, then each mod's actions under its name")
     func listed() {
         let action = SwitcherAction.given(.object(["label": .string("New Event")]), of: "c")
@@ -82,6 +100,58 @@ struct SwitcherModelTests {
         #expect(named.first?.label == "Alpha")
     }
 
+    @Test("what a mod answers for a query comes above what it matches, and its fallbacks below")
+    func answered() {
+        let found = SwitcherAction.given(.object(["label": .string("Probe")]), of: "m")
+        let fallback = SwitcherAction.given(
+            .object(["label": .string("Ask"), "fallback": .bool(true)]),
+            of: "m"
+        )
+        let items = SwitcherList.items(
+            apps: Self.apps,
+            recent: [],
+            actions: [],
+            searched: [fallback, found].compactMap { $0 },
+            query: "date"
+        )
+        #expect(items.map(\.label) == ["Probe", "Calendar", "Ask"])
+        #expect(Set(items.map(\.id)).count == items.count)
+    }
+
+    @Test("typed, the first app matched is picked over an answer above it; with no app matched, the first row")
+    func pickedFirst() {
+        let found = SwitcherAction.given(.object(["label": .string("Probe")]), of: "m")
+        let answered = SwitcherList.items(
+            apps: Self.apps,
+            recent: [],
+            actions: [],
+            searched: [found].compactMap { $0 },
+            query: "date"
+        )
+        let calendar = answered.first { $0.label == "Calendar" }?.id
+        #expect(SwitcherList.picked(answered, query: "date") == calendar)
+        let none = SwitcherList.items(
+            apps: Self.apps,
+            recent: [],
+            actions: [],
+            searched: [found].compactMap { $0 },
+            query: "zzz"
+        )
+        #expect(SwitcherList.picked(none, query: "zzz") == none.first?.id)
+        #expect(none.first?.label == "Probe")
+    }
+
+    @Test("an app named as typed ranks over one that has it as a keyword, picked before it")
+    func nameOverKeyword() {
+        let apps = [
+            ShellApp(id: "s", name: "Settings", icon: "", keywords: ["mods"], open: true, attention: false),
+            ShellApp(id: "m", name: "Mods", icon: "", keywords: [], open: true, attention: false)
+        ]
+        let items = SwitcherList.items(apps: apps, recent: ["s", "m"], actions: [], query: "mods")
+        #expect(items.map(\.label) == ["Mods", "Settings"])
+        #expect(SwitcherList.picked(items, query: "mods") == items.first?.id)
+    }
+
     @Test("an action with no label is none; a declared one keeps its command and args")
     func actionsRead() {
         #expect(SwitcherAction.given(.object(["hint": .string("x")]), of: "m") == nil)
@@ -92,5 +162,19 @@ struct SwitcherModelTests {
         #expect(declared?.command == "go")
         #expect(declared?.args == .object([:]))
         #expect(declared?.value == .null)
+    }
+
+    @Test("a query is asked once for each text set, the same text set again asking nothing")
+    @MainActor
+    func queryAskedOnce() {
+        let board = SwitcherBoard()
+        var asked: [String] = []
+        board.onQuery = { asked.append($0) }
+        board.text = "pro"
+        board.text = "pro"
+        board.text = "probe"
+        board.items = []
+        board.text = "probe"
+        #expect(asked == ["pro", "probe"])
     }
 }
