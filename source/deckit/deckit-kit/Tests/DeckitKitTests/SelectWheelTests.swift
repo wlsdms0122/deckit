@@ -46,6 +46,39 @@ struct SelectWheelTests {
         #expect(try Self.place("combobox", "Font", in: source) == select, "the page under the list stays")
     }
 
+    @Test(
+        "turns over an open list of hundreds of rows read every row, on a page alone or in contents",
+        arguments: [false, true]
+    )
+    func turnsReadEveryRow(isContents: Bool) throws {
+        // Given
+        let items = (1...260).map { index in MenuItem("Family \(index)", isChecked: index == 40) {} }
+        let source = SurfaceSource(
+            id: 1,
+            content: .view(AnyView(SelectWheelPage(items: items, isContents: isContents))),
+            carrier: FrameRecorder(width: 600, height: 480),
+            sealed: { _, _ in }
+        )
+        defer { source.end() }
+        try source.sized(width: 600, height: 480, scale: 1)
+        Self.wait(0.3, ticking: source)
+        let rows = { try Self.options(source).filter { $0.hasPrefix("Family ") } }
+        var read = Set(try rows())
+        let list = try Self.place("listbox", "Font", in: source)
+
+        // When
+        for _ in 0..<120 {
+            _ = source.input(Self.turn(at: CGPoint(x: list.midX, y: list.midY), dy: 240))
+            Self.wait(0.1, ticking: source)
+            let before = read.count
+            read.formUnion(try rows())
+            guard read.count > before else { break }
+        }
+
+        // Then
+        #expect(read.count == 260, "rows read: \(read.count)")
+    }
+
     // MARK: - Private
     private static func turn(at point: CGPoint, dy: Double) -> [JSONName: JSONValue] {
         [
