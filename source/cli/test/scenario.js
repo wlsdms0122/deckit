@@ -920,6 +920,35 @@ async function walk({
                 first && second && first !== second && third === first,
                 `${first} -> ${second} -> ${third}`
             );
+            // Command's own key down alone shows the number it takes each of the first rows by, and up hides them.
+            const numbersNow = `[...document.querySelectorAll('.switcher-row[data-numbers] .switcher-number')]
+                .filter((one) => one.getClientRects().length).map((one) => one.textContent)`;
+            await switcher.key('', 'MetaLeft', 0, 'down');
+            const held = await until(async () => {
+                const numbers = (await switcher.evaluate(numbersNow)) ?? [];
+                return numbers.length > 0 && numbers;
+            }, 2000);
+            await switcher.key('', 'MetaLeft', 0, 'up');
+            const letGo = !!(await until(async () => (await switcher.evaluate(numbersNow))?.length === 0, 2000));
+            check(
+                "the switcher's rows show the numbers Command takes them by while it is held, not once let go",
+                !!held && held[0] === '⌘1' && letGo,
+                JSON.stringify({ held, letGo })
+            );
+            const heading = await switcher.evaluate(`(() => {
+                const made = document.querySelector('.switcher-heading');
+                const bottom = made?.getBoundingClientRect().bottom;
+                const rows = [...document.querySelectorAll('.switcher-row')];
+                return made && {
+                    label: made.textContent.trim(),
+                    over: rows.some((row) => row.getBoundingClientRect().top >= bottom - 1),
+                };
+            })()`);
+            check(
+                "the switcher's list lays a heading over the rows under it",
+                !!heading?.label && heading.over,
+                JSON.stringify(heading)
+            );
             // After the arrows, as the seat's last move lands on the list and points a row's cell there. Its field is
             // its drag region: a seat's press on it, moved and let go, drags its window live, by what
             // the pointer went from the press; a double click on it leaves the window where it is, an overlay having
@@ -1180,6 +1209,65 @@ async function walk({
                 'arrows move the active row',
                 first && second && first !== second && third === first,
                 `${first} -> ${second} -> ${third}`
+            );
+            // Command's own key down alone shows the number it takes each of the first rows by, read as its text, and
+            // up hides them: the local seat's keyboard sends a modifier's key as the machine's does.
+            const numbersRead = async () =>
+                [...(await treeNow()).matchAll(/^\s*text "(⌘\d)"/gm)].map(([, number]) => number);
+            await desktopKey('', 'MetaLeft', 0, 'down');
+            const held = await until(async () => {
+                const numbers = await numbersRead();
+                return numbers.length > 0 && numbers;
+            }, 2000);
+            await desktopKey('', 'MetaLeft', 0, 'up');
+            const letGo = !!(await until(async () => (await numbersRead()).length === 0, 2000));
+            check(
+                "the switcher's rows show the numbers Command takes them by while it is held, not once let go",
+                !!held && held[0] === '⌘1' && letGo,
+                JSON.stringify({ held, letGo })
+            );
+            // A heading is unread, as the web's is a line of its own no seat reads: it is seen in the picture of the
+            // Switcher's window, drawn in the room between the row of apps and the first row under it. Each line of
+            // that room is told from its own ground at its right end, where a heading's words never reach.
+            const headingDrawn = async () => {
+                const now = await read();
+                const refs = (await treeNow())
+                    .split('\n')
+                    .filter((each) => each.trim().startsWith('option '))
+                    .map((each) => each.trim().split(' ').at(-1));
+                if (!now || refs.length < 7) return { error: 'no row under the apps', options: refs.length };
+                const rectOf = async (ref) => {
+                    const [, x, y, wide, high] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(
+                        (await (await seated()).as('read', 'node', ref)).split('\n')[0]
+                    ) ?? ['', 0, 0, 0, 0];
+                    return { x: +x - now.rect.x, y: +y - now.rect.y, width: +wide, height: +high };
+                };
+                const cell = await rectOf(refs[5]);
+                const row = await rectOf(refs[6]);
+                const picture = await surfacePicture(`deckit-window-${now.id.slice(1)}`);
+                if (typeof picture !== 'string') return { error: picture?.error ?? 'no picture', cell, row };
+                const { width, height, pixels } = readPng(Buffer.from(picture, 'base64'));
+                const scale = width / now.rect.width;
+                const at = (x, y) => [...pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
+                const room = {
+                    top: Math.round((cell.y + cell.height) * scale),
+                    bottom: Math.min(Math.round(row.y * scale), height),
+                    left: Math.round(row.x * scale),
+                    right: Math.min(Math.round((row.x + row.width - 4) * scale), width - 1),
+                };
+                let inked = 0;
+                for (let y = room.top; y < room.bottom; y++) {
+                    const ground = at(room.right, y);
+                    for (let x = room.left; x < room.right; x++)
+                        if (at(x, y).some((byte, index) => Math.abs(byte - ground[index]) > 32)) inked++;
+                }
+                return { gap: row.y - cell.y - cell.height, inked, room };
+            };
+            const heading = await headingDrawn();
+            check(
+                "the switcher's list lays a heading over the rows under it",
+                heading.gap >= 12 && heading.inked >= 20,
+                JSON.stringify(heading)
             );
             // Its field is its drag region: the machine's press on it, moved and let go, drags its window live.
             {
@@ -3198,6 +3286,7 @@ async function walk({
         let query = null;
         let resolved = false;
         let picked = false;
+        let ranMark = false;
         if (host === 'swift') {
             await desktopKey(' ', 'Space', ALT);
             // Keys go on only to the list open, or they reach the app that has the keyboard.
@@ -3220,6 +3309,8 @@ async function walk({
             }
             if (resolved) await desktopKey('Enter', 'Enter');
             picked = resolved && !!(await until(async () => (await mark(opener, 'ran')) === '1', 3000));
+            const tree = async () => (await seated()).as('read', 'window', (await local.switcherRead())?.id);
+            ranMark = picked && !!(await until(async () => /^\s*img "Done"/m.test(await tree()), 3000));
             await local.switcherAway();
         } else {
             await editor.key(' ', 'Space', ALT, 32);
@@ -3236,8 +3327,12 @@ async function walk({
                 await query.key('ArrowDown', 'ArrowDown', 0, 40);
             await query?.key('Enter', 'Enter', 0, 13);
             picked = await until(async () => (await mark(opener, 'ran')) === '1', 3000);
+            const status = `document.querySelector('.switcher-status')?.dataset.status`;
+            ranMark = !!picked && !!(await until(async () => (await query?.evaluate(status)) === 'done', 3000));
         }
         check('what a mod resolves is in the switcher and runs', resolved && picked, `${resolved} ${picked}`);
+        // The list stays open as the action runs, and its row ends with its run's mark, done.
+        check("a picked action's row in the switcher, still open, marks its run done", ranMark, String(ranMark));
 
         // The switcher opens by its command too, run by the window probe, a system mod, through deckit/commands, and a
         // mod's own window holds its page at the size the mod gives.

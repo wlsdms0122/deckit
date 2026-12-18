@@ -366,7 +366,8 @@ function connect({ port, shots, module }) {
         return typeof told === 'string' ? JSON.parse(told) : null;
     };
     // A key the desktop takes: pressed and let go in the desktop's page.
-    const desktopKey = async (key, code, modifiers = 0) => (await page('deckit://desktop'))?.key(key, code, modifiers);
+    const desktopKey = async (key, code, modifiers = 0, type = undefined) =>
+        (await page('deckit://desktop'))?.key(key, code, modifiers, type);
     // The desktop's page's renderer ended, as a crash ends it.
     const endDesktop = async () => (await page('deckit://desktop'))?.crash();
     // The page `page` loading `url`.
@@ -458,7 +459,8 @@ function connect({ port, shots, module }) {
             id: Number(id),
             url,
             evaluate: (expression, world) => evaluateIn(id, expression, world),
-            async key(key, code, modifiers = 0) {
+            // `type`, `down` or `up`, presses the key or lets it go apart; with none it goes down and up.
+            async key(key, code, modifiers = 0, type = undefined) {
                 await send('sendKey', {
                     code,
                     key,
@@ -466,6 +468,7 @@ function connect({ port, shots, module }) {
                     ctrl: !!(modifiers & CTRL),
                     meta: !!(modifiers & META),
                     shift: !!(modifiers & SHIFT),
+                    ...(typeof type === 'string' && { type }),
                 });
             },
             // Typed into what has the keyboard in the page, as an input method enters text.

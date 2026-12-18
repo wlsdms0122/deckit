@@ -18,9 +18,9 @@ import DeckitWeb
 //   and a web page by its number;
 // - `evaluate { page, expression, world }`: the expression's value as JSON, in the page's world or, for `deckit`,
 //   in deckit's;
-// - `key { page, key, code, modifiers }`: the key pressed and let go in the page, the page given the keyboard first,
-//   or with no `page` handed to the machine's window of the overlay window that holds the local seat's keyboard, or
-//   else to the host window, as a key to the desktop;
+// - `key { page, key, code, modifiers, type }`: the key pressed and let go in the page, or with `type` `down` or `up`
+//   only pressed or only let go, the page given the keyboard first, or with no `page` handed to the machine's window
+//   of the overlay window that holds the local seat's keyboard, or else to the host window, as a key to the desktop;
 // - `mouse { page, type, x, y, button, clicks }`: `down`, `up`, `dragged` or `moved` at the point from the page's
 //   top left, a press pressing the window or panel that holds the page, then giving the page the keyboard;
 // - `mouseAt { type, x, y, button, clicks }`: the machine's pointer at the point of the host window's content from
@@ -526,7 +526,8 @@ final class Driver {
         // A modifier's own key goes down and up as the keyboard sends it, a change of the modifiers.
         let own = Self.modifierKeys[name]
         if let view { web?.hand(view) ?? view.takeKeyboard() }
-        for down in [true, false] {
+        let type = Self.text(call["type"])
+        for down in type.map { [$0 == "down"] } ?? [true, false] {
             let type: NSEvent.EventType = own == nil ? (down ? .keyDown : .keyUp) : .flagsChanged
             guard let event = NSEvent.keyEvent(
                 with: type,

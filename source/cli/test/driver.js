@@ -369,8 +369,15 @@ function connect({ port, shots }) {
         materials,
         evaluateBody,
         strip: async () => valued(await call('strip', {})),
-        desktopKey: async (key, code, modifiers = 0) =>
-            valueOf(await call('key', { key, code, modifiers: modifierNames(modifiers) })),
+        desktopKey: async (key, code, modifiers = 0, type = undefined) =>
+            valueOf(
+                await call('key', {
+                    key,
+                    code,
+                    modifiers: modifierNames(modifiers),
+                    ...(typeof type === 'string' && { type }),
+                })
+            ),
         load: async (page, url) => valueOf(await call('load', { page: idOf(page), url })),
         drop: async (page, { files, x, y }) => valueOf(await call('drop', { page: idOf(page), files, x, y })),
         keyWindow: async () => valued(await call('keyWindow', {})),

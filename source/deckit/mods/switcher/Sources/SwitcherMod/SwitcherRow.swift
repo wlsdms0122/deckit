@@ -13,7 +13,7 @@ import DeckitKit
 // its mod's app icon, its hint under its label, on a ground its tone washes, and breathes once where it asks for
 // attention. A row inside a list an action opened shows only the icon it gives. The tone colours the glyph. A picked
 // action's row ends with its run's status: a spinner while it runs, then a check or a cross, and with the number ⌘
-// takes it by, if any, while Command is held.
+// takes it by, if any, while Command is held, read as its text.
 struct SwitcherRow: View {
     // MARK: - Property
     static let actionGlyph = "play"
@@ -62,6 +62,7 @@ struct SwitcherRow: View {
                     .font(.system(size: Self.numberSize).monospacedDigit())
                     .foregroundStyle(look.token.muted.color)
                     .padding(.leading, Self.numberGap)
+                    .read(role: "text", name: "⌘\(number)")
             }
             if item.app?.open == true {
                 Button {

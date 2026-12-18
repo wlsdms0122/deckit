@@ -38,7 +38,8 @@ import CNodeAPI
 //   `showOpenDialog(id, options) -> Promise of the paths chosen, none when cancelled` and
 //   `showSaveDialog(id, options) -> Promise of the path, or null`, as a sheet on it, `options` NSOpenPanel's (dress).
 // - Input as a person's would come, through the app's watch on its events (WebPage+Input): `sendKey(id, { code, key,
-//   alt, ctrl, meta, shift })`, `code` and `key` as the web names them; `sendMouse(id, { type, x, y })`, `type` `down`,
+//   alt, ctrl, meta, shift, type })`, `code` and `key` as the web names them, `type` `down` or `up` for the key only
+//   pressed or only let go; `sendMouse(id, { type, x, y })`, `type` `down`,
 //   `dragged`, `up` or `moved`, at a point from the page's top left; `sendDrop(id, { files, x, y }) -> Promise`, files
 //   from outside the app dropped there. `listenInput(emit)`, the machine's pointer and keyboard told as the app has
 //   them to each listener, `emit('input', event)`, `{ event: 'pointer', type, x, y, button, buttons, modifiers,
@@ -294,7 +295,14 @@ final class WebEngine {
             if try held("ctrl") { modifiers.insert(.control) }
             if try held("meta") { modifiers.insert(.command) }
             if try held("shift") { modifiers.insert(.shift) }
-            try page().sendKey(code, key: try text("key") ?? "", modifiers: modifiers, through: input)
+            let type = try text("type")
+            try page().sendKey(
+                code,
+                key: try text("key") ?? "",
+                modifiers: modifiers,
+                isDown: type.map { $0 == "down" },
+                through: input
+            )
 
         case .sendMouse:
             let options = try argument(1)
