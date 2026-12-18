@@ -1752,6 +1752,18 @@ async function walk({
         // until the row's button is read.
         // What the last press read at its first two turns: where the wheel went, the Settings window's id, the rows
         // read before and after.
+        // The settings reader's wheel turned by `delta` at `point`, over the Settings window: where another window lies
+        // over it there, Settings is brought front, as a person brings it before turning, and turned again. What the
+        // wheel said, with the mod of a window it went over that is not Settings.
+        const settingsWheel = async (point, delta) => {
+            const said = settingsSeat.as('scroll', point, delta);
+            const windows = await windowsNow();
+            const id = windows.find(({ mod }) => mod === 'settings')?.id;
+            if (id === undefined || said === `over ${id}`) return said;
+            const over = windows.find((window) => said === `over ${window.id}`)?.mod ?? '';
+            await show('settings');
+            return `${said} ${over}, then ${settingsSeat.as('scroll', point, delta)}`;
+        };
         let settingsTurns = [];
         const settingsGroups = (lines) => lines.filter((line) => line.role === 'group').map(({ name }) => name);
         const settingsRowPress = async (name, button) => {
@@ -1767,7 +1779,7 @@ async function walk({
                 const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
                 if (x === undefined) return false;
                 const point = `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
-                const said = settingsSeat.as('scroll', point, turn < 12 ? '0,240' : '0,-240');
+                const said = await settingsWheel(point, turn < 12 ? '0,240' : '0,-240');
                 await sleep(200);
                 const before = settingsGroups(lines);
                 lines = await settingsLines();
@@ -1794,7 +1806,7 @@ async function walk({
             const point = x === undefined ? '' : `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
             let turns = 0;
             while (point && turns < 24 && row.length && !ended) {
-                settingsSeat.as('scroll', point, '0,120');
+                await settingsWheel(point, '0,120');
                 turns += 1;
                 await sleep(200);
                 lines = await settingsLines();
@@ -1811,7 +1823,7 @@ async function walk({
                 row.push(...more);
                 if (!more.length || end >= 0) break;
             }
-            for (let turn = 0; turn < turns; turn += 1) settingsSeat.as('scroll', point, '0,-120');
+            for (let turn = 0; turn < turns; turn += 1) await settingsWheel(point, '0,-120');
             if (turns) await sleep(200);
             return row;
         };
