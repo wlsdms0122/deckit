@@ -62,19 +62,25 @@ struct PlaygroundView: View {
                 actions: { EmptyView() }
             )
         } else {
-            LazyVStack(alignment: .leading, spacing: 2) {
+            // Read by a seat as the listbox "Parts": a group named for each shelf, each part an option named for it.
+            VStack(alignment: .leading, spacing: 2) {
                 ForEach(shelves) { shelf in
-                    Text(shelf.group.title)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(look.token.muted.color)
-                        .padding(.horizontal, 8)
-                        .padding(.top, 10)
-                    ForEach(shelf.parts) { part in
-                        DeckitRow(part.name, size: .small, active: board.picked == part.id)
-                            .press { board.picked = part.id }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(shelf.group.title)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(look.token.muted.color)
+                            .padding(.horizontal, 8)
+                            .padding(.top, 10)
+                        ForEach(shelf.parts) { part in
+                            DeckitRow(part.name, size: .small, active: board.picked == part.id)
+                                .read(role: "option", name: part.name)
+                                .press { board.picked = part.id }
+                        }
                     }
+                    .read(role: "group", name: shelf.group.title)
                 }
             }
+            .read(role: "listbox", name: "Parts")
         }
     }
 

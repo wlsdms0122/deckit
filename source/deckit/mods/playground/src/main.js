@@ -78,14 +78,21 @@ class Playground {
             rows.clear();
             groups.replaceChildren();
             for (const { group, parts } of grouped(shownParts)) {
-                groups.append(ui.element('div', { className: 'playground-group', text: group }));
+                // A group a seat reads as a `group` named for it, its label not read again.
+                const shelf = ui.element('div');
+                shelf.setAttribute('role', 'group');
+                shelf.setAttribute('aria-label', group);
+                const label = ui.element('div', { className: 'playground-group', text: group });
+                label.setAttribute('aria-hidden', 'true');
+                shelf.append(label);
+                groups.append(shelf);
                 for (const part of parts) {
                     const row = ui.row();
                     row.element.append(ui.element('span', { text: part.name }));
                     row.element.setAttribute('role', 'option');
                     row.element.addEventListener('click', () => show(part));
                     rows.set(part, row);
-                    groups.append(row.element);
+                    shelf.append(row.element);
                 }
             }
             if (!shownParts.length)

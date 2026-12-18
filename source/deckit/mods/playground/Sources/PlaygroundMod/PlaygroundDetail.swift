@@ -19,6 +19,7 @@ struct PlaygroundDetail: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(part.name)
                     .font(.system(size: 20, weight: .semibold))
+                    .read(role: "heading", name: part.name)
                 Text(part.line)
                     .foregroundStyle(look.token.muted.color)
                 Text(part.kitType)

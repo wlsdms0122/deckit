@@ -671,6 +671,104 @@ async function walk({
             shownAsOpened.every((one) => one.endsWith(' key')),
         shownAsOpened.join()
     );
+    // The UI Playground as the person meets it, read by a seat and pressed and typed in by the local seat: its
+    // listbox "Parts" holds a group named for each group of parts, each part an option named for it; what is typed in
+    // its textbox narrows the list, and an option pressed shows its part on the right under a heading of its name.
+    // Electron reads its web side, the native host its native side.
+    await show('playground');
+    const playgroundSeat = await sitting(home, 'playground-reader', 'Playground Reader');
+    // Each line of the playground window's reading, `{ role, name, states, ref }`, and the groups and options of its
+    // listbox, each `{ name, options }`, an option `{ name, selected, ref }`.
+    const playgroundLines = async () => {
+        const id = (await windowsNow()).find(({ mod }) => mod === 'playground')?.id;
+        if (id === undefined) return [];
+        return playgroundSeat
+            .as('read', 'window', `w${id}`)
+            .split('\n')
+            .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?(.*?) (\S+)$/))
+            .filter(Boolean)
+            .map(([, role, name = '', states, ref]) => ({ role, name, states, ref }));
+    };
+    const playgroundGroups = async () => {
+        const groups = [];
+        for (const line of await playgroundLines()) {
+            if (line.role === 'group') groups.push({ name: line.name, options: [] });
+            if (line.role === 'option' && groups.length) {
+                const selected = /\[[^\]]*\bselected\b/.test(line.states);
+                groups.at(-1).options.push({ name: line.name, selected, ref: line.ref });
+            }
+        }
+        return groups;
+    };
+    const playgroundOptions = async () => (await playgroundGroups()).flatMap(({ options }) => options);
+    // The line `role` named `name` (any where none is given) pressed at the middle of its rect by the local seat.
+    const playgroundPress = async (role, name) => {
+        const line = (await playgroundLines()).find(
+            (each) => each.role === role && (name == null || each.name === name)
+        );
+        const read = line ? playgroundSeat.as('read', 'node', line.ref).split('\n')[0] : '';
+        const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(read) ?? [];
+        if (x === undefined) return false;
+        await local.pressAt({ x: +x + Math.round(width / 2), y: +y + Math.round(height / 2) });
+        return true;
+    };
+    // `text` typed in the search, emptied first by its button "Clear".
+    const playgroundSearch = async (text) => {
+        if (await playgroundPress('button', 'Clear')) await sleep(200);
+        await playgroundPress('textbox');
+        if (host === 'swift') await local.typed(text);
+        else await (await windowOf('playground'))?.type(text);
+    };
+    // The part named `name` pressed in the list, and the heading the right shows then, or null.
+    const playgroundPick = async (name) => {
+        await playgroundPress('option', name);
+        const shown = async () =>
+            (await playgroundLines()).some((line) => line.role === 'heading' && line.name === name);
+        return until(shown, 3000);
+    };
+    const playgroundAll =
+        (await until(async () => (await playgroundGroups()).length && playgroundGroups(), 5000)) || [];
+    check(
+        'the UI Playground opens from its app, its list reading each group of parts, each holding its parts',
+        playgroundAll.length > 1 && playgroundAll.every(({ name, options }) => name && options.length),
+        JSON.stringify(playgroundAll.map(({ name, options }) => `${name} ${options.length}`))
+    );
+    const allParts = playgroundAll.flatMap(({ options }) => options.map((option) => option.name));
+    const sought = allParts.at(-1) ?? '';
+    await playgroundSearch(sought);
+    const narrowed =
+        (await until(async () => {
+            const names = (await playgroundOptions()).map((option) => option.name);
+            return names.includes(sought) && names.length < allParts.length && names;
+        }, 3000)) || (await playgroundOptions()).map((option) => option.name);
+    check(
+        "typing a part's name in the UI Playground's search narrows its list to that part",
+        narrowed.includes(sought) && narrowed.length < allParts.length,
+        JSON.stringify({ sought, narrowed })
+    );
+    const pickedShown = !!(await playgroundPick(sought));
+    const pickedRow = (await playgroundOptions()).find((option) => option.name === sought);
+    check(
+        'a part picked in the UI Playground shows on its right under a heading of its name, its option selected',
+        pickedShown && !!pickedRow?.selected,
+        JSON.stringify({ sought, pickedShown, pickedRow })
+    );
+    // Every part, found by its name and picked in turn, shows under its heading with no notice that it could not be
+    // drawn.
+    const partsFailing = [];
+    for (const name of allParts) {
+        await playgroundSearch(name);
+        await until(async () => (await playgroundOptions()).some((option) => option.name === name), 3000);
+        const shown = await playgroundPick(name);
+        const failed = (await playgroundLines()).find((line) => /could not be drawn/.test(line.name));
+        if (!shown || failed) partsFailing.push(`${name}: ${failed ? failed.name : 'no heading'}`);
+    }
+    check(
+        'every part of the UI Playground, picked in turn, shows with no failure notice',
+        allParts.length > 20 && partsFailing.length === 0,
+        `${allParts.length} parts; ${partsFailing.join('; ')}`.slice(0, 600)
+    );
+    await playgroundSeat.leaves();
     await sleep(3000);
     // The Mods mod lists every app, and opens one.
     await show('mods');
