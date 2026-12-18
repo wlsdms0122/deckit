@@ -147,7 +147,19 @@ final class ModFixture: NativeMod {
             let content: WindowContent = mode == "frames" ? .view(AnyView(Self.colour)) : .appKit(NSView())
             let options = WindowOptions(name: "main", title: "Main", content: content)
             let window = try await shell.windows.open(options)
-            try await deckit.storage.records.set("window", .number(Double(window.id)))
+            let records = deckit.storage.records
+            var events: [Value] = []
+            var written: Task<Void, Never>?
+            window.onEvent = { event in
+                events.append(.string(String(describing: event)))
+                let kept = events
+                let before = written
+                written = Task {
+                    await before?.value
+                    try? await records.set("events", .array(kept))
+                }
+            }
+            try await records.set("window", .number(Double(window.id)))
 
         case "panels":
             try await panels(shell, deckit)

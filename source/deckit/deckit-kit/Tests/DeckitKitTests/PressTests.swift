@@ -85,6 +85,53 @@ struct PressTests {
         #expect(!surface.window.missed)
     }
 
+    @Test("a key sent to a quick pick's window types in its field with no press first")
+    func quickPickTakesKeys() throws {
+        let typed = PickedKey()
+        let surface = HostedSurface(
+            DeckitQuickPick(
+                ["Mail", "Notes"],
+                key: \.self,
+                text: Binding(get: { typed.key ?? "" }, set: { typed.key = $0 }),
+                active: .constant(nil),
+                placeholder: "Switch to",
+                label: { $0 },
+                pick: { _ in }
+            ) { item, _ in
+                DeckitRow(item)
+            }
+        )
+        defer { surface.window.close() }
+        surface.window.orderFrontRegardless()
+        surface.hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
+        try Self.key(46, "m", [], in: surface)
+        try Self.key(0, "a", [], in: surface)
+
+        #expect(typed.key == "ma")
+    }
+
+    @Test("Return on a quick pick picks the active option of the list it shows now, the list changed once shown")
+    func quickPickEntersChangedList() throws {
+        let list = PickList()
+        list.items = ["Mail"]
+        list.active = "Mail"
+        let surface = HostedSurface(PickListView(list: list))
+        defer { surface.window.close() }
+        surface.window.orderFrontRegardless()
+        surface.hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
+        try Self.key(0, "a", [], in: surface)
+        list.items = ["Answer", "Mail"]
+        list.active = "Answer"
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        try Self.key(36, "\r", [], in: surface)
+
+        #expect(list.picked == ["Answer"])
+    }
+
     @Test("a press sent on a presentation's backdrop closes it")
     func backdropCloses() {
         var closes = 0

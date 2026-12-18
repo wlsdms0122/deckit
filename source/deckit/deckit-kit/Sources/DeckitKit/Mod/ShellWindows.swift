@@ -11,7 +11,8 @@ import DeckitWire
 import SwiftUI
 
 // The windows the mod opens on the app's desktop, each closed at the lifecycle's end. A surface the app names is a
-// window's content, by the window's id, or its overlay, by the surface the app answered for it (`overlays`).
+// window's content, by the window's id, or its overlay, by the surface the app answered for it (`overlays`). A state
+// the app tells of a window before its open answers is heard just after, once the mod has its handle.
 @MainActor
 public final class ShellWindows {
     // MARK: - Property
@@ -20,6 +21,7 @@ public final class ShellWindows {
     private let theme: ShellTheme
     private var open: [Int: WindowHandle] = [:]
     private var overlays: [Int: WindowHandle] = [:]
+    private var early: [Int: [JSONName: JSONValue]] = [:] // the last state told of a window before its open answered
 
     // MARK: - Initializer
     init(_ handle: DeckitHandle, carrier: (any SurfaceCarrier)?, theme: ShellTheme) {
@@ -33,12 +35,15 @@ public final class ShellWindows {
         guard case let .object(members) = body, case let .number(number)? = members["id"] else { return }
         switch channel {
         case Channels.ShellWindow.closed.name:
+            early[Int(number)] = nil
             guard let window = open.removeValue(forKey: Int(number)) else { return }
             overlays = overlays.filter { $0.value !== window }
             window.closed()
 
         case Channels.ShellWindow.state.name:
-            open[Int(number)]?.told(members)
+            guard let window = open[Int(number)] else { return early[Int(number)] = members }
+            early[Int(number)] = nil
+            window.told(members)
 
         case Channels.ShellSurface.size.name:
             guard case let .number(width)? = members["width"], case let .number(height)? = members["height"],
@@ -89,6 +94,7 @@ public final class ShellWindows {
         for window in open.values { window.closed() }
         open = [:]
         overlays = [:]
+        early = [:]
     }
 
     // MARK: - Public
@@ -122,6 +128,10 @@ public final class ShellWindows {
         )
         window.onOverlay = { [weak self, weak window] surface in self?.overlays[surface] = window }
         open[id] = window
+        Task { @MainActor [weak self] in
+            guard let self, let state = early.removeValue(forKey: id) else { return }
+            open[id]?.told(state)
+        }
 
         return window
     }

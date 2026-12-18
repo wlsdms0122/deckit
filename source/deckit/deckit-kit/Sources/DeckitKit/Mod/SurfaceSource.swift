@@ -66,7 +66,7 @@ final class SurfaceSource {
         switch content {
         case let .view(root):
             let reading = SurfaceReading(
-                size: { [window] in window.contentView?.bounds.size ?? .zero },
+                size: { [weak window] in window?.contentView?.bounds.size ?? .zero },
                 sealed: sealed
             )
             self.reading = reading
@@ -74,8 +74,8 @@ final class SurfaceSource {
                 .modifier(PresentationLayer(open: presentations, overlay: overlay))
                 .coordinateSpace(.named(SurfaceReading.space))
                 .environment(\.surfaceWheel, wheel)
-                .onPreferenceChange(ReadParts.self) { parts in
-                    MainActor.assumeIsolated { reading.update(parts) }
+                .onPreferenceChange(ReadParts.self) { [weak reading] parts in
+                    MainActor.assumeIsolated { reading?.update(parts) }
                 }
                 .onPreferenceChange(DragRegions.self) { [dragRegions] rects in
                     MainActor.assumeIsolated { dragRegions.rects = rects }
@@ -176,8 +176,7 @@ final class SurfaceSource {
         guard Self.text(event["type"]) == "down" else { return false }
         return dragRegions.drags(
             at: CGPoint(x: Self.number(event["x"]) ?? 0, y: Self.number(event["y"]) ?? 0),
-            button: Int(Self.number(event["button"]) ?? 0),
-            in: view
+            button: Int(Self.number(event["button"]) ?? 0)
         )
     }
 
@@ -187,6 +186,8 @@ final class SurfaceSource {
         carrier.forget(id)
         window.orderOut(nil)
         window.close()
+        (view as? SurfaceHostingView)?.rootView = AnyView(EmptyView())
+        window.contentView = nil
     }
 
     // Renders the layer once something changed: its ticker calls it each tick.

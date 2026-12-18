@@ -139,7 +139,12 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
                     guard let onKey, !Self.isComposing else { return .ignored }
                     return onKey(press) ? .handled : .ignored
                 }
-                .onSubmit(enter)
+                // Return as a key press, whose action is the one drawn last, over the items listed now.
+                .onKeyPress(keys: [.return, Self.keypadEnter]) { _ in
+                    guard !Self.isComposing else { return .ignored }
+                    enter()
+                    return .handled
+                }
                 .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                     step(press.key == .upArrow ? -1 : 1)
                 }
@@ -227,6 +232,11 @@ public struct DeckitQuickPick<Item, Key: Hashable, Row: View>: View {
         if let onEnter { return onEnter(item, text) }
         guard let item else { return }
         pick(item)
+    }
+
+    // The key pad's Enter, which picks as Return does.
+    private static var keypadEnter: KeyEquivalent {
+        KeyEquivalent("\u{3}")
     }
 
     // Whether text is being composed in a field of the app's, which its keys go to.

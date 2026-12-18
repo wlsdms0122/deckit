@@ -463,7 +463,9 @@ struct NativeRunTests {
         await web.erase("n")
     }
 
-    @Test("a mod made with the kit opens a window as it attaches where the shell is stacked, closed at its run's end")
+    @Test(
+        "a kit mod opens a window as it attaches where the shell is stacked, and hears a state told before it answered"
+    )
     func kitWindows() async throws {
         // Given
         let sut = try await runner(["s": "kit windows"])
@@ -472,8 +474,18 @@ struct NativeRunTests {
         setup.stack(Layer(name: "shell"))
         var opened: [[JSONName: JSONValue]] = []
         var closed: [[JSONName: JSONValue]] = []
-        try passage.layerChannels.answer(Channels.ShellWindow.open) { payload, _ in
+        let state: JSONValue = .object([
+            "id": .number(7),
+            "shown": .bool(true),
+            "key": .bool(true),
+            "width": .number(640),
+            "height": .number(480),
+            "titleBar": .null,
+            "room": .null
+        ])
+        try passage.layerChannels.answer(Channels.ShellWindow.open) { [passage] payload, page in
             opened.append(payload)
+            try passage.layerChannels.tell(page, on: Channels.ShellWindow.state, state)
             return .object(["id": .number(7), "surface": .string("deckit-window-7")])
         }
         try passage.layerChannels.hear(Channels.ShellWindow.close) { payload, _ in closed.append(payload) }
@@ -481,6 +493,7 @@ struct NativeRunTests {
         // When
         try await sut.launch("s")
         let window = try await record("s", "window")
+        _ = try await record("s", "events", .array([.string("didAppear"), .string("didBecomeKey")]))
         let closedBefore = closed
         try await sut.quit("s")
         try await until { !closed.isEmpty }

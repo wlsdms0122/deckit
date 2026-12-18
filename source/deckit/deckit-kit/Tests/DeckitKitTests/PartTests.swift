@@ -297,7 +297,7 @@ struct PartTests {
         #expect(DeckitQuickPick<String, String, EmptyView>.stepped(from: nil, by: 1, kinds: [.heading]) == nil)
     }
 
-    @Test("a quick pick that drags marks its field's row a drag region, its chip too, not its text field or list")
+    @Test("a quick pick that drags marks its field's row a drag region, its chip and text field too, not its list")
     func quickPickDrags() throws {
         let regions = SurfaceDragRegions()
         let root = DeckitQuickPick(
@@ -325,10 +325,10 @@ struct PartTests {
 
         let rect = try #require(regions.rects.first)
         #expect(regions.rects.count == 1 && rect.minY == 0 && rect.width == 200 && rect.height >= 44)
-        #expect(regions.drags(at: CGPoint(x: 4, y: 22), button: 0, in: hosting))
-        #expect(!regions.drags(at: CGPoint(x: 4, y: 22), button: 2, in: hosting))
-        #expect(!regions.drags(at: CGPoint(x: 150, y: 22), button: 0, in: hosting))
-        #expect(!regions.drags(at: CGPoint(x: 100, y: 70), button: 0, in: hosting))
+        #expect(regions.drags(at: CGPoint(x: 4, y: 22), button: 0))
+        #expect(!regions.drags(at: CGPoint(x: 4, y: 22), button: 2))
+        #expect(regions.drags(at: CGPoint(x: 150, y: 22), button: 0))
+        #expect(!regions.drags(at: CGPoint(x: 100, y: 70), button: 0))
     }
 
     @Test("a modal on glass reads as a dialog by its name, the window the card and the float room around it")
