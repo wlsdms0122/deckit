@@ -196,6 +196,22 @@ struct BrowserPartTests {
         #expect(read.contains { $0.first == .string("textbox") && $0.dropFirst().first == .string("Hex") })
     }
 
+    @Test("a colour modal reads as the page's: a dialog of its title, the picker, its Cancel and Use colour buttons")
+    func colorModalReads() throws {
+        let colour = try #require(PickedColour(hex: "#4b8bf4"))
+        let root = DeckitColorModal(colour: colour) { _ in }
+            .frame(height: 400)
+        let read = try Self.lines(root).map { line in
+            [Self.member(line, "role"), Self.member(line, "name")]
+        }
+        #expect(read.first == [.string("dialog"), .string("Pick a colour")])
+        #expect(read.contains([.string("heading"), .string("Pick a colour")]))
+        #expect(read.contains([.string("slider"), .string("Saturation and brightness")]))
+        #expect(read.contains([.string("textbox"), .string("Hex")]))
+        let buttons = read.filter { $0.first == .string("button") }.compactMap(\.last)
+        #expect(buttons.suffix(2) == [.string("Cancel"), .string("Use colour")])
+    }
+
     @Test("a picked colour's hex comes back as it was typed, short or long, and nothing else is a colour")
     func pickedColourHex() {
         #expect(PickedColour(hex: "#4b8bf4")?.hex == "#4b8bf4")

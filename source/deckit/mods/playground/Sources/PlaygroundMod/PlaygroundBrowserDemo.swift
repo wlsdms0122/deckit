@@ -42,6 +42,7 @@ struct PlaygroundBrowserDemo: View {
     @State private var isPopoverOpen = false
     @State private var told = ""
     @State private var colour = PickedColour(hex: "#4b8bf4") ?? PickedColour(hue: 0, saturation: 0, value: 0)
+    @State private var isColourModalOpen = false
     @Environment(\.shellLook) private var look
 
     var body: some View {
@@ -142,12 +143,27 @@ struct PlaygroundBrowserDemo: View {
         }
     }
 
+    @ViewBuilder
     private var colorPicker: some View {
         PlaygroundBox("Drag in the area or the strip, or type a hex") {
             DeckitColorPicker(colour: $colour)
                 .frame(maxWidth: 280)
             Text("Picked \(colour.hex)")
                 .foregroundStyle(look.token.muted.color)
+        }
+        PlaygroundBox("A modal to pick one, its Use colour button keeping it") {
+            DeckitButton("Pick a Colour") { isColourModalOpen = true }
+            if isColourModalOpen {
+                DeckitColorModal(
+                    colour: colour,
+                    pick: { picked in
+                        colour = picked
+                        isColourModalOpen = false
+                    },
+                    cancel: { isColourModalOpen = false }
+                )
+                .frame(width: 320, height: 400)
+            }
         }
     }
 

@@ -380,9 +380,9 @@ enum PlaygroundCatalogue {
             "color-picker",
             name: "Colour picker",
             line: "An area and a hue strip to pick a colour by a press and its drag, and a field of its hex.",
-            kitType: "DeckitColorPicker, PickedColour",
+            kitType: "DeckitColorPicker, DeckitColorModal, PickedColour",
             group: .browser,
-            keywords: ["color", "hue", "hex", "swatch"]
+            keywords: ["color", "hue", "hex", "swatch", "modal"]
         )
     ]
 

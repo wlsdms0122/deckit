@@ -38,7 +38,7 @@ struct PlaygroundCatalogueTests {
             "DeckitSelect", "PartChoice", "DeckitSegmented", "DeckitStepper", "DeckitKeyRecorder", "DeckitChip",
             "DeckitSection", "DeckitSelectableText", "DeckitContents", "ContentsSection", "filesDrop",
             "DeckitWebView", "DeckitSplitView", "DeckitTree", "DeckitCombobox", "DeckitFindBar", "deckitPopover",
-            "DeckitColorPicker"
+            "DeckitColorPicker", "DeckitColorModal"
         ]
         #expect(kit.filter { !types.contains($0) } == [])
     }
