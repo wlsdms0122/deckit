@@ -1,0 +1,19 @@
+id = "status-bar"
+name = "Status Bar"
+version = "1.0.0"
+api = "1.0.0"
+native = true
+main = "native/Mod"
+activationPolicy = "accessory"
+background = "Stands at the top right of the app from the start, holding what other mods show there."
+icon = "icon.svg"
+keywords = ["status bar", "menu bar", "상태 막대"]
+
+[permissions]
+"system.main-process" = "to run as a native mod, whose capsule is a SwiftUI view"
+"deckit.panel-windows" = "Stands in the bar across the top of the app's window, holding what other mods show there."
+"deckit.system-services" = "Runs the command of an item you press, which launches its mod if it does not run."
+
+[interfaces]
+provides = { "status-bar/items" = [2] }
+uses = { "deckit/commands" = 1 }

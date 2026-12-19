@@ -366,7 +366,8 @@ function connect({ port, shots, module }) {
         return typeof told === 'string' ? JSON.parse(told) : null;
     };
     // A key the desktop takes: pressed and let go in the desktop's page.
-    const desktopKey = async (key, code, modifiers = 0) => (await page('deckit://desktop'))?.key(key, code, modifiers);
+    const desktopKey = async (key, code, modifiers = 0, type = undefined) =>
+        (await page('deckit://desktop'))?.key(key, code, modifiers, type);
     // The desktop's page's renderer ended, as a crash ends it.
     const endDesktop = async () => (await page('deckit://desktop'))?.crash();
     // The page `page` loading `url`.
@@ -387,17 +388,27 @@ function connect({ port, shots, module }) {
     // Whether a run can raise the system's notifications.
     const systemNotifications = () => main(`return require('electron').Notification.isSupported()`);
     // The machine's `{ type, x, y }` at a point of the desktop, `type` 'down', 'dragged' or 'up': into the page the
-    // host window finds at that point, and from a down to its up into the page the down went to.
+    // host window finds at that point, on whichever of its stages that page is laid. A down's page holds the press: its
+    // dragged and up go to that page, where it is laid now or, where the down took it off its stage, where it was at
+    // the down, and nowhere where the page is closed (`{ closed }`). Where no page is at the point, nothing is put: it
+    // answers `{ missed }`, saying so.
     let pressed = null;
     const mouseAt = async (type, { x, y }) => {
         const laid = await desktopLaid();
-        const id =
-            type !== 'down' && pressed != null
-                ? pressed
-                : await pageAt(laid.window, { x: laid.rect.x + x, y: laid.rect.y + y });
-        pressed = type === 'up' ? null : id;
-        const page = laid.pages.find((each) => each.id === id);
-        return mouse(id, { type, x: x - page.rect.x, y: y - page.rect.y });
+        if (!laid) return { missed: `no desktop to put the mouse's ${type} at ${x},${y} in` };
+        const held = type !== 'down' ? pressed : null;
+        if (type === 'up') pressed = null;
+        const id = held?.id ?? (await pageAt(laid.window, { x: laid.rect.x + x, y: laid.rect.y + y }));
+        const stages = (await laidNow()).find((window) => window.id === laid.window)?.stages ?? [laid];
+        const stage = stages.find((each) => each.pages.some((page) => page.id === id));
+        const page = stage?.pages.find((each) => each.id === id);
+        const origin = page
+            ? { x: page.rect.x + stage.rect.x - laid.rect.x, y: page.rect.y + stage.rect.y - laid.rect.y }
+            : held?.origin;
+        if (!origin) return { missed: `no page at ${x},${y} for the mouse's ${type}, the host window's hit ${id}` };
+        if (type === 'down') pressed = { id, origin };
+        else if (!page && !(await main(`return webkit.pages().includes(${id})`))) return { closed: id };
+        return mouse(id, { type, x: x - origin.x, y: y - origin.y });
     };
     // The machine's input told since the last call, none at the first, which starts the telling.
     let telling = false;
@@ -458,7 +469,8 @@ function connect({ port, shots, module }) {
             id: Number(id),
             url,
             evaluate: (expression, world) => evaluateIn(id, expression, world),
-            async key(key, code, modifiers = 0) {
+            // `type`, `down` or `up`, presses the key or lets it go apart; with none it goes down and up.
+            async key(key, code, modifiers = 0, type = undefined) {
                 await send('sendKey', {
                     code,
                     key,
@@ -466,6 +478,7 @@ function connect({ port, shots, module }) {
                     ctrl: !!(modifiers & CTRL),
                     meta: !!(modifiers & META),
                     shift: !!(modifiers & SHIFT),
+                    ...(typeof type === 'string' && { type }),
                 });
             },
             // Typed into what has the keyboard in the page, as an input method enters text.

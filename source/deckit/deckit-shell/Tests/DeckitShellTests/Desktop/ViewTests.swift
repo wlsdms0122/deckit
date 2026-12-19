@@ -184,6 +184,24 @@ struct ViewTests {
         #expect(on(5) == [], "put away")
     }
 
+    @Test("an overlay window given the local seat's keyboard tells its content it is key, and resigns at a press out")
+    func overlayKey() {
+        // Given
+        var told: [Bool] = []
+        desktop.onState = { id, state in if id == 9 { told.append(state.key) } }
+        window(1)
+        desktop.pressed(by: Desktop.local, 1)
+        // When
+        desktop.openFloating(9, mod: "mod-a", name: "f", size: Size(width: 200, height: 100), activates: true)
+        desktop.setContent(9, DesktopTests.Page())
+        let given = told
+        desktop.pressedDesktop(by: Desktop.local)
+        // Then
+        #expect(given == [true], "told key as its content is set")
+        #expect(told == [true, false], "resigned at the press out")
+        #expect(!desktop.isKey(9, for: nil))
+    }
+
     @Test("a view shown for a seat by activation lies over a view at a place opened after it, on that seat's screen")
     func overPlace() {
         // Given

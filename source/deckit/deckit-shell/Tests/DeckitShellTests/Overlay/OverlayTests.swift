@@ -61,7 +61,7 @@ struct OverlayTests {
 
         // Then
         #expect(
-            answer == .object(["value": .string("deckit-overlay")]),
+            answer == .object(["value": .object(["name": .string("deckit-overlay")])]),
             "a page asking for its overlay is answered the name it opens it by, at once"
         )
     }

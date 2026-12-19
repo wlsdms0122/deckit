@@ -1,0 +1,7 @@
+id = "playground"
+name = "UI Playground"
+version = "1.0.0"
+api = "1.0.0"
+main = "main.js"
+icon = "icon.svg"
+keywords = ["playground", "ui", "components", "kit", "parts", "showcase", "gallery", "컴포넌트", "플레이그라운드"]

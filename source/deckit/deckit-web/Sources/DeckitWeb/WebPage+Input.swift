@@ -12,28 +12,43 @@ import AppKit
 // put into the page for a seat that is not the machine's (`put`), as its view puts it.
 extension WebPage {
     // MARK: - Public
-    // The key at `code` pressed and let go, typing `key`, as the web names both, with `modifiers` held, the page given
-    // the keyboard first.
-    func sendKey(_ code: KeyCode, key: String, modifiers: NSEvent.ModifierFlags, through input: InputMonitor) throws {
+    // The key at `code` pressed and let go, or with `isDown` only pressed or only let go, typing `key`, as the web
+    // names both, with `modifiers` held, the page given the keyboard first. A modifier's own key pressed or let go
+    // apart is a change of the modifiers, as the keyboard sends it.
+    func sendKey(
+        _ code: KeyCode,
+        key: String,
+        modifiers: NSEvent.ModifierFlags,
+        isDown: Bool?,
+        through input: InputMonitor
+    ) throws {
         let window = try view.shownWindow()
         view.take()
         let characters = WebPageView.characters[key] ?? key
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
+        let apart = isDown == nil ? nil : Put.modifierKeys[code.name]
+        for down in isDown.map { [$0] } ?? [true, false] {
+            let type: NSEvent.EventType = apart != nil ? .flagsChanged : down ? .keyDown : .keyUp
+            var flags = modifiers
+            if let apart { if down { flags.insert(apart) } else { flags.remove(apart) } }
             guard let event = NSEvent.keyEvent(
                 with: type,
                 location: .zero,
-                modifierFlags: modifiers,
+                modifierFlags: flags,
                 timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber,
                 context: nil,
-                characters: characters,
-                charactersIgnoringModifiers: characters,
+                characters: apart != nil ? "" : characters,
+                charactersIgnoringModifiers: apart != nil ? "" : characters,
                 isARepeat: false,
                 keyCode: code.value
             ), !input.took(event) else {
                 continue
             }
-            if type == .keyDown { view.keyDown(with: event) } else { view.keyUp(with: event) }
+            switch type {
+            case .keyDown: view.keyDown(with: event)
+            case .keyUp: view.keyUp(with: event)
+            default: view.flagsChanged(with: event)
+            }
         }
     }
 

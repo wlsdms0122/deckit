@@ -193,6 +193,7 @@ final class DeckitApp: NSObject, NSApplicationDelegate {
                 stage: stage,
                 input: attach.input,
                 machine: machine,
+                runs: { [weak deckit] in try await deckit?.runs().map(\.run) ?? [] },
                 surfaceViews: { [weak attach] in attach?.surfaceViews ?? [:] }
             ) { maker.open }
             driver.host = window?.window

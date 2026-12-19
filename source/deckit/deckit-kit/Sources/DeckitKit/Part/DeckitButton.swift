@@ -8,7 +8,7 @@
 import SwiftUI
 
 // A text button, as `ui.button` draws one: `label` in the body type, `size` tall, in the look `variant` names, read
-// as a `button` named by its label.
+// as a `button` named by its label holding its label as text, as the page's button holds it in a span.
 public struct DeckitButton: View {
     // MARK: - Property
     @Environment(\.shellLook) private var look
@@ -24,6 +24,7 @@ public struct DeckitButton: View {
             Text(label)
                 .font(DeckitToken.body.font)
                 .lineLimit(1)
+                .read(role: "text", name: label)
                 .padding(.horizontal, 10)
                 .frame(minHeight: size.height)
                 .foregroundStyle(primary ? token.background.color : token.text.color)

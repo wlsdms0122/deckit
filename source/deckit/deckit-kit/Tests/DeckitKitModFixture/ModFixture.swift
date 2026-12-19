@@ -147,7 +147,19 @@ final class ModFixture: NativeMod {
             let content: WindowContent = mode == "frames" ? .view(AnyView(Self.colour)) : .appKit(NSView())
             let options = WindowOptions(name: "main", title: "Main", content: content)
             let window = try await shell.windows.open(options)
-            try await deckit.storage.records.set("window", .number(Double(window.id)))
+            let records = deckit.storage.records
+            var events: [Value] = []
+            var written: Task<Void, Never>?
+            window.onEvent = { event in
+                events.append(.string(String(describing: event)))
+                let kept = events
+                let before = written
+                written = Task {
+                    await before?.value
+                    try? await records.set("events", .array(kept))
+                }
+            }
+            try await records.set("window", .number(Double(window.id)))
 
         case "panels":
             try await panels(shell, deckit)
@@ -157,6 +169,9 @@ final class ModFixture: NativeMod {
 
         case "apps":
             try await apps(shell, deckit)
+
+        case "spaces":
+            try await spaces(shell, deckit)
 
         default:
             break
@@ -220,8 +235,31 @@ final class ModFixture: NativeMod {
         try await shell.mods.open("b")
         try await shell.mods.quit("b")
         try await records.set("icon", .string(try await shell.mods.icon("b")))
+        try await records.set("active", .bool(try await shell.active()))
         try await records.set("recent", .array(try await shell.mods.recent().map { .string($0) }))
         try await records.set("apps", .array(try await shell.mods.list().map { .string($0.id) }))
+    }
+
+    private func spaces(_ shell: ShellHandle, _ deckit: DeckitHandle) async throws {
+        let records = deckit.storage.records
+        var changes = 0
+        try await shell.spaces.onChange {
+            changes += 1
+            let kept = changes
+            Task { try? await records.set("changes", .number(Double(kept))) }
+        }
+        try await shell.spaces.add("Three")
+        try await shell.spaces.rename("b", "Two")
+        try await shell.spaces.setBackground("b", nil)
+        try await shell.spaces.reorder(["b", "a"])
+        try await shell.spaces.moveWindow(4, "b")
+        try await shell.spaces.go("b")
+        try await shell.spaces.remove("b")
+        let size = try await shell.spaces.size()
+        try await records.set("size", .array([.number(size.width), .number(size.height)]))
+        let spaces = try await shell.spaces.list()
+        try await records.set("windows", .array(spaces.flatMap(\.windows).map { .number(Double($0.id)) }))
+        try await records.set("spaces", .array(spaces.map { .string("\($0.id) \($0.name) \($0.seats)") }))
     }
 
     // What `body` answered, or the kind of its refusal.

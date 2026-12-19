@@ -288,7 +288,7 @@ public final class Desktop {
     private(set) var laidLayers: [Stage.Layer] = [] // back to front, as last laid
     // before overlays
     private var laidParts = Laid(under: [], windows: [:], over: [], panels: [:], spreads: [:], fronts: [:])
-    private weak var focused: NSView? // the key window's content, given the keyboard last
+    private weak var focused: NSView? // the view given the keyboard last
     private weak var handed: NSView? // a web page laid in a page, while the keyboard is handed to it
 
     // Where the normal windows show: the stage under the host's bar.
@@ -705,6 +705,26 @@ public final class Desktop {
         }
     }
 
+    // The overlay windows, back to front, each frame in the desktop's points, from the top left of its stage, where
+    // both stages are in windows, or else on the machine's screen.
+    public func floatingRead() -> [Seen] {
+        floating.map { one in
+            let frame = stage.origin.flatMap { desktop in
+                one.stage.origin.map { at in
+                    Rect(x: at.x - desktop.x, y: at.y - desktop.y, width: one.frame.width, height: one.frame.height)
+                }
+            }
+            return Seen(
+                id: one.id,
+                mod: one.mod,
+                name: one.name,
+                frame: frame ?? one.frame,
+                key: isKey(one.id),
+                minimized: false
+            )
+        }
+    }
+
     // The mod active at the desktop for `seat`, and the mods that ask for its attention.
     public func active(_ seat: String = Desktop.local) -> String? { activation.activeOf(seat) }
     public func attention(_ seat: String = Desktop.local) -> [String] { activation.attentionOf(seat) }
@@ -1001,10 +1021,17 @@ public final class Desktop {
         for listener in listeners.values { listener() }
     }
 
-    // The keyboard of the host app's window given to the key window's content, or to its dialogs while one is up,
-    // where no overlay window has it; taken from the view that had it where no window is key.
+    // The keyboard of the host app's window given to the key window's content, or to its dialogs while one is up; the
+    // keyboard of the machine's window of the overlay window that has it given to its content; taken from the view
+    // that had it where no window is key.
     private func focus() {
-        guard floatingKey == nil else { return }
+        if let overlay = floatingKey.flatMap(floatingOf) {
+            let content = (overlay.content ?? overlay.page)?.view
+            guard content !== focused else { return }
+            focused = content
+            content?.window?.makeFirstResponder(content)
+            return
+        }
         let window = manager.keyOf(Self.local).flatMap { id in windows[id] }
         let view = showing.of(Self.local).flatMap { id in panel(id)?.content?.view }
         let content = followed != nil || ending ? following : view ?? window.flatMap { key -> NSView? in
@@ -1074,7 +1101,8 @@ public final class Desktop {
                 + (panel.content.map { [Stage.Layer.page($0, rect: frame, clip: clip)] } ?? []) + children
         }
         let inBar = panelsStanding(Self.local).flatMap { panel, _ in placed[panel.id] ?? [] }
-        // The content of each view on other seats' screens alone, laid unseen at the bottom to take their input.
+        // The content of each view on other seats' screens alone, laid unseen at the bottom to take their input, and
+        // its overlay laid unseen at its spread.
         let local = Set(panelsStanding(Self.local).map(\.panel.id))
         let elsewhere = panelsStanding().filter { !local.contains($0.panel.id) }.compactMap { panel, frame in
             panel.content.map { Stage.Layer.page($0, rect: frame, input: [], opacity: 0) }
@@ -1098,8 +1126,10 @@ public final class Desktop {
             if fronts[key] == nil { pages.append(key) }
             fronts[key] = (page, one.frame, window.id)
         }
-        var spreads: [ObjectIdentifier: Rect] = [:] // the pages whose front window is a panel window, over the stage
+        // The pages whose front window is a panel window, and each panel's content, over the stage.
+        var spreads: [ObjectIdentifier: Rect] = [:]
         for (panel, frame) in panelsStanding() {
+            if let content = panel.content { spreads[ObjectIdentifier(content)] = Rect(x: 0, y: 0, size: stage.size) }
             guard let page = panel.page, fronts[ObjectIdentifier(page)] == nil,
                 !childPages.contains(ObjectIdentifier(page))
             else { continue }
@@ -1122,7 +1152,7 @@ public final class Desktop {
         following.shown = followed.map { seat in
             Following.Shown(name: names[seat] ?? seat, colour: colours.of(seat) ?? "", bar: bar)
         }
-        laidLayers = elsewhere + overlay.withOverlays(under + windows + marked + inBar, spreads: spreads) + cursors
+        laidLayers = overlay.withOverlays(elsewhere + under + windows + marked + inBar, spreads: spreads) + cursors
             + followingLaid
         seatCursors.cursors = self.cursors
         stage.lay(laidLayers)

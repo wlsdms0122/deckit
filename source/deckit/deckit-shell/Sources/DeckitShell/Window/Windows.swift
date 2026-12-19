@@ -30,6 +30,8 @@ public final class Windows {
         weak var page: (any Page)?
         let name: String
         var surface: (any OverlaySurface)?
+        var overlay: (any OverlaySurface)?
+        var overlayId: Int?
 
         init(id: Int, page: any Page, name: String) {
             self.id = id
@@ -76,6 +78,14 @@ public final class Windows {
         Dictionary(uniqueKeysWithValues: windows.compactMap { id, held in
             (held.surface as? SurfaceView).map { (Self.surfaceName(id), $0) }
         })
+    }
+
+    // The surface view the window `id` of `page`'s shows, nil for a window of another page's or one laying its own
+    // content.
+    func content(of page: any Page, window id: Int) -> SurfaceView? {
+        guard let held = windows[id], held.page === page else { return nil }
+
+        return held.surface as? SurfaceView
     }
 
     func bind(_ channels: LayerChannels) throws {
@@ -132,8 +142,7 @@ public final class Windows {
     // web page closed closes it; a press in the web page is a press in it. One of no mod's page is closed.
     func show(_ apart: WebApart) {
         guard let page = apart.embedder, let mod = modOf(page) else { return apart.close() }
-        count += 1
-        let id = count
+        let id = next()
         let content = ApartContent(apart.view)
         aparts[id] = (apart, content)
         apart.closed = { [weak self] in self?.close(id) }
@@ -184,6 +193,21 @@ public final class Windows {
         return held?.page.flatMap(modOf).map { mod in PageOwner(mod: mod, web: false) }
     }
 
+    // The content of the page's window `id` the shell made, and its overlay, a surface of its own id given as a
+    // window's is, made once and closed with the window; nil where the page has no such window.
+    func contentOf(_ page: any Page, _ id: Int) -> ContentOverlay? {
+        guard let held = windows[id], held.page === page, let content = held.surface else { return nil }
+        let surfaceId = held.overlayId ?? next()
+        held.overlayId = surfaceId
+        return ContentOverlay(content: content, id: surfaceId) { [weak self, weak held] in
+            if let overlay = held?.overlay, !overlay.isClosed { return overlay }
+            let overlay: any OverlaySurface = self?.surface(page, surfaceId)
+                ?? SurfaceView(id: surfaceId, carrier: nil) { _, _ in }
+            held?.overlay = overlay
+            return overlay
+        }
+    }
+
     // Where the keyboard of a mod's page goes: the content of its window that is key, or of the first it opened, or
     // the page itself while it has none.
     func keyboardOf(_ page: any Page) -> AnyObject {
@@ -191,6 +215,15 @@ public final class Windows {
         let key = own.first { desktop.isKey($0.id) } ?? own.first
 
         return key?.surface ?? page
+    }
+
+    // The paths dropped last on the surface of `page`'s window `name`, or where `name` is nil, on any surface of its
+    // windows; nil for a page with no window of such a surface.
+    func droppedFiles(of page: any Page, surface name: String?) -> [String]? {
+        let own = windows.values.filter { $0.page === page && (name == nil || $0.name == name) }
+        let surfaces = own.compactMap { $0.surface as? SurfaceView }
+        guard let last = surfaces.max(by: { $0.dropOrder < $1.dropOrder }) else { return nil }
+        return last.droppedFiles
     }
 
     // MARK: - Private
@@ -236,8 +269,7 @@ public final class Windows {
                 stage: "call"
             )
         }
-        count += 1
-        let id = count
+        let id = next()
         let held = Held(id: id, page: page, name: name)
         windows[id] = held
         closesWith(page)
@@ -285,31 +317,7 @@ public final class Windows {
             )
         }
         if !page.laysContent {
-            let carried = page as? any FramesPage
-            let carrier: (any SurfaceCarrier)? = carried?.layers.map { $0 as any SurfaceCarrier } ?? carried?.frames
-            let surface = SurfaceView(id: id, carrier: carrier) { [weak self, weak page] size, scale in
-                guard let self, let page, !page.isGone else { return }
-                let told: JSONValue = .object([
-                    "id": .number(Double(id)),
-                    "width": .number(Double(size.width)),
-                    "height": .number(Double(size.height)),
-                    "scale": .number(Double(scale))
-                ])
-                try? channels?.tell(page, on: Channels.ShellSurface.size, told)
-            }
-            surface.onInput = { [weak self, weak page] event, seat in
-                guard let channels = self?.channels, let page, !page.isGone else { return false }
-                let told: JSONValue = .object(["id": .number(Double(id)), "seat": .string(seat), "event": event])
-                let answer = try? await channels.ask(page, on: Channels.ShellSurface.input, told, timeout: 2)
-                guard case let .object(members)? = answer, case .bool(true)? = members["taken"] else { return false }
-                return true
-            }
-            surface.onRead = { [weak self, weak page] call in
-                guard let channels = self?.channels, let page, !page.isGone else { return nil }
-                let told: JSONValue = .object(["id": .number(Double(id)), "call": .string(call)])
-                return try? await channels.ask(page, on: Channels.ShellSurface.read, told, timeout: 2)
-            }
-            surface.onUnhandled = { [weak self] event in self?.unhandled(event) }
+            let surface = surface(page, id)
             held.surface = surface
             desktop.setContent(id, surface)
         }
@@ -331,6 +339,44 @@ public final class Windows {
         }
         desktop.close(id)
         held.surface?.close()
+        held.overlay?.close()
+    }
+
+    // The surface `id` the page's carrier shows, as content of a window of the page's: its size, the input put into
+    // it and its reader's calls go to the page by `id`.
+    private func surface(_ page: any Page, _ id: Int) -> SurfaceView {
+        let carried = page as? any FramesPage
+        let carrier: (any SurfaceCarrier)? = carried?.layers.map { $0 as any SurfaceCarrier } ?? carried?.frames
+        let surface = SurfaceView(id: id, carrier: carrier) { [weak self, weak page] size, scale in
+            guard let self, let page, !page.isGone else { return }
+            let told: JSONValue = .object([
+                "id": .number(Double(id)),
+                "width": .number(Double(size.width)),
+                "height": .number(Double(size.height)),
+                "scale": .number(Double(scale))
+            ])
+            try? channels?.tell(page, on: Channels.ShellSurface.size, told)
+        }
+        surface.onInput = { [weak self, weak page, weak surface] event, seat in
+            guard let channels = self?.channels, let page, !page.isGone else { return false }
+            let told: JSONValue = .object(["id": .number(Double(id)), "seat": .string(seat), "event": event])
+            let answer = try? await channels.ask(page, on: Channels.ShellSurface.input, told, timeout: 2)
+            guard case let .object(members)? = answer else { return false }
+            if case .bool(true)? = members["drags"] { surface?.drags() }
+            return members["taken"] == .bool(true)
+        }
+        surface.onMove = { [weak self, weak surface] move in
+            guard let self, let surface else { return }
+            desktop.move(holding: surface.view, move)
+        }
+        surface.onRead = { [weak self, weak page] call in
+            guard let channels = self?.channels, let page, !page.isGone else { return nil }
+            let told: JSONValue = .object(["id": .number(Double(id)), "call": .string(call)])
+            return try? await channels.ask(page, on: Channels.ShellSurface.read, told, timeout: 2)
+        }
+        surface.onUnhandled = { [weak self] event in self?.unhandled(event) }
+
+        return surface
     }
 
     private func resize(_ id: Int, _ told: JSONValue) {
@@ -376,6 +422,12 @@ public final class Windows {
                 .object(["width": .number(room.width), "height": .number(room.height)])
             } ?? .null
         ]))
+    }
+
+    // The next id of a window or a surface, none given twice.
+    private func next() -> Int {
+        count += 1
+        return count
     }
 
     private static func surfaceName(_ id: Int) -> String {

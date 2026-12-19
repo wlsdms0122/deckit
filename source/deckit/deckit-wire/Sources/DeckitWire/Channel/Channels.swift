@@ -379,7 +379,7 @@ public enum Channels {
         public static let `open` = Channel(
             name: "deckit-shell:overlay-open",
             to: .main,
-            fields: [],
+            fields: [Field("id", .number, optional: true)],
             reply: true,
             sync: true,
             guard: .anyPage
@@ -387,7 +387,7 @@ public enum Channels {
         public static let state = Channel(
             name: "deckit-shell:overlay-state",
             to: .main,
-            fields: [Field("shows", .boolean), Field("focused", .boolean), Field("regions", .array), Field("materials", .array)],
+            fields: [Field("shows", .boolean), Field("focused", .boolean), Field("regions", .array), Field("materials", .array), Field("id", .number, optional: true)],
             reply: false,
             sync: false,
             guard: .anyPage
@@ -395,7 +395,7 @@ public enum Channels {
         public static let take = Channel(
             name: "deckit-shell:overlay-take",
             to: .main,
-            fields: [],
+            fields: [Field("id", .number, optional: true)],
             reply: false,
             sync: false,
             guard: .anyPage
@@ -892,6 +892,14 @@ public enum Channels {
             sync: false,
             guard: .anyPage
         )
+        public static let focus = Channel(
+            name: "deckit-shell:web-focus",
+            to: .main,
+            fields: [Field("id", .number), Field("on", .boolean)],
+            reply: false,
+            sync: false,
+            guard: .anyPage
+        )
         public static let found = Channel(
             name: "deckit-shell:web-found",
             to: .page,
@@ -964,6 +972,22 @@ public enum Channels {
             sync: false,
             guard: .anyPage
         )
+        public static let place = Channel(
+            name: "deckit-shell:web-place",
+            to: .main,
+            fields: [Field("id", .number), Field("window", .number), Field("frame", .object), Field("visible", .boolean)],
+            reply: false,
+            sync: false,
+            guard: .anyPage
+        )
+        public static let pressed = Channel(
+            name: "deckit-shell:web-pressed",
+            to: .page,
+            fields: [],
+            reply: false,
+            sync: false,
+            guard: nil
+        )
         public static let refused = Channel(
             name: "deckit-shell:web-certificate-refused",
             to: .page,
@@ -1004,6 +1028,14 @@ public enum Channels {
             sync: false,
             guard: nil
         )
+        public static let show = Channel(
+            name: "deckit-shell:web-show",
+            to: .main,
+            fields: [Field("name", .string), Field("url", .string)],
+            reply: true,
+            sync: false,
+            guard: .modPage
+        )
         public static let state = Channel(
             name: "deckit-shell:web-state",
             to: .main,
@@ -1035,6 +1067,14 @@ public enum Channels {
             reply: true,
             sync: false,
             guard: .modPage
+        )
+        public static let zoom = Channel(
+            name: "deckit-shell:web-zoom",
+            to: .main,
+            fields: [Field("id", .number), Field("factor", .number)],
+            reply: false,
+            sync: false,
+            guard: .anyPage
         )
     }
 
@@ -1599,6 +1639,7 @@ public enum Channels {
         WebEngine.downloads,
         WebEngine.fetch,
         WebEngine.find,
+        WebEngine.focus,
         WebEngine.found,
         WebEngine.leaving,
         WebEngine.load,
@@ -1608,15 +1649,19 @@ public enum Channels {
         WebEngine.openDownload,
         WebEngine.opening,
         WebEngine.permit,
+        WebEngine.place,
+        WebEngine.pressed,
         WebEngine.refused,
         WebEngine.removeDownload,
         WebEngine.revoke,
         WebEngine.save,
         WebEngine.saving,
+        WebEngine.show,
         WebEngine.state,
         WebEngine.stopFind,
         WebEngine.trust,
         WebEngine.window,
+        WebEngine.zoom,
         DeckitConnection.begin,
         DeckitConnection.call,
         DeckitConnection.called,

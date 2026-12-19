@@ -317,6 +317,46 @@ struct DesktopTests {
         #expect(desktop.isKey(1) && desktop.floatingNow().isEmpty, "closed, it sinks and the key window is key again")
     }
 
+    @Test("a key sent to the machine's window of an overlay window given the keyboard reaches its surface's input")
+    func floatingTakesKeys() async throws {
+        // Given
+        let held = HostWindow(kind: .floating, size: CGSize(width: 200, height: 100), title: "", activates: false)
+        defer { held.close() }
+        let surface = SurfaceView(id: 7, carrier: nil) { _, _ in }
+        var heard: [String] = []
+        surface.onInput = { told, seat in
+            if case let .string(type)? = told["type"] { heard.append("\(type) \(seat)") }
+            return true
+        }
+        held.window.contentView?.addSubview(surface.view)
+        open(1)
+        desktop.press(1)
+        // When
+        desktop.openFloating(2, mod: "mod-b", name: "f", size: Size(width: 200, height: 100), activates: true)
+        desktop.setContent(2, surface)
+        desktop.press(2)
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: held.window.windowNumber,
+                context: nil,
+                characters: "a",
+                charactersIgnoringModifiers: "a",
+                isARepeat: false,
+                keyCode: 0
+            )
+        )
+        held.window.sendEvent(event)
+        try await Task.sleep(for: .milliseconds(100))
+        // Then
+        #expect(held.window.firstResponder === surface.view, "the overlay's content has its window's keyboard")
+        #expect(heard == ["keyDown \(Desktop.local)"], "the key reaches the surface's input as the local seat's")
+        desktop.close(2)
+    }
+
     // MARK: - Private
     private func open(_ id: Int, mod: String = "mod-a", page: Page? = nil, size: Size = Size(width: 720, height: 480)) {
         desktop.open(

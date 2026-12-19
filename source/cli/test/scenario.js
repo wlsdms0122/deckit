@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { until, sleep, ALT, CTRL, META, SHIFT } = require('./devtools.js');
-const { seat } = require('./seat.js');
+const { seat, lines: seatLines } = require('./seat.js');
 const INPUT = require('./input.js');
 const READ = require('./read.js');
 const KIT = require('./kit.js');
@@ -14,15 +14,17 @@ const { readPng } = require('./png.js');
 
 // A user `id` named `name` sat from a terminal at the app whose folder is `home`, unasked, as outside.js's seats sit:
 // `{ as, rises, leaves }`, `as(...words)` what `deckit seat <words> --as <id>` prints, `rises()` the seat detached and
-// the host asking again as it did before, the user kept, and `leaves()` that and the user removed.
+// the host asking again as it did before, the user kept, and `leaves()` that and the user removed with its key, so the
+// user can sit again.
 async function sitting(home, id, name) {
     const command = path.join(__dirname, '..', 'deckit');
     const cli = (...args) =>
         execFileSync(command, [...args, '--home', home], { encoding: 'utf8', stdio: 'pipe', timeout: 30000 });
     const asked = cli('seat', 'asking').trim();
     cli('seat', 'asking', 'off');
-    cli('user', 'add', id, '--name', name, '--key', path.join(home, '..', `${id}.key`));
-    const sits = spawn(command, ['seat', 'attach', id, '--key', path.join(home, '..', `${id}.key`), '--home', home]);
+    const key = path.join(home, '..', `${id}.key`);
+    cli('user', 'add', id, '--name', name, '--key', key);
+    const sits = spawn(command, ['seat', 'attach', id, '--key', key, '--home', home]);
     let told = '';
     sits.stdout.on('data', (chunk) => (told += chunk));
     const gone = new Promise((resolve) => sits.once('exit', resolve));
@@ -45,20 +47,23 @@ async function sitting(home, id, name) {
     const leaves = async () => {
         await rises();
         cli('user', 'remove', id);
+        fs.rmSync(key, { force: true });
     };
     return { as, rises, leaves };
 }
 
 // The mods Deckit.app ships that are apps, each opened as a person opens it at the start: every one but the
 // accessories, such as Deckit, the Switcher and Notifications.
-const SHIPPED = ['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', 'mods', 'note'];
+const SHIPPED = ['editor', 'settings', 'bot', 'browser', 'calendar', 'finder', 'mods', 'note', 'playground'];
 // The test's own apps: the window probe, which the test ships with the app as a system mod and opens with the shipped
-// apps, the region parent, the window user, the web user and BROKEN. The region child and the rest are accessories, in
-// no list.
+// apps, the region parent, the window user, the web user, the web parts and BROKEN. The region child and the rest are
+// accessories, in no list.
 const PROBE = 'window-probe';
 // The probe's native module: the core package's product, built where the test's builds go, and its name in the mod.
 const PROBE_MODULE = { product: 'WindowProbeWindow', name: 'Window' };
-const TEST_APPS = 5;
+const TEST_APPS = 6;
+// The test's own web mod whose page draws the kit's parts the walk reads how a web page draws and moves, on both hosts.
+const PARTS = 'web-parts';
 // The surface probe, a native mod the test ships with the app on the native host, its executable the core package's
 // product placed at native/Mod in its folder.
 const SURFACE_PROBE = 'surface-probe';
@@ -76,6 +81,16 @@ const NATIVE_VERSION = 'native-version';
 const NATIVE_NEXT = 'native-version-next';
 // A mod that joins the status bar, which the window probe installs.
 const JOINS = 'status-item';
+// The items of the status bar by the first words of their names, and the ones fixed as a machine starts
+// (StatusBarModel.fixedAtFirst, model/bar.js), which the walk keeps so: a seat's reading of the bar names neither.
+const BAR_ITEMS = {
+    Switcher: 'switcher',
+    Spaces: 'spaces',
+    Notifications: 'notifications',
+    Clock: 'clock',
+    Star: JOINS,
+};
+const FIXED_AT_FIRST = ['clock', 'notifications', 'spaces', 'switcher'];
 // A mod with a band in the bar and a view under an anchor it tells there, opened as its checks come and its windows
 // closed after them, so the bar holds the status bar alone before and after.
 const ANCHORS = 'anchor-user';
@@ -250,8 +265,8 @@ function storeOf(data, partition) {
 }
 
 // Whether two rects are the same to a point.
-function near(a, b) {
-    return !!a && !!b && ['x', 'y', 'width', 'height'].every((key) => Math.abs(a[key] - b[key]) <= 1);
+function near(a, b, by = 1) {
+    return !!a && !!b && ['x', 'y', 'width', 'height'].every((key) => Math.abs(a[key] - b[key]) <= by);
 }
 
 // What a reading of the capsule (`capsuleNow`) says of the bar beside its clock, whose label changes width as the time
@@ -287,27 +302,89 @@ async function atRest(probe, ms = 3000) {
 // is called, and the clock's item and the joining mod's, `{ id, name, region, x, y, width, height }` each as its button
 // is drawn in the capsule, `region` the one it stands in, `fixed` or `scrolled`, or null, and every item so, in the
 // order they are drawn. `countedWide(text)` is how wide an item of a glyph and the count `text` is laid: its text as
-// wide as the capsule's document draws it.
-function statusBar({ pages, desktopLaid }) {
+// wide as the capsule's document draws it. `pressItem(id)` presses an item as the local seat, `itemNow(id)` reads its
+// `{ name, disabled }` or null, `itemAt(id)` its rect on the desktop, and `leaves()` ends what reads it.
+// On the native host the bar has no page: a seat, sat as it first reads, reads the bar's panel window in its reading of
+// the desktop, its toolbar and buttons in that window's, each button's rect from its node's, and the local seat presses
+// an item at the middle of that rect (`pressAt`). Its reading names no item's id nor region: an item is known by its
+// name's first words (BAR_ITEMS), fixed where it is fixed at first. No seat measures a text: `countedWide` answers null
+// there.
+function statusBar({ pages, desktopLaid, home, host, pressAt }) {
+    let seat = null;
+    const seated = async () => (seat ??= await sitting(home, 'bar-reader', 'Bar Reader'));
+    const rectIn = (line) => {
+        const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(line ?? '') ?? [];
+        return x === undefined ? null : { x: +x, y: +y, width: +width, height: +height };
+    };
+    // The bar's panel window as a seat reads it: `{ bar, name, items }`, each item `{ id, name, ref, disabled }`.
+    const seatBar = async () => {
+        const reader = await seated();
+        const panel = reader
+            .as('read', 'desktop')
+            .split('\n')
+            .find((line) => /^panel w\d+ .* status-bar(?: \S+)? at /.test(line));
+        const parts = panel ? seatLines(reader.as('read', 'window', panel.split(' ')[1])) : [];
+        return {
+            bar: rectIn(panel),
+            name: parts.find(({ role }) => role === 'toolbar')?.name ?? null,
+            items: parts
+                .filter(({ role }) => role === 'button')
+                .map(({ name, states, ref }) => ({
+                    id: BAR_ITEMS[name.split(', ')[0]] ?? null,
+                    name,
+                    ref,
+                    disabled: /\[[^\]]*\bdisabled\b/.test(states),
+                })),
+        };
+    };
+    // The capsule as the seat reads it, less the Seats item its sitting brings (`Seats, Bar Reader, 2`: the seat's
+    // name, two with the local seat): the items it stood left of laid where they would be, the capsule as much
+    // narrower at its left.
+    const seatCapsule = async () => {
+        const { bar, name, items } = await seatBar();
+        const laid = items.map(({ id, name: label, ref }) => {
+            const at = rectIn(seat.as('read', 'node', ref).split('\n')[0]);
+            const region = FIXED_AT_FIRST.includes(id) ? 'fixed' : 'scrolled';
+            return at && bar
+                ? { id, name: label, region, x: at.x - bar.x, y: at.y - bar.y, width: at.width, height: at.height }
+                : { id, name: label, region, x: null, y: null, width: null, height: null };
+        });
+        const mine = laid.find((item) => /^Seats\b.*\b2$/.test(item.name) && item.x !== null);
+        if (!mine || !bar) return { bar, name, items: laid };
+        const next = laid.filter(({ x }) => x !== null && x > mine.x).sort((one, other) => one.x - other.x)[0];
+        const freed = next ? next.x - mine.x : mine.width;
+        return {
+            bar: { ...bar, x: bar.x + freed, width: bar.width - freed },
+            name,
+            items: laid
+                .filter((item) => item !== mine)
+                .map((item) => (item.x === null ? item : { ...item, x: item.x > mine.x ? item.x - freed : item.x })),
+        };
+    };
     const barPage = async () => {
         for (const each of await pages('about:blank'))
             if (await each.evaluate(`!!document.querySelector('.status-bar')`)) return each;
         return null;
     };
     const capsuleNow = async () => {
-        const bar = ((await desktopLaid())?.pages || []).find(
-            ({ opener, name }) => opener.startsWith('deckit://status-bar.mod') && /^deckit-window-/.test(name)
-        );
-        const drawn = await (
-            await barPage()
-        )?.evaluate(`(() => ({
+        const seen = host === 'swift' ? await seatCapsule() : null;
+        const bar = seen
+            ? { rect: seen.bar }
+            : ((await desktopLaid())?.pages || []).find(
+                  ({ opener, name }) => opener.startsWith('deckit://status-bar.mod') && /^deckit-window-/.test(name)
+              );
+        const drawn =
+            seen ??
+            (await (
+                await barPage()
+            )?.evaluate(`(() => ({
             name: document.querySelector('.status-bar').getAttribute('aria-label'),
             items: [...document.querySelectorAll('.status-bar-item')].map((item) => {
                 const { x, y, width, height } = item.getBoundingClientRect();
                 const region = item.closest('.status-bar-fixed') ? 'fixed' : 'scrolled';
                 return { id: item.dataset.item, name: item.getAttribute('aria-label'), region, x, y, width, height };
             }),
-        }))()`);
+        }))()`));
         const item = (id) => drawn?.items.find((each) => each.id === id) ?? null;
         const kept = (drawn?.items ?? []).filter(({ id, region }) => region === 'fixed' && id !== JOINS);
         const left = Math.min(...kept.map(({ x }) => x));
@@ -321,6 +398,7 @@ function statusBar({ pages, desktopLaid }) {
         };
     };
     const countedWide = async (text) => {
+        if (host === 'swift') return null;
         const drawn = await (
             await barPage()
         )?.evaluate(`(() => {
@@ -334,11 +412,57 @@ function statusBar({ pages, desktopLaid }) {
         })()`);
         return drawn ? 2 * 8 + 16 + 4 + Math.ceil(drawn) : null;
     };
-    return { barPage, capsuleNow, countedWide };
+    // The rect of item `id` on the desktop as the seat reads it, its own Seats item standing, or null; null on a host
+    // whose bar is a page.
+    const itemAt = async (id) => {
+        if (host !== 'swift') return null;
+        const ref = (await seatBar()).items.find((item) => item.id === id)?.ref;
+        return ref ? rectIn(seat.as('read', 'node', ref).split('\n')[0]) : null;
+    };
+    const itemSelector = (id) => `.status-bar-item[data-item="${id}"]`;
+    const pressItem = async (id) => {
+        if (host !== 'swift') return (await barPage())?.press(itemSelector(id));
+        const at = await itemAt(id);
+        return at ? pressAt({ x: Math.round(at.x + at.width / 2), y: Math.round(at.y + at.height / 2) }) : null;
+    };
+    const itemNow = async (id) => {
+        if (host === 'swift') {
+            const item = (await seatBar()).items.find((each) => each.id === id);
+            return item ? { name: item.name, disabled: item.disabled } : null;
+        }
+        for (const each of await pages('about:blank')) {
+            const item = await each.evaluate(`(() => {
+                const item = document.querySelector(${JSON.stringify(itemSelector(id))});
+                return item && { name: item.getAttribute('aria-label'), disabled: item.disabled };
+            })()`);
+            if (item) return item;
+        }
+        return null;
+    };
+    const leaves = async () => {
+        await seat?.leaves();
+        seat = null;
+    };
+    return { barPage, capsuleNow, countedWide, pressItem, itemNow, itemAt, leaves, seated };
 }
 
 // The desktop and the shipped apps, as a person walks through them from the app's start. `logged()` is the app's log so
 // far; `home` the app's folder; `id` the id it runs under; `local` the local seat, `desktop` the desktop's page.
+// Whether the line of the window `read` that `pattern` finds is of a document listed as an overlay: a document is
+// numbered as a seat is first told of it.
+function inOverlay(read, pattern) {
+    const lines = read.split('\n');
+    const overlays = lines
+        .filter((line) => /^\s*document \d+ overlay\b/.test(line))
+        .map((line) => line.trim().split(' ')[1]);
+    const ref = lines
+        .find((line) => pattern.test(line))
+        ?.trim()
+        .split(' ')
+        .at(-1);
+    return !!ref && overlays.includes(ref.split('.')[0]);
+}
+
 async function walk({
     page,
     pageById,
@@ -350,7 +474,9 @@ async function walk({
     laid: laidTrees,
     load,
     drop,
+    drag,
     keyWindow,
+    modRuns,
     downloaded,
     menuRoles,
     systemNotifications,
@@ -360,7 +486,7 @@ async function walk({
     home,
     files,
     id: appId,
-    check,
+    check: checked,
     local,
     strip,
     desktopKey,
@@ -373,8 +499,11 @@ async function walk({
     putInput,
     panels,
 }) {
-    const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, desktopShot } = local;
+    const { laidNow, desktopLaid, pageAt, windowsNow, keyMod, windowOf, show, open, desktopShot } = local;
     const { stagePicture } = local;
+    // A check that fails while `notYet` names what the native host has not drawn yet says so first in its detail.
+    let notYet = '';
+    const check = (name, ok, detail = '') => checked(name, ok, !ok && notYet ? `${notYet}; ${detail}` : detail);
     // The apps as `shell.mods.list()` answers them to the window probe, `{ id, open, attention }` each, in order.
     const appsNow = async () => {
         const probe = await page('deckit://window-probe.mod');
@@ -429,21 +558,66 @@ async function walk({
     // its parent places it, the test's own mods are opened as a person opens them, and the rest run as their work asks
     // for them.
     // The pages are read until the background mods' are among them.
+    // On the native host Notifications is a native mod, with no page: it runs where the bar's item counts the record
+    // seeded, which only the running owner of deckit/notifications sets.
+    // A native mod, which has no page, runs where the driver reads its run as running.
     let launchedAtStart = [];
-    const runsAtStart = (id) => launchedAtStart.some((url) => url.startsWith(`deckit://${id}.mod`));
+    let nativeAtStart = [];
+    const runsAtStart = (id) =>
+        nativeAtStart.includes(id) || launchedAtStart.some((url) => url.startsWith(`deckit://${id}.mod`));
+    const { capsuleNow, countedWide, pressItem, itemNow, itemAt, leaves, seated } = statusBar({
+        pages,
+        desktopLaid,
+        home,
+        host,
+        pressAt: local.pressAt,
+    });
+    if (host === 'swift') {
+        local.pressesBar(pressItem);
+        local.readsSwitcher({
+            desktop: async () => (await seated()).as('read', 'desktop'),
+            window: async (id) => (await seated()).as('read', 'window', id),
+            node: async (ref) => (await seated()).as('read', 'node', ref),
+            key: (key, code, modifiers = 0) => desktopKey(key, code, modifiers),
+        });
+    }
+    const notificationsItem = async () => (await itemNow('notifications'))?.name ?? null;
+    let notificationsRuns = false;
     await until(async () => {
         launchedAtStart = (await targets()).map(({ url }) => url);
-        return ['switcher', 'notifications', 'calendar', 'settings'].every(runsAtStart);
+        const runs = host === 'swift' ? await modRuns() : [];
+        nativeAtStart = (Array.isArray(runs) ? runs : [])
+            .filter(({ state }) => state === 'running')
+            .map(({ mod }) => mod);
+        notificationsRuns =
+            host === 'swift'
+                ? (await notificationsItem()) === `Notifications, ${NOTED.length}`
+                : runsAtStart('notifications');
+        return (
+            notificationsRuns &&
+            [host === 'swift' ? [] : ['switcher'], 'calendar', 'settings'].flat().every(runsAtStart)
+        );
     });
+    // On the native host the Switcher has no page: it runs where the core's runs, as the driver reads them, say so.
+    let switcherRead = null;
+    const switcherRuns =
+        host === 'swift'
+            ? await until(async () => {
+                  const read = await modRuns();
+                  switcherRead = JSON.stringify(read).slice(0, 200);
+                  const run = (Array.isArray(read) ? read : []).find(({ mod }) => mod === 'switcher');
+                  return run?.state === 'running' && `switcher ${run.state}`;
+              }, 5000)
+            : launchedAtStart.some((url) => url.startsWith('deckit://switcher.mod')) && launchedAtStart.join(' ');
     check(
         'a background mod runs as the app starts',
-        launchedAtStart.some((url) => url.startsWith('deckit://switcher.mod')),
-        launchedAtStart.join(' ')
+        !!switcherRuns,
+        String(switcherRuns || switcherRead || launchedAtStart.join(' '))
     );
     check(
         'Notifications, the owner of deckit/notifications, runs as the app starts',
-        launchedAtStart.some((url) => url.startsWith('deckit://notifications.mod')),
-        launchedAtStart.join(' ')
+        notificationsRuns,
+        JSON.stringify({ item: await notificationsItem(), pages: launchedAtStart })
     );
     check(
         'a mod that is not a background mod does not run as the app starts',
@@ -461,7 +635,6 @@ async function walk({
     // The status bar: a capsule 28 high in the host's bar, 8 in from its right end and centred on it, one button an
     // item in its document, 24 high, the Switcher's the leftmost, then the Spaces item named with the space it says, and
     // the clock's the rightmost, its label wider than a glyph's item.
-    const { barPage, capsuleNow, countedWide } = statusBar({ pages, desktopLaid });
     const screenWidth = (await desktopLaid())?.rect.width;
     const capsule =
         (await until(async () => {
@@ -493,7 +666,7 @@ async function walk({
         "a press on an app's Show row in the Switcher, opened by its item in the status bar, launches it, its window " +
             'in front as the key window',
         (await keyMod()) === 'finder',
-        JSON.stringify(await windowsNow())
+        JSON.stringify({ windows: await windowsNow(), picked: local.picked() })
     );
     const shownAsOpened = [];
     for (const id of [...SHIPPED, PROBE]) {
@@ -508,6 +681,157 @@ async function walk({
             shownAsOpened.every((one) => one.endsWith(' key')),
         shownAsOpened.join()
     );
+    // The UI Playground as the person meets it, read by a seat and pressed and typed in by the local seat: its
+    // listbox "Parts" holds a group named for each group of parts, each part an option named for it; what is typed in
+    // its textbox narrows the list, and an option pressed shows its part on the right under a heading of its name.
+    // Electron reads its web side, the native host its native side.
+    await show('playground');
+    const playgroundSeat = await sitting(home, 'playground-reader', 'Playground Reader');
+    // Each line of the playground window's reading, `{ role, name, states, ref }`, and the groups and options of its
+    // listbox, each `{ name, options }`, an option `{ name, selected, ref }`.
+    const playgroundLines = async () => {
+        const id = (await windowsNow()).find(({ mod }) => mod === 'playground')?.id;
+        if (id === undefined) return [];
+        return seatLines(playgroundSeat.as('read', 'window', `w${id}`));
+    };
+    // Every group of the list read so far by its name, with the names of the options read in it: a group holding no
+    // option is a demo's on the right.
+    const playgroundSeen = new Map();
+    const playgroundGroups = async () => {
+        const groups = [];
+        for (const line of await playgroundLines()) {
+            if (line.role === 'group') groups.push({ name: line.name, options: [] });
+            if (line.role === 'option' && groups.length) {
+                const selected = /\[[^\]]*\bselected\b/.test(line.states);
+                groups.at(-1).options.push({ name: line.name, selected, ref: line.ref });
+            }
+        }
+        for (const { name, options } of groups.filter((group) => group.options.length)) {
+            const seen = playgroundSeen.get(name) ?? new Set();
+            for (const option of options) seen.add(option.name);
+            playgroundSeen.set(name, seen);
+        }
+        return groups;
+    };
+    const playgroundOptions = async () => (await playgroundGroups()).flatMap(({ options }) => options);
+    // The line `role` named `name` (any where none is given) pressed at the middle of its rect by the local seat.
+    const playgroundPress = async (role, name) => {
+        const line = (await playgroundLines()).find(
+            (each) => each.role === role && (name == null || each.name === name)
+        );
+        const read = line ? playgroundSeat.as('read', 'node', line.ref).split('\n')[0] : '';
+        const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(read) ?? [];
+        if (x === undefined) return false;
+        await local.pressAt({ x: +x + Math.round(width / 2), y: +y + Math.round(height / 2) });
+        return true;
+    };
+    // `text` typed in the search, emptied first by its button "Clear".
+    const playgroundSearch = async (text) => {
+        if (await playgroundPress('button', 'Clear')) await sleep(200);
+        await playgroundPress('textbox');
+        await until(
+            async () =>
+                (await playgroundLines()).some((line) => line.role === 'textbox' && /\bfocused\b/.test(line.states)),
+            2000
+        );
+        if (host === 'swift') await local.typed(text);
+        else await (await windowOf('playground'))?.type(text);
+    };
+    // The part named `name` pressed in the list, and the heading the right shows then, or null.
+    const playgroundPick = async (name) => {
+        await playgroundPress('option', name);
+        const shown = async () =>
+            (await playgroundLines()).some((line) => line.role === 'heading' && line.name === name);
+        return until(shown, 3000);
+    };
+    const playgroundAll =
+        (await until(async () => (await playgroundGroups()).length && playgroundGroups(), 5000)) || [];
+    // Every part its catalogue holds with its group, as a seat reads only the rows on the screen: the web catalogue's
+    // on Electron, the native one's on the native host.
+    const playgroundFolder = path.join(__dirname, '..', '..', 'deckit', 'mods', 'playground');
+    const catalogue =
+        host === 'swift'
+            ? [
+                  ...fs
+                      .readFileSync(
+                          path.join(playgroundFolder, 'Sources/PlaygroundMod/PlaygroundCatalogue.swift'),
+                          'utf8'
+                      )
+                      .matchAll(/^\s*name: "([^"]+)",$[\s\S]*?^\s*group: \.(\w+),?$/gm),
+              ].map(([, name, group]) => ({ name, group }))
+            : require(path.join(playgroundFolder, 'src/catalogue/catalogue.js')).PARTS;
+    const allParts = catalogue.map(({ name }) => name);
+    const listedFirst = playgroundAll.flatMap(({ options }) => options).length;
+    const sought = playgroundAll.at(-1)?.options.at(-1)?.name ?? '';
+    await playgroundSearch(sought);
+    const narrowed =
+        (await until(async () => {
+            const names = (await playgroundOptions()).map((option) => option.name);
+            return names.includes(sought) && names.length < listedFirst && names;
+        }, 3000)) || (await playgroundOptions()).map((option) => option.name);
+    check(
+        "typing a part's name in the UI Playground's search narrows its list to that part",
+        narrowed.includes(sought) && narrowed.length < listedFirst,
+        JSON.stringify({ sought, narrowed })
+    );
+    const pickedShown = !!(await playgroundPick(sought));
+    const pickedRow = (await playgroundOptions()).find((option) => option.name === sought);
+    check(
+        'a part picked in the UI Playground shows on its right under a heading of its name, its option selected',
+        pickedShown && !!pickedRow?.selected,
+        JSON.stringify({ sought, pickedShown, pickedRow })
+    );
+    // Every part, found by its name and picked in turn, shows under its heading with no notice that it could not be
+    // drawn.
+    const partsFailing = [];
+    for (const name of allParts) {
+        await playgroundSearch(name);
+        await until(async () => (await playgroundOptions()).some((option) => option.name === name), 3000);
+        const shown = await playgroundPick(name);
+        const read = await playgroundLines();
+        const failed = read.find((line) => /could not be drawn/.test(line.name));
+        const search = read.find((line) => line.role === 'textbox');
+        const heading = read.find((line) => line.role === 'heading')?.name;
+        const missed = `no heading (search${search?.states}, heading "${heading}")`;
+        if (!shown || failed) partsFailing.push(`${name}: ${failed ? failed.name : missed}`);
+    }
+    // The list read on the screen at its opening, and over the walk, as each search brings its part's group on the
+    // screen: every group of the catalogue, each holding its parts.
+    const groupsRead = [...playgroundSeen].map(([name, options]) => `${name} ${options.size}`);
+    const partsRead = [...playgroundSeen.values()].flatMap((options) => [...options]);
+    check(
+        'the UI Playground opens from its app, its list reading each group of parts, each holding its parts',
+        playgroundAll.length > 0 &&
+            playgroundAll.every(({ name, options }) => name && options.length) &&
+            playgroundSeen.size === new Set(catalogue.map(({ group }) => group)).size &&
+            allParts.every((name) => partsRead.includes(name)),
+        JSON.stringify({ first: playgroundAll.map(({ name, options }) => `${name} ${options.length}`), groupsRead })
+    );
+    check(
+        'every part of the UI Playground, picked in turn, shows with no failure notice',
+        allParts.length > 20 && partsFailing.length === 0,
+        `${allParts.length} parts; ${partsFailing.join('; ')}`.slice(0, 600)
+    );
+    // The web view's popover floats over its page on each host, read by its seat, and a press on the page puts it away.
+    await playgroundSearch('Web view');
+    await until(async () => (await playgroundOptions()).some((option) => option.name === 'Web view'), 3000);
+    await playgroundPick('Web view');
+    const aboutLine = async () =>
+        (await playgroundLines()).find((line) => line.role === 'dialog' && line.name === 'About the page');
+    await until(async () => (await playgroundLines()).some((line) => line.name === 'About the page'), 5000);
+    await playgroundPress('button', 'About the page');
+    const about = await until(aboutLine, 3000);
+    const aboutRead = about ? playgroundSeat.as('read', 'node', about.ref).split('\n')[0] : '';
+    const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(aboutRead) ?? [];
+    const pagePoint = x !== undefined ? { x: +x + Math.round(width / 2), y: +y + +height + 50 } : null;
+    const pagePressed = pagePoint && (await local.pressAt(pagePoint));
+    const putAway = !!pagePoint && !!(await until(async () => !(await aboutLine()), 3000));
+    check(
+        "the web view's popover reads over its page, and a press on the page puts it away",
+        !!about && !pagePressed?.missed && putAway,
+        JSON.stringify({ about: aboutRead, at: pagePoint, missed: pagePressed?.missed, putAway })
+    );
+    await playgroundSeat.rises();
     await sleep(3000);
     // The Mods mod lists every app, and opens one.
     await show('mods');
@@ -523,15 +847,10 @@ async function walk({
         'region-child': 'Region Child',
         [PROBE]: 'Window Probe',
     };
-    // Each line of the Mods window's reading, `{ role, name, ref }`.
+    // Each line of the Mods window's reading, `{ role, name, states, ref }`.
     const modsLines = async () => {
         const id = (await windowsNow()).find(({ mod }) => mod === 'mods')?.id;
-        return modsSeat
-            .as('read', 'window', `w${id}`)
-            .split('\n')
-            .map((line) => line.trim().match(/^(\S+)(?: "((?:[^"\\]|\\.)*)")?.*? (\S+)$/))
-            .filter(Boolean)
-            .map(([, role, name, ref]) => ({ role, name, ref }));
+        return seatLines(modsSeat.as('read', 'window', `w${id}`));
     };
     const modsRef = async (role, name) =>
         (await modsLines()).find((line) => line.role === role && line.name === name)?.ref;
@@ -627,7 +946,7 @@ async function walk({
         check(
             `the apps are the ${SHIPPED.length} shipped and the ${TEST_APPS} of the test's, and no accessory`,
             ids.length === SHIPPED.length + TEST_APPS + (host === 'swift' ? 1 : 0) &&
-                [...SHIPPED, PROBE, 'region-parent', 'window-user', 'web-user', BROKEN].every((id) =>
+                [...SHIPPED, PROBE, 'region-parent', 'window-user', 'web-user', PARTS, BROKEN].every((id) =>
                     ids.includes(id)
                 ) &&
                 !['deckit', 'switcher', 'notifications', 'region-child'].some((id) => ids.includes(id)),
@@ -680,12 +999,23 @@ async function walk({
                 mod: await keyMod(),
             };
         };
-        await editor.key(' ', 'Space', ALT, 32);
-        const switcherPage = await until(() => page('deckit://switcher.mod'));
+        // On the native host the chord is the local seat's keys and the list is read as a seat reads it, then put
+        // away; the checks of its page are the web's.
+        const chordOpens = async () => {
+            await desktopKey(' ', 'Space', ALT);
+            const read = await until(async () =>
+                (await local.switcherRead())?.rows.some(({ name }) => name === 'More')
+            );
+            await local.switcherAway();
+            return !!read;
+        };
+        const opensOnChord = host === 'swift' && (await chordOpens());
+        if (host !== 'swift') await editor.key(' ', 'Space', ALT, 32);
+        const switcherPage = host === 'swift' ? null : await until(() => page('deckit://switcher.mod'));
         // The switcher is a quick pick, a layer: drawn in its page's overlay, which has the keys while it is open.
         const switcher = switcherPage && (await until(() => overlayOf(switcherPage)));
         await until(async () => /Notes/.test((await switcher?.evaluate('document.body.innerText')) || ''));
-        check('switcher opens on its chord', switcher);
+        check('switcher opens on its chord', switcher || opensOnChord);
         if (switcher) {
             // Its window is an overlay one, a window of the host app's of its own, never on the desktop.
             const floating = await until(async () => {
@@ -708,6 +1038,14 @@ async function walk({
             );
             const items = await switcher.evaluate(`document.body.innerText`);
             check('switcher lists mods', /Notes/.test(items || ''), String(items).slice(0, 200));
+            // The row of apps over the list: its first five apps, each a mod's cell, and the cell that turns it.
+            const appsRow = await switcher.evaluate(`[...document.querySelectorAll('.switcher-apps-row .switcher-cell')]
+                .map((cell) => cell.dataset.modId ?? cell.textContent.trim())`);
+            check(
+                "the switcher's apps row lays five apps and the cell that turns it, More",
+                appsRow?.length === 6 && appsRow.indexOf('More') === 5 && new Set(appsRow).size === 6,
+                JSON.stringify(appsRow)
+            );
             // An app's cell in the row over the list shows its app icon; an action that gives no icon, under its
             // mod's heading, leads with the Switcher's own action glyph.
             const leads = await switcher.evaluate(`(() => {
@@ -737,6 +1075,35 @@ async function walk({
                 'arrows move the active row',
                 first && second && first !== second && third === first,
                 `${first} -> ${second} -> ${third}`
+            );
+            // Command's own key down alone shows the number it takes each of the first rows by, and up hides them.
+            const numbersNow = `[...document.querySelectorAll('.switcher-row[data-numbers] .switcher-number')]
+                .filter((one) => one.getClientRects().length).map((one) => one.textContent)`;
+            await switcher.key('', 'MetaLeft', 0, 'down');
+            const held = await until(async () => {
+                const numbers = (await switcher.evaluate(numbersNow)) ?? [];
+                return numbers.length > 0 && numbers;
+            }, 2000);
+            await switcher.key('', 'MetaLeft', 0, 'up');
+            const letGo = !!(await until(async () => (await switcher.evaluate(numbersNow))?.length === 0, 2000));
+            check(
+                "the switcher's rows show the numbers Command takes them by while it is held, not once let go",
+                !!held && held[0] === '⌘1' && letGo,
+                JSON.stringify({ held, letGo })
+            );
+            const heading = await switcher.evaluate(`(() => {
+                const made = document.querySelector('.switcher-heading');
+                const bottom = made?.getBoundingClientRect().bottom;
+                const rows = [...document.querySelectorAll('.switcher-row')];
+                return made && {
+                    label: made.textContent.trim(),
+                    over: rows.some((row) => row.getBoundingClientRect().top >= bottom - 1),
+                };
+            })()`);
+            check(
+                "the switcher's list lays a heading over the rows under it",
+                !!heading?.label && heading.over,
+                JSON.stringify(heading)
             );
             // After the arrows, as the seat's last move lands on the list and points a row's cell there. Its field is
             // its drag region: a seat's press on it, moved and let go, drags its window live, by what
@@ -908,19 +1275,303 @@ async function walk({
             await until(async () => (await keyMod()) === 'note', 3000);
         }
 
+        // On the native host the same, as a seat reads the Switcher's windows and the local seat acts: its keys, and
+        // the machine's presses on the desktop and the bar.
+        if (host === 'swift') {
+            const read = () => local.switcherRead();
+            const shown = async () => !!(await read());
+            const named = (rows, name) => rows?.find(({ selected }) => selected)?.name ?? name;
+            const desktopLine = async (id) =>
+                (await (await seated()).as('read', 'desktop')).split('\n').find((each) => each.includes(` ${id} `));
+            const keyed = async () => / \[[^\]]*\bkey local\b/.test((await desktopLine((await read())?.id)) || '');
+            const opened = async () => {
+                await desktopKey(' ', 'Space', ALT);
+                // The row of apps over the list is laid: its first apps and the cell that turns it, "More".
+                return until(async () => (await read())?.rows.some(({ name }) => name === 'More') && read(), 5000);
+            };
+            const list = await opened();
+            check(
+                "the switcher's window is an overlay one, in a window of the host app's of its own",
+                !!list && !(await windowsNow()).some(({ mod }) => mod === 'switcher'),
+                JSON.stringify({ line: list && (await desktopLine(list.id)), windows: await windowsNow() }).slice(
+                    0,
+                    200
+                )
+            );
+            const names = (list?.rows ?? []).map(({ name }) => name);
+            // The web's list reads a mod's heading; a seat reads the mods as the apps row lays them, five and "More".
+            check('switcher lists mods', names.indexOf('More') === 5, names.join(', ').slice(0, 200));
+            // The seat reads the row's cells as the list's first options, each by its name: five apps, then "More".
+            const appsRow = names.slice(0, 6);
+            check(
+                "the switcher's apps row lays five apps and the cell that turns it, More",
+                appsRow.indexOf('More') === 5 && appsRow.every(Boolean) && new Set(appsRow).size === 6,
+                JSON.stringify(appsRow)
+            );
+            // A seat reads only the rows laid in the window: the action is found as a person finds it, by its name.
+            const treeNow = async () =>
+                (await read()) ? (await seated()).as('read', 'window', (await read()).id) : '';
+            // A cell's icon is decorative, unread as the web's is: it is seen in the picture of the Switcher's window,
+            // the square of its first cell's icon, laid at the cell's top, drawn and not blank.
+            const cellDrawn = async () => {
+                const now = await read();
+                const ref = (await treeNow())
+                    .split('\n')
+                    .find((each) => each.trim().startsWith('option '))
+                    ?.trim()
+                    .split(' ')
+                    .at(-1);
+                const picture = now && ref && (await surfacePicture(`deckit-window-${now.id.slice(1)}`));
+                if (typeof picture !== 'string') return { error: picture?.error ?? 'no picture', ref };
+                const [, left, top, wide] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(
+                    (await (await seated()).as('read', 'node', ref)).split('\n')[0]
+                ) ?? ['', 0, 0, 0];
+                const { width, height, pixels } = readPng(Buffer.from(picture, 'base64'));
+                const scale = width / now.rect.width;
+                const at = (x, y) => [...pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
+                const cell = { x: (+left - now.rect.x) * scale, y: (+top - now.rect.y) * scale, width: +wide * scale };
+                const ground = at(Math.round(cell.x + 2 * scale), Math.round(cell.y + 4 * scale));
+                const side = Math.round(34 * scale);
+                const from = { x: Math.round(cell.x + cell.width / 2 - side / 2), y: Math.round(cell.y + 21 * scale) };
+                let inked = 0;
+                for (let y = from.y; y < Math.min(from.y + side, height); y++)
+                    for (let x = from.x; x < Math.min(from.x + side, width); x++)
+                        if (at(x, y).some((byte, index) => Math.abs(byte - ground[index]) > 32)) inked++;
+                return { inked: Math.round((100 * inked) / (side * side)), cell, ground };
+            };
+            const drawnCell = list ? await cellDrawn() : null;
+            const cellLead = drawnCell?.inked >= 30;
+            if (list) await local.typed('open folder');
+            const folder = async () => (await read())?.rows.some(({ name }) => /Open Folder/.test(name));
+            const bareLead = !!list && !!(await until(folder, 3000)) && /^\s*img "Action"/m.test(await treeNow());
+            const leads = { bare: bareLead, cell: cellLead, drawn: drawnCell };
+            if (list) {
+                await local.switcherAway();
+                await opened();
+            }
+            check(
+                "an action with no icon leads with the Switcher's action glyph, an app's cell with its app icon",
+                leads.bare && leads.cell,
+                JSON.stringify(leads)
+            );
+            const first = named((await read())?.rows, null);
+            await desktopKey('ArrowDown', 'ArrowDown');
+            await sleep(200);
+            const second = named((await read())?.rows, null);
+            await desktopKey('ArrowUp', 'ArrowUp');
+            await sleep(200);
+            const third = named((await read())?.rows, null);
+            check(
+                'arrows move the active row',
+                first && second && first !== second && third === first,
+                `${first} -> ${second} -> ${third}`
+            );
+            // Command's own key down alone shows the number it takes each of the first rows by, read as its text, and
+            // up hides them: the local seat's keyboard sends a modifier's key as the machine's does.
+            const numbersRead = async () =>
+                [...(await treeNow()).matchAll(/^\s*text "(⌘\d)"/gm)].map(([, number]) => number);
+            await desktopKey('', 'MetaLeft', 0, 'down');
+            const held = await until(async () => {
+                const numbers = await numbersRead();
+                return numbers.length > 0 && numbers;
+            }, 2000);
+            await desktopKey('', 'MetaLeft', 0, 'up');
+            const letGo = !!(await until(async () => (await numbersRead()).length === 0, 2000));
+            check(
+                "the switcher's rows show the numbers Command takes them by while it is held, not once let go",
+                !!held && held[0] === '⌘1' && letGo,
+                JSON.stringify({ held, letGo })
+            );
+            // A heading is unread, as the web's is a line of its own no seat reads: it is seen in the picture of the
+            // Switcher's window, drawn in the room between the row of apps and the first row under it. Each line of
+            // that room is told from its own ground at its right end, where a heading's words never reach.
+            const headingDrawn = async () => {
+                const now = await read();
+                const refs = (await treeNow())
+                    .split('\n')
+                    .filter((each) => each.trim().startsWith('option '))
+                    .map((each) => each.trim().split(' ').at(-1));
+                if (!now || refs.length < 7) return { error: 'no row under the apps', options: refs.length };
+                const rectOf = async (ref) => {
+                    const [, x, y, wide, high] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(
+                        (await (await seated()).as('read', 'node', ref)).split('\n')[0]
+                    ) ?? ['', 0, 0, 0, 0];
+                    return { x: +x - now.rect.x, y: +y - now.rect.y, width: +wide, height: +high };
+                };
+                const cell = await rectOf(refs[5]);
+                const row = await rectOf(refs[6]);
+                const picture = await surfacePicture(`deckit-window-${now.id.slice(1)}`);
+                if (typeof picture !== 'string') return { error: picture?.error ?? 'no picture', cell, row };
+                const { width, height, pixels } = readPng(Buffer.from(picture, 'base64'));
+                const scale = width / now.rect.width;
+                const at = (x, y) => [...pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
+                const room = {
+                    top: Math.round((cell.y + cell.height) * scale),
+                    bottom: Math.min(Math.round(row.y * scale), height),
+                    left: Math.round(row.x * scale),
+                    right: Math.min(Math.round((row.x + row.width - 4) * scale), width - 1),
+                };
+                let inked = 0;
+                for (let y = room.top; y < room.bottom; y++) {
+                    const ground = at(room.right, y);
+                    for (let x = room.left; x < room.right; x++)
+                        if (at(x, y).some((byte, index) => Math.abs(byte - ground[index]) > 32)) inked++;
+                }
+                return { gap: row.y - cell.y - cell.height, inked, room };
+            };
+            const heading = await headingDrawn();
+            check(
+                "the switcher's list lays a heading over the rows under it",
+                heading.gap >= 12 && heading.inked >= 20,
+                JSON.stringify(heading)
+            );
+            // Its field is its drag region: the machine's press on it, moved and let go, drags its window live.
+            {
+                const frameNow = async () => (await read())?.rect ?? null;
+                const fieldAt = async () => {
+                    const { id, rect } = (await read()) ?? {};
+                    const ref = id && /^\s*combobox\b.* (\S+)$/m.exec(await (await seated()).as('read', 'window', id));
+                    const node = ref && (await (await seated()).as('read', 'node', ref[1])).split('\n')[0];
+                    const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(node || '') ?? [];
+                    if (x === undefined) return null;
+                    const center = { x: Math.round(+x + width / 2), y: Math.round(+y + height / 2) };
+                    const within = center.x < rect.width && center.y < rect.height;
+                    return within ? { x: rect.x + center.x, y: rect.y + center.y } : center;
+                };
+                const field = await fieldAt();
+                const movedFrom = (from, by) => async () => {
+                    const frame = await frameNow();
+                    const off = frame && { x: frame.x - from.x, y: frame.y - from.y };
+                    return off && (by ? Math.abs(off.x - by.x) + Math.abs(off.y - by.y) <= 2 : off.x || off.y) && off;
+                };
+                const drag = async (step) => {
+                    const from = await frameNow();
+                    const start = await fieldAt();
+                    const at = (count) => ({ x: start.x + step.x * count, y: start.y + step.y * count });
+                    await mouseAt('down', start);
+                    let live = null;
+                    for (let count = 1; count <= 20 && !live; count++) {
+                        await mouseAt('dragged', at(count));
+                        live = await until(movedFrom(from), 150);
+                    }
+                    await mouseAt('dragged', at(25));
+                    await mouseAt('up', at(25));
+                    const by = { x: step.x * 25, y: step.y * 25 };
+                    return { from, live, by, end: await until(movedFrom(from, by), 2000), frame: await frameNow() };
+                };
+                const there = field && (await drag({ x: 4, y: 3 }));
+                check(
+                    "the switcher's field drags its window by a seat's press, live, by the pointer's way",
+                    there && there.live && there.end,
+                    JSON.stringify({ field, there })
+                );
+                const before = await frameNow();
+                const twice = await fieldAt();
+                if (twice)
+                    for (const clicks of [1, 2]) for (const type of ['down', 'up']) await mouseAt(type, twice, clicks);
+                const moved = before && (await until(movedFrom(before), 400));
+                check(
+                    "a double click on the switcher's field leaves its window where it is",
+                    !!twice && !moved && (await shown()),
+                    JSON.stringify({ before, moved, after: await frameNow() })
+                );
+                const back = there && (await shown()) ? await drag({ x: -4, y: -3 }) : null;
+                check(
+                    "the switcher's field drags its window back",
+                    back?.end && Math.abs(back.frame.x - there.from.x) + Math.abs(back.frame.y - there.from.y) <= 2,
+                    JSON.stringify({ was: there?.from, back })
+                );
+            }
+            if (!(await shown())) await opened();
+            for (const char of 'Notes') await desktopKey(char, `Key${char.toUpperCase()}`);
+            const picked = await until(async () => named((await read())?.rows, null) === 'Notes', 4000);
+            await desktopKey('Enter', 'Enter');
+            await until(async () => (await keyMod()) === 'note', 4000);
+            check('switcher shows Notes', (await keyMod()) === 'note', `${picked}: ${await keyMod()}`);
+            await local.switcherAway();
+
+            // Opened by the machine's press on the bar's item, it has the keyboard, and goes by Escape, by a press on
+            // the desktop outside it, by its item pressed again, and by another item of the bar pressed.
+            const gone = async () => !!(await until(async () => !(await shown()), 3000));
+            const openedByBar = async () => {
+                const at = await itemAt('switcher');
+                await pressItem('switcher');
+                const isShown = !!(await until(shown, 5000));
+                const isKeyed = !!(await until(keyed, 3000));
+                return { at, shown: isShown, keyed: isKeyed, line: await desktopLine((await read())?.id) };
+            };
+            const byBar = await openedByBar();
+            check(
+                "the switcher opened by the machine's press on the bar's item has the keyboard",
+                byBar.shown && byBar.keyed,
+                JSON.stringify(byBar)
+            );
+            if (byBar.keyed) await desktopKey('Escape', 'Escape');
+            const escaped = await gone();
+            check('the switcher opened from the bar goes by Escape', byBar.keyed && escaped, String(await shown()));
+            const bare = async () => {
+                const { rect } = await desktopLaid();
+                const taken = [...(await windowsNow()), ...(await panels())].map((one) => one.rect).filter(Boolean);
+                const listRect = (await read())?.rect;
+                const inside = (x, y) =>
+                    [...taken, listRect]
+                        .filter(Boolean)
+                        .some((one) => x >= one.x && x < one.x + one.width && y >= one.y && y < one.y + one.height);
+                for (let y = rect.height - 40; y > 60; y -= 40)
+                    for (let x = 40; x < rect.width - 40; x += 40) if (!inside(x, y)) return { x, y };
+                return null;
+            };
+            const again = await openedByBar();
+            const outside = await bare();
+            if (again.keyed && outside) await local.pressAt(outside);
+            const pressedAway = await gone();
+            check(
+                'the switcher opened from the bar goes as the machine presses the desktop outside it',
+                again.keyed && outside && pressedAway,
+                JSON.stringify({ again, outside, shown: await shown(), mod: await keyMod() })
+            );
+            await local.switcherAway();
+            await sleep(500);
+            const onceMore = await openedByBar();
+            if (onceMore.keyed) await pressItem('switcher');
+            const pressedShut = await gone();
+            await sleep(1000);
+            const stays = !(await shown());
+            const reopened = onceMore.keyed && stays ? await openedByBar() : null;
+            check(
+                "the switcher opened from the bar goes as the bar's item is pressed again, and shows on the next",
+                onceMore.keyed && pressedShut && stays && !!reopened?.keyed,
+                JSON.stringify({ onceMore, pressedShut, stays, reopened })
+            );
+            const { items: laid } = await capsuleNow();
+            const other = laid.find(({ id, width }) => id !== 'switcher' && width > 0);
+            if (reopened?.keyed && other) await pressItem(other.id);
+            const byOther = await gone();
+            check(
+                "the switcher opened from the bar goes as another of the bar's items is pressed",
+                !!reopened?.keyed && !!other && byOther,
+                JSON.stringify({ other: other?.id, shown: await shown(), mod: await keyMod() })
+            );
+            const away = await bare();
+            if (away) await local.pressAt(away);
+            await local.switcherAway();
+            await show('note');
+            await until(async () => (await keyMod()) === 'note', 3000);
+        }
+
         // Option-Tab, the Switcher's, goes through the apps by when they were last in front. Each key is the app's
         // own, sent to the page that has the keyboard: Tab with Option held, then Option let go, its own key.
         {
             const tab = (shift) => ({ code: 'Tab', key: 'Tab', alt: true, shift: !!shift });
             const letGo = { code: 'AltLeft', key: '' };
+            // On the native host the local seat presses them, as the machine's keys go, a modifier by its own key.
             const sent = async (id, keys) => {
-                const session = await pageById(id);
-                for (const { key, code, alt, ctrl, meta, shift } of keys)
-                    await session?.key(
-                        key,
-                        code,
-                        (alt ? ALT : 0) | (ctrl ? CTRL : 0) | (meta ? META : 0) | (shift ? SHIFT : 0)
-                    );
+                const session = host === 'swift' ? null : await pageById(id);
+                for (const { key, code, alt, ctrl, meta, shift } of keys) {
+                    const modifiers = (alt ? ALT : 0) | (ctrl ? CTRL : 0) | (meta ? META : 0) | (shift ? SHIFT : 0);
+                    if (host === 'swift') await desktopKey(key, code, modifiers);
+                    else await session?.key(key, code, modifiers);
+                }
             };
             const keyPage = async () => (await windowOf(await until(keyMod, 3000)))?.id;
             const tapped = async () => {
@@ -935,7 +1586,16 @@ async function walk({
             const again = await tapped();
             check('a second tap of Option-Tab comes back', again === front, `${before} -> ${again}`);
 
-            const row = async () => overlayOf(await page('deckit://switcher.mod'));
+            // On the native host the row is read as a seat reads it, its cells options, a handle with no page.
+            const row = async () =>
+                host === 'swift'
+                    ? local.switcherRowRead().then((read) => read && { id: read.id, evaluate: rowPick, shot: () => {} })
+                    : overlayOf(await page('deckit://switcher.mod'));
+            const rowPick = async () => {
+                const apps = (await local.switcherRowRead())?.apps ?? [];
+                const at = apps.findIndex(({ selected }) => selected);
+                return apps.length > 1 ? `${at} ${apps.map(({ mod }) => mod).join()}` : null;
+            };
             const pick = `(() => { const cells = [...document.querySelectorAll('.switcher-app')]; return cells.length > 1 ? cells.findIndex((cell) => cell.hasAttribute('data-active')) + ' ' + cells.map((cell) => cell.dataset.modId).join() : null; })()`;
             const picked = async (session) => {
                 const [at, ids] = ((await session?.evaluate(pick)) || ' ').split(' ');
@@ -953,7 +1613,27 @@ async function walk({
             );
             // Measured once the card has come, as it grows into place.
             await until(() => overlay?.evaluate('!document.getAnimations().length'), 2000);
-            const fits = await overlay?.evaluate(`(() => {
+            // On the native host each cell's place is its node's as a seat reads it, and the cells the row scrolls
+            // by are those its window does not hold.
+            const fitsRead = async () => {
+                const { rect, apps } = (await local.switcherRowRead()) ?? { apps: [] };
+                if (!apps.length) return null;
+                const cells = apps.map((each) => each.rect);
+                const most = Math.min(cells.length, 9);
+                const left = cells[0].x - rect.x;
+                const right = rect.x + rect.width - (cells[most - 1].x + cells[most - 1].width);
+                const held = cells.filter(({ x, width }) => x + width <= rect.x + rect.width - left).length;
+                return {
+                    left,
+                    right,
+                    scrolls: cells.length - held,
+                    past: cells.length - most,
+                };
+            };
+            const fits =
+                host === 'swift'
+                    ? await fitsRead()
+                    : await overlay?.evaluate(`(() => {
                 const list = document.querySelector('.switcher-apps');
                 const cells = [...list.querySelectorAll('.switcher-app')].map((cell) => cell.getBoundingClientRect());
                 const most = Math.min(cells.length, 9);
@@ -1039,8 +1719,10 @@ async function walk({
             JSON.stringify(JSON.parse(fs.readFileSync(path.join(home, 'deck.json'), 'utf8')).uncleared ?? []);
         const erased = await until(() => !left().length && uncleared() === '[]', 4000);
         check('what a mod removed with its data left is erased at start', erased, `${left()} ${uncleared()}`);
-        // The Mods reader, risen, is removed once that is read: a user removed is noted to erase at the next start.
+        // The Mods and Playground readers, risen, are removed once that is read: a user removed is noted to erase at
+        // the next start.
         await modsSeat?.leaves();
+        await playgroundSeat.leaves();
         await note?.shot('note');
         const noteOverlay = await overlayOf(notePage);
         check(
@@ -1051,41 +1733,372 @@ async function walk({
         await show('settings');
         const settingsPage = await page('deckit://settings.mod');
         const settings = await windowOf('settings');
-        // The rows come after the sections, once the list of mods is read.
-        const versions = /Editor[\s\S]*1\.0\.0/;
-        await until(async () => versions.test((await settings?.evaluate('document.body.innerText')) || ''), 4000);
-        const text = (await settings?.evaluate('document.body.innerText')) || '';
+        // Settings as a person meets it, read by a seat and pressed by the local seat on both hosts: its sidebar a
+        // `navigation` holding a listbox, an option for each section; a section a `group` named for it.
+        // The reader leaves once the Settings checks are done, and sits again for the restarts from Settings.
+        let settingsSeat = await sitting(home, 'settings-reader', 'Settings Reader');
+        const settingsLines = async () => {
+            const id = (await windowsNow()).find(({ mod }) => mod === 'settings')?.id;
+            if (id === undefined) return [];
+            return seatLines(settingsSeat.as('read', 'window', `w${id}`));
+        };
+        // The web page's text where it has one: a seat reads a row's version there with no name of its own.
+        const settingsText = async () =>
+            settings
+                ? (await settings.evaluate('document.body.innerText')) || ''
+                : (await settingsLines()).map(({ name }) => name).join('\n');
+        // `line`'s rect as a seat reads it; null where it is not read.
+        const settingsRect = (line) => {
+            const read = line ? settingsSeat.as('read', 'node', line.ref).split('\n')[0] : '';
+            const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(read) ?? [];
+            return x === undefined ? null : { x: +x, y: +y, width: +width, height: +height };
+        };
+        // `line` pressed at the middle of its rect by the local seat; false where it is not read.
+        const settingsPress = async (line) => {
+            const rect = settingsRect(line);
+            if (!rect) return false;
+            await local.pressAt({ x: rect.x + Math.round(rect.width / 2), y: rect.y + Math.round(rect.height / 2) });
+            return true;
+        };
+        // The lines of `lines` in the row of the mod `name`, up to the next row; none where it is not read.
+        const settingsRow = (lines, name) => {
+            const at = lines.findIndex((line) => line.role === 'group' && line.name === name);
+            const row = at < 0 ? [] : lines.slice(at + 1);
+            const end = row.findIndex((line) => line.role === 'group');
+            return row.slice(0, end < 0 ? row.length : end);
+        };
+        // On the native host the button whose name starts `button` in the row of the mod `name` in the Mods section,
+        // pressed by the local seat; false where it is not read.
+        // A row pressed a moment before is given a moment to read its new button. A seat reads the rows in view alone,
+        // so the section is then scrolled by the settings reader's wheel, over the window's content, down and then up,
+        // until the row's button is read.
+        // What the last press read at its first two turns: where the wheel went, the Settings window's id, the rows
+        // read before and after.
+        // The settings reader's wheel turned by `delta` at `point`, over the Settings window: where another window lies
+        // over it there, Settings is brought front, as a person brings it before turning, and turned again. What the
+        // wheel said, with the mod of a window it went over that is not Settings.
+        const settingsWheel = async (point, delta) => {
+            const said = settingsSeat.as('scroll', point, delta);
+            const windows = await windowsNow();
+            const id = windows.find(({ mod }) => mod === 'settings')?.id;
+            if (id === undefined || said === `over ${id}`) return said;
+            const over = windows.find((window) => said === `over ${window.id}`)?.mod ?? '';
+            await show('settings');
+            return `${said} ${over}, then ${settingsSeat.as('scroll', point, delta)}`;
+        };
+        let settingsTurns = [];
+        const settingsGroups = (lines) => lines.filter((line) => line.role === 'group').map(({ name }) => name);
+        const settingsRowPress = async (name, button) => {
+            let lines = await settingsSection('Mods');
+            settingsTurns = [];
+            const buttonOf = (read) =>
+                settingsRow(read, name).find((line) => line.role === 'button' && line.name.startsWith(button));
+            await until(async () => !!buttonOf((lines = await settingsLines())), 1500);
+            for (let turn = 0; turn < 24; turn += 1) {
+                const pressed = buttonOf(lines);
+                if (pressed) return settingsPress(pressed);
+                const window = lines.find((line) => line.role === 'window')?.states ?? '';
+                const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
+                if (x === undefined) return false;
+                const point = `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
+                const said = await settingsWheel(point, turn < 12 ? '0,240' : '0,-240');
+                await sleep(200);
+                const before = settingsGroups(lines);
+                lines = await settingsLines();
+                if (turn < 2) {
+                    const settingsId = (await windowsNow()).find(({ mod }) => mod === 'settings')?.id;
+                    settingsTurns.push({ point, said, settingsId, before, after: settingsGroups(lines) });
+                }
+            }
+            return false;
+        };
+        // The lines of the row of the mod `name` read whole. A seat reads the lines in view alone, so the section is
+        // scrolled down by the settings reader's wheel a little at a time; each read's lines after the last lines kept
+        // (found anywhere in the read, as the row's name scrolls out of view first) are joined to them up to the next
+        // row, until the next row is read or a turn reads nothing new. The section is then scrolled back as far, so a
+        // read again starts where this one did.
+        const settingsRowWhole = async (name) => {
+            let lines = await settingsLines();
+            const row = settingsRow(lines, name);
+            const key = ({ role, name: lineName }) => `${role} ${lineName}`;
+            const at = lines.findIndex((line) => line.role === 'group' && line.name === name);
+            const ended = at < 0 || lines.slice(at + 1).some((line) => line.role === 'group');
+            const window = lines.find((line) => line.role === 'window')?.states ?? '';
+            const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
+            const point = x === undefined ? '' : `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
+            let turns = 0;
+            while (point && turns < 24 && row.length && !ended) {
+                await settingsWheel(point, '0,120');
+                turns += 1;
+                await sleep(200);
+                lines = await settingsLines();
+                const read = lines.map(key);
+                const kept = row.map(key);
+                let overlap = Math.min(kept.length, 8);
+                let from = -1;
+                const runAt = (run) =>
+                    read.findIndex((_, start) => run.every((line, index) => read[start + index] === line));
+                while (overlap > 0 && (from = runAt(kept.slice(-overlap))) < 0) overlap -= 1;
+                const after = from < 0 ? [] : lines.slice(from + overlap);
+                const end = after.findIndex((line) => line.role === 'group');
+                const more = after.slice(0, end < 0 ? after.length : end);
+                row.push(...more);
+                if (!more.length || end >= 0) break;
+            }
+            for (let turn = 0; turn < turns; turn += 1) await settingsWheel(point, '0,-120');
+            if (turns) await sleep(200);
+            return row;
+        };
+        // On the native host the cards of the section `name`, each card's lines by its title, read by a seat. A seat
+        // reads the lines in view alone, so the section is scrolled down by the settings reader's wheel until `enough`
+        // takes the cards, the section after it, `next`, is read, or a turn reads nothing new. A card's heading, its
+        // first line where that says its title, is not one of its lines. A card read again adds the lines read after
+        // the last ones it had, found again among them. A card whose text a window's reading cuts is read again as a
+        // node, whose reading cuts it later, as a person sees it whole. The section is then scrolled back as far.
+        // The lines `kept` read before, with those of `read` after the last of them found again in it, up to eight;
+        // where none is found, the longer of the two.
+        const settingsJoined = (kept, read) => {
+            const key = ({ role, name: lineName }) => `${role} ${lineName}`;
+            const keys = read.map(key);
+            const tail = kept.map(key);
+            for (let overlap = Math.min(tail.length, 8); overlap > 0; overlap -= 1) {
+                const run = tail.slice(-overlap);
+                const from = keys.findIndex((_, start) => run.every((line, index) => keys[start + index] === line));
+                if (from >= 0) return [...kept, ...read.slice(from + overlap)];
+            }
+            return read.length > kept.length ? read : kept;
+        };
+        const settingsCards = async (name, next, enough = () => false) => {
+            let lines = await settingsSection(name);
+            const cards = {};
+            const window = lines.find((line) => line.role === 'window')?.states ?? '';
+            const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
+            const point = x === undefined ? '' : `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
+            const at = lines.findIndex((line) => line.role === 'group' && line.name === name);
+            let read = lines.slice(at + 1);
+            let turns = 0;
+            for (;;) {
+                const end = read.findIndex((line) => line.role === 'group' && line.name === next);
+                const shown = end < 0 ? read : read.slice(0, end);
+                for (const title of settingsGroups(shown)) {
+                    const cut = settingsRow(shown, title);
+                    const ref = cut.some(({ name: line }) => line.includes('…'))
+                        ? shown.find((line) => line.role === 'group' && line.name === title)?.ref
+                        : undefined;
+                    const whole = ref ? settingsRow(seatLines(settingsSeat.as('read', 'node', ref)), title) : [];
+                    const card = whole.length ? whole : cut;
+                    const heading = card[0]?.name === title ? 1 : 0;
+                    cards[title] = settingsJoined(cards[title] ?? [], card.slice(heading));
+                }
+                if (end >= 0 || enough(cards) || !point || turns >= 24) break;
+                const before = JSON.stringify(lines);
+                await settingsWheel(point, '0,240');
+                turns += 1;
+                await sleep(200);
+                lines = await settingsLines();
+                if (JSON.stringify(lines) === before) break;
+                read = lines;
+            }
+            for (let turn = 0; turn < turns; turn += 1) await settingsWheel(point, '0,-240');
+            if (turns) await sleep(200);
+            return cards;
+        };
+        // The section `name` gone to by its option in the sidebar, and the lines read then, once its option is selected.
+        // The web page lays every section on one scrolled page and its checks scroll to what they read, so there it is
+        // not pressed: a press scrolls the page from under the checks that follow.
+        const notDrawn = 'This section is not drawn in this window yet.';
+        const settingsSection = async (name) => {
+            if (settings) return settingsLines();
+            const option = (await settingsLines()).find((line) => line.role === 'option' && line.name === name);
+            await settingsPress(option);
+            await until(
+                async () =>
+                    (await settingsLines()).some(
+                        (line) => line.role === 'option' && line.name === name && /\bselected\b/.test(line.states)
+                    ),
+                3000
+            );
+            const lines = await settingsLines();
+            notYet = lines.some((line) => line.name === notDrawn) ? `the ${name} section is not native yet` : '';
+            return lines;
+        };
+        await until(async () => (await settingsLines()).some((line) => line.role === 'option'), 4000);
+        const sectionNames = (await settingsLines()).filter((line) => line.role === 'option').map(({ name }) => name);
         check(
             'settings shows its sections',
-            ['Mods', 'Mod Settings', 'URL Schemes', 'Interfaces', 'Keyboard'].every((word) => text.includes(word)),
-            text.slice(0, 400)
+            ['Mods', 'Mod Settings', 'URL Schemes', 'Interfaces', 'Keyboard'].every((word) =>
+                sectionNames.includes(word)
+            ),
+            sectionNames.join()
         );
-        check('settings lists the mods with versions', versions.test(text), '');
+        // On the native host a section's option pressed selects it and scrolls its heading up, into view where a seat
+        // read none before; the Keyboard section lists the app's keys, each a key cell read as a button of its title with its chord for a value.
+        if (!settings) {
+            const heading = (lines) => lines.find((line) => line.role === 'group' && line.name === 'Keyboard');
+            const before = settingsRect(heading(await settingsLines()));
+            const keyboardLines = await settingsSection('Keyboard');
+            const after = settingsRect(heading(keyboardLines));
+            const picked = keyboardLines.some(
+                (line) => line.role === 'option' && line.name === 'Keyboard' && /\bselected\b/.test(line.states)
+            );
+            check(
+                "a section's option pressed selects it and scrolls its heading up",
+                picked && !!after && (!before || after.y < before.y),
+                JSON.stringify({ picked, before, after })
+            );
+            const closing = keyboardLines.find((line) => line.role === 'button' && /value "⌘W"/.test(line.states));
+            check(
+                "the Keyboard section lists the app's keys with their chords",
+                closing?.name === 'Close Window',
+                keyboardLines
+                    .filter((line) => line.role === 'button')
+                    .map(({ name, states }) => `${name}${states}`)
+                    .join(', ')
+                    .slice(0, 200)
+            );
+        }
+        // The rows come after the section, once the list of mods is read.
+        const versions = /Editor[\s\S]*1\.0\.0/;
+        await settingsSection('Mods');
+        await until(async () => versions.test(await settingsText()), 4000);
+        const text = await settingsText();
+        check('settings lists the mods with versions', versions.test(text), text.slice(0, 200));
+        // On the native host a row opened by its button shows its details: what it contributes, and where its files are.
+        if (!settings) {
+            const opened = await settingsRowPress('Editor', 'Show details');
+            const rowNames = async (name) => (await settingsRowWhole(name)).map(({ name: lineName }) => lineName);
+            const shows = (names) => ['Contributes', 'Location'].every((word) => names.includes(word));
+            const names =
+                (await until(async () => {
+                    const read = await rowNames('Editor');
+                    return shows(read) && read;
+                }, 3000)) || (await rowNames('Editor'));
+            const contributes = names[names.indexOf('Contributes') + 1] ?? '';
+            check(
+                "a mod's row opened shows what it contributes and where its files are",
+                opened && shows(names) && /\d+ commands?/.test(contributes),
+                names.join(' | ').slice(0, 200)
+            );
+            // The lines of the part titled `title` of an opened row's `names`, up to the next part's title. A part has a
+            // line under its title, so a title's word right under a title is that part's line, as "View" among what a
+            // mod contributes, not a part's title.
+            const titles = ['Contributes', 'Interfaces', 'View', 'Permissions', 'Opens', 'Keys', 'Location'];
+            const partOf = (read, title) => {
+                const heads = [];
+                read.forEach((line, at) => {
+                    if (titles.includes(line) && heads.at(-1) !== at - 1) heads.push(at);
+                });
+                const at = heads.find((head) => read[head] === title);
+                if (at === undefined) return [];
+                return read.slice(at + 1, heads.find((head) => head > at) ?? read.length);
+            };
+            const interfaces = partOf(names, 'Interfaces');
+            check(
+                "a mod's row opened shows each interface it uses, at its major, with its owner",
+                ['deckit/configuration v1 · Configuration', 'deckit/urls v1 · ', 'switcher/actions v1 · '].every(
+                    (start) => interfaces.some((line) => line.startsWith(start))
+                ),
+                interfaces.join(' | ').slice(0, 200)
+            );
+            const opens = partOf(names, 'Opens');
+            check(
+                "a mod's row opened shows each scheme it opens and where it stands in its turn",
+                opens.some((line) => /^file: · (offered \w+|opens outside the app)$/.test(line)),
+                opens.join(' | ').slice(0, 200)
+            );
+            // Editor's row is closed, so the rows below it are as near as they were. Another mod's row is opened, read
+            // whole and closed again; where its button is not read, what the turns read is told.
+            await settingsRowPress('Editor', 'Hide details');
+            let otherTurns = [];
+            const otherRow = async (name) => {
+                const pressed = await settingsRowPress(name, 'Show details');
+                otherTurns = pressed ? [] : settingsTurns;
+                const read =
+                    (await until(async () => {
+                        const found = await rowNames(name);
+                        return found.includes('Location') && found;
+                    }, 3000)) || (await rowNames(name));
+                await settingsRowPress(name, 'Hide details');
+                return pressed ? read : [];
+            };
+            const child = await otherRow('Region Child');
+            check(
+                "a child's row opened shows in which mod's window its view is",
+                partOf(child, 'View').includes('Shown in Region Parent'),
+                (child.length ? child.join(' | ') : JSON.stringify(otherTurns)).slice(0, 400)
+            );
+            const keyed = await otherRow('Keys User');
+            const keys = partOf(keyed, 'Keys');
+            check(
+                "a mod's row opened shows its shortcuts, each key before the command it runs",
+                keys.indexOf('Mark') > 0 && !['', 'None'].includes(keys[keys.indexOf('Mark') - 1]),
+                (keyed.length ? keyed.join(' | ') : JSON.stringify(otherTurns)).slice(0, 400)
+            );
+        }
+        notYet = '';
         // URLs leaves out an entry beside a mod's "*", which takes every address: the mod is in each scheme's list by
         // its "*" alone, as Settings' URL Schemes lists them.
+        // On the native host each scheme's card is read by a seat: a mod's row is its position, its name, then its
+        // patterns.
+        await settingsSection('URL Schemes');
         const starred = `[...document.querySelectorAll('.settings-handler')]
             .filter((row) => row.querySelector('.settings-handler-name')?.textContent === '${BROKEN}')
             .map((row) => row.querySelector('.settings-scheme-patterns')?.textContent)`;
+        const starredOf = (cards) =>
+            Object.values(cards).flatMap((card) =>
+                card.flatMap((line, index) => (line.name === BROKEN ? [card[index + 1]?.name ?? null] : []))
+            );
+        const starredNow = async () =>
+            settings ? await settings.evaluate(starred) : starredOf(await settingsCards('URL Schemes', 'Interfaces'));
         const listedBy = await until(async () => {
-            const found = (await settings?.evaluate(starred)) || [];
+            const found = (await starredNow()) || [];
             return found.length > 1 && found;
         }, 3000);
         check(
             'a mod\'s addresses are judged by the URLs mod, which leaves out an entry beside its "*"',
             Array.isArray(listedBy) && listedBy.every((patterns) => patterns === 'every address'),
-            JSON.stringify(listedBy || (await settings?.evaluate(starred)))
+            JSON.stringify(listedBy || (await starredNow()))
         );
-        const selectable = await settings?.evaluate(`({
+        // On the native host the settings reader tells text a person can select as `selectable`, as the kit draws a
+        // mod's failure and what else it makes selectable. A seat reads the rows in view alone, so the Mods section is
+        // scrolled down by its wheel until such text is read, then back as far.
+        const nativeSelectable = async () => {
+            let lines = await settingsSection('Mods');
+            const found = (read) => read.find((line) => line.role === 'text' && /\bselectable\b/.test(line.states));
+            const window = lines.find((line) => line.role === 'window')?.states ?? '';
+            const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(window) ?? [];
+            const point = x === undefined ? '' : `${+x + Math.round((width * 3) / 4)},${+y + Math.round(height / 2)}`;
+            let turns = 0;
+            while (point && !found(lines) && turns < 24) {
+                await settingsWheel(point, '0,240');
+                turns += 1;
+                await sleep(200);
+                lines = await settingsLines();
+            }
+            const line = found(lines);
+            for (; point && turns > 0; turns -= 1) await settingsWheel(point, '0,-240');
+            return line;
+        };
+        if (settings) await settingsSection('Mods');
+        const selectableLine = settings ? null : await nativeSelectable();
+        const selectable = settings
+            ? await settings.evaluate(`({
             unprefixed: CSS.supports('user-select', 'text'),
             failure: getComputedStyle(document.querySelector('.settings-mod-failure')).webkitUserSelect,
-        })`);
+        })`)
+            : { failure: selectableLine ? 'text' : null, text: selectableLine?.name };
         check(
             "text made selectable can be selected, such as a mod's failure",
             selectable?.failure === 'text',
             JSON.stringify(selectable)
         );
+        // How the kit's web parts draw and move is read from the test's page of them, a web mod on both hosts, opened
+        // once and left behind Settings until its menus are read.
+        const parts = await open(PARTS);
+        const partsOverlay = await overlayOf(await page(`deckit://${PARTS}.mod`));
+        await show('settings');
         // The kit's primary button stands out in the key window only: off key it draws as a plain one.
-        const primaryLook = await settings?.evaluate(`(() => {
+        const primaryLook = await parts?.evaluate(`(() => {
             const root = document.documentElement;
             const was = root.dataset.deckitKey;
             const made = (variant) => {
@@ -1119,15 +2132,26 @@ async function walk({
             JSON.stringify(primaryLook)
         );
         await settings?.shot('settings');
+        await settingsSection('Activity');
         const activity = `[...document.querySelectorAll('.settings-section')].find((section) => section.querySelector('.settings-section-title').textContent === 'Activity')`;
         await settings?.evaluate(`${activity}.scrollIntoView({ block: 'start' })`);
         await sleep(200);
         await settings?.shot('settings-activity');
-        const activityText = (await settings?.evaluate(`${activity}.innerText`)) || '';
+        // On the native host the two cards are read by a seat, a line each of their text.
+        const activityCards = settings
+            ? {}
+            : await settingsCards('Activity', 'General', (cards) =>
+                  (cards['In the background'] ?? []).some(({ name }) => /^Takes the notifications/.test(name))
+              );
+        const activityLines = (lines) => (lines ?? []).map(({ name }) => name).join('\n');
+        const activityText =
+            (await settings?.evaluate(`${activity}.innerText`)) ||
+            `Running\n${activityLines(activityCards.Running)}\n` +
+                `In the background\n${activityLines(activityCards['In the background'])}`;
         // Running: each mod that runs, a background one said so; then each background mod with its reason. A run
         // that is running says no state of its own under the Running card.
         const [running, background] = activityText.split(/\nIn the background\n/);
-        const runRows = running.split(/\nRunning\n/)[1] || '';
+        const runRows = `\n${running}`.split(/\nRunning\n/)[1] || '';
         check(
             'Activity lists the running mods, the background ones said so, and the background mods with why',
             /Switcher\s+In the background/.test(runRows) &&
@@ -1136,12 +2160,22 @@ async function walk({
                 /Notifications\s+Takes the notifications mods send/.test(background || ''),
             activityText.slice(0, 600)
         );
+        // On the native host the card of switcher/actions is read by a seat: its menu is a combobox whose value is
+        // the owner.
+        await settingsSection('Interfaces');
         const interfaces = `[...document.querySelectorAll('.settings-section')].find((section) => section.querySelector('.settings-section-title').textContent === 'Interfaces')`;
         await settings?.evaluate(`${interfaces}.scrollIntoView({ block: 'start' })`);
         await sleep(200);
         await settings?.shot('settings-interfaces');
-        const actions = await settings?.evaluate(`[...${interfaces}.querySelectorAll('.settings-card')]
-            .find((card) => card.querySelector('.settings-interface-name').textContent === 'switcher/actions')?.innerText`);
+        const actionsCard = settings
+            ? []
+            : ((await settingsCards('Interfaces', 'Keyboard', (cards) => !!cards['switcher/actions']))[
+                  'switcher/actions'
+              ] ?? []);
+        const actions = settings
+            ? await settings.evaluate(`[...${interfaces}.querySelectorAll('.settings-card')]
+            .find((card) => card.querySelector('.settings-interface-name').textContent === 'switcher/actions')?.innerText`)
+            : actionsCard.map(({ role, name, states }) => `${role} ${name}${states}`.trim()).join(' | ');
         check(
             'settings lists an interface with its owner, the first to provide it',
             /Automatic: Switcher/.test(actions || ''),
@@ -1153,7 +2187,6 @@ async function walk({
         // The size set in the General section is the Editor's, which leaves its own to the fonts, and is kept.
         const general = `[...document.querySelectorAll('.settings-section')].find((section) => section.querySelector('.settings-section-title').textContent === 'General')`;
         const less = `${general}.querySelector('.deckit-stepper-button[title="Less"]')`;
-        const sizeShown = `${general}.querySelector('.deckit-stepper-input').value`;
         const codeSize = `getComputedStyle(document.querySelector('.cm-editor')).fontSize`;
         const sizeBefore = await editor.evaluate(codeSize);
         await settings?.evaluate(`${less}.scrollIntoView({ block: 'center' })`);
@@ -1172,11 +2205,11 @@ async function walk({
                 divider: !!rect('.deckit-split-divider')?.width,
             };
         })()`;
-        const sidebarOpen = await settings?.evaluate(sidebarNow);
-        await settings?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
-        const sidebarFolded = await settings?.evaluate(sidebarNow);
-        await settings?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
-        const sidebarBack = await settings?.evaluate(sidebarNow);
+        const sidebarOpen = await parts?.evaluate(sidebarNow);
+        await parts?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
+        const sidebarFolded = await parts?.evaluate(sidebarNow);
+        await parts?.evaluate(`document.querySelector('.deckit-split-toggle').click()`);
+        const sidebarBack = await parts?.evaluate(sidebarNow);
         check(
             "a sidebar's toggle stays past the window's buttons, folds the sidebar and brings it back, and the " +
                 "content's title bar starts past it while the sidebar is folded, with no divider to size it by",
@@ -1192,9 +2225,27 @@ async function walk({
             JSON.stringify({ sidebarOpen, sidebarFolded, sidebarBack })
         );
         await settings?.shot('settings-general');
-        check('the text size starts at the default, 14', (await settings?.evaluate(sizeShown)) === '14 px', '');
-        await settings?.evaluate(`${less}.click()`);
-        await settings?.evaluate(`${less}.click()`);
+        // The General section's size is a spinbutton "Text size" read with its value, its step down the button
+        // before it within the section: never a button of the window's.
+        const sizeLine = async () =>
+            (await settingsLines()).find((line) => line.role === 'spinbutton' && line.name === 'Text size');
+        const sizeValue = async () => /\bvalue "([^"]*)"/.exec((await sizeLine())?.states ?? '')?.[1] ?? null;
+        const pressLess = async () => {
+            const lines = await settingsLines();
+            const at = lines.findIndex((line) => line.role === 'spinbutton' && line.name === 'Text size');
+            const from = lines.findIndex((line) => line.role === 'group' && line.name === 'General');
+            const button = lines
+                .slice(Math.max(from, 0), Math.max(at, 0))
+                .reverse()
+                .find((line) => line.role === 'button');
+            return settingsPress(button);
+        };
+        await settingsSection('General');
+        const sizeAtStart = await until(sizeValue, 3000);
+        check('the text size starts at the default, 14', sizeAtStart === '14 px', String(sizeAtStart));
+        await pressLess();
+        await sleep(200);
+        await pressLess();
         const sized = await until(async () => (await editor.evaluate(codeSize)) === '12px', 3000);
         check(
             "the fonts' size picked in Settings is the Editor's text size",
@@ -1204,8 +2255,8 @@ async function walk({
         const pageSize = `getComputedStyle(document.body).fontSize`;
         check(
             "a page's text that nothing styles is in the General size",
-            (await settings?.evaluate(pageSize)) === '12px',
-            await settings?.evaluate(pageSize)
+            (await parts?.evaluate(pageSize)) === '12px',
+            await parts?.evaluate(pageSize)
         );
         const fontsKept = path.join(home, 'state', 'shell', 'fonts.json');
         const sizeKept = await until(
@@ -1219,45 +2270,141 @@ async function walk({
         );
         // The Editor's size, left unset, shows Default and follows the General one; stepped, it is the Editor's own
         // from the General one, and cleared it is unset again.
+        // On the native host the Editor's card is read by a seat: its size unset is a button Default alone, which sets
+        // it to the General one; Increase steps it from there, and the Default after it clears it, which the app takes.
+        await settingsSection('Mod Settings');
         const editorSize = `[...document.querySelectorAll('.settings-setting-card')]
             .find((card) => card.querySelector('.settings-card-title')?.textContent === 'Editor')
             ?.querySelector('.deckit-stepper')`;
-        const unsetShown = await settings?.evaluate(`(() => {
-            const input = ${editorSize}?.querySelector('input');
-            return input && { value: input.value, placeholder: input.placeholder };
-        })()`);
+        const editorCard = async () => {
+            const lines = await settingsLines();
+            const from = lines.findIndex((line) => line.role === 'group' && line.name === 'Mod Settings');
+            return settingsRow(lines.slice(from + 1), 'Editor');
+        };
+        const cardSize = (card) => card.find((line) => line.role === 'spinbutton' && line.name === 'Font size');
+        const cardButton = (card, name) => card.find((line) => line.role === 'button' && line.name === name);
+        const cardText = (card) => card.map(({ role, name, states }) => `${role} ${name}${states}`.trim()).join(' | ');
+        const cardValue = (card) => /\bvalue "([^"]*)"/.exec(cardSize(card)?.states ?? '')?.[1] ?? '';
+        const unsetCard = settings ? [] : await editorCard();
+        const unsetShown = settings
+            ? await settings.evaluate(`(() => {
+                const input = ${editorSize}?.querySelector('input');
+                return input && { value: input.value, placeholder: input.placeholder };
+            })()`)
+            : { value: cardValue(unsetCard), placeholder: cardButton(unsetCard, 'Default') ? 'Default' : '' };
         check(
             "a mod's size left unset shows Default",
             unsetShown?.value === '' && unsetShown?.placeholder === 'Default',
-            JSON.stringify(unsetShown)
+            settings ? JSON.stringify(unsetShown) : cardText(unsetCard).slice(0, 200)
         );
-        await settings?.evaluate(`${editorSize}.querySelector('[title="More"]').click()`);
+        const steppedValue = async () =>
+            settings
+                ? await settings.evaluate(`${editorSize}.querySelector('input').value`)
+                : cardValue(await editorCard());
+        if (settings) {
+            await settings.evaluate(`${editorSize}.querySelector('[title="More"]').click()`);
+        } else {
+            await settingsPress(cardButton(await editorCard(), 'Default'));
+            await until(async () => !!cardSize(await editorCard()), 3000);
+            await settingsPress(cardButton(await editorCard(), 'Increase'));
+        }
         const stepped = await until(async () => (await editor.evaluate(codeSize)) === '13px', 3000);
         check(
             "a mod's size steps from the General one",
-            stepped && (await settings?.evaluate(`${editorSize}.querySelector('input').value`)) === '13 px',
-            `${await editor.evaluate(codeSize)} ${await settings?.evaluate(`${editorSize}.querySelector('input').value`)}`
+            stepped && (await steppedValue()) === '13 px',
+            `${await editor.evaluate(codeSize)} ${await steppedValue()}`
         );
-        await settings?.evaluate(`(() => {
-            const input = ${editorSize}.querySelector('input');
-            input.value = '';
-            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-        })()`);
+        if (settings) {
+            await settings.evaluate(`(() => {
+                const input = ${editorSize}.querySelector('input');
+                input.value = '';
+                input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            })()`);
+        } else {
+            await settingsPress(cardButton(await editorCard(), 'Default'));
+        }
         const unsetAgain = await until(async () => (await editor.evaluate(codeSize)) === '12px', 3000);
+        const clearedCard = settings
+            ? []
+            : await until(async () => {
+                  const card = await editorCard();
+                  return !cardSize(card) && cardButton(card, 'Default') && card;
+              }, 3000);
         check(
             "a mod's size cleared follows the General one again",
-            unsetAgain && (await settings?.evaluate(`${editorSize}.querySelector('input').value`)) === '',
-            await editor.evaluate(codeSize)
+            unsetAgain && (settings ? (await steppedValue()) === '' : !!clearedCard),
+            `${await editor.evaluate(codeSize)} ${settings ? '' : cardText(await editorCard()).slice(0, 200)}`
         );
-        // The General font offers every family installed, not a list of its own.
-        const fontSelect = `${general}.querySelector('.deckit-select')`;
+        // The General font offers every family installed, not a list of its own: its menu's rows counted in the web
+        // page's overlay, or where a seat reads native Settings, the options of the listbox its combobox opens. That
+        // list holds a height and scrolls past it, so it is read whole by the settings reader's wheel over it, down
+        // until a turn reads no option new, then back as far; it is closed by a press on the option it shows chosen.
+        // Where the wheel went and what the first two turns read are kept for the check to say as it fails.
+        let fontTurns = [];
+        const settingsFamilies = async () => {
+            if (settings) {
+                await settings.evaluate(`${general}.querySelector('.deckit-select').click()`);
+                await until(() => settingsOverlay?.evaluate(menus), 2000);
+                const rows = await settingsOverlay?.evaluate(
+                    `document.querySelectorAll('.deckit-menu [role^="menuitem"]').length`
+                );
+                await settingsOverlay?.key('Escape', 'Escape', 0, 27);
+                await until(async () => !(await settingsOverlay?.evaluate(menus)), 2000);
+                return rows;
+            }
+            // Mod Settings, read last, holds a font select of its own named the same: the General one is read there.
+            const generalLines = await settingsSection('General');
+            const combobox = generalLines.find((line) => line.role === 'combobox' && line.name === 'Font');
+            if (!combobox) return null;
+            settingsSeat.as('press', combobox.ref);
+            const fontList = async () => {
+                const lines = await settingsLines();
+                const at = lines.findIndex((line) => line.role === 'listbox' && line.name === 'Font');
+                const ends = ['listbox', 'group', 'navigation', 'document', 'window'];
+                const end = lines.findIndex((line, index) => index > at && ends.includes(line.role));
+                const found = at < 0 ? [] : lines.slice(at + 1, end < 0 ? lines.length : end);
+                return { listbox: lines[at], options: found.filter((line) => line.role === 'option') };
+            };
+            const options = await until(async () => {
+                const { options: found } = await fontList();
+                return found.length > 0 && found;
+            }, 3000);
+            if (!options) return 0;
+            const families = new Set(options.map(({ name }) => name));
+            const rect = settingsRect((await fontList()).listbox);
+            const point = rect ? `${rect.x + Math.round(rect.width / 2)},${rect.y + Math.round(rect.height / 2)}` : '';
+            let turns = 0;
+            fontTurns = [{ point, listbox: (await fontList()).listbox?.states, count: families.size }];
+            while (point && turns < 120) {
+                const said = await settingsWheel(point, '0,240');
+                turns += 1;
+                await sleep(100);
+                const before = families.size;
+                const read = (await fontList()).options;
+                for (const { name } of read) families.add(name);
+                if (turns <= 2) fontTurns.push({ said, read: read.length, first: read[0]?.name, count: families.size });
+                if (families.size === before) break;
+            }
+            for (let turn = 0; turn < turns; turn += 1) await settingsWheel(point, '0,-240');
+            if (turns) await sleep(200);
+            const shownNow = (await fontList()).options;
+            const shown = shownNow.find((line) => /\bselected\b/.test(line.states)) ?? shownNow[0];
+            if (shown) settingsSeat.as('press', shown.ref);
+            return families.size;
+        };
+        const families = await settingsFamilies();
+        check(
+            'the General font offers every family installed',
+            families > 40,
+            `${families} ${JSON.stringify(fontTurns)}`.slice(0, 600)
+        );
+        // The page's font select, at its window's right edge, offers the same faces.
+        const fontSelect = `document.querySelector('.deckit-select')`;
+        await show(PARTS);
         // A scroll under a menu puts it away, so each one in the window's content from here on is kept, when on the
-        // page's clock, in what and how far, with the rows of Activity as they read now, for a check of the menu to
-        // say as it fails.
-        const activityRows = `[...document.querySelectorAll('.settings-activity-row')].map((row) => row.textContent)`;
-        await settings?.evaluate(`(() => {
+        // page's clock, in what and how far, for a check of the menu to say as it fails.
+        await parts?.evaluate(`(() => {
             const seen = (window.scrolledUnderMenu = { from: Math.round(performance.now()), scrolls: [] });
-            seen.rows = ${activityRows};
             seen.heard = ({ target }) =>
                 seen.scrolls.push({
                     at: Math.round(performance.now()),
@@ -1266,32 +2413,24 @@ async function walk({
                 });
             document.addEventListener('scroll', seen.heard, true);
         })()`);
-        // What the window's content did while the menu was open: the scrolls kept, the rows of Activity as they `were`
-        // and as they `are` where one reads otherwise, came or went, and whether the select still says its menu is
-        // open.
+        // What the window's content did while the menu was open: the scrolls kept, and whether the select still says
+        // its menu is open.
         const underTheMenu = () =>
-            settings?.evaluate(`(() => {
-                const { from, scrolls, rows } = window.scrolledUnderMenu;
-                const now = ${activityRows};
+            parts?.evaluate(`(() => {
+                const { from, scrolls } = window.scrolledUnderMenu;
                 return {
                     from,
                     at: Math.round(performance.now()),
                     scrolls,
-                    were: rows.filter((row) => !now.includes(row)),
-                    are: now.filter((row) => !rows.includes(row)),
                     expanded: ${fontSelect}.getAttribute('aria-expanded'),
                 };
             })()`);
-        await settings?.evaluate(`${fontSelect}.click()`);
-        await until(() => settingsOverlay.evaluate(menus), 2000);
-        const families = await settingsOverlay?.evaluate(
-            `document.querySelectorAll('.deckit-menu [role^="menuitem"]').length`
-        );
-        check('the General font offers every family installed', families > 40, families);
+        await parts?.evaluate(`${fontSelect}.click()`);
+        await until(() => partsOverlay?.evaluate(menus), 2000);
         // A row wears its face as it nears the menu's view and the others a few each frame after, so a long list of
         // faces opens without reading them all in at once.
         const facedNow = () =>
-            settingsOverlay?.evaluate(`(() => {
+            partsOverlay?.evaluate(`(() => {
                 const labels = [...document.querySelectorAll('.deckit-menu .deckit-menu-label')];
                 const worn = labels.filter((label) => label.style.fontFamily).length;
                 return worn && { worn, rows: labels.length };
@@ -1310,13 +2449,13 @@ async function walk({
         // The menu opened at the window's right edge stays 8 inside the window, as it opens and once its rows wore
         // their faces and it grew.
         const menuIn = async () => {
-            const box = await settingsOverlay?.evaluate(`(() => {
+            const box = await partsOverlay?.evaluate(`(() => {
                 const { left, right, top, bottom } = document
                     .querySelector('.deckit-menu[data-state="open"]').getBoundingClientRect();
                 return { left, right, top, bottom };
             })()`);
             const laid = (await desktopLaid())?.pages || [];
-            const front = (await windowsNow()).filter(({ mod }) => mod === 'settings').at(-1);
+            const front = (await windowsNow()).filter(({ mod }) => mod === PARTS).at(-1);
             const opener = laid.find(({ id }) => id === front?.content)?.opener;
             const at = laid.find(({ name, opener: each }) => name === 'deckit-overlay' && each === opener)?.rect;
             const inside =
@@ -1344,18 +2483,18 @@ async function walk({
                 under: openedIn.inside && grownIn.inside ? null : await underTheMenu(),
             })
         );
-        await settings?.evaluate(`(() => {
+        await parts?.evaluate(`(() => {
             document.removeEventListener('scroll', window.scrolledUnderMenu.heard, true);
             delete window.scrolledUnderMenu;
         })()`);
-        await settingsOverlay?.key('Escape', 'Escape', 0, 27);
-        await until(async () => !(await settingsOverlay.evaluate(menus)), 2000);
+        await partsOverlay?.key('Escape', 'Escape', 0, 27);
+        await until(async () => !(await partsOverlay?.evaluate(menus)), 2000);
         // A switch's knob slides by the `move` spring: its running transition takes the token's length and curve and
         // settles at the end. With reduced motion (the token's still lengths, as the system's setting lays them) it is
         // there at once. Its state is set on the switch itself, so no setting changes. The engine writes a curve back
         // to a hundredth.
         const knobMotion = async (still) => {
-            const started = await settings?.evaluate(`(() => {
+            const started = await parts?.evaluate(`(() => {
                 const root = document.documentElement;
                 const toggle = [...document.querySelectorAll('.deckit-toggle')].find((each) => each.getClientRects().length);
                 const knob = toggle?.querySelector('.deckit-toggle-knob');
@@ -1385,7 +2524,7 @@ async function walk({
             })()`);
             if (!started) return started;
             await sleep(started.length + 200);
-            const end = await settings?.evaluate(`(() => {
+            const end = await parts?.evaluate(`(() => {
                 const { toggle, knob, was } = window.knobTried;
                 const settled = !knob.getAnimations().length;
                 const at = new DOMMatrix(getComputedStyle(knob).transform).m41;
@@ -1410,18 +2549,18 @@ async function walk({
             JSON.stringify(stillKnob)
         );
         // The overlay: a select opens its menu, keys move and pick, Escape and a press outside put a menu away. The
-        // select is a mod's setting's.
-        const firstSelect = `document.querySelector('.settings-setting .deckit-select')`;
-        const before = await settings?.evaluate(`${firstSelect}?.textContent`);
+        // select is the page's second, a short one.
+        const firstSelect = `document.querySelectorAll('.deckit-select')[1]`;
+        const before = await parts?.evaluate(`${firstSelect}?.textContent`);
         // Scrolled first and clicked a frame later: a scroll that lands after a menu opened puts it away.
-        await settings?.evaluate(`${firstSelect}.scrollIntoView()`);
+        await parts?.evaluate(`${firstSelect}.scrollIntoView()`);
         await sleep(200);
-        await settings?.evaluate(`${firstSelect}.click()`);
-        const opened = await until(() => settingsOverlay.evaluate(menus), 2000);
+        await parts?.evaluate(`${firstSelect}.click()`);
+        const opened = await until(() => partsOverlay?.evaluate(menus), 2000);
         check(
             'a select opens its menu',
             opened === 1,
-            `${before} ${opened} ${await settingsOverlay.evaluate(`[...document.querySelectorAll('.deckit-menu')].map((m) => m.dataset.state + m.className).join()`)}`
+            `${before} ${opened} ${await partsOverlay?.evaluate(`[...document.querySelectorAll('.deckit-menu')].map((m) => m.dataset.state + m.className).join()`)}`
         );
         // The menu is glass: the host lays a material under it, rounded as the menu is, at all of it once the menu is
         // still, and takes it off once the menu has closed.
@@ -1432,7 +2571,7 @@ async function walk({
                 .split('\n')
                 .filter((line) => /^ *MaterialView .* radius 10(\.0)? material/.test(line) && still.test(line)).length;
         const laidUnder = await until(() => menuMaterials(/ material \d+$/), 2000);
-        const menuTinted = await settingsOverlay?.evaluate(
+        const menuTinted = await partsOverlay?.evaluate(
             `document.querySelector('.deckit-menu[data-state="open"]')?.hasAttribute('data-material')`
         );
         // A picture draws the material as the screen does: what is under the menu there blurred, not sharp, and the
@@ -1469,8 +2608,8 @@ async function walk({
                 materials: glassLaid.filter(({ material }) => material),
             })
         );
-        await settingsOverlay?.key('ArrowDown', 'ArrowDown', 0, 40);
-        await settingsOverlay?.key('Enter', 'Enter', 0, 13);
+        await partsOverlay?.key('ArrowDown', 'ArrowDown', 0, 40);
+        await partsOverlay?.key('Enter', 'Enter', 0, 13);
         await sleep(400);
         const leftUnder = await menuMaterials();
         check(
@@ -1478,10 +2617,10 @@ async function walk({
             laidUnder === 1 && menuTinted === true && leftUnder === 0,
             JSON.stringify({ laidUnder, menuTinted, leftUnder })
         );
-        const after = await settings?.evaluate(`${firstSelect}?.textContent`);
+        const after = await parts?.evaluate(`${firstSelect}?.textContent`);
         check(
             'the keys pick from it and close it',
-            after !== before && !(await settingsOverlay.evaluate(menus)),
+            after !== before && !(await partsOverlay?.evaluate(menus)),
             `${before} -> ${after}`
         );
         // Configuration keeps the values set in its records, one record for each mod.
@@ -1491,19 +2630,20 @@ async function walk({
             2000
         );
         check("a mod's configuration set is kept in Configuration's records", configurationKept, configurationFolder);
-        await settings?.evaluate(`${firstSelect}.click()`);
-        await until(() => settingsOverlay.evaluate(menus), 2000);
+        await parts?.evaluate(`${firstSelect}.click()`);
+        await until(() => partsOverlay?.evaluate(menus), 2000);
         // A mod's menu is in its page's overlay, over everything on the desktop, at its window; the mod's page,
-        // which draws nothing there, is under every window. Each read from the stage's `layers`, as both hosts lay them.
-        const settingsFrame = async () => (await windowsNow()).find(({ mod }) => mod === 'settings')?.rect;
+        // which draws nothing there, is under every window. Each read from the stage's `layers`, as both hosts lay them;
+        // the seats' cursors, laid over all while the reader of Settings sits beside the local seat, are not the desktop.
+        const partsFrame = async () => (await windowsNow()).find(({ mod }) => mod === PARTS)?.rect;
         const menuLaid = async () => {
             const layers = await layersNow();
-            const top = layers.at(-1);
+            const top = layers.findLast((layer) => namesOf([layer])[0] !== 'cursors');
             const contents = await contentsAt(layers);
-            const page = layers.findIndex((layer) => isModPage(layer, 'settings'));
+            const page = layers.findIndex((layer) => isModPage(layer, PARTS));
             return {
-                over: isOverlay(top, 'settings'),
-                at: near(top?.rect, await settingsFrame()),
+                over: isOverlay(top, PARTS),
+                at: near(top?.rect, await partsFrame()),
                 under: contents.length > 0 && page < Math.min(...contents),
                 layers: namesOf(layers),
             };
@@ -1514,9 +2654,9 @@ async function walk({
             floated.over && floated.at && floated.under,
             JSON.stringify(floated)
         );
-        await settingsOverlay?.key('Escape', 'Escape', 0, 27);
+        await partsOverlay?.key('Escape', 'Escape', 0, 27);
         await sleep(400);
-        check('Escape puts a menu away', !(await settingsOverlay.evaluate(menus)), '');
+        check('Escape puts a menu away', !(await partsOverlay?.evaluate(menus)), '');
         // Each window's frame and buttons are read where the host lays them as pages of their own, and the
         // desktop's page where it is one.
         const settled = await layersNow();
@@ -1539,24 +2679,29 @@ async function walk({
         );
         // A menu opened from a window behind the key window is drawn at that window, over all.
         await show('finder');
-        await settings?.evaluate(`${firstSelect}.click()`);
-        await until(() => settingsOverlay.evaluate(menus), 2000);
+        await parts?.evaluate(`${firstSelect}.click()`);
+        await until(() => partsOverlay?.evaluate(menus), 2000);
         const behind = await menuLaid();
         check(
             'a menu opened from a window behind the key window is drawn at that window, over all',
             behind.over && behind.at && (await keyMod()) === 'finder',
             JSON.stringify({ ...behind, key: await keyMod() })
         );
-        await settingsOverlay?.key('Escape', 'Escape', 0, 27);
-        await until(async () => !(await settingsOverlay.evaluate(menus)), 2000);
-        await show('settings');
-        await settings?.evaluate(`${firstSelect}.click()`);
-        await until(() => settingsOverlay.evaluate(menus), 2000);
-        await settingsOverlay?.evaluate(
+        await partsOverlay?.key('Escape', 'Escape', 0, 27);
+        await until(async () => !(await partsOverlay?.evaluate(menus)), 2000);
+        await show(PARTS);
+        await parts?.evaluate(`${firstSelect}.click()`);
+        await until(() => partsOverlay?.evaluate(menus), 2000);
+        await partsOverlay?.evaluate(
             `document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`
         );
         await sleep(400);
-        check('a press outside puts a menu away', !(await settingsOverlay.evaluate(menus)), '');
+        check('a press outside puts a menu away', !(await partsOverlay?.evaluate(menus)), '');
+        // The parts' window closes by its key, and Settings is the key window again.
+        await parts?.key('w', 'KeyW', META, 87);
+        await until(async () => !(await windowsNow()).some(({ mod }) => mod === PARTS), 3000);
+        await show('settings');
+        await settingsSection('Mods');
         const rowOf = (name) =>
             `[...document.querySelectorAll('.settings-mod')].find((row) => row.querySelector('.settings-mod-name')?.textContent === ${JSON.stringify(name)})`;
         await settings?.evaluate(`document.querySelector('.settings-body').scrollTo({ top: 0, behavior: 'instant' })`);
@@ -1574,8 +2719,17 @@ async function walk({
         const editorRow = `[...document.querySelectorAll('.settings-mod')].find((row) => row.querySelector('.settings-mod-name')?.textContent === 'Editor')`;
         await settings?.evaluate(`${editorRow}.querySelector('.settings-mod-row').click()`);
         const usageLine = `${editorRow}.querySelector('.settings-details-location > :last-child')?.textContent || ''`;
-        const usage = await until(() => settings.evaluate(usageLine), 3000);
+        // On the native host the row, closed after its details were read, is opened again by its button, so its usage
+        // is read then, and the line after its folder under Location is read.
+        const nativeUsage = async () => {
+            const names = (await settingsRowWhole('Editor')).map(({ name }) => name);
+            return names.includes('Location') ? names[names.indexOf('Location') + 2] || '' : '';
+        };
+        if (!settings) await settingsRowPress('Editor', 'Show details');
+        const usage = await until(() => (settings ? settings.evaluate(usageLine) : nativeUsage()), 3000);
+        const usageTurns = settingsTurns;
         await settings?.evaluate(`${editorRow}.querySelector('.settings-mod-row').click()`);
+        if (!settings) await settingsRowPress('Editor', 'Hide details');
         const counted = (count, noun) => (count ? `${count} ${noun}${count === 1 ? '' : 's'}` : '');
         // What a layer keeps of the mod in its own state: the web engine its sessions and downloads, the shell the
         // frames of its windows.
@@ -1611,7 +2765,7 @@ async function walk({
         check(
             "a mod's row tells what it has where deck keeps it",
             usage === (told.length ? told : ['Nothing stored']).join(' · '),
-            `${usage} (the disk holds ${JSON.stringify(told)})`
+            `${usage} (the disk holds ${JSON.stringify(told)})${settings ? '' : ` turns ${JSON.stringify(usageTurns)}`}`
         );
 
         // A folder dropped on the Mods section is asked about as a picked one is: one install refuses is told. While it
@@ -1619,52 +2773,124 @@ async function walk({
         const notMod = path.join(home, '..', 'not-a-mod');
         fs.mkdirSync(notMod, { recursive: true });
         const settingsId = (await windowsNow()).find(({ mod }) => mod === 'settings')?.content;
-        const modsHead = await settings.evaluate(`(() => {
+        // On the native host the Settings window's content rect on the desktop, and the name of the first line the
+        // settings reader reads that `pattern` matches, or null.
+        const settingsContent = async () => (await windowsNow()).find(({ mod }) => mod === 'settings')?.rect;
+        const settingsSaid = async (pattern) =>
+            (await settingsLines()).find((line) => pattern.test(line.name))?.name ?? null;
+        // The Mods section's head, from the content's top left: on the native host its "Install Mod…" button or else
+        // its first row, as the settings reader reads them.
+        const nativeModsHead = async () => {
+            const lines = await settingsSection('Mods');
+            const rect = settingsRect(
+                lines.find((line) => line.role === 'button' && line.name === 'Install Mod…') ??
+                    lines.find((line) => line.role === 'group')
+            );
+            const content = await settingsContent();
+            return rect && content && { x: rect.x - content.x + 20, y: rect.y - content.y + 10 };
+        };
+        const modsHead = settings
+            ? await settings.evaluate(`(() => {
             const head = document.querySelector('.settings-mods .settings-section-head');
             head.scrollIntoView();
             const box = head.getBoundingClientRect();
             return { x: box.left + 20, y: box.top + 10 };
-        })()`);
+        })()`)
+            : await nativeModsHead();
+        // Files dropped at the Mods section's head, where it is read. On the native host the driver holds them over the
+        // head first, as the web page's drop does before it lets go.
+        const dropOnMods = (files) => (modsHead ? drop(settingsId, files) : Promise.resolve(null));
         const dropped = { files: [fs.realpathSync(notMod)], ...modsHead };
-        const dropping = drop(settingsId, dropped);
+        if (!settings && modsHead) await drag(settingsId, modsHead);
+        const dropping = settings ? dropOnMods(dropped) : null;
         const covered = await until(
-            () => settings.evaluate(`getComputedStyle(document.querySelector('.settings-drop')).opacity === '1'`),
+            () =>
+                settings
+                    ? settings.evaluate(`getComputedStyle(document.querySelector('.settings-drop')).opacity === '1'`)
+                    : settingsSaid(/^Drop to install mods$/),
             1000
         );
-        check('files dragged over the Mods section show where they install', covered, '');
-        await dropping;
-        const toastText = `document.querySelector('.deckit-toast')?.textContent || ''`;
-        const refusedDrop = await until(
-            async () => /^not-a-mod is not a mod folder: /.test(await settingsOverlay?.evaluate(toastText)),
-            4000
+        // On the native host how many texts the settings reader reads, then those of drops and refusals, for a check
+        // that fails.
+        const textsRead = async () => {
+            if (settings) return [];
+            const texts = (await settingsLines()).filter((line) => line.role === 'text').map(({ name }) => name);
+            return [texts.length, ...texts.filter((name) => /drop|mod folder|could not/i.test(name))];
+        };
+        check(
+            'files dragged over the Mods section show where they install',
+            covered,
+            JSON.stringify({ modsHead, texts: (await textsRead()).slice(0, 8) })
         );
+        await (dropping ?? dropOnMods(dropped));
+        const toastText = `document.querySelector('.deckit-toast')?.textContent || ''`;
+        const toastNow = async () =>
+            settings ? settingsOverlay?.evaluate(toastText) : ((await settingsSaid(/ is not a mod folder: /)) ?? '');
+        const refusedDrop = await until(async () => /^not-a-mod is not a mod folder: /.test(await toastNow()), 4000);
         check(
             'a folder dropped on the Mods section is installed as a dry run, as a picked one is, and one install refuses is told',
             refusedDrop,
-            await settingsOverlay?.evaluate(toastText)
+            settings ? await toastNow() : JSON.stringify((await textsRead()).slice(0, 8))
         );
         // A second refusal stacks on the first, at the bottom right of the page, clear of its title bar.
-        await drop(settingsId, dropped);
+        if (!settings && modsHead) await drag(settingsId, modsHead);
+        await dropOnMods(dropped);
         const stackOf = `(() => {
             const toasts = [...document.querySelectorAll('.deckit-toast')];
             const stack = document.querySelector('.deckit-toasts')?.getBoundingClientRect();
             return stack && { count: toasts.length, right: innerWidth - stack.right, bottom: innerHeight - stack.bottom, top: stack.top };
         })()`;
-        const stacked = await until(async () => (await settingsOverlay?.evaluate(stackOf))?.count === 2, 4000);
-        const stackSeen = await settingsOverlay?.evaluate(stackOf);
-        const titleBottom = await settings.evaluate(
-            `document.querySelector('.deckit-title-bar').getBoundingClientRect().bottom`
-        );
+        // On the native host the stack is the toasts the settings reader reads as alerts, their rects in the content's.
+        const nativeStack = async () => {
+            const rects = (await settingsLines()).filter((line) => line.role === 'alert').map(settingsRect);
+            const content = await settingsContent();
+            if (!content || !rects.length || rects.includes(null)) return null;
+            return {
+                count: rects.length,
+                right: Math.round(content.x + content.width - Math.max(...rects.map((one) => one.x + one.width))),
+                bottom: Math.round(content.y + content.height - Math.max(...rects.map((one) => one.y + one.height))),
+                top: Math.round(Math.min(...rects.map((one) => one.y)) - content.y),
+            };
+        };
+        const toastStackNow = () => (settings ? settingsOverlay?.evaluate(stackOf) : nativeStack());
+        const stacked = await until(async () => (await toastStackNow())?.count === 2, 4000);
+        const stackSeen = await toastStackNow();
+        const nativeBar = async () => {
+            const bar = settingsRect(
+                (await settingsLines()).find((line) => line.role === 'toolbar' && line.name === 'Settings')
+            );
+            const content = await settingsContent();
+            return bar && content ? bar.y + bar.height - content.y : null;
+        };
+        const titleBottom = settings
+            ? await settings.evaluate(`document.querySelector('.deckit-title-bar').getBoundingClientRect().bottom`)
+            : await nativeBar();
+        // A seat reads whole points: a native edge may be a point off.
+        const atEdge = (value) => Math.abs(value - 12) <= (settings ? 0 : 1);
         check(
             'toasts stack at the bottom right of the page, clear of its title bar',
-            stacked && stackSeen.right === 12 && stackSeen.bottom === 12 && stackSeen.top >= titleBottom,
+            stacked && atEdge(stackSeen.right) && atEdge(stackSeen.bottom) && stackSeen.top >= titleBottom,
             JSON.stringify({ stackSeen, titleBottom })
         );
-        // A failure stays until it is closed: closed here, so its overlay is off the page for what follows.
+        // A failure stays until it is closed: closed here, so its overlay is off the page for what follows. On the
+        // native host each toast's Close is pressed by the local seat.
         await settingsOverlay?.evaluate(
             `document.querySelectorAll('.deckit-toast button[title="Close"]').forEach((close) => close.click())`
         );
-        await until(async () => !(await settingsOverlay?.evaluate(`!!document.querySelector('.deckit-toast')`)), 3000);
+        const toastsLeft = async () =>
+            settings
+                ? settingsOverlay?.evaluate(`document.querySelectorAll('.deckit-toast').length`)
+                : (await settingsLines()).filter((line) => line.role === 'alert').length;
+        // A toast's own Close, after its alert: the window's title bar has one too.
+        for (let left = await toastsLeft(); !settings && left > 0; left = await toastsLeft()) {
+            const lines = await settingsLines();
+            const close = lines
+                .slice(lines.findIndex((line) => line.role === 'alert') + 1)
+                .find((line) => line.role === 'button' && line.name === 'Close');
+            if (!(await settingsPress(close))) break;
+            if (!(await until(async () => (await toastsLeft()) < left, 2000))) break;
+        }
+        await until(async () => !(await toastsLeft()), 3000);
         // A folder whose package file names a mod not installed is dry run through deckit/packages: the Mods section
         // says so in place, naming each mod missing with the version it needs, with a way to pick again, and no sheet.
         const needsAbsent = path.join(home, '..', 'needs-absent');
@@ -1676,7 +2902,8 @@ async function walk({
         fs.writeFileSync(path.join(needsAbsent, 'main.js'), 'module.exports = class { start() {} };\n');
         fs.writeFileSync(path.join(needsAbsent, 'package.toml'), '[dependencies]\nabsent-mod = "1.2"\n');
         const droppedNeeds = { files: [fs.realpathSync(needsAbsent)], ...modsHead };
-        await drop(settingsId, droppedNeeds);
+        if (!settings && modsHead) await drag(settingsId, modsHead);
+        await dropOnMods(droppedNeeds);
         const unmetOf = `(() => {
             const notice = document.querySelector('.settings-mods .deckit-notice');
             return notice && !notice.hidden && {
@@ -1685,8 +2912,31 @@ async function walk({
                 buttons: [...notice.querySelectorAll('button')].map((one) => one.textContent),
             };
         })()`;
-        const unmetShown = await until(() => settings.evaluate(unmetOf), 4000);
-        const sheetShown = await settingsOverlay?.evaluate(`!!document.querySelector('.deckit-modal')`);
+        // On the native host the notice is the alert the settings reader reads over the list: its text and buttons.
+        const nativeUnmet = async () => {
+            const lines = await settingsLines();
+            const at = lines.findIndex((line) => line.role === 'text' && line.name.startsWith('Could not install '));
+            if (at < 0) return null;
+            const after = lines.slice(at + 1);
+            const end = after.findIndex((line) => line.role !== 'button');
+            // A text a seat cuts with `…` is read whole from its alert's node.
+            const alert = lines[at - 1];
+            const whole =
+                lines[at].name.endsWith('…') && alert?.ref
+                    ? seatLines(settingsSeat.as('read', 'node', alert.ref)).find(
+                          (line) => line.role === 'text' && line.name.startsWith('Could not install ')
+                      )?.name
+                    : undefined;
+            return {
+                text: whole ?? lines[at].name,
+                role: lines[at - 1]?.role,
+                buttons: after.slice(0, end < 0 ? after.length : end).map((line) => line.name),
+            };
+        };
+        const unmetShown = await until(() => (settings ? settings.evaluate(unmetOf) : nativeUnmet()), 4000);
+        const sheetShown = settings
+            ? await settingsOverlay?.evaluate(`!!document.querySelector('.deckit-modal')`)
+            : (await settingsLines()).some((line) => line.role === 'dialog');
         check(
             'a folder whose dependency is not installed is said over the list, naming it and its version, with no sheet',
             unmetShown?.text ===
@@ -1694,8 +2944,9 @@ async function walk({
                 unmetShown.role === 'alert' &&
                 JSON.stringify(unmetShown.buttons) === '["Choose Another Folder…"]' &&
                 !sheetShown,
-            JSON.stringify({ unmetShown, sheetShown })
+            JSON.stringify({ unmetShown, sheetShown, texts: unmetShown ? undefined : (await textsRead()).slice(0, 8) })
         );
+        await settingsSeat.leaves();
         const browserPage = await page('deckit://browser.mod');
         const browser = await windowOf('browser');
         // A tab's page is reached through its element, which names it once main has given it its id.
@@ -1981,8 +3232,11 @@ async function walk({
                     JSON.stringify({ drawn: !!alertUp, pressedBeside, waits, alerted })
                 );
             }
+            // What the page's press answered, down and up: `{ error }` for one refused.
             const press = async () => {
-                for (const type of ['down', 'up']) await mouseIn(openerId, { type, x: 40, y: 40 });
+                const answers = [];
+                for (const type of ['down', 'up']) answers.push(await mouseIn(openerId, { type, x: 40, y: 40 }));
+                return answers;
             };
             await press();
             const titled = async () => (await webPage(openerId).state())?.title;
@@ -1999,16 +3253,15 @@ async function walk({
             );
             await pressTab(openerPage);
             await until(async () => (await shownAt()) === openerPage, 3000);
-            // A press is lost while the tab comes back on screen, so it is pressed until the page counts it.
-            await until(async () => {
-                if ((await titled()).split(' ')[1] === '1') await press();
-                return (await titled()).split(' ')[1] === '2';
-            }, 5000);
+            // The Browser shows the tab before its page is back in the window: it is pressed once it is on screen.
+            const visible = `document.visibilityState`;
+            const onScreen = await until(async () => (await webPage(openerId).evaluate(visible)) === 'visible', 3000);
+            const pressedAgain = await press();
             await until(async () => (await titled()) === 'held 2 2', 8000);
             check(
                 'a window opened again by its name is the same tab',
                 (await titled()) === 'held 2 2' && (await browser?.evaluate(tabs)) === tabsBefore + 1,
-                JSON.stringify({ title: await titled(), tabs: await browser?.evaluate(tabs) })
+                JSON.stringify({ title: await titled(), tabs: await browser?.evaluate(tabs), onScreen, pressedAgain })
             );
             await pressTab(`${openerPage}child`);
             const windowId = await until(async () => {
@@ -2503,15 +3756,21 @@ async function walk({
         await sleep(1500);
         const stayed = (await targets()).filter((target) => target.url.startsWith('deckit://finder.mod')).length;
         check("a mod's view cannot move to another mod's origin", stayed === 1, stayed + ' finder pages');
+        // On the native host the chord is the local seat's keys and the Switcher's rows are read as a seat reads them.
         await show('editor');
-        await editor.key(' ', 'Space', ALT, 32);
-        const again = await overlayOf(await page('deckit://switcher.mod'));
-        const listed = await until(
-            async () => /Open Folder/.test((await again?.evaluate('document.body.innerText')) || ''),
-            5000
-        );
+        if (host === 'swift') await desktopKey(' ', 'Space', ALT);
+        else await editor.key(' ', 'Space', ALT, 32);
+        const again = host === 'swift' ? null : await overlayOf(await page('deckit://switcher.mod'));
+        const switcherText = async () =>
+            host === 'swift'
+                ? ((await local.switcherRead())?.rows.map(({ name }) => name).join('\n') ?? '')
+                : (await again?.evaluate('document.body.innerText')) || '';
+        // A seat reads only the rows laid in the list: the row is found as a person finds it, by its name.
+        if (host === 'swift' && (await until(local.switcherRead, 3000))) await local.typed('open folder');
+        const listed = await until(async () => /Open Folder/.test(await switcherText()), 5000);
         check('a refused navigation leaves the page its keys', listed, '');
-        await again?.key('Escape', 'Escape', 0, 27);
+        if (host === 'swift') await local.switcherAway();
+        else await again?.key('Escape', 'Escape', 0, 27);
         // A stage shown with no page shown on it draws nothing and still takes the window's clicks: the switcher's
         // window goes with it.
         const stagesNow = async () =>
@@ -2637,12 +3896,25 @@ async function walk({
             /is not handed on/.test(handedOn || ''),
             handedOn
         );
+        // On the native host a mod's row in the Mods section is read by a seat: its lines, up to the next row's. The
+        // settings reader sits again for these reads, with Settings brought front, and leaves once they are done.
+        if (!settings) {
+            settingsSeat = await sitting(home, 'settings-reader', 'Settings Reader');
+            await show('settings');
+            await settingsSection('Mods');
+        }
+        const modRowText = async (name) => {
+            const cards = await settingsCards('Mods', 'Activity', (read) => {
+                const names = Object.keys(read);
+                return names.includes(name) && names.indexOf(name) < names.length - 1;
+            });
+            return (cards[name] ?? []).map(({ name: lineName }) => lineName).join('\n');
+        };
         const refusedFailure = `${rowOf('Broker Refused')}?.querySelector('.settings-mod-failure')?.textContent || ''`;
+        const refusedText = async () =>
+            settings ? await settings.evaluate(refusedFailure) : await modRowText('Broker Refused');
         const refusedRow = await until(
-            async () =>
-                /broker-refuser\/refusals did not connect: .*no connections here/.test(
-                    await settings.evaluate(refusedFailure)
-                ),
+            async () => /broker-refuser\/refusals did not connect: .*no connections here/.test(await refusedText()),
             4000
         );
         // Using an interface is never required: the user starts without the connection refused, and hears the refusal.
@@ -2652,7 +3924,7 @@ async function walk({
             refusedRow &&
                 (await mark(refusedPage, 'started')) === '1' &&
                 (await mark(refusedPage, 'refused')) === 'call REFUSED',
-            `${await settings.evaluate(refusedFailure)} started: ${await mark(refusedPage, 'started')} ` +
+            `${await refusedText()} started: ${await mark(refusedPage, 'started')} ` +
                 `refused: ${await mark(refusedPage, 'refused')}`
         );
         const failureBoxes = `(() => {
@@ -2660,17 +3932,23 @@ async function walk({
             const box = (selector) => row?.querySelector(selector)?.getBoundingClientRect().toJSON();
             return { failure: box('.settings-mod-failure'), row: box('.settings-mod-row') };
         })()`;
-        const { failure, row } = await settings.evaluate(failureBoxes);
+        const { failure, row } = (await settings?.evaluate(failureBoxes)) ?? {};
+        // A seat reads a row's lines up to the next row's: the failure read among them is inside the row.
+        const refusedLines = settings ? '' : await refusedText();
         check(
             'what is wrong with a mod is said inside its row, which the pointer washes and a press opens',
-            failure?.height > 0 && failure.top >= row.top && failure.bottom <= row.bottom,
-            JSON.stringify({ failure, row })
+            settings
+                ? failure?.height > 0 && failure.top >= row.top && failure.bottom <= row.bottom
+                : /did not connect/.test(refusedLines),
+            settings ? JSON.stringify({ failure, row }) : refusedLines.slice(0, 300)
         );
 
-        const screenNote = `${rowOf('Broker Screen')}?.querySelector('.settings-mod-note')?.textContent || ''`;
+        const screenNoteOf = `${rowOf('Broker Screen')}?.querySelector('.settings-mod-note')?.textContent || ''`;
+        const screenNote = async () =>
+            settings ? await settings.evaluate(screenNoteOf) : await modRowText('Broker Screen');
         const mismatched = await until(
             async () =>
-                (await settings.evaluate(screenNote)).includes(
+                ((await screenNote()) ?? '').includes(
                     'uses broker-provider/broker 2, and its owner broker-provider provides it at 1, so it reaches no one'
                 ),
             4000
@@ -2678,8 +3956,9 @@ async function walk({
         check(
             'an interface used at a major its owner does not provide reaches no one, and the row says why, quietly',
             mismatched,
-            await settings.evaluate(screenNote)
+            await screenNote()
         );
+        if (!settings) await settingsSeat.leaves();
 
         // Keys, as Keymap runs them: a mod's key that works anywhere in the app, declared to run its command,
         // launching its mod as it is pressed, and bound again by the window probe, a system mod, through deckit/keys.
@@ -2749,26 +4028,67 @@ async function walk({
             wider && (await mark(pathOpener, 'opened')) === deep,
             `${await mark(pathOpener, 'opened')} ${await mark(opener, 'opened')}`
         );
-        await editor.key(' ', 'Space', ALT, 32);
-        const query = await until(async () => overlayOf(await page('deckit://switcher.mod')));
-        await until(async () => /Notes/.test((await query?.evaluate('document.body.innerText')) || ''));
-        await query?.type('probe open user');
-        const resolved = await until(
-            async () => /Open User Probe/.test((await query?.evaluate('document.body.innerText')) || ''),
-            4000
-        );
-        // An app whose name matches what is typed holds the pick in the row over the list: Down goes to the list's first
-        // row, what the mod resolved.
-        if (await query?.evaluate(`!!document.querySelector('.switcher-cell[data-active]')`))
-            await query.key('ArrowDown', 'ArrowDown', 0, 40);
-        await query?.key('Enter', 'Enter', 0, 13);
-        const picked = await until(async () => (await mark(opener, 'ran')) === '1', 3000);
+        // On the native host the chord, what is typed and the keys are the local seat's, and the list is read as a
+        // seat reads it.
+        let query = null;
+        let resolved = false;
+        let picked = false;
+        let ranMark = false;
+        if (host === 'swift') {
+            await desktopKey(' ', 'Space', ALT);
+            // Keys go on only to the list open, or they reach the app that has the keyboard.
+            const opened = await until(async () =>
+                (await local.switcherRead())?.rows.some(({ name }) => name === 'More')
+            );
+            if (opened) await local.typed('probe open user');
+            const named = async () =>
+                (await local.switcherRead())?.rows.some(({ name }) => /Open User Probe/.test(name));
+            resolved = !!opened && !!(await until(named, 4000));
+            // An app whose name matches what is typed holds the pick, under the answers: the keys go up or down to
+            // what the mod resolved.
+            for (let step = 0; resolved && step < 9; step++) {
+                const rows = (await local.switcherRead())?.rows ?? [];
+                const at = rows.findIndex(({ selected }) => selected);
+                const aim = rows.findIndex(({ name }) => /Open User Probe/.test(name));
+                if (at === aim) break;
+                const key = aim < at ? 'ArrowUp' : 'ArrowDown';
+                await desktopKey(key, key);
+            }
+            if (resolved) await desktopKey('Enter', 'Enter');
+            picked = resolved && !!(await until(async () => (await mark(opener, 'ran')) === '1', 3000));
+            const tree = async () => (await seated()).as('read', 'window', (await local.switcherRead())?.id);
+            ranMark = picked && !!(await until(async () => /^\s*img "Done"/m.test(await tree()), 3000));
+            await local.switcherAway();
+        } else {
+            await editor.key(' ', 'Space', ALT, 32);
+            query = await until(async () => overlayOf(await page('deckit://switcher.mod')));
+            await until(async () => /Notes/.test((await query?.evaluate('document.body.innerText')) || ''));
+            await query?.type('probe open user');
+            resolved = await until(
+                async () => /Open User Probe/.test((await query?.evaluate('document.body.innerText')) || ''),
+                4000
+            );
+            // An app whose name matches what is typed holds the pick in the row over the list: Down goes to the
+            // list's first row, what the mod resolved.
+            if (await query?.evaluate(`!!document.querySelector('.switcher-cell[data-active]')`))
+                await query.key('ArrowDown', 'ArrowDown', 0, 40);
+            await query?.key('Enter', 'Enter', 0, 13);
+            picked = await until(async () => (await mark(opener, 'ran')) === '1', 3000);
+            const status = `document.querySelector('.switcher-status')?.dataset.status`;
+            ranMark = !!picked && !!(await until(async () => (await query?.evaluate(status)) === 'done', 3000));
+        }
         check('what a mod resolves is in the switcher and runs', resolved && picked, `${resolved} ${picked}`);
+        // The list stays open as the action runs, and its row ends with its run's mark, done.
+        check("a picked action's row in the switcher, still open, marks its run done", ranMark, String(ranMark));
 
         // The switcher opens by its command too, run by the window probe, a system mod, through deckit/commands, and a
         // mod's own window holds its page at the size the mod gives.
-        const rowsOf = async () => query?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
-        await query?.key('Escape', 'Escape', 0, 27);
+        const rowsOf = async () =>
+            host === 'swift'
+                ? ((await local.switcherRead())?.rows.length ?? 0)
+                : query?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
+        const escaped = async () => (host === 'swift' ? local.switcherAway() : query?.key('Escape', 'Escape', 0, 27));
+        await escaped();
         await until(async () => (await rowsOf()) === 0, 3000);
         const windowed = await page('deckit://window-user.mod');
         await services?.evaluate(`document.dispatchEvent(new CustomEvent('test-switcher'))`);
@@ -2779,7 +4099,7 @@ async function walk({
             byCommand,
             JSON.stringify(byCommand ? {} : { asAsked, after: await keyboardNow(query) })
         );
-        await query?.key('Escape', 'Escape', 0, 27);
+        await escaped();
         await until(async () => (await rowsOf()) === 0, 3000);
         // A mod's windows on the desktop, as the window user opens them by name: the first, opened on its own while
         // another mod's window is key, right behind the key window, not key, its app asking for attention until the
@@ -2866,7 +4186,7 @@ async function walk({
             await show('window-user');
             const one = await atRest(async () => {
                 const [first] = await userWindows();
-                return first?.key && first;
+                return first?.key ? first : null;
             }, 4000);
             check(
                 'an app opened as the person opens it brings its window front as the key window and puts its mark ' +
@@ -2890,7 +4210,7 @@ async function walk({
             await send('test-window-open', { name: 'two', width: 420, height: 300 });
             const two = await atRest(async () => {
                 const found = (await userWindows()).find(({ id }) => id !== one?.id);
-                return found?.key && found;
+                return found?.key ? found : null;
             }, 4000);
             await sleep(300);
             const toldTwo = await toldNow();
@@ -2929,6 +4249,9 @@ async function walk({
             );
             const goingIn = (await userWindows()).find(({ id }) => id === two?.id);
             const goingPages = await pagesOfWindow(two?.id);
+            // A window is shown while a seat in its space has not minimized it: the bar's reader leaves first, so the
+            // window minimized is off every screen.
+            await leaves();
             await (await keyContent())?.key('m', 'KeyM', META, 77);
             const minimized = await until(async () => {
                 const left = await userWindows();
@@ -3467,11 +4790,29 @@ async function walk({
         const started = `performance.timeOrigin`;
         const origin = await user?.evaluate(started);
         const childOrigin = await child.evaluate(started);
+        const parentOrigin = await parent.evaluate(started);
+        const lasting = await mark(user, 'lasting');
         await provider?.evaluate('location.reload()');
         await parent.evaluate('location.reload()');
-        await sleep(1500);
-        check("a mod whose interface's owner ran again runs on", (await user?.evaluate(started)) === origin, '');
-        check('a child whose parent ran again runs on', (await child.evaluate(started)) === childOrigin, '');
+        // The owner ran again once the user's document hears it connect again, and the parent once its page is a new
+        // document that has run: each is read then.
+        const heard = await until(async () => (await mark(user, 'lasting')) !== lasting, 6000);
+        const parentAgain = await until(async () => {
+            const now = await parent.evaluate(started);
+            return typeof now === 'number' && now !== parentOrigin;
+        }, 6000);
+        const userNow = await user?.evaluate(started);
+        const childNow = await child.evaluate(started);
+        check(
+            "a mod whose interface's owner ran again runs on",
+            heard && userNow === origin,
+            JSON.stringify({ heard, lasting: await mark(user, 'lasting'), origin, userNow })
+        );
+        check(
+            'a child whose parent ran again runs on',
+            parentAgain && childNow === childOrigin,
+            JSON.stringify({ parentAgain, childOrigin, childNow })
+        );
         await user?.evaluate('location.reload()');
         const disconnected = await until(async () => (await mark(screen, 'disconnected')) === 'broker-user true', 3000);
         check(
@@ -3480,12 +4821,38 @@ async function walk({
             await mark(screen, 'disconnected')
         );
         const providerOrigin = await (await page('deckit://broker-provider.mod'))?.evaluate(started);
-        await settings?.evaluate(`${rowOf('Broker Provider')}.querySelector('[title^="Restart this mod"]').click()`);
+        // On the native host Settings is brought front as a person brings it, so the local seat's press lands in it.
+        if (!settings) {
+            settingsSeat = await sitting(home, 'settings-reader', 'Settings Reader');
+            await show('settings');
+        }
+        const providerLines = (await settingsLines()).length;
+        if (settings)
+            await settings.evaluate(`${rowOf('Broker Provider')}.querySelector('[title^="Restart this mod"]').click()`);
+        const providerPressed = settings ? null : await settingsRowPress('Broker Provider', 'Restart this mod');
         const relaunched = await until(async () => {
             const now = await (await page('deckit://broker-provider.mod'))?.evaluate(started);
             return typeof now === 'number' && now !== providerOrigin;
         }, 6000);
-        check('a mod restarted from Settings runs again, in a new document', relaunched, '');
+        const providerRow = settings
+            ? []
+            : settingsRow(await settingsLines(), 'Broker Provider').map(({ role, name, states }) =>
+                  `${role} ${name}${states}`.trim()
+              );
+        check(
+            'a mod restarted from Settings runs again, in a new document',
+            relaunched,
+            JSON.stringify({
+                providerOrigin: providerOrigin ?? null,
+                now: (await (await page('deckit://broker-provider.mod'))?.evaluate(started)) ?? null,
+                pressed: providerPressed,
+                mods: (await windowsNow()).map(({ mod }) => mod),
+                lines: providerLines,
+                row: providerRow,
+                turns: settingsTurns,
+            }).slice(0, 1200)
+        );
+        notYet = '';
 
         // A main process module finds the window its mod's page is shown in while the mod has a window on the desktop,
         // and none once it has none.
@@ -3527,7 +4894,16 @@ async function walk({
         await probe.evaluate('delete document.documentElement.dataset.installed');
         await probeWindow.press('#install');
         const nativeInstalled = await until(async () => (await mark(probe, 'installed')) || false, 8000);
-        await settings?.evaluate(`${rowOf('Native Version')}.querySelector('[title^="Restart this mod"]').click()`);
+        notYet = settings ? '' : 'the Mods section is not native yet';
+        if (settings)
+            await settings.evaluate(`${rowOf('Native Version')}.querySelector('[title^="Restart this mod"]').click()`);
+        else {
+            await show('settings');
+            await settingsRowPress('Native Version', 'Restart this mod');
+            await settingsSeat.leaves();
+            // The probe, whose page launches what follows, brought front again as a person goes back to it.
+            await show('window-probe');
+        }
         const nativeAfter = await until(async () => ((await versionOf()) === '2 2' ? '2 2' : false), 8000);
         check(
             'a mod with a main process module, its next revision installed and restarted from Settings, runs its new code',
@@ -3538,6 +4914,7 @@ async function walk({
                 nativeAfter: nativeAfter || (await versionOf()),
             })
         );
+        notYet = '';
         // A native mod launched from the probe's page opens its window on the desktop, and a picture of the window's
         // surface shows its SwiftUI view: the left half one colour, the right half another. Its zoom button, pressed by a
         // seat, fills the tile area with it, and a picture at its new size shows the halves at that size.
@@ -3754,18 +5131,21 @@ async function walk({
                 JSON.stringify({ ref: fieldRef, node: fieldNode() })
             );
             // A press on the probe's menu button opens its menu over the content, past the toolbar that clips its row:
-            // a seat reads the menu and its items and presses one by its ref, and the menu runs it and closes.
+            // the menu is drawn in the content's overlay, a document of the window's listed as an overlay, numbered as
+            // the seat is first told of it, where a seat reads it and its items and presses one by its ref, and the
+            // menu runs it and closes.
+            const readOf = (read) => read.split('\n').filter((line) => /\b(document|menu|menuitem)\b/.test(line));
             const menuLine = nativeRead ? lineOf(nativeRead, /\bbutton\b.*\bMenu\b/) : '';
             const menuRef = menuLine.trim().split(' ').at(-1);
             const menuPressed = nativeReader.as('press', menuRef);
             const menuRead = await until(() => {
                 const read = readNative();
-                return lineOf(read, /\bmenu\b.*\bMenu\b/) && lineOf(read, /\bmenuitem\b.*\bBeta\b/) && read;
+                return inOverlay(read, /\bmenu\b.*\bMenu\b/) && inOverlay(read, /\bmenuitem\b.*\bBeta\b/) && read;
             }, 3000);
             check(
                 "a seat's press on a native mod's menu button opens its menu, read with its items",
                 !!menuRead,
-                JSON.stringify({ ref: menuRef, pressed: menuPressed, read: readNative() })
+                JSON.stringify({ ref: menuRef, pressed: menuPressed, read: readOf(readNative()) })
             );
             const betaLine = menuRead ? lineOf(menuRead, /\bmenuitem\b.*\bBeta\b/) : '';
             const betaRef = betaLine.trim().split(' ').at(-1);
@@ -3778,7 +5158,12 @@ async function walk({
             check(
                 "a seat's press by the ref of a native menu's item runs it and closes the menu",
                 !!chosen && !!closed,
-                JSON.stringify({ ref: betaRef, pressed: betaPressed, window: await nativeWindow(), read: readNative() })
+                JSON.stringify({
+                    ref: betaRef,
+                    pressed: betaPressed,
+                    window: await nativeWindow(),
+                    read: readOf(readNative()),
+                })
             );
             // A seat's press on the probe's Move button moves its red block from 10 to 370 points across in three
             // seconds: its animation lays the surface's content out each frame, so pictures taken meanwhile show it
@@ -3928,13 +5313,15 @@ async function walk({
             );
         await setItem({ name: 'Star', icon: 'star', command: 'show', count: 120, tone: 'attention' });
         const star = await countedWide('99+');
-        // The bar's window is resized after its page drew the item: the item counts once both are laid.
+        // The bar's window is resized after its page drew the item: the item counts once both are laid. Where no text
+        // is measured, the item is as wide as it is read, wider than the glyph's alone.
         const itemCounted = await until(async () => {
             const now = await capsuleNow();
+            const wide = star ?? (host === 'swift' && now.joined?.width > 32 ? now.joined.width : null);
             return (
                 now.joined?.name === 'Star, 99+, attention' &&
-                now.joined.width === star &&
-                besideClock(now)?.room === besideClock(unjoined)?.room + star + 4 &&
+                now.joined.width === wide &&
+                besideClock(now)?.room === besideClock(unjoined)?.room + wide + 4 &&
                 now
             );
         }, 4000);
@@ -3957,11 +5344,10 @@ async function walk({
                 .flatMap(({ stages }) => stages.flatMap(({ pages: laid }) => laid))
                 .find(({ opener, name }) => opener.startsWith(`deckit://${JOINS}.mod`) && /^deckit-window-/.test(name))
                 ?.rect ?? null;
-        const pressItem = async (id) => (await barPage())?.press(`.status-bar-item[data-item="${id}"]`);
         await pressItem(JOINS);
         const viewUnder = await until(async () => {
-            const [view, now] = [await itemView(), await capsuleNow()];
-            const right = now.bar && now.joined && now.bar.x + now.joined.x + now.joined.width;
+            const [view, now, at] = [await itemView(), await capsuleNow(), await itemAt(JOINS)];
+            const right = at ? at.x + at.width : now.bar && now.joined && now.bar.x + now.joined.x + now.joined.width;
             return view && near(view, { x: right - 320, y: 60, width: 320, height: 200 }) && view;
         }, 6000);
         check(
@@ -3977,12 +5363,17 @@ async function walk({
             JSON.stringify({ view: await itemView(), ran: await mark(joinsPage, 'ran') })
         );
         // The switcher, an overlay window that holds the keyboard, stays open as an item is set anew to what it is:
-        // the capsule and its anchors are as they were, so the shell is told nothing and lays nothing again.
+        // the capsule and its anchors are as they were, so the shell is told nothing and lays nothing again. On the
+        // native host the chord is the local seat's keys and the list is read as a seat reads it.
         await show('editor');
-        await (await windowOf('editor'))?.key(' ', 'Space', ALT, 32);
-        const switcherOver = await until(async () => overlayOf(await page('deckit://switcher.mod')), 5000);
-        const switcherRows = () =>
-            switcherOver?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
+        if (host === 'swift') await desktopKey(' ', 'Space', ALT);
+        else await (await windowOf('editor'))?.key(' ', 'Space', ALT, 32);
+        const switcherOver =
+            host === 'swift' ? null : await until(async () => overlayOf(await page('deckit://switcher.mod')), 5000);
+        const switcherRows = async () =>
+            host === 'swift'
+                ? ((await local.switcherRead())?.rows.length ?? 0)
+                : switcherOver?.evaluate(`document.querySelectorAll('.switcher-row, .switcher-cell').length`);
         const switcherListed = await until(async () => (await switcherRows()) > 0, 5000);
         await setItem({ name: 'Star', icon: 'star', command: 'show', count: 120, tone: 'attention' });
         const setAsItIs = await until(async () => (await mark(joinsPage, 'set')) === 'set', 4000);
@@ -3993,7 +5384,8 @@ async function walk({
             switcherListed && setAsItIs && switcherStays,
             JSON.stringify({ switcherListed, setAsItIs, rows: await switcherRows() })
         );
-        if (await switcherRows()) await switcherOver?.key('Escape', 'Escape', 0, 27);
+        if (host === 'swift') await local.switcherAway();
+        else if (await switcherRows()) await switcherOver?.key('Escape', 'Escape', 0, 27);
         await until(async () => (await switcherRows()) === 0, 3000);
         await show(PROBE);
         await setItem(null);
@@ -4009,50 +5401,120 @@ async function walk({
         {
             // A press on the Notifications item runs its command, which stands the notification center under the item,
             // their right edges in line, 8 under the bar, as high as the record's two rows, and it takes the keyboard.
+            // On the native host Notifications is a native mod, with no page: a seat reads its views, panel windows of
+            // the mod's in its reading of the desktop, presses the item in the bar's panel window, and sends its keys
+            // to the view that has its keyboard, whose line says `[key <seats>]`. The seat that presses is the one that
+            // reads; the toasts are read by a seat of their own.
+            let reader = host === 'swift' ? await sitting(home, 'notifications-reader', 'Notifications Reader') : null;
+            const rectOf = (line) => {
+                const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(line ?? '') ?? [];
+                return x === undefined ? null : { x: +x, y: +y, width: +width, height: +height };
+            };
+            const desktopRead = () => reader.as('read', 'desktop').split('\n');
+            const you = (lines) => lines.find((line) => /^seat .*\(you\)$/.test(line)) ?? '';
+            const seatKey = (lines) => /\bkey (w\d+)/.exec(you(lines))?.[1] ?? null;
+            // A panel window of a mod's, its edge after the mod where it has one.
+            const panelOf = (lines, mod) => {
+                const line = lines.find((each) => new RegExp(`^panel w\\d+ .* ${mod}(?: \\S+)? at `).test(each));
+                return line ? { id: line.split(' ')[1], rect: rectOf(line), line } : null;
+            };
+            // The lines of a window's reading, `{ role, name, states, ref }` each.
+            const elementsOf = (id) => seatLines(reader.as('read', 'window', id));
+            const viewSeen = () => {
+                const lines = desktopRead();
+                const view = panelOf(lines, 'notifications');
+                const keyed = /\[key ([^\],]*)/.exec(view?.line ?? '')?.[1].split(' ') ?? [];
+                return view && { id: view.id, rect: view.rect, responder: keyed.includes(you(lines).split(' ')[1]) };
+            };
+            // The ref of the Notifications item where the seat reads the bar.
+            const bellRef = () => {
+                const bar = panelOf(desktopRead(), 'status-bar');
+                return (
+                    (bar &&
+                        elementsOf(bar.id).find(({ role, name }) => role === 'button' && /^Notifications\b/.test(name))
+                            ?.ref) ??
+                    null
+                );
+            };
             const centerNow = async () =>
-                (await laidNow())
-                    .flatMap(({ stages }) => stages.flatMap(({ pages: laid }) => laid))
-                    .find(
-                        ({ opener, name }) =>
-                            opener.startsWith('deckit://notifications.mod') && /^deckit-window-/.test(name)
-                    ) ?? null;
+                reader
+                    ? viewSeen()
+                    : ((await laidNow())
+                          .flatMap(({ stages }) => stages.flatMap(({ pages: laid }) => laid))
+                          .find(
+                              ({ opener, name }) =>
+                                  opener.startsWith('deckit://notifications.mod') && /^deckit-window-/.test(name)
+                          ) ?? null);
             const centerPage = async () => {
                 for (const each of await pages('about:blank'))
                     if (await each.evaluate(`!!document.querySelector('.notifications-head')`)) return each;
                 return null;
             };
             const bell = async () => (await capsuleNow()).items.find(({ id }) => id === 'notifications') ?? null;
+            const seatRows = () => {
+                const view = viewSeen();
+                const options = view ? elementsOf(view.id).filter(({ role }) => role === 'option') : null;
+                return (
+                    options && {
+                        titles: options.map(({ name }) => name.split(', ')[0]),
+                        active: options.findIndex(({ states }) => /\[[^\]]*\bselected\b/.test(states)),
+                        high: options.reduce(
+                            (sum, { ref }) =>
+                                sum + (rectOf(reader.as('read', 'node', ref).split('\n')[0])?.height ?? 0),
+                            0
+                        ),
+                    }
+                );
+            };
+            // A key to the center: the seat's to its key window on the native host.
+            const centerKey = async (code, modifiers, keyCode) =>
+                reader
+                    ? reader.as('key', modifiers === META ? `Meta+${code}` : code)
+                    : (await centerPage())?.key(code, code, modifiers, keyCode);
+            const pressBell = async () => (reader ? reader.as('press', bellRef()) : pressItem('notifications'));
             const rowsNow = async () =>
-                (await centerPage())?.evaluate(`(() => ({
+                reader
+                    ? seatRows()
+                    : (await centerPage())?.evaluate(`(() => ({
                 titles: [...document.querySelectorAll('.notifications-rows .notifications-title')].map((node) => node.textContent),
                 active: [...document.querySelectorAll('.notifications-rows .notifications-item')].findIndex((node) => node.hasAttribute('data-active')),
                 high: [...document.querySelectorAll('.notifications-rows .notifications-item')].reduce((sum, node) => sum + node.getBoundingClientRect().height, 0),
                 empty: document.querySelector('.deckit-empty')?.textContent ?? null,
             }))()`);
             const bellAt = await bell();
-            await pressItem('notifications');
+            await pressBell();
             const centerOpened = await until(async () => {
                 const [now, bar, rows] = [await centerNow(), (await capsuleNow()).bar, await rowsNow()];
                 const right = bar && bellAt && bar.x + bellAt.x + bellAt.width;
+                const top = 60;
                 const high = rows && 4 + 32 + 4 + rows.high + 4 + 4;
-                const under = now && rows?.titles.length === 2 && { x: right - 360, y: 60, width: 360, height: high };
-                return under && near(now.rect, under) && now.responder && { rect: now.rect, under, rows };
+                const under = now &&
+                    right &&
+                    rows?.titles.length === 2 && { x: right - 360, y: top, width: 360, height: high };
+                // A height a seat reads is whole: each row's is rounded.
+                const close = near(now?.rect, under, reader ? 2 : 1);
+                return under && close && now.responder && { rect: now.rect, under, rows };
             }, 6000);
             check(
                 'a press on the Notifications item stands the center under it, as high as its rows, with the keyboard',
                 centerOpened &&
                     centerOpened.rows.titles.join() === NOTED.map(([, title]) => title).join() &&
                     bellAt?.name === 'Notifications, 2',
-                JSON.stringify({ centerOpened, center: await centerNow(), rows: await rowsNow(), bellAt })
+                JSON.stringify({
+                    centerOpened,
+                    center: await centerNow(),
+                    rows: await rowsNow(),
+                    bellAt,
+                    bar: (await capsuleNow()).bar,
+                })
             );
             // Its keys: the arrows move along the rows from the first, Command-Delete removes the row they are on,
             // and Return runs the row's command on its sender and takes it away; the item counts what is left.
-            const center = await centerPage();
-            await center?.key('ArrowDown', 'ArrowDown', 0, 40);
+            await centerKey('ArrowDown', 0, 40);
             const onFirst = await until(async () => (await rowsNow())?.active === 0, 3000);
-            await center?.key('ArrowDown', 'ArrowDown', 0, 40);
+            await centerKey('ArrowDown', 0, 40);
             const moved = onFirst && (await until(async () => (await rowsNow())?.active === 1, 3000));
-            await center?.key('Backspace', 'Backspace', META, 8);
+            await centerKey('Backspace', META, 8);
             const removed = await until(
                 async () =>
                     (await rowsNow())?.titles.join() === NOTED[0][1] && (await bell())?.name === 'Notifications, 1',
@@ -4060,7 +5522,7 @@ async function walk({
             );
             const lower = await until(async () => {
                 const [now, rows] = [await centerNow(), await rowsNow()];
-                return now && rows && Math.abs(now.rect.height - (4 + 32 + 4 + rows.high + 4)) <= 1;
+                return now && rows && Math.abs(now.rect.height - (4 + 32 + 4 + rows.high + 4)) <= (reader ? 2 : 1);
             }, 4000);
             check(
                 'in the center the arrows move along the rows and Command-Delete removes one: the view is as high as what is left',
@@ -4074,7 +5536,7 @@ async function walk({
                     bell: await bell(),
                 })
             );
-            await center?.key('Enter', 'Enter', 0, 13);
+            await centerKey('Enter', 0, 13);
             const ranNoted = await until(async () => (await mark(joinsPage, 'noted')) === 'pressed', 6000);
             const emptied = await until(
                 async () => (await rowsNow())?.titles.length === 0 && (await bell())?.name === 'Notifications',
@@ -4087,61 +5549,162 @@ async function walk({
             );
             // A second press on the item puts it away; Escape does, and a press on a normal window, by the shell's
             // rule.
-            await pressItem('notifications');
+            await pressBell();
             const centerAway = await until(async () => !(await centerNow()), 4000);
-            await pressItem('notifications');
+            await pressBell();
             const centerAgain = await until(async () => (await centerNow())?.responder, 4000);
-            await (await centerPage())?.key('Escape', 'Escape', 0, 27);
+            await centerKey('Escape', 0, 27);
             const escaped = await until(async () => !(await centerNow()), 4000);
-            await pressItem('notifications');
+            await pressBell();
             const centerThird = await until(async () => (await centerNow())?.responder, 4000);
-            await probeWindow.press('#drop');
-            const taken = await until(async () => !(await centerNow()) && (await keyMod()) === 'window-probe', 4000);
+            // The seat presses the middle of the probe's window, a normal window, which becomes its key window.
+            const probeSeen = reader && desktopRead().find((line) => /^window w\d+ .* window-probe at /.test(line));
+            const probeRect = rectOf(probeSeen);
+            const probeMiddle = probeRect && [probeRect.x + probeRect.width / 2, probeRect.y + probeRect.height / 2];
+            if (reader) reader.as('press', probeMiddle?.map(Math.round).join(','));
+            else await probeWindow.press('#drop');
+            const taken = await until(
+                async () =>
+                    !(await centerNow()) &&
+                    (reader
+                        ? seatKey(desktopRead()) === probeSeen?.split(' ')[1]
+                        : (await keyMod()) === 'window-probe'),
+                4000
+            );
             check(
                 'a second press on the item puts the center away, and so do Escape and a press on a normal window',
                 centerAway && centerAgain && escaped && centerThird && taken,
                 JSON.stringify({ centerAway, centerAgain, escaped, centerThird, taken, key: await keyMod() })
             );
+            await reader?.leaves();
             // The clock says the time: a press on it runs nothing.
-            const clockTakes = await (
-                await barPage()
-            )?.evaluate(`document.querySelector('.status-bar-item[data-item="clock"]').disabled`);
+            const clockTakes = (await itemNow('clock'))?.disabled;
             check('the clock takes no press', clockTakes === true, JSON.stringify({ clockTakes }));
             // Spaces: the map's last cell adds a space, a press on its miniature goes there, which puts the map away and
             // has the item name it, and the shell's key goes back to the first.
-            const spacesSays = async () =>
-                (await barPage())?.evaluate(
-                    `document.querySelector('.status-bar-item[data-item="spaces"]')?.getAttribute('aria-label')`
-                );
+            const spacesSays = async () => (await itemNow('spaces'))?.name;
+            // On the native host a seat reads the map, a panel window of the mod's in its reading of the desktop: an
+            // `option` a cell, named by its space or "Add Space".
+            const spacesSeat = host === 'swift' ? await sitting(home, 'spaces-reader', 'Spaces Reader') : null;
+            const spacesWindow = async () =>
+                /^panel (w\d+) .* spaces at /m.exec(spacesSeat.as('read', 'desktop'))?.[1] ?? null;
+            const named = (id, role) =>
+                spacesSeat
+                    .as('read', 'window', id)
+                    .split('\n')
+                    .map((line) => line.trim().match(new RegExp(`^${role} "((?:[^"\\\\]|\\\\.)*)".*? (\\S+)$`)))
+                    .filter(Boolean)
+                    .map(([, name, ref]) => ({ name, ref }));
+            const options = async () => {
+                const id = await spacesWindow();
+                return id ? named(id, 'option') : [];
+            };
+            // The seat that reads the map is the one that opens it, by a press on the item in the bar's panel window.
+            const pressBar = (item) => {
+                const bar = /^panel (w\d+) .*\bstatus-bar\b/m.exec(spacesSeat.as('read', 'desktop'))?.[1];
+                const button = bar && named(bar, 'button').find(({ name }) => new RegExp(`^${item}\\b`).test(name));
+                return spacesSeat.as('press', button?.ref);
+            };
+            const pressSpaces = () => pressBar('Spaces');
+            // The item names the space of the seat the host window shows, so the reader is that seat while it reads:
+            // the local seat follows it, and stops, by a press on the reader's row of the Seats view, as a person
+            // follows a seat. Answers whether the row says it is followed after.
+            const follows = async (following) => {
+                const row = async () => {
+                    const id = /^panel (w\d+) .* seats at /m.exec(spacesSeat.as('read', 'desktop'))?.[1];
+                    return id && named(id, 'button').find(({ name }) => /^Spaces Reader\b/.test(name));
+                };
+                if (!(await row())) pressBar('Seats');
+                spacesSeat.as('press', (await until(row, 3000))?.ref);
+                return until(async () => /\bfollowing\b/.test((await row())?.name ?? '') === following, 3000);
+            };
             const mapNow = async () =>
-                ((await desktopLaid())?.pages || []).some(
-                    ({ opener, name }) => opener.startsWith('deckit://spaces.mod') && /^deckit-window-/.test(name)
-                );
+                spacesSeat
+                    ? !!(await spacesWindow())
+                    : ((await desktopLaid())?.pages || []).some(
+                          ({ opener, name }) => opener.startsWith('deckit://spaces.mod') && /^deckit-window-/.test(name)
+                      );
             const mapPage = async () => {
                 for (const each of await pages('about:blank'))
                     if (await each.evaluate(`!!document.querySelector('.spaces-add')`)) return each;
                 return null;
             };
+            const followed = spacesSeat ? await follows(true) : true;
             const first = await spacesSays();
-            await pressItem('spaces');
+            if (spacesSeat) pressSpaces();
+            else await pressItem('spaces');
             const mapShown = await until(mapNow, 4000);
-            const map = await mapPage();
-            await map?.press('.spaces-add');
-            const added = await until(
-                () => map?.evaluate(`document.querySelector('.spaces-cell[data-space]:not([data-here])')?.textContent`),
-                3000
-            );
-            await map?.press('.spaces-cell[data-space]:not([data-here])');
+            // A seat's secondary press on a space opens its menu, drawn in the map's overlay, and its Escape, to the
+            // map the press made its key window, closes it.
+            if (spacesSeat) {
+                const id = await spacesWindow();
+                const space = (await options()).find(({ name }) => name !== 'Add Space');
+                const readMap = () => (id ? spacesSeat.as('read', 'window', id) : '');
+                const pressed = spacesSeat.as('press', space?.ref, '--button', '2');
+                const opened = await until(() => inOverlay(readMap(), /\bmenuitem\b.*"Rename"/), 3000);
+                const read = readMap()
+                    .split('\n')
+                    .filter((line) => /\b(document|menu|menuitem)\b/.test(line));
+                spacesSeat.as('key', 'Escape');
+                const closed = await until(() => !/\bmenuitem\b/.test(readMap()), 3000);
+                check(
+                    "a seat's secondary press on a space of the map opens its menu, read in the map's overlay",
+                    !!opened && !!closed,
+                    JSON.stringify({ space, pressed, closed, read })
+                );
+            }
+            let added;
+            if (spacesSeat) {
+                const before = (await options()).map(({ name }) => name);
+                spacesSeat.as('press', (await options()).find(({ name }) => name === 'Add Space')?.ref);
+                const cell = await until(
+                    async () => (await options()).find(({ name }) => !before.includes(name)),
+                    3000
+                );
+                added = cell?.name;
+                spacesSeat.as('press', cell?.ref);
+            } else {
+                const map = await mapPage();
+                await map?.press('.spaces-add');
+                added = await until(
+                    () =>
+                        map?.evaluate(
+                            `document.querySelector('.spaces-cell[data-space]:not([data-here])')?.textContent`
+                        ),
+                    3000
+                );
+                await map?.press('.spaces-cell[data-space]:not([data-here])');
+            }
             const went = await until(
                 async () => !(await mapNow()) && (await spacesSays()) === `Spaces, ${added}`,
                 3000
             );
-            await desktopKey('ArrowLeft', 'ArrowLeft', CTRL);
+            // A seat's key reaches only its key window, which the reader has none of: it goes back by the map.
+            if (spacesSeat) {
+                pressSpaces();
+                const cell = await until(
+                    async () => (await options()).find(({ name }) => `Spaces, ${name}` === first),
+                    3000
+                );
+                spacesSeat.as('press', cell?.ref);
+            } else await desktopKey('ArrowLeft', 'ArrowLeft', CTRL);
             const back = await until(async () => (await spacesSays()) === first, 3000);
+            const unfollowed = spacesSeat ? await follows(false) : true;
+            await spacesSeat?.leaves();
             check(
                 'the map of spaces adds one, a press on its miniature goes there and the item names it, the key comes back',
-                mapShown && added && went && back,
-                JSON.stringify({ first, mapShown, added, went, back, now: await spacesSays(), map: await mapNow() })
+                followed && mapShown && added && went && back && unfollowed,
+                JSON.stringify({
+                    followed,
+                    first,
+                    mapShown,
+                    added,
+                    went,
+                    back,
+                    unfollowed,
+                    now: await spacesSays(),
+                    map: await mapNow(),
+                })
             );
             // A post of the joining mod's stands as a toast at the top right of the stage, 8 inside its right side and
             // 8 under the bar, 360 wide, in a view that takes no keyboard, while the app is not in front; the item
@@ -4150,6 +5713,12 @@ async function walk({
             const quiet = (await systemNotifications()) === false;
             check("a run raises none of the system's notifications", quiet, JSON.stringify({ quiet }));
             if (quiet) {
+                reader = host === 'swift' ? await sitting(home, 'toasts-reader', 'Toasts Reader') : null;
+                // The toasts a seat reads, an `alert` each in the mod's view, named by its title and body.
+                const alerts = () => {
+                    const view = viewSeen();
+                    return view ? elementsOf(view.id).filter(({ role }) => role === 'alert') : [];
+                };
                 const toastsPage = async () => {
                     for (const each of await pages('about:blank'))
                         if (
@@ -4163,23 +5732,31 @@ async function walk({
                     `delete document.documentElement.dataset.posted; document.dispatchEvent(new CustomEvent('test-post', { detail: ${JSON.stringify(TOAST)} }))`
                 );
                 const toastStood = await until(async () => {
-                    const [now, toast] = [await centerNow(), await toastsPage()];
-                    const stage = await desktopLaid();
-                    const right = stage && stage.rect.width - 8;
+                    const [now, toast] = [await centerNow(), reader ? alerts()[0] : await toastsPage()];
+                    // The stage a seat reads is its desktop, `desktop <width>x<height>` the reading's first line.
+                    const wide = reader
+                        ? Number(/^desktop (\d+)x/.exec(desktopRead()[0])?.[1])
+                        : (await desktopLaid())?.rect.width;
+                    const right = wide && wide - 8;
+                    const top = 60;
                     return (
                         now &&
                         toast &&
                         right &&
                         Math.abs(now.rect.x + now.rect.width - right) <= 1 &&
-                        Math.abs(now.rect.y - 60) <= 1 &&
+                        Math.abs(now.rect.y - top) <= 1 &&
                         now.rect.width === 360 &&
                         !now.responder && { rect: now.rect, right }
                     );
                 }, 8000);
                 const counted = await until(async () => /^Notifications, 1\b/.test((await bell())?.name ?? ''), 4000);
-                const toastSays = await (
-                    await toastsPage()
-                )?.evaluate(`document.querySelector('.notifications-item .notifications-title')?.textContent ?? null`);
+                const toastSays = reader
+                    ? (alerts()[0]?.name.split(', ')[0] ?? null)
+                    : await (
+                          await toastsPage()
+                      )?.evaluate(
+                          `document.querySelector('.notifications-item .notifications-title')?.textContent ?? null`
+                      );
                 check(
                     'a post stands as a toast at the top right of the stage, in a view that takes no keyboard, and the item counts it',
                     toastStood && counted && toastSays === TOAST.title && (await keyMod()) === keyBefore,
@@ -4193,7 +5770,8 @@ async function walk({
                         key: [keyBefore, await keyMod()],
                     })
                 );
-                await (await toastsPage())?.press('.notifications-item .notifications-title');
+                if (reader) reader.as('press', alerts()[0]?.ref);
+                else await (await toastsPage())?.press('.notifications-item .notifications-title');
                 const toastRan = await until(async () => (await mark(joinsPage, 'noted')) === TOAST.args.word, 6000);
                 const toastGone = await until(
                     async () => !(await centerNow()) && (await bell())?.name === 'Notifications',
@@ -4210,6 +5788,7 @@ async function walk({
                     })
                 );
             }
+            await reader?.leaves();
         }
         await show('window-probe');
 
@@ -4426,6 +6005,7 @@ async function walk({
     } catch (error) {
         check('scenario ran', false, error.stack);
     }
+    await leaves();
     check('no page threw', !thrown.length, thrown.slice(0, 3).join(' | '));
 }
 

@@ -294,9 +294,9 @@ function connect({ port, shots }) {
         valueOf(await call('mouse', { page: idOf(page), button: 0, clicks: 1, ...event }));
     // The machine's `type` at a point `at` of the desktop, handed to the host window at that point of its content,
     // where the desktop's stage lies, and hit tested there.
-    const mouseAt = async (type, { x, y }) => {
+    const mouseAt = async (type, { x, y }, clicks = 1) => {
         const { rect } = await desktopLaid();
-        return valueOf(await call('mouseAt', { type, x: rect.x + x, y: rect.y + y, button: 0, clicks: 1 }));
+        return valueOf(await call('mouseAt', { type, x: rect.x + x, y: rect.y + y, button: 0, clicks }));
     };
     const inputTold = async () => valued(await call('inputTold', {}));
     async function materialsNow() {
@@ -363,14 +363,24 @@ function connect({ port, shots }) {
         mouseAt,
         inputTold,
         boxes: async () => valued(await call('boxes', {})),
+        // Each mod's latest run, `{ mod, state }`, as the core tells the runs.
+        modRuns: async () => valued(await call('runs', {})),
         answer: async (message, button) => valueOf(await call('answer', { message, button })),
         materials,
         evaluateBody,
         strip: async () => valued(await call('strip', {})),
-        desktopKey: async (key, code, modifiers = 0) =>
-            valueOf(await call('key', { key, code, modifiers: modifierNames(modifiers) })),
+        desktopKey: async (key, code, modifiers = 0, type = undefined) =>
+            valueOf(
+                await call('key', {
+                    key,
+                    code,
+                    modifiers: modifierNames(modifiers),
+                    ...(typeof type === 'string' && { type }),
+                })
+            ),
         load: async (page, url) => valueOf(await call('load', { page: idOf(page), url })),
         drop: async (page, { files, x, y }) => valueOf(await call('drop', { page: idOf(page), files, x, y })),
+        drag: async (page, at) => valueOf(await call('drag', { page: idOf(page), ...at })),
         keyWindow: async () => valued(await call('keyWindow', {})),
         downloaded,
         menuRoles: async () => valued(await call('menuRoles', {})),

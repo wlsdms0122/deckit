@@ -115,6 +115,11 @@ extension Desktop {
             pressed(by: seat, window, at: point)
             return .object(["over": .number(Double(window)), "key": .bool(true), "at": at])
         }
+        if let window = windowOverlaid(hit.page) {
+            try put(hit.page, Self.event(event, at: hit.at))
+            if type == "down" { hand.down = (window, hit.page, origin) }
+            return .object(["over": .number(Double(window)), "at": at])
+        }
         if let window = windowDrawing(hit.page) {
             if type == "down" { hand.down = (window, hit.page, origin) }
             try reach(hit.page, event, at: hit.at, by: seat)
@@ -173,6 +178,15 @@ extension Desktop {
     // `event` at `point` of `page` put into it, or, on a part the shell draws of a window, taken there as the
     // machine's pointer is: a press and let go of the main button on its frame or its buttons, a press of it on its
     // dialogs, and a press of another button as a press in the window.
+    // The normal window or panel window whose content `page` is the overlay of, or nil: a press there holds that
+    // window, so what follows it, to the let go, reaches the overlay too.
+    private func windowOverlaid(_ page: any StagePage) -> Int? {
+        let owner = overlay.ownerOf(page)
+        guard owner !== page else { return nil }
+        if let window = windows.values.first(where: { $0.content === owner }) { return window.id }
+        return panelsStanding().first { $0.panel.content === owner }?.panel.id
+    }
+
     private func reach(_ page: any StagePage, _ event: [JSONName: JSONValue], at point: Point, by seat: String) throws {
         guard let id = windowDrawing(page) else { return try put(page, Self.event(event, at: point)) }
         let type = event["type"]?.string ?? ""

@@ -9,7 +9,6 @@ import Foundation
 import Deck
 import Deckit
 import DeckitSystem
-import DeckitWeb
 import DeckitWire
 
 // The apps, what a mod with deckit.mods reads and does of them (deckit-sdk/shell/apps): every app in the catalog's
@@ -66,7 +65,7 @@ final class Apps {
         try channels.answer(Channels.ShellApps.open) { [weak self] payload, page in
             guard let self else { throw CallError("the shell has ended") }
             let id = try await app(payload)
-            if let from = (page as? ModPage)?.mod { desktop.request(from: from, to: id) }
+            if let from = self.channels?.principal(of: page) { desktop.request(from: from, to: id) }
             try await open(id)
             return .null
         }

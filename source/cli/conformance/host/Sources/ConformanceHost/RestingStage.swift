@@ -19,6 +19,7 @@ final class RestingStage: DesktopStage {
     private static let waits = Duration.seconds(2)
 
     var size: Size { stage.size }
+    var origin: Point? { stage.origin }
 
     private let stage: Stage
     private(set) var pages: [(page: any StagePage, rect: Rect)] = [] // each page laid last, back to front
@@ -58,6 +59,10 @@ final class RestingStage: DesktopStage {
 
     func gate(_ mayTake: @escaping (NSView, NSView?) -> Bool) {
         stage.gate(mayTake)
+    }
+
+    func whenPressed(_ listener: @escaping (Point) -> Void) {
+        stage.whenPressed(listener)
     }
 
     @discardableResult

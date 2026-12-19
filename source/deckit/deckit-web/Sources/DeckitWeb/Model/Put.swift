@@ -36,6 +36,9 @@ public enum Put {
         let delta: CGVector
 
         // MARK: - Public
+        // How far a scroll goes, down and to the right; nil for any other.
+        public var scroll: CGVector? { kind == .scroll ? delta : nil }
+
         // The event of the machine's pointer this is at `location` in the window `number`: none for a scroll.
         public func event(at location: CGPoint, window number: Int) -> NSEvent? {
             let held = buttons ?? []

@@ -19,7 +19,23 @@ process.on('warning', (warning) => {
 const OUT = path.join(LIBRARY.DECKIT, 'deckit-shell', 'Sources', 'DeckitShell', 'Token', 'Token.swift');
 const KIT_OUT = path.join(LIBRARY.DECKIT, 'deckit-kit', 'Sources', 'DeckitKit', 'Token', 'DeckitToken.swift');
 // The colours of a look a SwiftUI part reads, by the token's names.
-const KIT_COLOURS = Object.freeze(['text', 'muted', 'hover', 'selected', 'selectedFocused', 'focus', 'background']);
+const KIT_COLOURS = Object.freeze([
+    'text',
+    'muted',
+    'hover',
+    'selected',
+    'selectedFocused',
+    'focus',
+    'background',
+    'elevated',
+    'fill',
+    'ok',
+    'warn',
+    'alert',
+    'okInk',
+    'warnInk',
+    'alertInk',
+]);
 // The longest line of the file.
 const WIDTH = 120;
 const TOKEN = path.join(LIBRARY.DECKIT, 'deckit-sdk', 'shell', 'ui', 'token', 'index.js');
@@ -89,11 +105,18 @@ async function kitSwiftOf() {
         return read(dark);
     };
     const body = typeStepOf(alike((token) => token.type.body));
-    const press = alike((token) => ({ response: token.motion.press.response, fade: token.motion.press.fade }));
+    const motion = (role) => {
+        const { response, fade } = alike((token) => ({
+            response: token.motion[role].response,
+            fade: token.motion[role].fade,
+        }));
+        return `    public static let ${role} = TokenMotion(response: ${response}, fade: ${fade / 1000})`;
+    };
     const look = (token) =>
         [
             'TokenLook(',
             ...KIT_COLOURS.map((name) => `        ${name}: ${colourOf(token.color[name])},`),
+            `        glass: ${token.glass},`,
             '        seats: [',
             ...list(SEAT_COLOURS.map((name) => `            ${text(name)}: ${colourOf(token.seat[name])}`)),
             '        ]',
@@ -109,8 +132,11 @@ async function kitSwiftOf() {
         '',
         'public enum DeckitToken {',
         `    public static let controlRadius: Double = ${alike((token) => token.radius.control)}`,
+        `    public static let floatMargin: Double = ${alike((token) => token.float.margin)}`,
+        `    public static let floatRadius: Double = ${alike((token) => token.radius.float)}`,
+        `    public static let floatRoom: Double = ${alike((token) => token.float.room)}`,
         `    public static let body = TokenTypeStep(size: ${body.size}, weight: ${body.weight}, lineHeight: ${body.line})`,
-        `    public static let press = TokenMotion(response: ${press.response}, fade: ${press.fade / 1000})`,
+        ...['enter', 'exit', 'move', 'press'].map(motion),
         `    public static let seatColours = [${SEAT_COLOURS.map(text).join(', ')}]`,
         `    public static let dark = ${look(dark)}`,
         `    public static let light = ${look(light)}`,

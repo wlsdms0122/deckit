@@ -10,17 +10,25 @@ import Deck
 
 // The reading of a surface's content, its marked parts, answered as a page's reader answers: `outline`, `node`,
 // `changes` and `place`, by a call's text. `key` names this reading and `count` rises each time its parts or the part
-// with the focus of `view`'s window change, told to `sealed` at most once a frame. A part's number is its ref's; a
-// part gone answers `GONE`. A part held in a part reads under it, a depth deeper.
+// with the focus of `view`'s window change, told to `sealed` at most once a frame. A part's number is its ref's, the
+// next of this reading in reading order as a call first reads it; a part gone answers `GONE`. A part held in a part
+// reads under it, a depth deeper, and one that holds items tells how many and how many of them are in view.
 @MainActor
 final class SurfaceReading {
     // MARK: - Property
     // The name of the coordinate space a surface's content is measured in, from its top left.
     static let space = "deckit-surface"
-    // The role of words a part holds, read with no ref and no state, as a page's reader reads an element's text.
+    // The role of words a part holds, read with no ref and no state, as a page's reader reads an element's text, but
+    // `selectable` where a person can select them, the one state a text part tells.
     static let text = "text"
+    static let selectable = "selectable"
     // The roles of a field whose node answers what is selected in it.
     private static let fields: Set<String> = ["textbox", "searchbox", "combobox", "spinbutton"]
+    // The roles of a part counted as an item of the part that holds it.
+    private static let items: Set<String> = [
+        "listitem", "row", "option", "treeitem", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "cell",
+        "gridcell", "columnheader", "rowheader"
+    ]
 
     let key = UUID().uuidString
     private(set) var count = 0
@@ -34,6 +42,9 @@ final class SurfaceReading {
     private var told = 0
     private var changed: [Int: Int] = [:] // the count each part last changed at, gone or not
     private var born: [Int: Int] = [:] // the count each part was first read at
+    private var numbers: [Int: Int] = [:] // a part's number as its view keeps it -> its number in this reading
+    private var last = 0
+    private var read = 0 // the last number a call read; one above it is not read yet
 
     // MARK: - Initializer
     // `size`: the surface's size in points.
@@ -56,9 +67,12 @@ final class SurfaceReading {
         sealed(key, count)
     }
 
-    // What the reader answers `call`, the text of one of its calls; nil for a call it has not.
+    // What the reader answers `call`, the text of one of its calls; nil for a call it has not. What the content
+    // changed before the call is laid first, so the call reads it.
     func answer(_ call: String) -> JSONValue? {
+        view?.layoutSubtreeIfNeeded()
         settle()
+        given()
         guard let open = call.firstIndex(of: "("), call.hasSuffix(")") else { return nil }
         let inner = call[call.index(after: open) ..< call.index(before: call.endIndex)]
         guard case let .array(arguments)? = try? JSONValue(data: Data("[\(inner)]".utf8)) else { return nil }
@@ -85,6 +99,14 @@ final class SurfaceReading {
     }
 
     // MARK: - Private
+    // The counts by part number, each number as `renumbered` gives it; one it gives none is left out.
+    private static func renumbered(_ counts: [Int: Int], by renumbered: (Int) -> Int?) -> [Int: Int] {
+        Dictionary(
+            counts.compactMap { number, at in renumbered(number).map { ($0, at) } },
+            uniquingKeysWith: max
+        )
+    }
+
     private static func byNumber(_ parts: [ReadPart]) -> [Int: ReadPart] {
         Dictionary(parts.map { ($0.number, $0) }, uniquingKeysWith: { first, _ in first })
     }
@@ -135,7 +157,7 @@ final class SurfaceReading {
 
     // The parts read now and the part with the focus: a count where either reads otherwise.
     private func settle() {
-        let now = pending ?? parts
+        let now = pending.map(numbered) ?? parts
         pending = nil
         let before = focus?.number
         focus = focus(in: now)
@@ -150,6 +172,52 @@ final class SurfaceReading {
         }
         for number in was.keys where new[number] == nil { changed[number] = count }
         parts = now
+    }
+
+    // The numbers given since a call last read, given anew in reading order as a call reads them; a part gone before
+    // then has none.
+    private func given() {
+        guard last > read else { return }
+        var anew: [Int: Int] = [:]
+        for part in Self.ordered(parts) where part.number > read && anew[part.number] == nil {
+            anew[part.number] = read + anew.count + 1
+        }
+        let read = self.read
+        let renumbered = { (number: Int) -> Int? in number > read ? anew[number] : number }
+        numbers = numbers.compactMapValues(renumbered)
+        parts = parts.map { part in
+            var mine = part
+            mine.number = renumbered(part.number) ?? part.number
+            mine.parent = part.parent.flatMap(renumbered)
+            return mine
+        }
+        changed = Self.renumbered(changed, by: renumbered)
+        born = Self.renumbered(born, by: renumbered)
+        focus = focus.map { focus in
+            ReadFocus(
+                number: renumbered(focus.number) ?? focus.number,
+                selection: focus.selection,
+                caret: focus.caret,
+                selected: focus.selected
+            )
+        }
+        last = read + anew.count
+        self.read = last
+    }
+
+    // The parts with their numbers in this reading: a part settled first takes the next, in reading order, until a
+    // call reads it. A text part keeps its own.
+    private func numbered(_ marked: [ReadPart]) -> [ReadPart] {
+        for part in Self.ordered(marked) where part.number > 0 && numbers[part.number] == nil {
+            last += 1
+            numbers[part.number] = last
+        }
+        return marked.map { part in
+            var mine = part
+            mine.number = part.number > 0 ? numbers[part.number] ?? part.number : part.number
+            mine.parent = part.parent.flatMap { numbers[$0] }
+            return mine
+        }
     }
 
     // What has the focus of the window `view` is in: the pressable part that holds it, else the innermost of `parts`
@@ -215,14 +283,21 @@ final class SurfaceReading {
         }
         var line: [JSONName: JSONValue] = [
             "depth": .number(Double(depth)),
-            "role": .string(part.role),
-            "name": .string(String(part.name.prefix(text)))
+            "role": .string(part.role)
         ]
+        if !part.name.isEmpty { line["name"] = .string(String(part.name.prefix(text))) }
         if part.role != Self.text {
             line["states"] = .array(states.map(JSONValue.string))
             line["number"] = .number(Double(part.number))
+        } else if !part.states.isEmpty {
+            line["states"] = .array(states.map(JSONValue.string))
         }
         if part.name.count > text { line["length"] = .number(Double(part.name.count)) }
+        let items = parts.filter { $0.parent == part.number && Self.items.contains($0.role) }
+        if !items.isEmpty {
+            line["items"] = .number(Double(items.count))
+            line["inView"] = .number(Double(items.filter(shown).count))
+        }
         return line
     }
 
@@ -236,8 +311,10 @@ final class SurfaceReading {
         return parts.first { $0.number == Int(number) }
     }
 
+    // Whether `part` is in its window and in what the scrollers holding it show.
     private func shown(_ part: ReadPart) -> Bool {
-        part.frame.intersects(CGRect(origin: .zero, size: size()))
+        let window = CGRect(origin: .zero, size: size())
+        return part.frame.intersects(part.clip.map { $0.intersection(window) } ?? window)
     }
 
     // The lines of the parts held in the part numbered `holder`, or of every part where it is nil, at depths from
@@ -276,13 +353,24 @@ final class SurfaceReading {
     private func node(_ part: ReadPart, _ knobs: [JSONName: JSONValue]) -> JSONValue {
         let text = Self.text(knobs, or: 200)
         let depth = Self.depth(part, in: Self.byNumber(parts))
+        let under = lines(under: part.number, from: depth, knobs, text: text)
+        var listed = under
+        if case let .number(most)? = knobs["lines"] {
+            var texts = 0
+            listed = under.filter { line in
+                guard case let .object(members) = line, members["role"] == .string(Self.text) else { return true }
+                texts += 1
+                return texts <= Int(most)
+            }
+        }
         var answer: [JSONName: JSONValue] = [
             "key": .string(key),
             "count": .number(Double(count)),
             "line": .object(line(part, text: text, depth: 0)),
             "rect": Self.rect(part.frame),
-            "lines": .array(lines(under: part.number, from: depth, knobs, text: text))
+            "lines": .array(listed)
         ]
+        if under.count > listed.count { answer["more"] = .number(Double(under.count - listed.count)) }
         if let focus, focus.number == part.number, let selection = focus.selection {
             answer["selection"] = .object([
                 "start": .number(Double(selection.location)),

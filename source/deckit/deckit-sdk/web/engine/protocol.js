@@ -10,6 +10,29 @@ export const window = CHANNEL.pageToMain(
     { name: 'string', url: 'string', title: 'string' },
     { reply: true, guard: CHANNEL.GUARD.MOD }
 );
+// A web page laid in a window of the asker's own, hidden until it is placed. Answers its id.
+export const show = CHANNEL.pageToMain(
+    'deckit-shell:web-show',
+    { name: 'string', url: 'string' },
+    { reply: true, guard: CHANNEL.GUARD.MOD }
+);
+// frame: { x, y, width, height } in points from the top left of the content of the asker's window `window`.
+export const place = CHANNEL.pageToMain(
+    'deckit-shell:web-place',
+    { id: 'number', window: 'number', frame: 'object', visible: 'boolean' },
+    { guard: CHANNEL.GUARD.ANY }
+);
+// on: whether the page laid in a window holds the keyboard.
+export const focus = CHANNEL.pageToMain(
+    'deckit-shell:web-focus',
+    { id: 'number', on: 'boolean' },
+    { guard: CHANNEL.GUARD.ANY }
+);
+export const zoom = CHANNEL.pageToMain(
+    'deckit-shell:web-zoom',
+    { id: 'number', factor: 'number' },
+    { guard: CHANNEL.GUARD.ANY }
+);
 // headers: [[name, value]]; body: bytes in base64, left out for none; redirect: follow, error or manual. Answers
 // `{ url, status, headers, body, redirected }`.
 export const fetch = CHANNEL.pageToMain(
@@ -130,6 +153,8 @@ export const opening = CHANNEL.mainToPage('deckit-shell:web-opening');
 export const asking = CHANNEL.mainToPage('deckit-shell:web-asking');
 export const notified = CHANNEL.mainToPage('deckit-shell:web-notified');
 export const closed = CHANNEL.mainToPage('deckit-shell:web-closed');
+// A press on a page laid in a native mod's view (`id`), told so the mod puts away what floats over it.
+export const pressed = CHANNEL.mainToPage('deckit-shell:web-pressed');
 // A download a web page started, to be saved or not (`url`, `name`, `mimeType`, `expected`); answered with save.
 export const saving = CHANNEL.mainToPage('deckit-shell:web-saving');
 // One of the mod's downloads, as it changes.

@@ -156,7 +156,7 @@ public final class Attach {
         self.principals = principals
         let allowSurface: Overlay.AllowSurface = { page, name, onOpen in Self.allowSurface(page, name, onOpen) }
         weak var moves: Desktop?
-        let took = Self.taking(read) { view, move in moves.map { desktop in Self.move(desktop, view, move) } }
+        let took = Self.taking(read) { view, move in moves.map { desktop in desktop.move(holding: view, move) } }
         let overlay = Overlay(allowSurface: allowSurface)
         overlay.took = took
         let state = KeptState(folder: Self.name)
@@ -178,6 +178,7 @@ public final class Attach {
         self.desktop = desktop
         let windows = Windows(desktop: desktop, allowSurface: allowSurface, modOf: principals.of)
         overlay.keyboardOf = { [weak windows] page in windows?.keyboardOf(page) ?? page }
+        overlay.contentOf = { [weak windows] page, id in windows?.contentOf(page, id) }
         windows.took = took
         windows.sealed = { [weak read] page, key, count in read?.told(page, key: key, count: count) }
         self.windows = windows
@@ -265,6 +266,7 @@ public final class Attach {
         try region.bind(channels)
         try seats.bind(channels)
         try spaces.bind(channels)
+        drop.droppedOf = { [weak windows] page, name in windows?.droppedFiles(of: page, surface: name) }
         try drop.bind(channels)
         try keys.bind(channels)
         try channels.answer(Channels.ShellKey.active) { [screen] _, _ in .bool(screen.inFront) }
@@ -279,6 +281,9 @@ public final class Attach {
         passedKeys.web = web
         desktop.isLaid = { [weak web] view in web?.isLaid(view) ?? false }
         web.handKeyboard = { [weak self] view in self?.desktop.hand(view) }
+        web.windowContent = { [weak self] page, id in
+            self?.windows.content(of: page, window: id).map { surface in (surface, surface.view) }
+        }
         windows.pageFor = { [weak web] page in web?.pageFor(page) }
         windows.placeOf = { [weak web] page in
             web?.placeOf(page).map { place in
@@ -397,23 +402,6 @@ public final class Attach {
         guard let page = page as? ModPage else { return false }
         page.allowSurface(name) { surface in onOpen(surface) }
         return true
-    }
-
-    // The move `move` of the window whose content holds `view` on `desktop`, in its points from the press.
-    private static func move(_ desktop: Desktop, _ view: NSView, _ move: PageMove) {
-        switch move {
-        case let .began(pressed):
-            desktop.move(holding: view, .began, by: Point(x: 0, y: 0), pressed: Point(x: pressed.x, y: pressed.y))
-
-        case let .changed(by):
-            desktop.move(holding: view, .changed, by: Point(x: by.x, y: by.y))
-
-        case let .ended(by):
-            desktop.move(holding: view, .ended, by: Point(x: by.x, y: by.y))
-
-        case .doubleClick:
-            desktop.doubleClick(holding: view)
-        }
     }
 
     // Each mod's page the shell takes, once: what the readers of the page and its documents seal is told to `read`,

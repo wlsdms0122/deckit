@@ -25,7 +25,13 @@ let package = Package(
         .executable(name: "bot-Bot", targets: ["BotBot"]),
         .executable(name: "forge-Forge", targets: ["ForgeForge"]),
         .executable(name: "seats-Mod", targets: ["SeatsMod"]),
-        .executable(name: "mods-Mod", targets: ["ModsMod"])
+        .executable(name: "mods-Mod", targets: ["ModsMod"]),
+        .executable(name: "spaces-Mod", targets: ["SpacesMod"]),
+        .executable(name: "notifications-Mod", targets: ["NotificationsMod"]),
+        .executable(name: "status-bar-Mod", targets: ["StatusBarMod"]),
+        .executable(name: "switcher-Mod", targets: ["SwitcherMod"]),
+        .executable(name: "settings-Mod", targets: ["SettingsMod"]),
+        .executable(name: "playground-Mod", targets: ["PlaygroundMod"])
     ],
     targets: [
         .target(
@@ -236,6 +242,59 @@ let package = Package(
             ],
             path: "mods/mods/Sources/ModsMod"
         ),
+        // The Settings mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "SettingsMod",
+            dependencies: [
+                "DeckitKit"
+            ],
+            path: "mods/settings/Sources/SettingsMod"
+        ),
+        // The Spaces mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "SpacesMod",
+            dependencies: [
+                "Deck",
+                "DeckitKit"
+            ],
+            path: "mods/spaces/Sources/SpacesMod"
+        ),
+        // The Notifications mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "NotificationsMod",
+            dependencies: [
+                "Deck",
+                "DeckitKit"
+            ],
+            path: "mods/notifications/Sources/NotificationsMod"
+        ),
+        // The Status Bar mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "StatusBarMod",
+            dependencies: [
+                "Deck",
+                "DeckitKit"
+            ],
+            path: "mods/status-bar/Sources/StatusBarMod"
+        ),
+        // The Switcher mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "SwitcherMod",
+            dependencies: [
+                "Deck",
+                "DeckitKit"
+            ],
+            path: "mods/switcher/Sources/SwitcherMod"
+        ),
+        // The UI Playground mod, which the native app ships in that mod's folder as native/Mod.
+        .executableTarget(
+            name: "PlaygroundMod",
+            dependencies: [
+                "Deck",
+                "DeckitKit"
+            ],
+            path: "mods/playground/Sources/PlaygroundMod"
+        ),
         .executableTarget(
             name: "DeckitApp",
             dependencies: [
@@ -289,6 +348,54 @@ let package = Package(
                 "ModsMod"
             ],
             path: "mods/mods/Tests/ModsModTests"
+        ),
+        .testTarget(
+            name: "SettingsModTests",
+            dependencies: [
+                "DeckitKit",
+                "SettingsMod"
+            ],
+            path: "mods/settings/Tests/SettingsModTests"
+        ),
+        .testTarget(
+            name: "SpacesModTests",
+            dependencies: [
+                "DeckitKit",
+                "SpacesMod"
+            ],
+            path: "mods/spaces/Tests/SpacesModTests"
+        ),
+        .testTarget(
+            name: "NotificationsModTests",
+            dependencies: [
+                "DeckitKit",
+                "NotificationsMod"
+            ],
+            path: "mods/notifications/Tests/NotificationsModTests"
+        ),
+        .testTarget(
+            name: "StatusBarModTests",
+            dependencies: [
+                "DeckitKit",
+                "StatusBarMod"
+            ],
+            path: "mods/status-bar/Tests/StatusBarModTests"
+        ),
+        .testTarget(
+            name: "SwitcherModTests",
+            dependencies: [
+                "DeckitKit",
+                "SwitcherMod"
+            ],
+            path: "mods/switcher/Tests/SwitcherModTests"
+        ),
+        .testTarget(
+            name: "PlaygroundModTests",
+            dependencies: [
+                "DeckitKit",
+                "PlaygroundMod"
+            ],
+            path: "mods/playground/Tests/PlaygroundModTests"
         ),
         .testTarget(
             name: "DeckitWireTests",

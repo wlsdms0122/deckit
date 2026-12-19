@@ -63,7 +63,7 @@ final class ModsScreen {
             do {
                 try await shell.mods.open(id)
             } catch {
-                board.toast = "Could not open it: \(error.localizedDescription)"
+                board.fail("Could not open it: \(error.localizedDescription)")
             }
         }
     }

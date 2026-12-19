@@ -13,7 +13,7 @@ public enum AppIconSize: Sendable {
     case grid
 
     // MARK: - Property
-    var points: Double {
+    public var points: Double {
         switch self {
         case .small: 16
         case .row: 20

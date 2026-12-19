@@ -39,7 +39,8 @@ struct NativeRunTests {
     // The permissions of the shell's channels the kit's mod asks for.
     private static let shellPermissions = [
         Permission(id: "deckit.panel-windows", name: "Panel Windows", description: "to test"),
-        Permission(id: "deckit.seats", name: "Seats", description: "to test")
+        Permission(id: "deckit.seats", name: "Seats", description: "to test"),
+        Permission(id: "deckit.spaces", name: "Spaces", description: "to test")
     ]
 
     private let root = FileManager.default.temporaryDirectory.appending(path: "native-run-tests-\(UUID().uuidString)")
@@ -462,7 +463,9 @@ struct NativeRunTests {
         await web.erase("n")
     }
 
-    @Test("a mod made with the kit opens a window as it attaches where the shell is stacked, closed at its run's end")
+    @Test(
+        "a kit mod opens a window as it attaches where the shell is stacked, and hears a state told before it answered"
+    )
     func kitWindows() async throws {
         // Given
         let sut = try await runner(["s": "kit windows"])
@@ -471,8 +474,18 @@ struct NativeRunTests {
         setup.stack(Layer(name: "shell"))
         var opened: [[JSONName: JSONValue]] = []
         var closed: [[JSONName: JSONValue]] = []
-        try passage.layerChannels.answer(Channels.ShellWindow.open) { payload, _ in
+        let state: JSONValue = .object([
+            "id": .number(7),
+            "shown": .bool(true),
+            "key": .bool(true),
+            "width": .number(640),
+            "height": .number(480),
+            "titleBar": .null,
+            "room": .null
+        ])
+        try passage.layerChannels.answer(Channels.ShellWindow.open) { [passage] payload, page in
             opened.append(payload)
+            try passage.layerChannels.tell(page, on: Channels.ShellWindow.state, state)
             return .object(["id": .number(7), "surface": .string("deckit-window-7")])
         }
         try passage.layerChannels.hear(Channels.ShellWindow.close) { payload, _ in closed.append(payload) }
@@ -480,6 +493,7 @@ struct NativeRunTests {
         // When
         try await sut.launch("s")
         let window = try await record("s", "window")
+        _ = try await record("s", "events", .array([.string("didAppear"), .string("didBecomeKey")]))
         let closedBefore = closed
         try await sut.quit("s")
         try await until { !closed.isEmpty }
@@ -610,7 +624,7 @@ struct NativeRunTests {
         await maker.endAll()
     }
 
-    @Test("a mod made with the kit lists the apps, opens and quits one, asks an icon and hears a change of them")
+    @Test("a mod made with the kit lists the apps, opens and quits one, asks an icon and whether the app is in front")
     func kitApps() async throws {
         // Given
         let sut = try await runner(["s": "kit apps"], reaching: ["s"], asking: ["s": ["deckit.mods"]])
@@ -635,6 +649,7 @@ struct NativeRunTests {
             if case let .string(id)? = payload["id"] { return .string("icon-\(id)") }
             return .string("")
         }
+        try passage.layerChannels.answer(Channels.ShellKey.active) { _, _ in .bool(true) }
         try passage.layerChannels.answer(Channels.ShellApps.open) { payload, _ in
             asked.append("open \(payload["id"] ?? .null)")
             return .null
@@ -656,6 +671,7 @@ struct NativeRunTests {
         let changes = try await record("s", "changes", .number(1))
         let recent = try await record("s", "recent")
         let icon = try await record("s", "icon")
+        let active = try await record("s", "active")
         try await sut.quit("s")
 
         // Then
@@ -663,7 +679,82 @@ struct NativeRunTests {
         #expect(changes == .number(1))
         #expect(recent == .array([.string("b")]))
         #expect(icon == .string("icon-b"))
+        #expect(active == .bool(true))
         #expect(asked == ["open \(JSONValue.string("b"))", "quit \(JSONValue.string("b"))"])
+        withExtendedLifetime((records, setup)) {}
+        await sut.end()
+        await maker.endAll()
+    }
+
+    @Test("a mod made with the kit asks the shell's spaces over the channels the shell answers, and hears them change")
+    func kitSpaces() async throws {
+        // Given
+        let sut = try await runner(["s": "kit spaces"], reaching: ["s"], asking: ["s": ["deckit.spaces"]])
+        let records = Records(core: core, passage: passage, identity: identity)
+        let setup = Setup(passage: passage, identity: identity)
+        setup.stack(Layer(name: "shell"))
+        var watcher: (any Page)?
+        var asked: [String] = []
+        let told: JSONValue = .object([
+            "spaces": .array([
+                .object([
+                    "id": .string("a"),
+                    "name": .string("One"),
+                    "background": .null,
+                    "seats": .array([.string("s1")]),
+                    "windows": .array([
+                        .object([
+                            "id": .number(4),
+                            "mod": .string("m"),
+                            "frame": .object([
+                                "x": .number(1),
+                                "y": .number(2),
+                                "width": .number(3),
+                                "height": .number(4)
+                            ])
+                        ])
+                    ])
+                ])
+            ]),
+            "size": .object(["width": .number(800), "height": .number(600)])
+        ])
+        let answered: [Channel] = [
+            Channels.ShellSpaces.add,
+            Channels.ShellSpaces.rename,
+            Channels.ShellSpaces.setBackground,
+            Channels.ShellSpaces.reorder,
+            Channels.ShellSpaces.moveWindow,
+            Channels.ShellSpaces.go,
+            Channels.ShellSpaces.remove
+        ]
+        for channel in answered {
+            try passage.layerChannels.answer(channel) { _, _ in
+                asked.append(channel.name)
+                return told
+            }
+        }
+        try passage.layerChannels.answer(Channels.ShellSpaces.read) { _, _ in told }
+        try passage.layerChannels.answer(Channels.ShellSpaces.watch) { _, page in
+            watcher = page
+            return .null
+        }
+
+        // When
+        try await sut.launch("s")
+        let spaces = try await record("s", "spaces")
+        let page = try #require(watcher)
+        _ = try await passage.layerChannels.ask(page, on: Channels.ShellSpaces.changed)
+        let changes = try await record("s", "changes", .number(1))
+        let size = try await record("s", "size")
+        let windows = try await record("s", "windows")
+        try await sut.quit("s")
+
+        // Then
+        #expect(spaces == .array([.string("a One [\"s1\"]")]))
+        #expect(changes == .number(1))
+        #expect(size == .array([.number(800), .number(600)]))
+        #expect(windows == .array([.number(4)]))
+        #expect(asked == answered.map(\.name))
         withExtendedLifetime((records, setup)) {}
         await sut.end()
         await maker.endAll()

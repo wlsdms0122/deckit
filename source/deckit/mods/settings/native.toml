@@ -1,0 +1,25 @@
+id = "settings"
+name = "Settings"
+version = "1.0.0"
+api = "1.0.0"
+native = true
+main = "native/Mod"
+icon = "icon.svg"
+keywords = ["설정", "모드", "settings", "mods"]
+
+[interfaces]
+provides = { "settings/buttons" = [1] }
+uses = { "deckit/commands" = 1, "deckit/configuration" = 1, "deckit/keys" = 1, "deckit/packages" = 1, "deckit/urls" = 1, "switcher/actions" = 1 }
+
+[permissions]
+"system.main-process" = "to run as a native mod, whose window is a SwiftUI view"
+"deckit.mods" = "Its Mods section installs a mod from a folder you pick once the mods it depends on are installed, removes installed ones, restarts a mod or the app, and chooses the mod that owns an interface. Its Activity section quits and restarts running mods."
+"deckit.system-services" = "Its Keyboard section lists every mod's keys and sets the chord you choose, its URL Schemes section chooses what opens each scheme, and its Mod Settings section shows and changes every mod's settings, and its Mods section shows on a mod's row what it declares that the app leaves out."
+"deckit.shell-keys" = "Its Keyboard section shows the keys of the app's windows and sets the chord you choose."
+"deckit.fonts" = "Its General section sets the fonts and the text size mods write text in."
+
+[[contributes."deckit/commands"]]
+id = "show-settings-of"
+title = "Show a Mod's Settings"
+keywords = ["설정", "settings"]
+params = { type = "object", properties = { mod = { type = "string", title = "Mod" } }, required = ["mod"] }

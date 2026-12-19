@@ -11,10 +11,10 @@ import Foundation
 @MainActor
 final class OpenPresentations {
     // MARK: - Property
-    private var shown: [Presentation] = []
+    private var shown: [PlacedPresentation] = []
 
     // MARK: - Public
-    func show(_ presentation: Presentation) {
+    func show(_ presentation: PlacedPresentation) {
         hide(presentation.id)
         shown.append(presentation)
     }
@@ -27,6 +27,13 @@ final class OpenPresentations {
     func closeLast() -> Bool {
         guard let last = shown.popLast() else { return false }
         last.close()
+        return true
+    }
+
+    // Closes every one shown, the last first; whether one was.
+    func closeAll() -> Bool {
+        guard !shown.isEmpty else { return false }
+        while let last = shown.popLast() { last.close() }
         return true
     }
 }
