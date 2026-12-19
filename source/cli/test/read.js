@@ -85,8 +85,9 @@ async function run({ check, targets, putInput, evaluateBody, capture, open }) {
     const editor = await open('editor');
     if (!settings || !mods || !editor) return check('read: three windows are open to read', false, '');
 
-    // The reader is in every page, in deckit's world alone; the detail names each page that differs.
-    const pages = await targets();
+    // The reader is in every page's document, in deckit's world alone; the detail names each page that differs. A
+    // page that has loaded nothing, as a web view's blank page, holds no document of its own: no script starts in it.
+    const pages = (await targets()).filter(({ url }) => url !== '');
     const differing = [];
     for (const { id, url } of pages) {
         const inWorld = async (world) => {
