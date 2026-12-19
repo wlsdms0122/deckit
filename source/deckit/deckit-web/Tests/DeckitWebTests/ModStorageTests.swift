@@ -39,37 +39,3 @@ struct ModStorageTests {
         )
     }
 }
-
-private extension ModStorage {
-    // `keys` set in the local storage of a page of `mod`'s origin and store.
-    func write(_ keys: [String], of mod: String) async throws {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: store(of: mod))
-        configuration.setURLSchemeHandler(Blank(), forURLScheme: ModScheme.name)
-        let view = WKWebView(frame: .zero, configuration: configuration)
-        let loaded = Loaded()
-        view.navigationDelegate = loaded
-        view.load(URLRequest(url: URL(string: "deckit://\(mod).mod/")!))
-        while !loaded.done { try await Task.sleep(for: .milliseconds(20)) }
-        let script = keys.map { "localStorage.setItem('\($0)', '1');" }.joined()
-        _ = try await view.callAsyncJavaScript(script, contentWorld: .page)
-    }
-}
-
-@MainActor
-private final class Blank: NSObject, WKURLSchemeHandler {
-    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        try? SchemeAnswer(type: "text/html; charset=utf-8").answer(task)
-    }
-
-    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
-}
-
-@MainActor
-private final class Loaded: NSObject, WKNavigationDelegate {
-    private(set) var done = false
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        done = true
-    }
-}
