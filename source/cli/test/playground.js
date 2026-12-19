@@ -22,7 +22,10 @@ async function main() {
         .filter((entry) => entry.isDirectory())
         .map(({ name }) => name)
         .sort();
-    const catalogued = PARTS.map(({ id }) => id).sort();
+    const fromKit = (part) => part.from === `deckit-sdk/shell/ui/${part.id}`;
+    const catalogued = PARTS.filter(fromKit)
+        .map(({ id }) => id)
+        .sort();
     check('every part of shell/ui is catalogued, once', catalogued.join() === folders.join(), { folders, catalogued });
     check(
         'each part is in one of the groups, with a name, a line, where it comes from and kinds',
@@ -31,13 +34,13 @@ async function main() {
                 GROUPS.includes(part.group) &&
                 part.name &&
                 part.line &&
-                part.from === `deckit-sdk/shell/ui/${part.id}` &&
+                (part.group === 'web' ? part.from === 'deckit-sdk/web' && part.on === 'shell.web' : fromKit(part)) &&
                 part.kinds.length > 0
         ),
         PARTS.filter((part) => !GROUPS.includes(part.group) || !part.kinds.length).map(({ id }) => id)
     );
     const undrawn = PARTS.filter(
-        ({ id }) => !demos.includes(`'${id}'(ui, kind)`) && !demos.includes(`    ${id}(ui, kind)`)
+        ({ id }) => !demos.includes(`'${id}'(ui, kind`) && !demos.includes(`    ${id}(ui, kind`)
     );
     check('each part has a demo', undrawn.length === 0, ids(undrawn));
     check(

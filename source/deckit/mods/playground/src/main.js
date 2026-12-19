@@ -10,8 +10,12 @@ class Playground {
     // What attach has put on screen for open() to reach, while it is attached.
     screen = null;
 
-    attach(shell, deckit) {
+    attach(shell, deckit, { web }) {
         const { ui } = shell;
+        // The Web view part's pages, blank, of a session of the Playground's own.
+        const session = web.session('playground');
+        const newPage = () => shell.web.page({ session });
+        let closeShown = null;
         ui.addStyle(`
             .playground-sidebar { display: flex; flex-direction: column; gap: 6px; padding: 8px; height: 100%;
                 box-sizing: border-box; }
@@ -109,8 +113,9 @@ class Playground {
         function show(part) {
             picked = part;
             mark();
+            const on = part.on ?? 'shell.ui';
             const from = part.calls.length
-                ? `${part.from} · shell.ui.${part.calls.join(', shell.ui.')}`
+                ? `${part.from} · ${on}.${part.calls.join(`, ${on}.`)}`
                 : `${part.from} · inside the kit's parts`;
             body.replaceChildren(
                 ui.element('h1', { className: 'playground-name', text: part.name }),
@@ -130,8 +135,10 @@ class Playground {
                 return boxes.get(label);
             };
             for (const label of part.kinds) kind(label);
+            closeShown?.();
+            closeShown = null;
             try {
-                DEMOS[part.id](ui, kind);
+                closeShown = DEMOS[part.id](ui, kind, { newPage }) ?? null;
             } catch (error) {
                 const text = `${part.name} could not be drawn.`;
                 body.append(ui.notice({ kind: 'failure', text, details: String(error?.stack ?? error) }).element);

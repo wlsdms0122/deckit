@@ -522,6 +522,20 @@ const DEMOS = {
                 box.append(ui.element('div', { text: label, style: font ? { fontFamily: font } : {} }));
         }
     },
+    // A page `newPage()` makes laid in a box as the Browser lays a tab, with a popover over it that a press on the page
+    // puts away. It answers what closes the page, as the next part is shown.
+    'web-view'(ui, kind, { newPage }) {
+        const page = newPage();
+        Object.assign(page.element.style, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
+        const box = ui.element('div', { className: 'playground-split', style: { height: '320px' } });
+        box.append(page.element);
+        const card = ui.popover({ name: 'About the page', width: '240px' });
+        elementOf(card).append(words(ui, 'A page laid in the window. A press on it puts this away.'));
+        page.delegate = { didFocus: () => card.close() };
+        const anchor = press(ui, 'About the page', () => card.show(anchor));
+        kind('page').append(anchor, box);
+        return () => page.close();
+    },
 };
 
 // The theme's custom properties, `[name, value]`, as the rules of the page's documents set them on the root.

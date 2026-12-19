@@ -1,7 +1,18 @@
 // The parts of the kit's web side (deckit-sdk/shell/ui), one for each of its folders, by group: `id` is its folder,
 // `line` what it is, `calls` what a page reaches it by on `shell.ui` (none where the kit uses it inside other parts),
-// and `kinds` the kinds, sizes and states the playground shows of it.
-const GROUPS = Object.freeze(['basics', 'input', 'lists', 'overlays', 'drag and drop', 'layout', 'motion', 'tokens']);
+// and `kinds` the kinds, sizes and states the playground shows of it. A part of the web group comes from the web SDK,
+// `from` and `on` saying where and what it is reached on.
+const GROUPS = Object.freeze([
+    'basics',
+    'input',
+    'lists',
+    'overlays',
+    'drag and drop',
+    'layout',
+    'motion',
+    'tokens',
+    'web',
+]);
 
 const PARTS = Object.freeze(
     [
@@ -313,7 +324,17 @@ const PARTS = Object.freeze(
             calls: ['installedFonts', 'textFonts', 'monospacedFonts'],
             kinds: ['text', 'monospaced'],
         },
-    ].map((part) => Object.freeze({ ...part, from: `deckit-sdk/shell/ui/${part.id}` }))
+        {
+            id: 'web-view',
+            name: 'Web view',
+            group: 'web',
+            line: 'A web page laid in the window as the Browser lays a tab, with a popover over it.',
+            calls: ['page'],
+            kinds: ['page'],
+            from: 'deckit-sdk/web',
+            on: 'shell.web',
+        },
+    ].map((part) => Object.freeze({ from: `deckit-sdk/shell/ui/${part.id}`, ...part }))
 );
 
 // The parts found by `text`, in the catalogue's order, a part whose name holds it before one whose group or one of

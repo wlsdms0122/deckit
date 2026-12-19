@@ -812,26 +812,24 @@ async function walk({
         allParts.length > 20 && partsFailing.length === 0,
         `${allParts.length} parts; ${partsFailing.join('; ')}`.slice(0, 600)
     );
-    if (host === 'swift') {
-        // The web view's popover floats over its page, read by the seat, and a press on the page puts it away.
-        await playgroundSearch('Web view');
-        await until(async () => (await playgroundOptions()).some((option) => option.name === 'Web view'), 3000);
-        await playgroundPick('Web view');
-        const aboutLine = async () =>
-            (await playgroundLines()).find((line) => line.role === 'dialog' && line.name === 'About the page');
-        await until(async () => (await playgroundLines()).some((line) => line.name === 'About the page'), 5000);
-        await playgroundPress('button', 'About the page');
-        const about = await until(aboutLine, 3000);
-        const aboutRead = about ? playgroundSeat.as('read', 'node', about.ref).split('\n')[0] : '';
-        const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(aboutRead) ?? [];
-        if (x !== undefined) await local.pressAt({ x: +x + Math.round(width / 2), y: +y + +height + 50 });
-        const putAway = x !== undefined && !!(await until(async () => !(await aboutLine()), 3000));
-        check(
-            "the web view's popover reads over its page, and a press on the page puts it away",
-            !!about && putAway,
-            JSON.stringify({ about: aboutRead, putAway })
-        );
-    }
+    // The web view's popover floats over its page on each host, read by its seat, and a press on the page puts it away.
+    await playgroundSearch('Web view');
+    await until(async () => (await playgroundOptions()).some((option) => option.name === 'Web view'), 3000);
+    await playgroundPick('Web view');
+    const aboutLine = async () =>
+        (await playgroundLines()).find((line) => line.role === 'dialog' && line.name === 'About the page');
+    await until(async () => (await playgroundLines()).some((line) => line.name === 'About the page'), 5000);
+    await playgroundPress('button', 'About the page');
+    const about = await until(aboutLine, 3000);
+    const aboutRead = about ? playgroundSeat.as('read', 'node', about.ref).split('\n')[0] : '';
+    const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(aboutRead) ?? [];
+    if (x !== undefined) await local.pressAt({ x: +x + Math.round(width / 2), y: +y + +height + 50 });
+    const putAway = x !== undefined && !!(await until(async () => !(await aboutLine()), 3000));
+    check(
+        "the web view's popover reads over its page, and a press on the page puts it away",
+        !!about && putAway,
+        JSON.stringify({ about: aboutRead, putAway })
+    );
     await playgroundSeat.rises();
     await sleep(3000);
     // The Mods mod lists every app, and opens one.
