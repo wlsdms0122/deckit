@@ -308,9 +308,12 @@ function seat({
     // Whether the machine asks of the user named `name` within `within` ms.
     const answerOf = (name, word, within) =>
         until(async () => (await asksNow()).includes(name) && { name, word }, within);
-    // The machine's press at a point of the desktop, the local seat's.
+    // The machine's press at a point of the desktop, the local seat's: what its up answered, `{ missed }` where the
+    // host found nothing to press at the point.
     const pressAt = async (at) => {
-        for (const type of ['down', 'up']) await mouseAt(type, at);
+        const down = await mouseAt('down', at);
+        const up = await mouseAt('up', at);
+        return down?.missed ? down : up;
     };
     // The answer, 'allow' or 'deny', of whoever is at the machine to the user named `name`, pressed on the machine's
     // box that asks of it: the users that asked as it did, by name, or null where the user did not ask in time.

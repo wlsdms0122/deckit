@@ -823,12 +823,13 @@ async function walk({
     const about = await until(aboutLine, 3000);
     const aboutRead = about ? playgroundSeat.as('read', 'node', about.ref).split('\n')[0] : '';
     const [, x, y, width, height] = / at (-?\d+),(-?\d+) (\d+)x(\d+)/.exec(aboutRead) ?? [];
-    if (x !== undefined) await local.pressAt({ x: +x + Math.round(width / 2), y: +y + +height + 50 });
-    const putAway = x !== undefined && !!(await until(async () => !(await aboutLine()), 3000));
+    const pagePoint = x !== undefined ? { x: +x + Math.round(width / 2), y: +y + +height + 50 } : null;
+    const pagePressed = pagePoint && (await local.pressAt(pagePoint));
+    const putAway = !!pagePoint && !!(await until(async () => !(await aboutLine()), 3000));
     check(
         "the web view's popover reads over its page, and a press on the page puts it away",
-        !!about && putAway,
-        JSON.stringify({ about: aboutRead, putAway })
+        !!about && !pagePressed?.missed && putAway,
+        JSON.stringify({ about: aboutRead, at: pagePoint, missed: pagePressed?.missed, putAway })
     );
     await playgroundSeat.rises();
     await sleep(3000);
